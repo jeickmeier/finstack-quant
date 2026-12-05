@@ -213,10 +213,22 @@ pub struct LboExitBridge {
     pub common_equity_residual: Money,
     /// Common equity distribution floored at zero.
     pub sponsor_proceeds: Money,
-    /// Proceeds over implied required cash, when required cash is positive.
+    /// Proceeds (including any elected interim distributions) over implied
+    /// required cash, when required cash is positive.
     pub sized_moic: Option<f64>,
-    /// Proceeds over actual cash only when the commitment reconciles the uses.
+    /// Proceeds (including any elected interim distributions) over actual cash
+    /// only when the commitment reconciles the uses.
     pub funded_moic: Option<f64>,
+    /// Annualized ACT/365F sponsor XIRR on implied required sponsor cash
+    /// (including dated interim distributions and exit proceeds), or `None` on
+    /// nonpositive required cash, total wipeout with no inflows, or undated bridges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sized_irr: Option<f64>,
+    /// Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the
+    /// commitment reconciles transaction uses (`funding_gap == 0`), or `None`
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub funded_irr: Option<f64>,
 }
 
 impl LboFundingResult {
@@ -235,6 +247,17 @@ impl LboFundingResult {
         net_debt: Money,
         other_claims: Money,
     ) -> Result<LboExitBridge> {
+        self.allocate_exit_with_schedule(enterprise_value, net_debt, other_claims, None, &[])
+    }
+
+    fn allocate_exit_with_schedule(
+        &self,
+        enterprise_value: Money,
+        net_debt: Money,
+        other_claims: Money,
+        dates: Option<(Date, Date)>,
+        interim_distributions: &[(Date, Money)],
+    ) -> Result<LboExitBridge> {
         let currency = self.cash_uses.currency();
         validate_amount("exit enterprise value", enterprise_value, currency)?;
         let common_equity_residual = enterprise_value
@@ -246,11 +269,17 @@ impl LboFundingResult {
             } else {
                 common_equity_residual
             };
+        let mut total_interim = Money::zero(currency);
+        for &(_, amount) in interim_distributions {
+            validate_amount("interim sponsor distribution", amount, currency)?;
+            total_interim = total_interim.checked_add(amount)?;
+        }
+        let total_distributions = sponsor_proceeds.checked_add(total_interim)?;
         let moic = |sponsor_cash: Money| -> Result<Option<f64>> {
             if sponsor_cash.amount_decimal() <= rust_decimal::Decimal::ZERO {
                 return Ok(None);
             }
-            let multiple = sponsor_proceeds.amount() / sponsor_cash.amount();
+            let multiple = total_distributions.amount() / sponsor_cash.amount();
             if !multiple.is_finite() {
                 return Err(Error::invalid_input(
                     "LBO multiple on invested capital cannot be represented",
@@ -258,13 +287,37 @@ impl LboFundingResult {
             }
             Ok(Some(multiple))
         };
+        let compute_irr = |sponsor_cash: Money| -> Option<f64> {
+            let (entry_date, exit_date) = dates?;
+            if sponsor_cash.amount_decimal() <= rust_decimal::Decimal::ZERO
+                || total_distributions.amount_decimal() <= rust_decimal::Decimal::ZERO
+            {
+                return None;
+            }
+            let mut flows = Vec::with_capacity(interim_distributions.len() + 2);
+            flows.push((entry_date, -sponsor_cash.amount()));
+            for &(date, amount) in interim_distributions {
+                if amount.amount_decimal() > rust_decimal::Decimal::ZERO {
+                    flows.push((date, amount.amount()));
+                }
+            }
+            if sponsor_proceeds.amount_decimal() > rust_decimal::Decimal::ZERO {
+                flows.push((exit_date, sponsor_proceeds.amount()));
+            }
+            finstack_quant_core::cashflow::xirr(&flows)
+                .ok()
+                .filter(|rate| rate.is_finite())
+        };
         let sized_moic = moic(self.required_sponsor_cash)?;
-        let funded_moic = match (self.funding_gap, self.committed_cash_sources) {
+        let sized_irr = compute_irr(self.required_sponsor_cash);
+        let funded_cash = match (self.funding_gap, self.committed_cash_sources) {
             (Some(gap), Some(sources)) if gap.amount_decimal().is_zero() => {
-                moic(sources.checked_sub(self.debt_cash_proceeds)?)?
+                Some(sources.checked_sub(self.debt_cash_proceeds)?)
             }
             _ => None,
         };
+        let funded_moic = funded_cash.map(moic).transpose()?.flatten();
+        let funded_irr = funded_cash.and_then(compute_irr);
         Ok(LboExitBridge {
             enterprise_value,
             net_debt,
@@ -273,6 +326,8 @@ impl LboFundingResult {
             sponsor_proceeds,
             sized_moic,
             funded_moic,
+            sized_irr,
+            funded_irr,
         })
     }
 }
@@ -433,6 +488,16 @@ pub struct LboRequest {
     pub exit_cash_node: String,
     /// Exact projected non-debt claims or selling costs payable ahead of equity.
     pub exit_claims_node: Option<String>,
+    /// Optional statement node holding dated interim sponsor equity distributions
+    /// (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+    /// Mutually exclusive with `include_waterfall_equity_distributions`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interim_distributions_node: Option<String>,
+    /// When `true`, read dated interim sponsor equity distributions from the
+    /// evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+    /// Mutually exclusive with `interim_distributions_node`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_waterfall_equity_distributions: bool,
     /// Optional report and decision policy for statement checks.
     pub checks: Option<LboQualification>,
 }
@@ -474,7 +539,8 @@ impl LboResult {
     /// Export the dated entry funding and exit value bridge as one row per measure.
     ///
     /// Monetary columns keep exact decimal text and currency. Exit multiples
-    /// are reported in turns. An unavailable amount or multiple is null.
+    /// are reported in turns under `multiple`, and annualized decimal XIRRs
+    /// under `rate`. An unavailable amount, multiple, or rate is null.
     ///
     /// # Errors
     ///
@@ -484,18 +550,32 @@ impl LboResult {
         let entry = self.entry_date.to_string();
         let exit = self.exit_valuation_date.to_string();
         let rows = [
-            (&entry, "entry_earnings", Some(self.entry_earnings), None),
+            (
+                &entry,
+                "entry_earnings",
+                Some(self.entry_earnings),
+                None,
+                None,
+            ),
             (
                 &entry,
                 "entry_enterprise_value",
                 Some(self.entry_enterprise_value),
                 None,
+                None,
             ),
-            (&entry, "cash_uses", Some(self.funding.cash_uses), None),
+            (
+                &entry,
+                "cash_uses",
+                Some(self.funding.cash_uses),
+                None,
+                None,
+            ),
             (
                 &entry,
                 "debt_cash_proceeds",
                 Some(self.funding.debt_cash_proceeds),
+                None,
                 None,
             ),
             (
@@ -503,11 +583,13 @@ impl LboResult {
                 "opening_debt_face",
                 Some(self.funding.opening_debt_face),
                 None,
+                None,
             ),
             (
                 &entry,
                 "required_sponsor_cash",
                 Some(self.funding.required_sponsor_cash),
+                None,
                 None,
             ),
             (
@@ -515,21 +597,30 @@ impl LboResult {
                 "committed_cash_sources",
                 self.funding.committed_cash_sources,
                 None,
+                None,
             ),
-            (&entry, "funding_gap", self.funding.funding_gap, None),
-            (&exit, "exit_earnings", Some(self.exit_earnings), None),
+            (&entry, "funding_gap", self.funding.funding_gap, None, None),
+            (&exit, "exit_earnings", Some(self.exit_earnings), None, None),
             (
                 &exit,
                 "exit_enterprise_value",
                 Some(self.exit.enterprise_value),
                 None,
+                None,
             ),
-            (&exit, "net_debt", Some(self.exit.net_debt), None),
-            (&exit, "other_claims", Some(self.exit.other_claims), None),
+            (&exit, "net_debt", Some(self.exit.net_debt), None, None),
+            (
+                &exit,
+                "other_claims",
+                Some(self.exit.other_claims),
+                None,
+                None,
+            ),
             (
                 &exit,
                 "common_equity_residual",
                 Some(self.exit.common_equity_residual),
+                None,
                 None,
             ),
             (
@@ -537,23 +628,28 @@ impl LboResult {
                 "sponsor_proceeds",
                 Some(self.exit.sponsor_proceeds),
                 None,
+                None,
             ),
-            (&exit, "sized_moic", None, self.exit.sized_moic),
-            (&exit, "funded_moic", None, self.exit.funded_moic),
+            (&exit, "sized_moic", None, self.exit.sized_moic, None),
+            (&exit, "funded_moic", None, self.exit.funded_moic, None),
+            (&exit, "sized_irr", None, None, self.exit.sized_irr),
+            (&exit, "funded_irr", None, None, self.exit.funded_irr),
         ];
         TableEnvelope::new(
             vec![
                 TableColumn::new(
                     "date",
                     TableColumnData::String(
-                        rows.iter().map(|(date, _, _, _)| (*date).clone()).collect(),
+                        rows.iter()
+                            .map(|(date, _, _, _, _)| (*date).clone())
+                            .collect(),
                     ),
                 ),
                 TableColumn::new(
                     "measure",
                     TableColumnData::String(
                         rows.iter()
-                            .map(|(_, measure, _, _)| (*measure).to_owned())
+                            .map(|(_, measure, _, _, _)| (*measure).to_owned())
                             .collect(),
                     ),
                 ),
@@ -561,7 +657,7 @@ impl LboResult {
                     "amount",
                     TableColumnData::NullableString(
                         rows.iter()
-                            .map(|(_, _, amount, _)| {
+                            .map(|(_, _, amount, _, _)| {
                                 amount.map(|money| money.amount_decimal().to_string())
                             })
                             .collect(),
@@ -571,7 +667,7 @@ impl LboResult {
                     "currency",
                     TableColumnData::NullableString(
                         rows.iter()
-                            .map(|(_, _, amount, _)| {
+                            .map(|(_, _, amount, _, _)| {
                                 amount.map(|money| money.currency().to_string())
                             })
                             .collect(),
@@ -580,7 +676,15 @@ impl LboResult {
                 TableColumn::new(
                     "multiple",
                     TableColumnData::NullableFloat64(
-                        rows.iter().map(|(_, _, _, multiple)| *multiple).collect(),
+                        rows.iter()
+                            .map(|(_, _, _, multiple, _)| *multiple)
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "rate",
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|(_, _, _, _, rate)| *rate).collect(),
                     ),
                 ),
             ],
@@ -604,6 +708,13 @@ pub fn evaluate_lbo(
     request: &LboRequest,
     market: Option<&MarketContext>,
 ) -> Result<LboResult> {
+    if request.interim_distributions_node.is_some()
+        && request.include_waterfall_equity_distributions
+    {
+        return Err(Error::invalid_input(
+            "LBO cannot specify both interim_distributions_node and include_waterfall_equity_distributions",
+        ));
+    }
     let entry_date = request.cut.as_of;
     if request.funding.date != entry_date || request.exit_valuation_date <= entry_date {
         return Err(Error::invalid_input(
@@ -645,8 +756,20 @@ pub fn evaluate_lbo(
         .map(amount)
         .transpose()?
         .unwrap_or_else(|| Money::zero(currency));
-    let exit =
-        funding.allocate_exit(exit_enterprise_value, debt.checked_sub(cash)?, other_claims)?;
+    let interim_distributions = collect_interim_distributions(
+        &results,
+        request,
+        entry_date,
+        request.exit_valuation_date,
+        currency,
+    )?;
+    let exit = funding.allocate_exit_with_schedule(
+        exit_enterprise_value,
+        debt.checked_sub(cash)?,
+        other_claims,
+        Some((entry_date, request.exit_valuation_date)),
+        &interim_distributions,
+    )?;
 
     let checks = request
         .checks
@@ -676,6 +799,63 @@ pub fn evaluate_lbo(
         exit,
         checks,
     })
+}
+
+fn collect_interim_distributions(
+    results: &StatementResult,
+    request: &LboRequest,
+    entry_date: Date,
+    exit_date: Date,
+    currency: Currency,
+) -> Result<Vec<(Date, Money)>> {
+    let mut flows = Vec::new();
+    if let Some(node) = request.interim_distributions_node.as_deref() {
+        let Some(node_cells) = results.cells.get(node) else {
+            return Err(Error::invalid_input(format!(
+                "LBO interim distributions node '{node}' is not present in statement results"
+            )));
+        };
+        for period in results.get_periods() {
+            let Some(close) = period.end.previous_day() else {
+                continue;
+            };
+            if close <= entry_date || close > exit_date {
+                continue;
+            }
+            if let Some(cell) = node_cells.get(&period.id) {
+                if cell.status == finstack_quant_statements::evaluator::CellStatus::Missing {
+                    continue;
+                }
+                let dist =
+                    super::corporate::monetary_node_money(results, node, &period.id, currency)?;
+                validate_amount("interim sponsor distribution", dist, currency)?;
+                if dist.amount_decimal() > rust_decimal::Decimal::ZERO {
+                    flows.push((close, dist));
+                }
+            }
+        }
+    } else if request.include_waterfall_equity_distributions {
+        let cs = results.cs_cashflows.as_ref().ok_or_else(|| {
+            Error::invalid_input(
+                "LBO include_waterfall_equity_distributions requires evaluated capital-structure cashflows",
+            )
+        })?;
+        for period in results.get_periods() {
+            let Some(close) = period.end.previous_day() else {
+                continue;
+            };
+            if close <= entry_date || close > exit_date {
+                continue;
+            }
+            if let Some(&dist) = cs.equity_distribution.get(&period.id) {
+                validate_amount("waterfall equity distribution", dist, currency)?;
+                if dist.amount_decimal() > rust_decimal::Decimal::ZERO {
+                    flows.push((close, dist));
+                }
+            }
+        }
+    }
+    Ok(flows)
 }
 
 #[cfg(test)]
@@ -731,20 +911,31 @@ mod funding_tests {
             exit_debt_node: "funded_debt".into(),
             exit_cash_node: "eligible_cash".into(),
             exit_claims_node: None,
+            interim_distributions_node: None,
+            include_waterfall_equity_distributions: false,
             checks: None,
         };
         let shortage = evaluate_lbo(&model, &request, None).unwrap();
         assert_eq!(shortage.funding.funding_gap, Some(usd(20)));
         assert_eq!(shortage.exit.sized_moic, Some(2.125));
         assert_eq!(shortage.exit.funded_moic, None);
+        assert!(shortage.exit.sized_irr.is_some());
+        assert_eq!(shortage.exit.funded_irr, None);
         request.funding.sponsor_commitment = Some(usd(320));
         let funded = evaluate_lbo(&model, &request, None).unwrap();
         assert_eq!(funded.exit.funded_moic, Some(2.125));
+        let expected_irr =
+            finstack_quant_core::cashflow::xirr(&[(close, -320.0), (date!(2028 - 12 - 31), 680.0)])
+                .unwrap();
+        assert!((funded.exit.funded_irr.unwrap() - expected_irr).abs() < 1e-10);
+        assert!((funded.exit.sized_irr.unwrap() - expected_irr).abs() < 1e-10);
         request.exit = earnings(exit, 2);
         let insolvency = evaluate_lbo(&model, &request, None).unwrap();
         assert_eq!(insolvency.exit.common_equity_residual, usd(-160));
         assert_eq!(insolvency.exit.sponsor_proceeds, usd(0));
         assert_eq!(insolvency.exit.funded_moic, Some(0.0));
+        assert_eq!(insolvency.exit.sized_irr, None);
+        assert_eq!(insolvency.exit.funded_irr, None);
     }
 
     /// The funded worked example with one scalar node for formula checks.
@@ -811,6 +1002,8 @@ mod funding_tests {
             exit_debt_node: "funded_debt".into(),
             exit_cash_node: "eligible_cash".into(),
             exit_claims_node: None,
+            interim_distributions_node: None,
+            include_waterfall_equity_distributions: false,
             checks: None,
         };
         (model, request)
@@ -938,5 +1131,85 @@ mod funding_tests {
         assert!(serde_json::from_value::<LboCheckSuite>(unknown).is_err());
         let extra = serde_json::json!({ "kind": "lbo", "mappings": lbo["mappings"], "zzz": 1 });
         assert!(serde_json::from_value::<LboCheckSuite>(extra).is_err());
+    }
+
+    #[test]
+    fn lbo_interim_distributions_raise_irr_and_moic_and_reject_dual_sources() {
+        use finstack_quant_statements::builder::ModelBuilder;
+        use time::macros::date;
+
+        let y2025 = PeriodId::annual(2025).unwrap();
+        let y2026 = PeriodId::annual(2026).unwrap();
+        let y2027 = PeriodId::annual(2027).unwrap();
+        let y2028 = PeriodId::annual(2028).unwrap();
+        let close = date!(2025 - 12 - 31);
+        let usd = |v: i64| Money::from((v, Currency::USD));
+        let mut builder = ModelBuilder::new("dividend-recap-lbo");
+        builder.periods("2025..2028", Some("2025")).unwrap();
+        builder.with_meta("currency", serde_json::json!("USD"));
+        builder.source_snapshot("actuals-2025-12-31");
+        builder.value_money("ebitda", &[(y2025, usd(100)), (y2028, usd(120))]);
+        builder
+            .availability_dates("ebitda", &[(y2025, close)])
+            .unwrap();
+        builder.value_money("funded_debt", &[(y2028, usd(440))]);
+        builder.value_money("eligible_cash", &[(y2028, usd(40))]);
+        builder.value_money("sponsor_div", &[(y2026, usd(40)), (y2027, usd(60))]);
+        let model = builder.build().unwrap();
+        let earnings = |period, multiple: i64| LboEarnings {
+            node: "ebitda".into(),
+            period,
+            multiple: DecimalWire(rust_decimal::Decimal::from(multiple)),
+            basis: LboEarningsBasis::AsObserved,
+        };
+        let mut request = LboRequest {
+            cut: super::super::corporate::StatementValuationCut {
+                as_of: close,
+                observed_through: close,
+                currency: Currency::USD,
+            },
+            exit_valuation_date: date!(2028 - 12 - 31),
+            entry: earnings(y2025, 8),
+            funding: LboFunding {
+                date: close,
+                acquisition: LboAcquisition::CashFreeDebtFree,
+                transaction_fees: usd(20),
+                closing_credits: usd(0),
+                debt: vec![LboDebtFunding {
+                    name: "term".into(),
+                    cash_proceeds: usd(500),
+                    opening_face: usd(520),
+                }],
+                sponsor_commitment: Some(usd(320)),
+            },
+            exit: earnings(y2028, 9),
+            exit_debt_node: "funded_debt".into(),
+            exit_cash_node: "eligible_cash".into(),
+            exit_claims_node: None,
+            interim_distributions_node: Some("sponsor_div".into()),
+            include_waterfall_equity_distributions: false,
+            checks: None,
+        };
+
+        let result = evaluate_lbo(&model, &request, None).unwrap();
+        // Total distributions = 40 + 60 + 680 = 780 on 320 invested -> 2.4375x MOIC.
+        assert!((result.exit.funded_moic.unwrap() - 780.0 / 320.0).abs() < 1e-12);
+        let expected_irr = finstack_quant_core::cashflow::xirr(&[
+            (close, -320.0),
+            (date!(2026 - 12 - 31), 40.0),
+            (date!(2027 - 12 - 31), 60.0),
+            (date!(2028 - 12 - 31), 680.0),
+        ])
+        .unwrap();
+        assert!((result.exit.funded_irr.unwrap() - expected_irr).abs() < 1e-10);
+        assert!((result.exit.sized_irr.unwrap() - expected_irr).abs() < 1e-10);
+
+        let table = result.to_table().unwrap();
+        assert_eq!(table.row_count, 18);
+        assert_eq!(table.columns.len(), 6);
+
+        // Mutually exclusive distribution sources must be rejected.
+        request.include_waterfall_equity_distributions = true;
+        assert!(evaluate_lbo(&model, &request, None).is_err());
     }
 }

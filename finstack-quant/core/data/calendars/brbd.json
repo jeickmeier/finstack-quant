@@ -17,5 +17,8 @@
     { "type": "easter_offset", "name": "Carnaval (Carnival Tuesday)", "days": -48 },
     { "type": "easter_offset", "name": "Corpus Christi", "days": 59 }
   ],
-  "notes": "ANBIMA national banking-holiday convention for business-day accrual. Excludes municipal holidays, elections and year-end customer-service closures; Dec 24 and Dec 31 remain accrual business days when weekdays. This is not the B3 listed-market trading calendar. <https://www.anbima.com.br/feriados/> . Exceptional and historical rule changes outside the published fixtures are not certified."
+  "notes": "ANBIMA national business-day accrual calendar. Its published holiday series starts in 2001 and runs through 2099. Current law added November 20 nationally from 2024. Historical changes including Holy Thursday before 2000 preclude extrapolating into the pre-2001 gap. Municipal holidays and bank customer-service closures are excluded. Dates beyond the publication horizon project current rules. https://www.anbima.com.br/feriados/ and https://www.anbima.com.br/feriados/fer_nacionais/2001.asp",
+  "supported_periods": [
+    { "from": "2001-01-01" }
+  ]
 }

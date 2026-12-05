@@ -74,7 +74,8 @@
 //! - **Protection**: Continuous (integrated over default probability)
 //!
 //! ## Business Day Convention
-//! - Modified Following with calendar adjustments
+//! - Set per region by the CDS convention registry: Following on `usny` in
+//!   North America, Modified Following on the regional calendar elsewhere
 //!
 //! ## Settlement
 //! - **Cash settlement**: Auction-determined recovery

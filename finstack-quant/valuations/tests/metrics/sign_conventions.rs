@@ -28,6 +28,7 @@ use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::metrics::{MetricContext, MetricId};
 use finstack_quant_valuations::pricer::STANDARD;
+use finstack_quant_valuations_test_support::volatility::act365f_clock;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -82,6 +83,7 @@ fn create_option_market(
         .unwrap();
 
     let vol_surface = VolSurface::builder("AAPL_VOL")
+        .expiry_clock(act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)

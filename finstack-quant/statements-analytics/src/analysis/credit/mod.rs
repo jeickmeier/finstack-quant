@@ -6,6 +6,7 @@
 
 pub(crate) mod capital_structure;
 pub(crate) mod credit_context;
+pub(crate) mod recovery_waterfall;
 pub(crate) mod scoring_bridge;
 pub(crate) mod verified_covenants;
 

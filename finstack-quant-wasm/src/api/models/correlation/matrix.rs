@@ -319,23 +319,23 @@ pub fn max_portfolio_loss_paths() -> usize {
     corr::MAX_PORTFOLIO_LOSS_PATHS
 }
 
-/// Cholesky factor of a correlation matrix.
-/// @param matrix - Flat row-major `n * n` correlation matrix; symmetric with unit diagonal.
-/// @param n - Positive square-matrix dimension; `matrix` must contain exactly `n * n` entries.
-/// @returns A factor `F` in original variable order with `F * F^T = matrix`, flat row-major. It is generally not lower-triangular, so apply it with a full matrix product, not `applyLowerTriangular`.
-///
-/// # Errors
-///
-/// Throws a `validation` error if the length is not `n * n` or the matrix is
-/// not a valid positive-semidefinite correlation matrix.
+/// Pivoted Cholesky factor of a symmetric covariance or correlation matrix.
+/// @param matrix - Flat row-major `n * n` symmetric matrix in the variables’ covariance units.
+/// @param n - Nonnegative square-matrix dimension. An empty matrix has dimension zero.
+/// @param pivotTolerance - Finite relative cutoff in [0, 1), scaled by the largest diagonal. Zero attempts every positive pivot and accepts a roundoff-sized residual if further factorization fails.
+/// @returns The flat row-major factor `F` in original variable order. Use a full matrix product to apply it. Its product with its transpose reconstructs the input to the accuracy of the chosen cutoff and floating-point arithmetic.
+/// @throws A validation error for invalid dimensions, tolerance, symmetry, or nonfinite input, or a computation error if the numerical factorization fails.
 #[wasm_bindgen(js_name = choleskyCorrelation)]
 pub fn cholesky_correlation(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
+    #[wasm_bindgen(js_name = "pivotTolerance", unchecked_param_type = "number")]
+    pivot_tolerance: JsValue,
 ) -> Result<Box<[f64]>, JsValue> {
     let matrix = js_f64_seq(&matrix, "matrix")?;
     let n: usize = js_uint(&n, "n")?;
-    finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n)
+    let pivot_tolerance = js_f64(&pivot_tolerance, "pivotTolerance")?;
+    finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n, pivot_tolerance)
         .map(|factor| factor.factor_matrix().into())
         .map_err(|e| to_js_err(corr::Error::from(e)))
 }

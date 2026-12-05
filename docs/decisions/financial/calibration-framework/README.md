@@ -42,7 +42,7 @@ The quote builders read external registry data that materially determines dates 
 
 - [Rate-index conventions, data version 2](../../../../finstack-quant/cashflows/data/rate_index_conventions.json): index classification, fixed/float frequencies and day counts, settlement lag, calendar/BDC, EOM, payment/reset lags and overnight compounding feed deposit/FRA/swap construction. An explicit OIS override takes precedence over per-index compounding.
 - [Rate-future conventions, data version 1](../../../../finstack-quant/valuations/core/data/conventions/ir_future_conventions.json): reference-period conventions and index identity govern futures construction; the quote supplies convexity in decimal rate units, default zero.
-- [CDS conventions, data version 3](../../../../finstack-quant/valuations/core/data/conventions/cds_conventions.json): family/currency lookup determines settlement and schedule conventions, standard date handling, accrued premium and protection start. Valuation convention can be explicit in build context.
+- [CDS conventions, data version 4](../../../../finstack-quant/valuations/core/data/conventions/cds_conventions.json): family/currency lookup determines settlement and schedule conventions, standard date handling, accrued premium and protection start. Valuation convention can be explicit in build context.
 - [Cross-currency conventions, data version 1](../../../../finstack-quant/valuations/core/data/conventions/xccy_conventions.json): currency-pair convention selects domestic/foreign index IDs, basis leg, settlement lag, calendars and leg schedules; explicit quote/calendar fields have the precedence documented in record009.
 
 ## Evidence and follow-up tracking

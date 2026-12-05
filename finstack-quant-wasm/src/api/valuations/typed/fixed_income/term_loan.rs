@@ -91,8 +91,11 @@ getters!(JsTermLoan, "TermLoan", |i| {
         /// @returns Curve id, or `null`.
         credit_curve_id as creditCurveId: "string | null" => opt_text(i.credit_curve_id),
         /// Amortization specification in serde form.
-        /// @returns `"none"`, `{"percent_of_remaining_per_period": {"pct": 0.025}}`, `{"linear_between": {...}}`, ...
+        /// @returns `"none"`, `{"percent_of_remaining_per_period": {"pct": 0.025}}`, `{"linear_between": {...}}`, `{"level_payment": {...}}`, ...
         amortization as amortization: "generated.valuations.TermLoan['amortization']" => json(i.amortization),
+        /// Policy controlling how unscheduled prepayments reduce future scheduled amortization installments.
+        /// @returns `"inverse_order"` (default), `"pro_rata"`, or `"forward_order"`.
+        prepayment_application_order as prepaymentApplicationOrder: "NonNullable<generated.valuations.TermLoan['prepayment_application_order']>" => json(i.prepayment_application_order),
         /// Coupon type (serde string).
         /// @returns `"cash"`, `"pik"`, ...
         coupon_type as couponType: "NonNullable<generated.valuations.TermLoan['coupon_type']>" => json(i.coupon_type),
@@ -219,6 +222,11 @@ setters!(JsTermLoanBuilder, "TermLoanBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         amortization as amortization: "generated.valuations.TermLoan['amortization']" => js_wire,
+        /// Set how unscheduled prepayments reduce future scheduled amortization installments.
+        /// @param value - `"inverse_order"` (default), `"pro_rata"`, or `"forward_order"`.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        prepayment_application_order as prepaymentApplicationOrder: "NonNullable<generated.valuations.TermLoan['prepayment_application_order']>" => js_wire,
         /// Set the coupon type.
         /// @param value - Coupon type (serde string). `"cash"` (default), `"pik"`, ...
         /// @returns The builder, for chaining.

@@ -142,8 +142,11 @@ export function StatementSensitivity({
         // The mode is an EnumField value of the generated SensitivityMode; Rust rejects any other.
         mode: mode as Mode,
         parameters: rows.map((row) => ({
-          node_id: row.nodeId,
-          period_id: row.periodId,
+          target: {
+            kind: "cell",
+            node_id: row.nodeId,
+            period_id: row.periodId,
+          },
           base_value: evaluatedNumber(result, row.nodeId, row.periodId),
           pct_range: moves(row.moves),
         })),

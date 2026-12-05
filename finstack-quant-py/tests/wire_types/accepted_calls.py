@@ -452,7 +452,7 @@ def call_commodity_underlying_setters_with_wire_and_host_values() -> None:
 
 def call_bond_settlement_convention_with_all_some_and_no_keys() -> None:
     Bond.builder().settlement_convention({"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None})
-    Bond.builder().settlement_convention({"settlement_days": 1, "ex_coupon_calendar_id": "sifma"})
+    Bond.builder().settlement_convention({"settlement_days": 1, "settlement_calendar_id": "ficc_gsd"})
     Bond.builder().settlement_convention({})
 
 

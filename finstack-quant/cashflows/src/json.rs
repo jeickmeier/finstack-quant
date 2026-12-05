@@ -6,7 +6,7 @@
 
 use crate::builder::{
     CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec, FloatingCouponSpec, Notional,
-    PrincipalEventSpec, PrincipalExchange, StepUpCouponSpec,
+    PrepaymentApplicationOrder, PrincipalEventSpec, PrincipalExchange, StepUpCouponSpec,
 };
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -54,6 +54,13 @@ pub struct CashflowScheduleBuildSpec {
         skip_serializing_if = "PrincipalExchange::is_initial_and_final"
     )]
     pub principal_exchange: PrincipalExchange,
+    /// Policy controlling how unscheduled prepayments reduce future scheduled
+    /// amortization installments. Defaults to [`PrepaymentApplicationOrder::InverseOrder`].
+    #[serde(
+        default,
+        skip_serializing_if = "PrepaymentApplicationOrder::is_inverse_order"
+    )]
+    pub prepayment_application_order: PrepaymentApplicationOrder,
     /// Optional valuation cutoff date separating realized fixings from forward projections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
@@ -327,7 +334,8 @@ impl CashflowScheduleBuildSpec {
         let _ = builder
             .principal(self.notional.initial, self.issue_date, self.maturity)
             .principal_exchange(self.principal_exchange)
-            .amortization(self.notional.amort.clone());
+            .amortization(self.notional.amort.clone())
+            .prepayment_application_order(self.prepayment_application_order);
 
         for instruction in &self.coupon_program {
             match instruction {
@@ -377,13 +385,7 @@ impl CashflowScheduleBuildSpec {
             let _ = builder.fee(spec.clone());
         }
         for event in &self.principal_events {
-            let _ = builder.add_principal_event(
-                event.date,
-                event.payment_date,
-                event.delta,
-                event.cash,
-                event.kind,
-            );
+            let _ = builder.add_principal_event_spec(event.clone());
         }
 
         builder.build_with_cutoff(market, cutoff)

@@ -79,6 +79,10 @@ pub struct FxConversionRecord {
 ///         funding_principal: None,
 ///         scheduled_cash_interest_due: None,
 ///         scheduled_principal_due: None,
+///         commitment: None,
+///         lc_outstanding: None,
+///         undrawn_capacity: None,
+///         revolver_draw: None,
 ///     });
 /// cs.totals.insert(period, CashflowBreakdown {
 ///     interest_expense_cash: Money::from((10_000_i64, Currency::USD)),
@@ -103,6 +107,10 @@ pub struct FxConversionRecord {
 ///     funding_principal: None,
 ///     scheduled_cash_interest_due: None,
 ///     scheduled_principal_due: None,
+///     commitment: None,
+///     lc_outstanding: None,
+///     undrawn_capacity: None,
+///     revolver_draw: None,
 /// });
 ///
 /// assert_eq!(cs.get_component("interest_expense", "total", &period).unwrap(), 12_500.0);
@@ -216,6 +224,45 @@ pub struct CapitalStructureCashflows {
         schemars(with = "IndexMap<String, Vec<DistressCashflow>>")
     )]
     pub distress_cash: IndexMap<PeriodId, Vec<DistressCashflow>>,
+
+    /// Total dynamic revolving-credit liquidity draws funded by the waterfall
+    /// in each period, in the waterfall currency.
+    ///
+    /// Populated only for periods in which a waterfall with
+    /// `revolver_liquidity` ran; zero when no draw was needed.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    pub revolver_draws: IndexMap<PeriodId, Money>,
+
+    /// Closing reserve account balances by reserve id and period (for example
+    /// `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "IndexMap<String, IndexMap<String, Money>>")
+    )]
+    pub reserve_balances: IndexMap<String, IndexMap<PeriodId, Money>>,
+
+    /// Total cash deposited into reserve accounts (replenishment plus trapped
+    /// cash retained in reserves) in each period, in the waterfall currency.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    pub reserve_funding: IndexMap<PeriodId, Money>,
+
+    /// Total cash released from reserve accounts (debt-service draws plus
+    /// excess releases) in each period, in the waterfall currency.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    pub reserve_release: IndexMap<PeriodId, Money>,
+
+    /// Covenant breach snapshots recorded at the close of each evaluated period
+    /// when `CapitalStructureSpec::covenants` is configured.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "IndexMap<String, Vec<finstack_quant_covenants::CovenantBreach>>")
+    )]
+    pub covenant_breaches: IndexMap<PeriodId, Vec<finstack_quant_covenants::CovenantBreach>>,
 }
 
 /// One distress cash amount of a capital-structure instrument.
@@ -417,6 +464,30 @@ pub struct CashflowBreakdown {
     /// was received. `Some` on evaluator-produced breakdowns of a borrowing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub funding_principal: Option<Money>,
+
+    /// Revolving-credit facility commitment in force at the period close
+    /// (`0` before issue or on/after maturity). `Some` on evaluator-produced
+    /// breakdowns of a revolving credit facility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commitment: Option<Money>,
+
+    /// Letters of credit outstanding at the period close on a revolving
+    /// credit facility. `Some` on evaluator-produced breakdowns of a
+    /// revolving credit facility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lc_outstanding: Option<Money>,
+
+    /// Undrawn borrowing capacity at the period close:
+    /// `max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on
+    /// evaluator-produced breakdowns of a revolving credit facility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undrawn_capacity: Option<Money>,
+
+    /// Dynamic liquidity draw funded by the waterfall on a revolving credit
+    /// facility in this period (`0` when no dynamic draw occurred). `Some` on
+    /// evaluator-produced breakdowns of a revolving credit facility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revolver_draw: Option<Money>,
 }
 
 /// What one prepayment priority requested and paid in a period.
@@ -442,7 +513,7 @@ pub struct PrepaymentOutcome {
 }
 
 /// Field names of [`CashflowBreakdown::audit_detail`], in the same order.
-const AUDIT_DETAIL_LABELS: [&str; 15] = [
+const AUDIT_DETAIL_LABELS: [&str; 19] = [
     "opening_balance",
     "scheduled_principal",
     "mandatory_prepayment",
@@ -458,6 +529,10 @@ const AUDIT_DETAIL_LABELS: [&str; 15] = [
     "repayment_refunds",
     "funding_proceeds",
     "funding_principal",
+    "commitment",
+    "lc_outstanding",
+    "undrawn_capacity",
+    "revolver_draw",
 ];
 
 impl CashflowBreakdown {
@@ -526,15 +601,19 @@ impl CashflowBreakdown {
             repayment_refunds: None,
             funding_proceeds: None,
             funding_principal: None,
+            commitment: None,
+            lc_outstanding: None,
+            undrawn_capacity: None,
+            revolver_draw: None,
         }
     }
 
     /// Opening balance, the four principal components, interest arrears, the
     /// three principal settlement amounts, the two contractual due-date
-    /// service amounts, the two receipts and the two funding amounts, in the
-    /// order of
+    /// service amounts, the two receipts, the two funding amounts and the four
+    /// revolving-facility availability/draw fields, in the order of
     /// [`AUDIT_DETAIL_LABELS`].
-    pub(crate) fn audit_detail(&self) -> [Option<Money>; 15] {
+    pub(crate) fn audit_detail(&self) -> [Option<Money>; 19] {
         [
             self.opening_balance,
             self.scheduled_principal,
@@ -551,12 +630,16 @@ impl CashflowBreakdown {
             self.repayment_refunds,
             self.funding_proceeds,
             self.funding_principal,
+            self.commitment,
+            self.lc_outstanding,
+            self.undrawn_capacity,
+            self.revolver_draw,
         ]
     }
 
     /// Mutable view of the fields returned by [`Self::audit_detail`], in the
     /// same order.
-    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 15] {
+    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 19] {
         [
             &mut self.opening_balance,
             &mut self.scheduled_principal,
@@ -573,6 +656,10 @@ impl CashflowBreakdown {
             &mut self.repayment_refunds,
             &mut self.funding_proceeds,
             &mut self.funding_principal,
+            &mut self.commitment,
+            &mut self.lc_outstanding,
+            &mut self.undrawn_capacity,
+            &mut self.revolver_draw,
         ]
     }
 
@@ -868,6 +955,29 @@ impl CapitalStructureCashflows {
         if let Some(rows) = self.distress_cash.get(&period_id) {
             snapshot.distress_cash.insert(period_id, rows.clone());
         }
+        if let Some(draws) = self.revolver_draws.get(&period_id) {
+            snapshot.revolver_draws.insert(period_id, *draws);
+        }
+        for (reserve_id, period_map) in &self.reserve_balances {
+            if let Some(bal) = period_map.get(&period_id) {
+                snapshot
+                    .reserve_balances
+                    .entry(reserve_id.clone())
+                    .or_default()
+                    .insert(period_id, *bal);
+            }
+        }
+        if let Some(funded) = self.reserve_funding.get(&period_id) {
+            snapshot.reserve_funding.insert(period_id, *funded);
+        }
+        if let Some(released) = self.reserve_release.get(&period_id) {
+            snapshot.reserve_release.insert(period_id, *released);
+        }
+        if let Some(breaches) = self.covenant_breaches.get(&period_id) {
+            snapshot
+                .covenant_breaches
+                .insert(period_id, breaches.clone());
+        }
         if let Some(rows) = self.fx_conversions.get(&period_id) {
             snapshot.fx_conversions.insert(period_id, rows.clone());
         }
@@ -923,6 +1033,16 @@ impl CapitalStructureCashflows {
             .chain(period_cs.prepayments.keys().copied())
             .chain(period_cs.available_cash.keys().copied())
             .chain(period_cs.distress_cash.keys().copied())
+            .chain(period_cs.revolver_draws.keys().copied())
+            .chain(
+                period_cs
+                    .reserve_balances
+                    .values()
+                    .flat_map(|periods| periods.keys().copied()),
+            )
+            .chain(period_cs.reserve_funding.keys().copied())
+            .chain(period_cs.reserve_release.keys().copied())
+            .chain(period_cs.covenant_breaches.keys().copied())
             .chain(period_cs.fx_conversions.keys().copied())
             .chain(period_cs.consolidation_unavailable.keys().copied())
             .collect();
@@ -941,11 +1061,20 @@ impl CapitalStructureCashflows {
             self.prepayments.shift_remove(period);
             self.available_cash.shift_remove(period);
             self.distress_cash.shift_remove(period);
+            self.revolver_draws.shift_remove(period);
+            for periods in self.reserve_balances.values_mut() {
+                periods.shift_remove(period);
+            }
+            self.reserve_funding.shift_remove(period);
+            self.reserve_release.shift_remove(period);
+            self.covenant_breaches.shift_remove(period);
             self.fx_conversions.shift_remove(period);
             self.consolidation_unavailable.shift_remove(period);
         }
         self.by_instrument.retain(|_, periods| !periods.is_empty());
         self.totals_by_currency
+            .retain(|_, periods| !periods.is_empty());
+        self.reserve_balances
             .retain(|_, periods| !periods.is_empty());
 
         for (inst_id, period_map) in period_cs.by_instrument {
@@ -967,6 +1096,16 @@ impl CapitalStructureCashflows {
         self.prepayments.extend(period_cs.prepayments);
         self.available_cash.extend(period_cs.available_cash);
         self.distress_cash.extend(period_cs.distress_cash);
+        self.revolver_draws.extend(period_cs.revolver_draws);
+        for (reserve_id, period_map) in period_cs.reserve_balances {
+            self.reserve_balances
+                .entry(reserve_id)
+                .or_default()
+                .extend(period_map);
+        }
+        self.reserve_funding.extend(period_cs.reserve_funding);
+        self.reserve_release.extend(period_cs.reserve_release);
+        self.covenant_breaches.extend(period_cs.covenant_breaches);
         self.fx_conversions.extend(period_cs.fx_conversions);
         self.consolidation_unavailable
             .extend(period_cs.consolidation_unavailable);
@@ -986,6 +1125,13 @@ impl CapitalStructureCashflows {
         self.prepayments.sort_keys();
         self.available_cash.sort_keys();
         self.distress_cash.sort_keys();
+        self.revolver_draws.sort_keys();
+        for periods in self.reserve_balances.values_mut() {
+            periods.sort_keys();
+        }
+        self.reserve_funding.sort_keys();
+        self.reserve_release.sort_keys();
+        self.covenant_breaches.sort_keys();
         self.fx_conversions.sort_keys();
         self.consolidation_unavailable.sort_keys();
         Ok(())
@@ -1215,6 +1361,10 @@ mod tests {
             repayment_refunds: None,
             funding_proceeds: None,
             funding_principal: None,
+            commitment: None,
+            lc_outstanding: None,
+            undrawn_capacity: None,
+            revolver_draw: None,
         };
 
         let mut period_map = IndexMap::new();

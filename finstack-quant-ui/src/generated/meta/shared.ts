@@ -6,6 +6,101 @@ export default [
     "title": "SharedDefs"
   },
   {
+    "path": "#/$defs/AblBalanceUpdate",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblBalanceUpdate",
+    "description": "Dated borrowing-base certificate update revising collateral balances and/or\navailability reserves from `date` onward (piecewise constant)."
+  },
+  {
+    "path": "#/$defs/AblBalanceUpdate/properties/category_balances",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblBalanceUpdate/properties/category_balances",
+    "description": "Updated eligible balances keyed by [`AblCollateralCategory::name`].\nCategories omitted from the map retain their prior balance."
+  },
+  {
+    "path": "#/$defs/AblBalanceUpdate/properties/category_balances/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblBalanceUpdate/properties/category_balances/additionalProperties",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/AblBalanceUpdate/properties/date",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblBalanceUpdate/properties/date",
+    "description": "Effective date of the borrowing-base certificate (strictly after\n`issue_date` and on or before `maturity`).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/AblBalanceUpdate/properties/reserves",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblBalanceUpdate/properties/reserves",
+    "description": "Optional replacement reserve schedule effective from `date` onward.\n`None` retains the previously active reserves."
+  },
+  {
+    "path": "#/$defs/AblBalanceUpdate/properties/reserves/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblBalanceUpdate/properties/reserves/items",
+    "ref": "#/$defs/AblReserve",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblReserve"
+  },
+  {
+    "path": "#/$defs/AblCollateralCategory",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory",
+    "description": "One collateral bucket contributing to a corporate ABL borrowing base\n(for example eligible accounts receivable at an 85% advance rate or\neligible inventory at a 50% advance rate with a sublimit)."
+  },
+  {
+    "path": "#/$defs/AblCollateralCategory/properties/advance_rate",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory/properties/advance_rate",
+    "description": "Advance rate applied to eligible collateral, as a decimal in `[0, 1]`\n(for example `0.85` for 85%).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/AblCollateralCategory/properties/eligible_balance",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory/properties/eligible_balance",
+    "description": "Opening eligible collateral balance in force from `issue_date`, in the\nfacility currency (non-negative).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/AblCollateralCategory/properties/max_concentration",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory/properties/max_concentration",
+    "description": "Optional maximum share of the gross borrowing base that this category\nmay represent, as a decimal in `(0, 1]` (for example `0.35` caps\ninventory at 35% of gross borrowing base).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/AblCollateralCategory/properties/name",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory/properties/name",
+    "description": "Unique identifier for the collateral category (for example `\"accounts_receivable\"`)."
+  },
+  {
+    "path": "#/$defs/AblCollateralCategory/properties/sublimit",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory/properties/sublimit",
+    "description": "Optional dollar cap on this category's borrowing-base contribution, in\nthe facility currency."
+  },
+  {
+    "path": "#/$defs/AblCollateralCategory/properties/sublimit/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory/properties/sublimit/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/AblCollateralCategory/properties/sublimit/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory/properties/sublimit/anyOf/1"
+  },
+  {
+    "path": "#/$defs/AblReserve",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblReserve",
+    "description": "Availability or dilution reserve deducted from the gross ABL borrowing base\n(for example landlord rent reserve, dilution reserve, or bank-product reserve)."
+  },
+  {
+    "path": "#/$defs/AblReserve/properties/amount",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblReserve/properties/amount",
+    "description": "Reserve amount deducted from gross borrowing base, in the facility\ncurrency (non-negative).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/AblReserve/properties/name",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblReserve/properties/name",
+    "description": "Human-readable reserve name (for example `\"dilution_reserve\"`)."
+  },
+  {
     "path": "#/$defs/AdvanceRate",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AdvanceRate",
     "description": "Advance rate applied to one collateral class.\n\n`asset_class` is the wire name of the [`AssetType`](super::AssetType)\nvariant (`\"first_lien_loan\"`, `\"new_auto_loan\"`, ...) or `\"*\"` for every\nclass without a more specific entry; collateral with no matching entry is\nineligible."
@@ -643,7 +738,7 @@ export default [
   {
     "path": "#/$defs/AmortizationSpec",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec",
-    "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds) and cashflow legs for consistent behavior."
+    "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior."
   },
   {
     "path": "#/$defs/AmortizationSpec/oneOf/0",
@@ -779,6 +874,139 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items/items/prefixItems/1",
     "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7",
+    "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`)."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
+    "description": "Optional total amortization period count (must be at least the number\nof active coupon boundaries; values greater than the active count\nleave a natural balloon redeemed as `CFKind::Notional` at maturity).\nMutually exclusive with `final_notional`.",
+    "format": "uint32",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+    "description": "Optional economic end of level-payment amortization (defaults to the\nterminal coupon accrual boundary)."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/1"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+    "description": "Optional target remaining balloon principal at `end`. Mutually\nexclusive with `amortization_periods`. Defaults to zero when neither\nis set."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/1"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/reset_policy",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/reset_policy",
+    "default": "reamortize_on_reset",
+    "description": "Policy for floating-rate resets and step-up coupon changes. Defaults\nto [`LevelPaymentResetPolicy::ReamortizeOnReset`].",
+    "ref": "#/$defs/LevelPaymentResetPolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/LevelPaymentResetPolicy"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+    "description": "Optional economic amortization start (interest-only grace period ends\non `start`; installments fall on coupon boundaries strictly after it).\nDefaults to the issue date."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/1"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8",
+    "description": "Period-weighted scheduled amortization across active coupon accrual\nboundaries in `(start, end]`.\n\nNon-negative weights are aligned 1-to-1 with the active coupon boundaries\nand normalized by their sum to distribute `(funded_principal - final_notional)`.\nSupports seasonal, step-up, step-down, and deferred weighted profiles."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+    "description": "Optional economic end of weighted amortization (defaults to the\nterminal coupon accrual boundary)."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/1"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+    "description": "Optional target remaining principal after the weighted schedule\ncompletes. Defaults to zero."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/1"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+    "description": "Optional economic amortization start (grace/IO period ends on `start`;\nweights apply to coupon boundaries strictly after it). Defaults to\nthe issue date."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/1"
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
+    "description": "Non-negative period weights aligned 1-to-1 with active coupon\nboundaries in `(start, end]`. Must be non-empty with strictly\npositive sum."
+  },
+  {
+    "path": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
+    "format": "double"
   },
   {
     "path": "#/$defs/AntiDilutionPolicy",
@@ -3208,6 +3436,21 @@ export default [
     "description": "Scenario-only pricing adjustments.",
     "ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json#"
+  },
+  {
+    "path": "#/$defs/Bond/properties/settlement_calendar_id",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/settlement_calendar_id",
+    "description": "Calendar for counting the regular-way secondary-market settlement lag.\nWhen omitted, settlement uses the coupon schedule's calendar."
+  },
+  {
+    "path": "#/$defs/Bond/properties/settlement_calendar_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/settlement_calendar_id/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/Bond/properties/settlement_calendar_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/settlement_calendar_id/anyOf/1"
   },
   {
     "path": "#/$defs/Bond/properties/settlement_days",
@@ -8746,6 +8989,85 @@ export default [
     "const": "multi_factor"
   },
   {
+    "path": "#/$defs/CorporateBorrowingBaseSpec",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec",
+    "description": "Corporate ABL borrowing-base specification capping drawable availability on a\n[`RevolvingCredit`](super::RevolvingCredit)."
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0",
+    "description": "Piecewise-constant dated borrowing-base cap schedule `(date, cap)`.\n\nBefore the first scheduled date no borrowing-base cap applies; on and\nafter each date the corresponding cap remains in force until the next\nentry."
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
+    "description": "Ordered `(effective_date, borrowing_base_cap)` pairs with strictly\nincreasing dates and non-negative amounts in the facility currency."
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items"
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items/prefixItems/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items/prefixItems/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items/prefixItems/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items/prefixItems/1",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/type",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/type",
+    "const": "schedule"
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1",
+    "description": "Collateral-bucket borrowing base with per-category advance rates,\ndollar sublimits, concentration caps, availability reserves, and dated\nborrowing-base certificate updates."
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+    "description": "Dated borrowing-base certificate updates, strictly increasing in date."
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates/items",
+    "ref": "#/$defs/AblBalanceUpdate",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblBalanceUpdate"
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+    "description": "Opening collateral buckets and advance-rate rules."
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories/items",
+    "ref": "#/$defs/AblCollateralCategory",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory"
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
+    "description": "Opening availability/dilution reserves deducted from gross\nborrowing base."
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves/items",
+    "ref": "#/$defs/AblReserve",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblReserve"
+  },
+  {
+    "path": "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/type",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/type",
+    "const": "collateral"
+  },
+  {
     "path": "#/$defs/CorrelationStructure",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorrelationStructure",
     "description": "Correlation structure specification.\n\nCaptures the various correlation parameters needed for\nstochastic structured credit modeling."
@@ -9106,7 +9428,7 @@ export default [
   {
     "path": "#/$defs/CreditDefaultSwap",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CreditDefaultSwap",
-    "description": "Credit Default Swap instrument.\n\n# Market Standards & Citations (Week 5)\n\n## ISDA Standards\n\nThis implementation follows the **ISDA 2014 Credit Derivatives Definitions**:\n- **Section 1.1:** General Terms and Credit Events\n- **Section 3.2:** Fixed Payments (Premium Leg)\n- **Section 3.3:** Floating Payments (Protection Leg)\n- **Section 7.1:** Settlement Terms\n\n## ISDA CDS Standard Model\n\nThe pricing engine implements the **ISDA CDS Standard Model (2009)**:\n- Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)\n- ACT/360 day count\n- Modified Following business day convention\n- Accrual-on-default included in premium leg\n- Settlement: T+3 (North America), T+1 (Europe post-2009)\n\n## Integration Method\n\nProtection and accrual-on-default legs use one piecewise-analytical\nintegration engine. Hazard- and discount-curve knots are mandatory\nboundaries; configurable intra-knot substeps control the additional\nresolution between those boundaries.\n\n## References\n\n- ISDA 2014 Credit Derivatives Definitions `docs/REFERENCES.md#isda-2014-credit-definitions`\n- \"Modelling Single-name and Multi-name Credit Derivatives\" by O'Kane (2008) `docs/REFERENCES.md#o-kane-2008`\n- ISDA CDS Standard Model Implementation (Markit, 2009) `docs/REFERENCES.md#isda-cds-standard-model`\n- Bloomberg CDSW / *The Bloomberg CDS Model* (DOCS 2057273)\n  `docs/REFERENCES.md#bloomberg-cds-model`\n\nSee unit tests and `examples/` for usage."
+    "description": "Credit Default Swap instrument.\n\n# Market Standards & Citations (Week 5)\n\n## ISDA Standards\n\nThis implementation follows the **ISDA 2014 Credit Derivatives Definitions**:\n- **Section 1.1:** General Terms and Credit Events\n- **Section 3.2:** Fixed Payments (Premium Leg)\n- **Section 3.3:** Floating Payments (Protection Leg)\n- **Section 7.1:** Settlement Terms\n\n## ISDA CDS Standard Model\n\nThe pricing engine implements the **ISDA CDS Standard Model (2009)**:\n- Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)\n- ACT/360 day count\n- Business-day rule and payment calendar from the region's record in the\n  CDS convention registry (North America: Following on `usny`)\n- Accrual-on-default included in premium leg\n- Settlement: T+3 (North America), T+1 (Europe post-2009)\n\n## Integration Method\n\nProtection and accrual-on-default legs use one piecewise-analytical\nintegration engine. Hazard- and discount-curve knots are mandatory\nboundaries; configurable intra-knot substeps control the additional\nresolution between those boundaries.\n\n## References\n\n- ISDA 2014 Credit Derivatives Definitions `docs/REFERENCES.md#isda-2014-credit-definitions`\n- \"Modelling Single-name and Multi-name Credit Derivatives\" by O'Kane (2008) `docs/REFERENCES.md#o-kane-2008`\n- ISDA CDS Standard Model Implementation (Markit, 2009) `docs/REFERENCES.md#isda-cds-standard-model`\n- Bloomberg CDSW / *The Bloomberg CDS Model* (DOCS 2057273)\n  `docs/REFERENCES.md#bloomberg-cds-model`\n\nSee unit tests and `examples/` for usage."
   },
   {
     "path": "#/$defs/CreditDefaultSwap/properties/attributes",
@@ -15970,7 +16292,7 @@ export default [
   {
     "path": "#/$defs/EquityOption/properties/vol_surface_id",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityOption/properties/vol_surface_id",
-    "description": "Equity volatility surface ID",
+    "description": "Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date.",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
   },
@@ -22470,6 +22792,29 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
   },
   {
+    "path": "#/$defs/LevelPaymentResetPolicy",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/LevelPaymentResetPolicy",
+    "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps)."
+  },
+  {
+    "path": "#/$defs/LevelPaymentResetPolicy/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/0",
+    "const": "reamortize_on_reset",
+    "description": "Re-solve the level payment from the live outstanding balance over the\nremaining amortization periods whenever the coupon rate changes\n(standard ARM / floating-rate commercial mortgage convention)."
+  },
+  {
+    "path": "#/$defs/LevelPaymentResetPolicy/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/1",
+    "const": "fixed_payment_cap_zero",
+    "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap scheduled principal at zero\n(cash interest is still paid in full, leaving a larger residual balloon)."
+  },
+  {
+    "path": "#/$defs/LevelPaymentResetPolicy/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/2",
+    "const": "fixed_payment_negative_amort",
+    "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap cash interest paid at the fixed\npayment and capitalize the unpaid interest shortfall into principal as\n`CFKind::Pik` (negative amortization)."
+  },
+  {
     "path": "#/$defs/LeverageHazardMap",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/LeverageHazardMap",
     "description": "Map from leverage to hazard rate."
@@ -24032,6 +24377,23 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OtcMarginSpec/properties/simm_credit_classification/anyOf/1"
   },
   {
+    "path": "#/$defs/OveradvancePolicy",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OveradvancePolicy",
+    "description": "Policy applied when a commitment step-down, borrowing-base contraction, or\nletter-of-credit issuance causes `drawn + lc_outstanding` to exceed the\nfacility's effective limit `min(commitment, borrowing_base)`."
+  },
+  {
+    "path": "#/$defs/OveradvancePolicy/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OveradvancePolicy/oneOf/0",
+    "const": "error",
+    "description": "Reject any commitment step-down or borrowing-base contraction that\nleaves `drawn + lc_outstanding > effective_limit`."
+  },
+  {
+    "path": "#/$defs/OveradvancePolicy/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OveradvancePolicy/oneOf/1",
+    "const": "auto_paydown",
+    "description": "Automatically emit a mandatory `CFKind::PrePayment` on the overadvance\ndate equal to `drawn + lc_outstanding - effective_limit` to restore\ncompliance. Still returns an error if `lc_outstanding` alone exceeds\n`effective_limit`."
+  },
+  {
     "path": "#/$defs/OvernightCoupon",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCoupon",
     "description": "An original overnight coupon retained for cutoff-specific exercise claims."
@@ -25297,6 +25659,29 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/StubKind"
   },
   {
+    "path": "#/$defs/PrepaymentApplicationOrder",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrepaymentApplicationOrder",
+    "description": "Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as\ncash sweeps, proceeds sweeps, or external waterfall postings) reduce future\nscheduled amortization installments."
+  },
+  {
+    "path": "#/$defs/PrepaymentApplicationOrder/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrepaymentApplicationOrder/oneOf/0",
+    "const": "inverse_order",
+    "description": "Credit prepayments against the maturity balloon and latest scheduled\ninstallments first, leaving near-term scheduled installments unchanged\nuntil the remaining balance is exhausted (standard institutional term\nloan mandatory-sweep convention)."
+  },
+  {
+    "path": "#/$defs/PrepaymentApplicationOrder/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrepaymentApplicationOrder/oneOf/1",
+    "const": "pro_rata",
+    "description": "Scale all remaining scheduled amortization installments proportionally\nby `(balance_before - prepayment) / balance_before`."
+  },
+  {
+    "path": "#/$defs/PrepaymentApplicationOrder/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrepaymentApplicationOrder/oneOf/2",
+    "const": "forward_order",
+    "description": "Credit prepayments against the earliest upcoming scheduled installments\nin chronological order (standard LSTA voluntary-prepayment / direct\norder of maturity convention)."
+  },
+  {
     "path": "#/$defs/PrepaymentPenalty",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrepaymentPenalty",
     "description": "Prepayment protection on a commercial mortgage.\n\nThe premium a prepayment owes is collected by the trust as interest\n(nothing is charged after `through`); a lockout blocks voluntary\nprepayment outright."
@@ -25553,6 +25938,143 @@ export default [
     "description": "Waterfall specification defining LP/GP allocation tiers.",
     "ref": "#/$defs/PeFundWaterfallSpec",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PeFundWaterfallSpec"
+  },
+  {
+    "path": "#/$defs/ProceedsEvent",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent",
+    "description": "Dated realization of extraordinary proceeds subject to a\n[`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan)."
+  },
+  {
+    "path": "#/$defs/ProceedsEvent/properties/date",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent/properties/date",
+    "description": "Economic date on which net cash proceeds were received.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/ProceedsEvent/properties/net_proceeds",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent/properties/net_proceeds",
+    "description": "Net cash proceeds received after expenses and taxes, in the loan\ncurrency (non-negative).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/ProceedsEvent/properties/reinvested_amount",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent/properties/reinvested_amount",
+    "description": "Optional portion reinvested within the rule's reinvestment window, in\nthe loan currency (`0 <= reinvested_amount <= net_proceeds`)."
+  },
+  {
+    "path": "#/$defs/ProceedsEvent/properties/reinvested_amount/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent/properties/reinvested_amount/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/ProceedsEvent/properties/reinvested_amount/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent/properties/reinvested_amount/anyOf/1"
+  },
+  {
+    "path": "#/$defs/ProceedsEvent/properties/source",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent/properties/source",
+    "description": "Proceeds source category matching a configured [`ProceedsSweepRule`].",
+    "ref": "#/$defs/ProceedsSource",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource"
+  },
+  {
+    "path": "#/$defs/ProceedsSource",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource",
+    "description": "Event-driven mandatory prepayment proceeds source category."
+  },
+  {
+    "path": "#/$defs/ProceedsSource/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource/oneOf/0",
+    "const": "asset_disposal",
+    "description": "Net cash proceeds from non-ordinary-course asset sales or disposals."
+  },
+  {
+    "path": "#/$defs/ProceedsSource/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource/oneOf/1",
+    "const": "equity_issuance",
+    "description": "Net cash proceeds from equity issuances (IPO, follow-on, sponsor equity cure)."
+  },
+  {
+    "path": "#/$defs/ProceedsSource/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource/oneOf/2",
+    "const": "debt_issuance",
+    "description": "Net cash proceeds from non-permitted or refinancing debt issuances."
+  },
+  {
+    "path": "#/$defs/ProceedsSource/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource/oneOf/3",
+    "const": "insurance",
+    "description": "Casualty or property insurance recoveries not reinvested in replacement assets."
+  },
+  {
+    "path": "#/$defs/ProceedsSource/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource/oneOf/4",
+    "const": "condemnation",
+    "description": "Condemnation or eminent-domain compensation awards."
+  },
+  {
+    "path": "#/$defs/ProceedsSource/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource/oneOf/5",
+    "const": "extraordinary_receipt",
+    "description": "Other contractual extraordinary non-recurring cash receipts."
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule",
+    "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_percentage`."
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/application_order",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/application_order",
+    "description": "Optional prepayment application order override (`InverseOrder`,\n`ProRata`, or `ForwardOrder`) for this source; `None` inherits the\nloan's `prepayment_application_order`."
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/application_order/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/application_order/anyOf/0",
+    "ref": "#/$defs/PrepaymentApplicationOrder",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrepaymentApplicationOrder"
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/application_order/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/application_order/anyOf/1"
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
+    "description": "Optional de-minimis threshold basket in the facility or waterfall\ncurrency; only eligible proceeds strictly exceeding this threshold are\nswept."
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/de_minimis_threshold/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/de_minimis_threshold/anyOf/1"
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
+    "description": "Optional reinvestment window in calendar days. When set, un-reinvested\nproceeds sweep on `event_date + reinvestment_window_days` (capped at\neffective maturity on a standalone loan).",
+    "format": "uint32",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/source",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/source",
+    "description": "Triggering proceeds source category (unique per rule list).",
+    "ref": "#/$defs/ProceedsSource",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource"
+  },
+  {
+    "path": "#/$defs/ProceedsSweepRule/properties/sweep_percentage",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule/properties/sweep_percentage",
+    "description": "Fraction of eligible excess net proceeds swept to mandatory prepayment,\nas a decimal in `[0, 1]` (for example `1.0` for 100%).",
+    "format": "double"
   },
   {
     "path": "#/$defs/ProjectedFixing",
@@ -27754,6 +28276,41 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProtectionWindow"
   },
   {
+    "path": "#/$defs/RevolverTermOutSpec",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolverTermOutSpec",
+    "description": "Term-out conversion specification turning a revolving credit facility into\nan amortizing term loan on [`conversion_date`](Self::conversion_date).\n\nOn `conversion_date`:\n- Revolving availability terminates (no further draws; undrawn commitment\n  and facility fees cease).\n- A one-off conversion fee (`term_out_fee_bp` × converted balance) is\n  emitted if positive.\n- `term_out_margin_step_bp` is added cumulatively to the coupon margin for\n  the post-conversion amortizing leg.\n- Remaining drawn balance amortizes from `conversion_date` to `maturity`\n  under [`amortization`](Self::amortization) through `CashFlowBuilder`."
+  },
+  {
+    "path": "#/$defs/RevolverTermOutSpec/properties/amortization",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolverTermOutSpec/properties/amortization",
+    "description": "Amortization schedule applied to the converted balance over\n`[conversion_date, maturity]`.",
+    "ref": "#/$defs/AmortizationSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec"
+  },
+  {
+    "path": "#/$defs/RevolverTermOutSpec/properties/conversion_date",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolverTermOutSpec/properties/conversion_date",
+    "description": "Date the revolving period ends and the drawn balance converts to an\namortizing term loan (strictly inside `(issue_date, maturity)`).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/RevolverTermOutSpec/properties/term_out_fee_bp",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolverTermOutSpec/properties/term_out_fee_bp",
+    "default": "0",
+    "description": "One-off term-out conversion fee in basis points of the converted drawn\nbalance (non-negative; `50` = 0.50%). Defaults to zero.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
+  },
+  {
+    "path": "#/$defs/RevolverTermOutSpec/properties/term_out_margin_step_bp",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolverTermOutSpec/properties/term_out_margin_step_bp",
+    "default": "0",
+    "description": "Cumulative margin step in basis points applied from `conversion_date`\nonward (`100` = +1.00%). Defaults to zero.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
+  },
+  {
     "path": "#/$defs/RevolvingCredit",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit",
     "description": "Revolving credit facility instrument.\n\nModels a credit facility with draws/repayments, interest payments on drawn\namounts, and fees (commitment, usage, facility, upfront). Supports both\ndeterministic schedules and stochastic utilization via Monte Carlo.\n\nSee unit tests and `examples/` for usage."
@@ -27764,6 +28321,21 @@ export default [
     "description": "Attributes for scenario selection and tagging",
     "ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#"
+  },
+  {
+    "path": "#/$defs/RevolvingCredit/properties/borrowing_base",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/borrowing_base",
+    "description": "Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).\n\nWhen present, borrowing availability, draw checks, overadvance cure,\n`available_capacity`, and stochastic utilization caps use\n`effective_limit = min(commitment, borrowing_base)`. Contractual\ncommitment and facility fees continue accruing on `commitment`."
+  },
+  {
+    "path": "#/$defs/RevolvingCredit/properties/borrowing_base/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/borrowing_base/anyOf/0",
+    "ref": "#/$defs/CorporateBorrowingBaseSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec"
+  },
+  {
+    "path": "#/$defs/RevolvingCredit/properties/borrowing_base/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/borrowing_base/anyOf/1"
   },
   {
     "path": "#/$defs/RevolvingCredit/properties/business_day_convention",
@@ -27953,6 +28525,13 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/oid_eir/anyOf/1"
   },
   {
+    "path": "#/$defs/RevolvingCredit/properties/overadvance_policy",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/overadvance_policy",
+    "description": "Policy applied when a commitment step-down, borrowing-base contraction,\nor LC issuance causes `drawn + lc_outstanding > effective_limit`.\nDefaults to [`OveradvancePolicy::Error`].",
+    "ref": "#/$defs/OveradvancePolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OveradvancePolicy"
+  },
+  {
     "path": "#/$defs/RevolvingCredit/properties/payment_lag_days",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/payment_lag_days",
     "default": 0,
@@ -28014,6 +28593,21 @@ export default [
     "description": "Stub rule for schedule generation when dates don't align with frequency.\n\nDetermines how to handle partial periods at the start or end of the schedule:\n- `ShortFront`: Short stub at the beginning (most common for RCFs)\n- `ShortBack`: Short stub at the end\n- `LongFront`: Long stub at the beginning\n- `LongBack`: Long stub at the end\n- `None`: No stub allowed (dates must align exactly)\n\nDefaults to `ShortFront` for maximum flexibility with unaligned dates.",
     "ref": "#/$defs/StubKind",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/StubKind"
+  },
+  {
+    "path": "#/$defs/RevolvingCredit/properties/term_out",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/term_out",
+    "description": "Optional term-out conversion turning the revolver into an amortizing\nterm loan on `conversion_date`."
+  },
+  {
+    "path": "#/$defs/RevolvingCredit/properties/term_out/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/term_out/anyOf/0",
+    "ref": "#/$defs/RevolverTermOutSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolverTermOutSpec"
+  },
+  {
+    "path": "#/$defs/RevolvingCredit/properties/term_out/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolvingCredit/properties/term_out/anyOf/1"
   },
   {
     "path": "#/$defs/RevolvingCredit/properties/yield_basis",
@@ -30217,7 +30811,7 @@ export default [
   {
     "path": "#/$defs/TermLoan/properties/amortization",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoan/properties/amortization",
-    "description": "Scheduled principal amortization (the shared cashflows\n`AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;\n`PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw.",
+    "description": "Scheduled principal amortization (the shared cashflows\n`AmortizationSpec`). All variants are supported; original-balance rules\n(`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and\n`LinearBetween` / `LevelPayment` apply per funded draw.",
     "ref": "#/$defs/AmortizationSpec",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec"
   },
@@ -30405,6 +30999,13 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoan/properties/oid_eir/anyOf/1"
   },
   {
+    "path": "#/$defs/TermLoan/properties/prepayment_application_order",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoan/properties/prepayment_application_order",
+    "description": "Policy controlling how unscheduled prepayments (cash sweeps, proceeds\nsweeps, or external waterfall postings) reduce future scheduled\namortization installments. Defaults to\n[`PrepaymentApplicationOrder::InverseOrder`].",
+    "ref": "#/$defs/PrepaymentApplicationOrder",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrepaymentApplicationOrder"
+  },
+  {
     "path": "#/$defs/TermLoan/properties/quote_compounding",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoan/properties/quote_compounding",
     "description": "Quote compounding of the discount margin and z-spread (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.",
@@ -30511,6 +31112,28 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoanCovenantEvents/properties/pik_toggles/items",
     "ref": "#/$defs/PikToggle",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PikToggle"
+  },
+  {
+    "path": "#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+    "description": "Dated extraordinary proceeds events evaluated against `proceeds_rules`\nto emit mandatory `CFKind::PrePayment` sweeps."
+  },
+  {
+    "path": "#/$defs/TermLoanCovenantEvents/properties/proceeds_events/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoanCovenantEvents/properties/proceeds_events/items",
+    "ref": "#/$defs/ProceedsEvent",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent"
+  },
+  {
+    "path": "#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
+    "description": "Event-driven mandatory prepayment rules keyed by proceeds source\n(asset sales, debt/equity issuances, insurance/condemnation recoveries,\nextraordinary receipts). Each `ProceedsSource` may appear at most once."
+  },
+  {
+    "path": "#/$defs/TermLoanCovenantEvents/properties/proceeds_rules/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoanCovenantEvents/properties/proceeds_rules/items",
+    "ref": "#/$defs/ProceedsSweepRule",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule"
   },
   {
     "path": "#/$defs/TermOutSpec",
@@ -32094,6 +32717,24 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
+    "path": "#/properties/AblBalanceUpdate",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/AblBalanceUpdate",
+    "ref": "#/$defs/AblBalanceUpdate",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblBalanceUpdate"
+  },
+  {
+    "path": "#/properties/AblCollateralCategory",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/AblCollateralCategory",
+    "ref": "#/$defs/AblCollateralCategory",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblCollateralCategory"
+  },
+  {
+    "path": "#/properties/AblReserve",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/AblReserve",
+    "ref": "#/$defs/AblReserve",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AblReserve"
+  },
+  {
     "path": "#/properties/AdvanceRate",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/AdvanceRate",
     "ref": "#/$defs/AdvanceRate",
@@ -32770,6 +33411,12 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/CopulaSpec",
     "ref": "#/$defs/CopulaSpec",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CopulaSpec"
+  },
+  {
+    "path": "#/properties/CorporateBorrowingBaseSpec",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/CorporateBorrowingBaseSpec",
+    "ref": "#/$defs/CorporateBorrowingBaseSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CorporateBorrowingBaseSpec"
   },
   {
     "path": "#/properties/CorrelationStructure",
@@ -33486,6 +34133,12 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/LetterOfCreditSpec"
   },
   {
+    "path": "#/properties/LevelPaymentResetPolicy",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/LevelPaymentResetPolicy",
+    "ref": "#/$defs/LevelPaymentResetPolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/LevelPaymentResetPolicy"
+  },
+  {
     "path": "#/properties/LeverageHazardMap",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/LeverageHazardMap",
     "ref": "#/$defs/LeverageHazardMap",
@@ -33714,6 +34367,12 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OtcMarginSpec"
   },
   {
+    "path": "#/properties/OveradvancePolicy",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/OveradvancePolicy",
+    "ref": "#/$defs/OveradvancePolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OveradvancePolicy"
+  },
+  {
     "path": "#/properties/OvernightCoupon",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/OvernightCoupon",
     "ref": "#/$defs/OvernightCoupon",
@@ -33846,6 +34505,12 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PremiumLegSpec"
   },
   {
+    "path": "#/properties/PrepaymentApplicationOrder",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/PrepaymentApplicationOrder",
+    "ref": "#/$defs/PrepaymentApplicationOrder",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrepaymentApplicationOrder"
+  },
+  {
     "path": "#/properties/PrepaymentPenalty",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/PrepaymentPenalty",
     "ref": "#/$defs/PrepaymentPenalty",
@@ -33862,6 +34527,24 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/PrivateMarketsFund",
     "ref": "#/$defs/PrivateMarketsFund",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PrivateMarketsFund"
+  },
+  {
+    "path": "#/properties/ProceedsEvent",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/ProceedsEvent",
+    "ref": "#/$defs/ProceedsEvent",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsEvent"
+  },
+  {
+    "path": "#/properties/ProceedsSource",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/ProceedsSource",
+    "ref": "#/$defs/ProceedsSource",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSource"
+  },
+  {
+    "path": "#/properties/ProceedsSweepRule",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/ProceedsSweepRule",
+    "ref": "#/$defs/ProceedsSweepRule",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProceedsSweepRule"
   },
   {
     "path": "#/properties/ProjectedFixing",
@@ -34078,6 +34761,12 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/ReturnFloorSpec",
     "ref": "#/$defs/ReturnFloorSpec",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ReturnFloorSpec"
+  },
+  {
+    "path": "#/properties/RevolverTermOutSpec",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/RevolverTermOutSpec",
+    "ref": "#/$defs/RevolverTermOutSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RevolverTermOutSpec"
   },
   {
     "path": "#/properties/RevolvingCredit",

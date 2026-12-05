@@ -617,6 +617,279 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/FeeTier"
   },
   {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec",
+    "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/0",
+    "const": "none",
+    "description": "No amortization – principal remains constant until final redemption."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/1",
+    "description": "Linear principal paydown towards a target final notional amount over all periods."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/1/properties/linear_to",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/1/properties/linear_to"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/1/properties/linear_to/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/1/properties/linear_to/properties/final_notional",
+    "description": "Target remaining principal at the end of the amortization schedule.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/2",
+    "description": "Explicit schedule of remaining principal amounts after given economic dates.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date.\nEach pair stores `(date, remaining_principal_after_date)`."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/2/properties/step_remaining",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/2/properties/step_remaining/properties/schedule",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule",
+    "description": "Ordered list of `(date, remaining_principal_after_date)`."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/2/properties/step_remaining/properties/schedule/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule/items"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/2/properties/step_remaining/properties/schedule/items/prefixItems/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule/items/prefixItems/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/2/properties/step_remaining/properties/schedule/items/prefixItems/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule/items/prefixItems/1",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/3",
+    "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style)."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/3/properties/percent_of_original_per_period",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/3/properties/percent_of_original_per_period"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/3/properties/percent_of_original_per_period/properties/pct",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/3/properties/percent_of_original_per_period/properties/pct",
+    "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/4",
+    "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/4/properties/percent_of_remaining_per_period",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/4/properties/percent_of_remaining_per_period"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+    "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/5",
+    "description": "Pay the current outstanding principal in equal installments over the\nremaining coupon accrual boundaries in `(start, end]`. Each boundary\nuses the balance after that date's PIK, draws, and explicit repayments.\nThe final installment pays the remaining principal in full.\nPrincipal changes economically on each accrual boundary; cash settles on\nthat coupon's adjusted, lagged payment date."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/5/properties/linear_between",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/5/properties/linear_between"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/5/properties/linear_between/properties/end",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/5/properties/linear_between/properties/end",
+    "description": "Economic end of amortization (full repayment), which must be an\nactual coupon accrual boundary on or before the effective terminal\naccrual date. Cash settlement may follow this date due to payment lag.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/5/properties/linear_between/properties/start",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/5/properties/linear_between/properties/start",
+    "description": "Economic amortization start, on or after issue; installments fall\non coupon accrual boundaries strictly after it.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/6",
+    "description": "Custom principal exchanges on specific dates (absolute cash amounts).\nPositive amounts reduce outstanding (i.e., principal paid by issuer).\nEach payment must be covered by the live balance, including prior draws\nand PIK. Lifetime repayments may therefore exceed initial principal."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6/properties/custom_principal",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6/properties/custom_principal/properties/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items",
+    "description": "List of `(date, principal_amount)` exchanges; amounts are absolute cashflows."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6/properties/custom_principal/properties/items/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items/items"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6/properties/custom_principal/properties/items/items/prefixItems/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items/items/prefixItems/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6/properties/custom_principal/properties/items/items/prefixItems/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items/items/prefixItems/1",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7",
+    "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`)."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/amortization_periods",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
+    "description": "Optional total amortization period count (must be at least the number\nof active coupon boundaries; values greater than the active count\nleave a natural balloon redeemed as `CFKind::Notional` at maturity).\nMutually exclusive with `final_notional`.",
+    "format": "uint32",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/end",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+    "description": "Optional economic end of level-payment amortization (defaults to the\nterminal coupon accrual boundary)."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/end/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/end/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+    "description": "Optional target remaining balloon principal at `end`. Mutually\nexclusive with `amortization_periods`. Defaults to zero when neither\nis set."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/final_notional/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/final_notional/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/reset_policy",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/reset_policy",
+    "default": "reamortize_on_reset",
+    "description": "Policy for floating-rate resets and step-up coupon changes. Defaults\nto [`LevelPaymentResetPolicy::ReamortizeOnReset`].",
+    "ref": "#/$defs/LevelPaymentResetPolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/LevelPaymentResetPolicy"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/start",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+    "description": "Optional economic amortization start (interest-only grace period ends\non `start`; installments fall on coupon boundaries strictly after it).\nDefaults to the issue date."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/start/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/start/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8",
+    "description": "Period-weighted scheduled amortization across active coupon accrual\nboundaries in `(start, end]`.\n\nNon-negative weights are aligned 1-to-1 with the active coupon boundaries\nand normalized by their sum to distribute `(funded_principal - final_notional)`.\nSupports seasonal, step-up, step-down, and deferred weighted profiles."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/end",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+    "description": "Optional economic end of weighted amortization (defaults to the\nterminal coupon accrual boundary)."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/end/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/end/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+    "description": "Optional target remaining principal after the weighted schedule\ncompletes. Defaults to zero."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/start",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+    "description": "Optional economic amortization start (grace/IO period ends on `start`;\nweights apply to coupon boundaries strictly after it). Defaults to\nthe issue date."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/start/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/start/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/weights",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
+    "description": "Non-negative period weights aligned 1-to-1 with active coupon\nboundaries in `(start, end]`. Must be non-empty with strictly\npositive sum."
+  },
+  {
+    "path": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/weights/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_2a6ae68744ec1bd77c7e",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/DrawRepayEvent",
     "description": "A single draw or repayment event."
@@ -687,6 +960,21 @@ export default [
     "description": "Attributes for scenario selection and tagging",
     "ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/borrowing_base",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/borrowing_base",
+    "description": "Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).\n\nWhen present, borrowing availability, draw checks, overadvance cure,\n`available_capacity`, and stochastic utilization caps use\n`effective_limit = min(commitment, borrowing_base)`. Contractual\ncommitment and facility fees continue accruing on `commitment`."
+  },
+  {
+    "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/borrowing_base/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/borrowing_base/anyOf/0",
+    "ref": "#/$defs/CorporateBorrowingBaseSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec"
+  },
+  {
+    "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/borrowing_base/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/borrowing_base/anyOf/1"
   },
   {
     "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/business_day_convention",
@@ -876,6 +1164,13 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/oid_eir/anyOf/1"
   },
   {
+    "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/overadvance_policy",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/overadvance_policy",
+    "description": "Policy applied when a commitment step-down, borrowing-base contraction,\nor LC issuance causes `drawn + lc_outstanding > effective_limit`.\nDefaults to [`OveradvancePolicy::Error`].",
+    "ref": "#/$defs/OveradvancePolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/OveradvancePolicy"
+  },
+  {
     "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/payment_lag_days",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/payment_lag_days",
     "default": 0,
@@ -937,6 +1232,21 @@ export default [
     "description": "Stub rule for schedule generation when dates don't align with frequency.\n\nDetermines how to handle partial periods at the start or end of the schedule:\n- `ShortFront`: Short stub at the beginning (most common for RCFs)\n- `ShortBack`: Short stub at the end\n- `LongFront`: Long stub at the beginning\n- `LongBack`: Long stub at the end\n- `None`: No stub allowed (dates must align exactly)\n\nDefaults to `ShortFront` for maximum flexibility with unaligned dates.",
     "ref": "#/$defs/StubKind",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/StubKind"
+  },
+  {
+    "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/term_out",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/term_out",
+    "description": "Optional term-out conversion turning the revolver into an amortizing\nterm loan on `conversion_date`."
+  },
+  {
+    "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/term_out/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/term_out/anyOf/0",
+    "ref": "#/$defs/RevolverTermOutSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolverTermOutSpec"
+  },
+  {
+    "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/term_out/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolvingCredit/properties/term_out/anyOf/1"
   },
   {
     "path": "#/$defs/d_2d9b65cc4d957fd6344e/properties/yield_basis",
@@ -1044,6 +1354,40 @@ export default [
     "description": "Calendar unit the count is expressed in, such as days, weeks, months,\nor years.",
     "ref": "#/$defs/TenorUnit",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json#/$defs/TenorUnit"
+  },
+  {
+    "path": "#/$defs/d_4a9566d7e0e23cf40b1e",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblBalanceUpdate",
+    "description": "Dated borrowing-base certificate update revising collateral balances and/or\navailability reserves from `date` onward (piecewise constant)."
+  },
+  {
+    "path": "#/$defs/d_4a9566d7e0e23cf40b1e/properties/category_balances",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblBalanceUpdate/properties/category_balances",
+    "description": "Updated eligible balances keyed by [`AblCollateralCategory::name`].\nCategories omitted from the map retain their prior balance."
+  },
+  {
+    "path": "#/$defs/d_4a9566d7e0e23cf40b1e/properties/category_balances/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblBalanceUpdate/properties/category_balances/additionalProperties",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_4a9566d7e0e23cf40b1e/properties/date",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblBalanceUpdate/properties/date",
+    "description": "Effective date of the borrowing-base certificate (strictly after\n`issue_date` and on or before `maturity`).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_4a9566d7e0e23cf40b1e/properties/reserves",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblBalanceUpdate/properties/reserves",
+    "description": "Optional replacement reserve schedule effective from `date` onward.\n`None` retains the previously active reserves."
+  },
+  {
+    "path": "#/$defs/d_4a9566d7e0e23cf40b1e/properties/reserves/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblBalanceUpdate/properties/reserves/items",
+    "ref": "#/$defs/AblReserve",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblReserve"
   },
   {
     "path": "#/$defs/d_4ac4dad3ab3a5d25d3f9",
@@ -1405,6 +1749,23 @@ export default [
     "description": "Simple interest (no compounding): r = (1/DF - 1) / t\n\nUsed for money market instruments with maturity < 1 year, including:\n- Interbank deposits\n- T-bills and commercial paper\n- SOFR, SONIA, €STR fixings\n\nTypically paired with ACT/360 (USD, EUR) or ACT/365F (GBP) day counts."
   },
   {
+    "path": "#/$defs/d_66960807fd173722be85",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblReserve",
+    "description": "Availability or dilution reserve deducted from the gross ABL borrowing base\n(for example landlord rent reserve, dilution reserve, or bank-product reserve)."
+  },
+  {
+    "path": "#/$defs/d_66960807fd173722be85/properties/amount",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblReserve/properties/amount",
+    "description": "Reserve amount deducted from gross borrowing base, in the facility\ncurrency (non-negative).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_66960807fd173722be85/properties/name",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblReserve/properties/name",
+    "description": "Human-readable reserve name (for example `\"dilution_reserve\"`)."
+  },
+  {
     "path": "#/$defs/d_672e934a739b8903870e",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/McConfig",
     "description": "Advanced Monte Carlo configuration for revolving credit facilities.\n\nEnables multi-factor modeling with credit risk, interest rate dynamics,\ncorrelation between factors, and default modeling."
@@ -1559,6 +1920,50 @@ export default [
     "description": "Utilization process specification.",
     "ref": "#/$defs/UtilizationProcess",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/UtilizationProcess"
+  },
+  {
+    "path": "#/$defs/d_868cefda112522dd8b50",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory",
+    "description": "One collateral bucket contributing to a corporate ABL borrowing base\n(for example eligible accounts receivable at an 85% advance rate or\neligible inventory at a 50% advance rate with a sublimit)."
+  },
+  {
+    "path": "#/$defs/d_868cefda112522dd8b50/properties/advance_rate",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory/properties/advance_rate",
+    "description": "Advance rate applied to eligible collateral, as a decimal in `[0, 1]`\n(for example `0.85` for 85%).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_868cefda112522dd8b50/properties/eligible_balance",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory/properties/eligible_balance",
+    "description": "Opening eligible collateral balance in force from `issue_date`, in the\nfacility currency (non-negative).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_868cefda112522dd8b50/properties/max_concentration",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory/properties/max_concentration",
+    "description": "Optional maximum share of the gross borrowing base that this category\nmay represent, as a decimal in `(0, 1]` (for example `0.35` caps\ninventory at 35% of gross borrowing base).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_868cefda112522dd8b50/properties/name",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory/properties/name",
+    "description": "Unique identifier for the collateral category (for example `\"accounts_receivable\"`)."
+  },
+  {
+    "path": "#/$defs/d_868cefda112522dd8b50/properties/sublimit",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory/properties/sublimit",
+    "description": "Optional dollar cap on this category's borrowing-base contribution, in\nthe facility currency."
+  },
+  {
+    "path": "#/$defs/d_868cefda112522dd8b50/properties/sublimit/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory/properties/sublimit/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_868cefda112522dd8b50/properties/sublimit/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory/properties/sublimit/anyOf/1"
   },
   {
     "path": "#/$defs/d_879c942d15cfcad2445b",
@@ -3894,6 +4299,85 @@ export default [
     "description": "Naira (566)"
   },
   {
+    "path": "#/$defs/d_b9b3c5813376f845fe27",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec",
+    "description": "Corporate ABL borrowing-base specification capping drawable availability on a\n[`RevolvingCredit`](super::RevolvingCredit)."
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0",
+    "description": "Piecewise-constant dated borrowing-base cap schedule `(date, cap)`.\n\nBefore the first scheduled date no borrowing-base cap applies; on and\nafter each date the corresponding cap remains in force until the next\nentry."
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/0/properties/caps",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
+    "description": "Ordered `(effective_date, borrowing_base_cap)` pairs with strictly\nincreasing dates and non-negative amounts in the facility currency."
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/0/properties/caps/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items"
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/0/properties/caps/items/prefixItems/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items/prefixItems/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/0/properties/caps/items/prefixItems/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items/prefixItems/1",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/0/properties/type",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/type",
+    "const": "schedule"
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1",
+    "description": "Collateral-bucket borrowing base with per-category advance rates,\ndollar sublimits, concentration caps, availability reserves, and dated\nborrowing-base certificate updates."
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/balance_updates",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+    "description": "Dated borrowing-base certificate updates, strictly increasing in date."
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/balance_updates/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates/items",
+    "ref": "#/$defs/AblBalanceUpdate",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblBalanceUpdate"
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/categories",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+    "description": "Opening collateral buckets and advance-rate rules."
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/categories/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories/items",
+    "ref": "#/$defs/AblCollateralCategory",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblCollateralCategory"
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/reserves",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
+    "description": "Opening availability/dilution reserves deducted from gross\nborrowing base."
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/reserves/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves/items",
+    "ref": "#/$defs/AblReserve",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AblReserve"
+  },
+  {
+    "path": "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/type",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/type",
+    "const": "collateral"
+  },
+  {
     "path": "#/$defs/d_ba391d15759d4194c067",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/CommitmentStep",
     "description": "A scheduled change of a facility's commitment.\n\nThe commitment equals `amount` from `date` forward until the next step.\nSteps down are amortizing commitments, availability expiries and voluntary\nreductions; steps up are accordion exercises. Utilization is always drawn\nbalance over the commitment in force, so a stochastic revolving facility\nbooks the implied principal change at the step.\n\nA delayed-draw term loan (`DdtlSpec::commitment_steps`) accepts only\nnon-increasing steps inside its availability window and no reduction fee\n(`reduction_fee_bp` must be zero)."
@@ -4113,6 +4597,41 @@ export default [
     "minimum": 0
   },
   {
+    "path": "#/$defs/d_d001e4ebb6176f4eac94",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolverTermOutSpec",
+    "description": "Term-out conversion specification turning a revolving credit facility into\nan amortizing term loan on [`conversion_date`](Self::conversion_date).\n\nOn `conversion_date`:\n- Revolving availability terminates (no further draws; undrawn commitment\n  and facility fees cease).\n- A one-off conversion fee (`term_out_fee_bp` × converted balance) is\n  emitted if positive.\n- `term_out_margin_step_bp` is added cumulatively to the coupon margin for\n  the post-conversion amortizing leg.\n- Remaining drawn balance amortizes from `conversion_date` to `maturity`\n  under [`amortization`](Self::amortization) through `CashFlowBuilder`."
+  },
+  {
+    "path": "#/$defs/d_d001e4ebb6176f4eac94/properties/amortization",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolverTermOutSpec/properties/amortization",
+    "description": "Amortization schedule applied to the converted balance over\n`[conversion_date, maturity]`.",
+    "ref": "#/$defs/AmortizationSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/AmortizationSpec"
+  },
+  {
+    "path": "#/$defs/d_d001e4ebb6176f4eac94/properties/conversion_date",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolverTermOutSpec/properties/conversion_date",
+    "description": "Date the revolving period ends and the drawn balance converts to an\namortizing term loan (strictly inside `(issue_date, maturity)`).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_d001e4ebb6176f4eac94/properties/term_out_fee_bp",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolverTermOutSpec/properties/term_out_fee_bp",
+    "default": "0",
+    "description": "One-off term-out conversion fee in basis points of the converted drawn\nbalance (non-negative; `50` = 0.50%). Defaults to zero.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_d001e4ebb6176f4eac94/properties/term_out_margin_step_bp",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/RevolverTermOutSpec/properties/term_out_margin_step_bp",
+    "default": "0",
+    "description": "Cumulative margin step in basis points applied from `conversion_date`\nonward (`100` = +1.00%). Defaults to zero.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
+  },
+  {
     "path": "#/$defs/d_d30540ea90ce7eca3dee",
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/ThetaDayBasis",
     "description": "Day basis used to convert annual analytic option theta into a per-day amount.\n\nApplied by the analytic-theta pricers (EquityOption, FxOption,\nFxDigitalOption) through `metric_pricing_overrides.theta_day_basis`."
@@ -4201,6 +4720,29 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
   },
   {
+    "path": "#/$defs/d_e17fbc0e9f868c8c15df",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/LevelPaymentResetPolicy",
+    "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps)."
+  },
+  {
+    "path": "#/$defs/d_e17fbc0e9f868c8c15df/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/0",
+    "const": "reamortize_on_reset",
+    "description": "Re-solve the level payment from the live outstanding balance over the\nremaining amortization periods whenever the coupon rate changes\n(standard ARM / floating-rate commercial mortgage convention)."
+  },
+  {
+    "path": "#/$defs/d_e17fbc0e9f868c8c15df/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/1",
+    "const": "fixed_payment_cap_zero",
+    "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap scheduled principal at zero\n(cash interest is still paid in full, leaving a larger residual balloon)."
+  },
+  {
+    "path": "#/$defs/d_e17fbc0e9f868c8c15df/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/2",
+    "const": "fixed_payment_negative_amort",
+    "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap cash interest paid at the fixed\npayment and capitalize the unpaid interest shortfall into principal as\n`CFKind::Pik` (negative amortization)."
+  },
+  {
     "path": "#/$defs/d_e49387f97c0f9d510642",
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/VarConfig",
     "description": "Configuration for VaR calculation.\n\nControls statistical properties such as confidence level and pricing method.\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`]."
@@ -4236,6 +4778,23 @@ export default [
   {
     "path": "#/$defs/d_e49387f97c0f9d510642/properties/reporting_currency/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/VarConfig/properties/reporting_currency/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e74e6863f941e7af7273",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/OveradvancePolicy",
+    "description": "Policy applied when a commitment step-down, borrowing-base contraction, or\nletter-of-credit issuance causes `drawn + lc_outstanding` to exceed the\nfacility's effective limit `min(commitment, borrowing_base)`."
+  },
+  {
+    "path": "#/$defs/d_e74e6863f941e7af7273/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/OveradvancePolicy/oneOf/0",
+    "const": "error",
+    "description": "Reject any commitment step-down or borrowing-base contraction that\nleaves `drawn + lc_outstanding > effective_limit`."
+  },
+  {
+    "path": "#/$defs/d_e74e6863f941e7af7273/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json#/$defs/OveradvancePolicy/oneOf/1",
+    "const": "auto_paydown",
+    "description": "Automatically emit a mandatory `CFKind::PrePayment` on the overadvance\ndate equal to `drawn + lc_outstanding - effective_limit` to restore\ncompliance. Still returns an error if `lc_outstanding` alone exceeds\n`effective_limit`."
   },
   {
     "path": "#/$defs/d_ec4e993309e09fe83294",

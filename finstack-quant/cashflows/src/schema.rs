@@ -7,6 +7,10 @@ use crate::builder::{
     FloatingCouponSpec, PrepaymentModelSpec, RecoveryModelSpec, ScheduleParams, StepUpCouponSpec,
 };
 use crate::json::CashflowScheduleBuildSpec;
+use crate::sculpting::{
+    CfadsAlignment, SculptedDebtResult, SculptingConstraints, SculptingRequest, TargetDscrSpec,
+    sculpt_debt,
+};
 use crate::traits::ScheduleBuildOpts;
 #[cfg(feature = "jsonschema-validate")]
 use finstack_quant_core::Error;
@@ -218,6 +222,7 @@ fn example_build_spec() -> finstack_quant_core::Result<crate::json::CashflowSche
         fees: Vec::new(),
         principal_events: Vec::new(),
         principal_exchange: Default::default(),
+        prepayment_application_order: Default::default(),
         as_of: None,
     })
 }
@@ -225,6 +230,47 @@ fn example_build_spec() -> finstack_quant_core::Result<crate::json::CashflowSche
 /// Canonical `CashflowScheduleBuildSpec`: the inputs of [`cashflow_schedule_examples`].
 fn build_spec_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     serialize_example(&example_build_spec()?, "cashflow schedule build spec")
+}
+
+/// Canonical `SculptingRequest`: 2-year semi-annual fixed-rate 1.30x DSCR loan.
+fn example_sculpting_request() -> finstack_quant_core::Result<SculptingRequest> {
+    let date = |year, month, day| {
+        Date::from_calendar_date(year, month, day).map_err(|error| {
+            finstack_quant_core::Error::Internal(format!("build sculpting example date: {error}"))
+        })
+    };
+    let usd = finstack_quant_core::currency::Currency::USD;
+    Ok(SculptingRequest {
+        issue_date: date(2025, time::Month::January, 15)?,
+        maturity: date(2026, time::Month::January, 15)?,
+        currency: usd,
+        cfads: vec![
+            (
+                date(2025, time::Month::July, 15)?,
+                Money::from((650_000_i64, usd)),
+            ),
+            (
+                date(2026, time::Month::January, 15)?,
+                Money::from((650_000_i64, usd)),
+            ),
+        ],
+        cfads_alignment: CfadsAlignment::Exact,
+        target_dscr: TargetDscrSpec::Constant { dscr: 1.30 },
+        rate: crate::builder::RateSpec::Fixed { rate: 0.06 },
+        schedule: example_schedule()?,
+        periodic_fee_bp: rust_decimal::Decimal::ZERO,
+        constraints: SculptingConstraints::default(),
+        as_of: None,
+    })
+}
+
+fn sculpting_request_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    serialize_example(&example_sculpting_request()?, "sculpting request")
+}
+
+fn sculpted_debt_result_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    let result = sculpt_debt(&example_sculpting_request()?, None)?;
+    serialize_example(&result, "sculpted debt result")
 }
 
 /// Canonical `CashFlowSchedule`: the schedule built from [`example_build_spec`].
@@ -462,6 +508,30 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     .with_packager(package_cashflow_schema)
     .with_summary("Frequency, day count, calendar, roll rules and stub for a payment schedule.")
     .with_examples(schedule_params_examples),
+    finstack_quant_core::schema_artifact!(
+        SculptedDebtResult,
+        "cashflow",
+        "sculpted_debt_result",
+        Output,
+        "DSCR-sculpted debt sizing result, amortization schedule, and coverage diagnostics."
+    )
+    .with_packager(package_cashflow_schema)
+    .with_summary(
+        "Sized principal, binding constraint, CustomPrincipal amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",
+    )
+    .with_examples(sculpted_debt_result_examples),
+    finstack_quant_core::schema_artifact!(
+        SculptingRequest,
+        "cashflow",
+        "sculpting_request",
+        Input,
+        "DSCR / target-coverage debt sculpting request."
+    )
+    .with_packager(package_cashflow_schema)
+    .with_summary(
+        "CFADS forecast, target DSCR profile, coupon/schedule terms, and sizing constraints for debt sculpting.",
+    )
+    .with_examples(sculpting_request_examples),
     finstack_quant_core::schema_artifact!(
         StepUpCouponSpec,
         "cashflow",

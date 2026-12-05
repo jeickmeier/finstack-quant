@@ -189,8 +189,11 @@ class Position:
     --------
     >>> from finstack_quant.portfolio import Position
     >>> from finstack_quant.valuations.instruments import Deposit
-    >>> Position("DEP-LOT", Deposit.example(), 2.0).quantity
+    >>> lot = Position("DEP-LOT", Deposit.example(), 2.0)
+    >>> lot.quantity
     2.0
+    >>> type(lot.instrument).__name__, lot.instrument.to_json() == Deposit.example().to_json()
+    ('Deposit', True)
     """
 
     def __repr__(self) -> str:
@@ -329,6 +332,39 @@ class Position:
         Notes
         -----
         This accessor does not raise for a valid position.
+        """
+        ...
+
+    @property
+    def instrument(self) -> _InstrumentInput:
+        """Read the held instrument, in the form the constructor takes it.
+
+        The form follows the instrument, not how the position was built: a
+        position made from an envelope dict or loaded from JSON returns the
+        same typed class as one made from the typed instrument. So
+        ``Position(p.position_id, p.instrument, p.quantity)`` holds the same
+        instrument as ``p``. Each read returns an independent object holding a
+        copy; instruments are immutable, so it stays equal to the one the
+        position holds.
+
+        Returns
+        -------
+        _InstrumentInput
+            The instrument as its typed class, for example ``Bond`` or
+            ``CreditDefaultSwap``, ready for ``price_instrument``,
+            ``to_builder()`` or ``to_json()``. The one instrument type with no
+            typed class, ``discounted_cash_flow``, is returned as its canonical
+            ``finstack_quant.instrument/1`` envelope dict.
+
+        Raises
+        ------
+        RuntimeError
+            If the held instrument has neither a typed class nor a document
+            form. No instrument built or loaded through this package is in
+            that case.
+        ValueError
+            If the envelope of a ``discounted_cash_flow`` instrument cannot be
+            converted to a dict.
         """
         ...
 

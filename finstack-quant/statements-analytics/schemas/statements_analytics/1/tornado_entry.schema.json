@@ -9,7 +9,7 @@
       "type": "number"
     },
     "parameter_id": {
-      "description": "Statement sensitivity parameter identifier in `node@period` form.",
+      "description": "Sensitivity parameter identifier (`node@period`, `node@forecast`, or\n`curve:<kind>:<id>`).",
       "type": "string"
     },
     "upside": {

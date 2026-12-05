@@ -19,6 +19,7 @@ use finstack_quant_valuations::metrics::risk::{
 };
 use finstack_quant_valuations::pricer::PricingDispatch;
 use finstack_quant_valuations::pricer::calculate_var;
+use finstack_quant_valuations_test_support::volatility::act365f_clock;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -249,6 +250,7 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
             finstack_quant_models::types::OptionType::Call,
         )?;
     let base_surface = VolSurface::builder("DISPLAY-VOL")
+        .expiry_clock(act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
@@ -258,6 +260,7 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
         .row(&[0.24, 0.25])
         .build()?;
     let manual_surface = VolSurface::builder("DISPLAY-VOL")
+        .expiry_clock(act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)

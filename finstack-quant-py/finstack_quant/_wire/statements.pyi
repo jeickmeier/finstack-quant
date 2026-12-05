@@ -37,6 +37,14 @@ from finstack_quant.core.dates import TenorUnit as _host_TenorUnit
 from finstack_quant.core.math import Compounding as _host_Compounding
 from finstack_quant.core.money import Money as _host_Money
 from finstack_quant.core.types import Attributes as _host_Attributes
+from finstack_quant.covenants import Covenant as _host_Covenant
+from finstack_quant.covenants import CovenantBreach as _host_CovenantBreach
+from finstack_quant.covenants import CovenantConsequence as _host_CovenantConsequence
+from finstack_quant.covenants import CovenantSpec as _host_CovenantSpec
+from finstack_quant.covenants import CovenantType as _host_CovenantType
+from finstack_quant.covenants import CovenantWaiver as _host_CovenantWaiver
+from finstack_quant.covenants import SpringingCondition as _host_SpringingCondition
+from finstack_quant.covenants import ThresholdSchedule as _host_ThresholdSchedule
 from finstack_quant.margin import ClearingStatus as _host_ClearingStatus
 from finstack_quant.margin import CollateralAssetClass as _host_CollateralAssetClass
 from finstack_quant.margin import CsaSpec as _host_CsaSpec
@@ -65,6 +73,7 @@ from finstack_quant.statements import ForecastMethod as _host_ForecastMethod
 from finstack_quant.statements import ForecastSpec as _host_ForecastSpec
 from finstack_quant.statements import FormulaCheckSpec as _host_FormulaCheckSpec
 from finstack_quant.statements import MetricDefinition as _host_MetricDefinition
+from finstack_quant.statements import MonteCarloBreachResult as _host_MonteCarloBreachResult
 from finstack_quant.statements import MonteCarloConfig as _host_MonteCarloConfig
 from finstack_quant.statements import MonteCarloResults as _host_MonteCarloResults
 from finstack_quant.statements import NodeSpec as _host_NodeSpec
@@ -249,6 +258,34 @@ coarse time steps). `BrownianBridge` uses a Brownian-bridge crossing
 probability between grid points to approximate continuous monitoring.
 """
 
+class BasketSelectorAdjustmentIds(TypedDict):
+    """
+    Explicit adjustment IDs sharing this basket (non-empty, unique).
+    """
+
+    ids: list[str]
+    """
+    Identifiers matching [`Adjustment::id`].
+    """
+    type: Literal["adjustment_ids"]
+
+class BasketSelectorCategories(TypedDict):
+    """
+    Every adjustment whose [`Adjustment::category`] matches one of these
+    labels (non-empty, unique).
+    """
+
+    categories: list[str]
+    """
+    Category labels matched against [`Adjustment::category`].
+    """
+    type: Literal["categories"]
+
+BasketSelector: TypeAlias = BasketSelectorAdjustmentIds | BasketSelectorCategories
+"""
+Selects which adjustments share an aggregate cap basket.
+"""
+
 class BondQuoteInputCleanPricePct(TypedDict):
     """
     Clean price quoted as percentage of par (e.g., 99.5 = 99.5% of par).
@@ -374,6 +411,11 @@ class BoundsParams(TypedDict):
     When omitted, the value of the slot immediately before the suffix is
     the base.
     """
+
+BreachDirection: TypeAlias = Literal["above", "below"]
+"""
+Direction of a Monte Carlo threshold breach test.
+"""
 
 BreakevenMode: TypeAlias = Literal["linear", "iterative"]
 """
@@ -679,11 +721,37 @@ class CapitalStructureWarningPrincipalShortfall(TypedDict):
     """
     kind: Literal["principal_shortfall"]
 
+class CapitalStructureWarningDistributionBlocked(TypedDict):
+    """
+    Residual cash was blocked from distribution to equity by
+    `WaterfallSpec::distribution_gate`.
+    """
+
+    amount: float
+    """
+    Blocked cash amount in the waterfall currency (retained or swept).
+    """
+    kind: Literal["distribution_blocked"]
+
+class CapitalStructureWarningRevolverExhausted(TypedDict):
+    """
+    Dynamic revolver liquidity facilities were exhausted before covering
+    the period's cash deficit and minimum cash reserve.
+    """
+
+    kind: Literal["revolver_exhausted"]
+    shortfall: float
+    """
+    Remaining uncovered cash deficit in the waterfall currency.
+    """
+
 CapitalStructureWarning: TypeAlias = (
     CapitalStructureWarningNegativeAvailableCashFloored
     | CapitalStructureWarningInterestShortfall
     | CapitalStructureWarningFeeShortfall
     | CapitalStructureWarningPrincipalShortfall
+    | CapitalStructureWarningDistributionBlocked
+    | CapitalStructureWarningRevolverExhausted
 )
 """
 Typed reason for a capital-structure evaluation warning.
@@ -696,6 +764,38 @@ Cash settlement annuity method for cash-settled swaptions.
 The trade confirmation or ISDA settlement matrix determines the method.
 Modern EUR cash-settled swaptions use collateralized cash price; legacy
 trades may retain par-yield or ISDA par-par terms.
+"""
+
+class CashTrapTriggerMinPaidDscr(TypedDict):
+    """
+    Trap cash whenever `eval(cash_measure) / paid_debt_service < threshold`
+    (evaluated inline against debt service already paid in this period).
+    """
+
+    cash_measure: str
+    """
+    Pre-waterfall CFADS/cash-measure node or formula in the waterfall currency.
+    """
+    threshold: float
+    """
+    Minimum DSCR required to keep distributions open (positive finite turns).
+    """
+    type: Literal["min_paid_dscr"]
+
+class CashTrapTriggerExpression(TypedDict):
+    """
+    Trap cash whenever a strict Boolean pre-waterfall expression evaluates to `true`.
+    """
+
+    condition: str
+    """
+    Strict Boolean DSL expression (may not read same-period `cs.*`).
+    """
+    type: Literal["expression"]
+
+CashTrapTrigger: TypeAlias = CashTrapTriggerMinPaidDscr | CashTrapTriggerExpression
+"""
+Trigger condition for an inline reserve cash trap.
 """
 
 CashflowRepresentation: TypeAlias = Literal["contractual", "projected", "placeholder", "no_residual"]
@@ -876,6 +976,274 @@ the continuous rate. Their ordering depends on the maturity `t` in years:
 `r_annual > r_simple` for `0 < t < 1`, they agree at `t = 1`, and
 `r_simple > r_annual` for `t > 1`.
 """
+
+class RateIncrease(TypedDict):
+    bp_increase: float
+    """
+    Increase in basis points
+    """
+
+class CovenantConsequenceRateIncrease(TypedDict):
+    """
+    Interest rate margin increase
+    """
+
+    rate_increase: RateIncrease
+
+class CashSweep(TypedDict):
+    sweep_percentage: float
+    """
+    Percentage of cash flow to sweep
+    """
+
+class CovenantConsequenceCashSweep(TypedDict):
+    """
+    Mandatory cash sweep of excess cash flow
+    """
+
+    cash_sweep: CashSweep
+
+class RequireCollateral(TypedDict):
+    description: str
+    """
+    Description of collateral requirement
+    """
+
+class CovenantConsequenceRequireCollateral(TypedDict):
+    """
+    Require additional collateral
+    """
+
+    require_collateral: RequireCollateral
+
+class CashTrap(TypedDict):
+    reserve_id: NotRequired[str | None]
+    """
+    Optional reserve account id in a waterfall; falls back to retained cash when omitted.
+    """
+    trap_percentage: NotRequired[float]
+    """
+    Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
+    """
+
+class CovenantConsequenceCashTrap(TypedDict):
+    """
+    Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.
+    """
+
+    cash_trap: CashTrap
+
+CovenantScope: TypeAlias = Literal["maintenance", "incurrence"]
+"""
+Whether a covenant is tested periodically or only upon an action.
+"""
+
+class CovenantStatementUnitRatio(TypedDict):
+    """
+    Scalar ratio in turns or decimal fraction (for example `4.2` for 4.2x
+    leverage or `0.65` for 65% LTV).
+    """
+
+    kind: Literal["ratio"]
+
+class MaxDebtToEbitda(TypedDict):
+    threshold: float
+    """
+    Maximum allowed ratio
+    """
+
+class CovenantTypeMaxDebtToEbitda(TypedDict):
+    """
+    Maximum debt-to-EBITDA ratio
+    """
+
+    max_debt_to_ebitda: MaxDebtToEbitda
+
+class MinInterestCoverage(TypedDict):
+    threshold: float
+    """
+    Minimum required ratio
+    """
+
+class CovenantTypeMinInterestCoverage(TypedDict):
+    """
+    Minimum interest coverage ratio (EBIT/Interest)
+    """
+
+    min_interest_coverage: MinInterestCoverage
+
+class MinFixedChargeCoverage(TypedDict):
+    threshold: float
+    """
+    Minimum required coverage
+    """
+
+class CovenantTypeMinFixedChargeCoverage(TypedDict):
+    """
+    Minimum fixed charge coverage ratio
+    """
+
+    min_fixed_charge_coverage: MinFixedChargeCoverage
+
+class MaxTotalLeverage(TypedDict):
+    threshold: float
+    """
+    Maximum allowed leverage
+    """
+
+class CovenantTypeMaxTotalLeverage(TypedDict):
+    """
+    Maximum total leverage ratio
+    """
+
+    max_total_leverage: MaxTotalLeverage
+
+class MaxSeniorLeverage(TypedDict):
+    threshold: float
+    """
+    Maximum allowed senior leverage
+    """
+
+class CovenantTypeMaxSeniorLeverage(TypedDict):
+    """
+    Maximum senior leverage ratio
+    """
+
+    max_senior_leverage: MaxSeniorLeverage
+
+class MinAssetCoverage(TypedDict):
+    threshold: float
+    """
+    Minimum required coverage
+    """
+
+class CovenantTypeMinAssetCoverage(TypedDict):
+    """
+    Minimum asset coverage ratio
+    """
+
+    min_asset_coverage: MinAssetCoverage
+
+class Negative(TypedDict):
+    restriction: str
+    """
+    Description of restriction
+    """
+
+class CovenantTypeNegative(TypedDict):
+    """
+    Negative covenant (prohibition)
+    """
+
+    negative: Negative
+
+class Affirmative(TypedDict):
+    requirement: str
+    """
+    Description of requirement
+    """
+
+class CovenantTypeAffirmative(TypedDict):
+    """
+    Affirmative covenant (requirement)
+    """
+
+    affirmative: Affirmative
+
+class Basket(TypedDict):
+    limit: float
+    """
+    Maximum allowed utilization of the basket
+    """
+    name: str
+    """
+    Basket identifier/metric name
+    """
+
+class CovenantTypeBasket(TypedDict):
+    """
+    Basket tracking covenant (e.g., available debt baskets)
+    """
+
+    basket: Basket
+
+class MinDscr(TypedDict):
+    threshold: float
+    """
+    Minimum required coverage
+    """
+
+class CovenantTypeMinDscr(TypedDict):
+    """
+    Minimum debt service coverage ratio (EBITDA / Debt Service)
+    """
+
+    min_dscr: MinDscr
+
+class MaxNetDebtToEbitda(TypedDict):
+    threshold: float
+    """
+    Maximum allowed ratio
+    """
+
+class CovenantTypeMaxNetDebtToEbitda(TypedDict):
+    """
+    Maximum net debt to EBITDA ratio (net of cash)
+    """
+
+    max_net_debt_to_ebitda: MaxNetDebtToEbitda
+
+class MaxCapex(TypedDict):
+    threshold: float
+    """
+    Maximum allowed capex amount
+    """
+
+class CovenantTypeMaxCapex(TypedDict):
+    """
+    Maximum capital expenditure
+    """
+
+    max_capex: MaxCapex
+
+class MinLiquidity(TypedDict):
+    threshold: float
+    """
+    Minimum required liquidity
+    """
+
+class CovenantTypeMinLiquidity(TypedDict):
+    """
+    Minimum liquidity (cash + available revolver)
+    """
+
+    min_liquidity: MinLiquidity
+
+class MaxLtv(TypedDict):
+    threshold: float
+    """
+    Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+    """
+
+class CovenantTypeMaxLtv(TypedDict):
+    """
+    Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)
+    """
+
+    max_ltv: MaxLtv
+
+class MinDebtYield(TypedDict):
+    threshold: float
+    """
+    Minimum required debt yield (decimal, e.g. `0.09` for 9%)
+    """
+
+class CovenantTypeMinDebtYield(TypedDict):
+    """
+    Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)
+    """
+
+    min_debt_yield: MinDebtYield
 
 class Cir(TypedDict):
     initial: float
@@ -1412,6 +1780,22 @@ class DynamicRecoverySpecDict(TypedDict):
     Recovery model governing the notional-to-recovery mapping.
     """
 
+class EcfSweepTier(TypedDict):
+    """
+    One threshold rung of an excess-cash-flow step-down schedule.
+    """
+
+    max_threshold: float
+    """
+    Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
+    leverage). Tiers must be strictly ascending.
+    """
+    sweep_percentage: float
+    """
+    Fraction of positive ECF to sweep when this tier matches: a decimal
+    in `[0, 1]` (`0.25` for 25%).
+    """
+
 class EcfTermInput(TypedDict):
     """
     A model amount: a node or formula in the waterfall currency, signed
@@ -1449,7 +1833,21 @@ class EcfTermPaidScheduledPrincipal(TypedDict):
 
     type: Literal["paid_scheduled_principal"]
 
-EcfTerm: TypeAlias = EcfTermInput | EcfTermPaidCashInterest | EcfTermPaidFees | EcfTermPaidScheduledPrincipal
+class EcfTermPaidVoluntaryPrepayment(TypedDict):
+    """
+    Voluntary prepayments actually paid by a `VoluntaryPrepayment` rung
+    ranking ahead of the sweep in this period (dollar-for-dollar credit).
+    """
+
+    type: Literal["paid_voluntary_prepayment"]
+
+EcfTerm: TypeAlias = (
+    EcfTermInput
+    | EcfTermPaidCashInterest
+    | EcfTermPaidFees
+    | EcfTermPaidScheduledPrincipal
+    | EcfTermPaidVoluntaryPrepayment
+)
 """
 One elected deduction from, or credit to, the excess-cash-flow measure.
 """
@@ -1934,6 +2332,14 @@ class IssuePricePctOfPar(TypedDict):
     """
 
     pct_of_par: float
+
+LevelPaymentResetPolicy: TypeAlias = Literal[
+    "reamortize_on_reset", "fixed_payment_cap_zero", "fixed_payment_negative_amort"
+]
+"""
+Policy controlling how [`AmortizationSpec::LevelPayment`] responds to
+coupon rate changes (floating-rate resets or step-up coupon steps).
+"""
 
 class PowerLaw(TypedDict):
     exponent: float
@@ -2453,6 +2859,37 @@ class MoneyDict(TypedDict):
     requires this to match; there is no implicit conversion.
     """
 
+class MonteCarloBreachResultDict(TypedDict):
+    """
+    Overall and per-period breach probabilities, breached path counts, and undefined-base counts from Monte Carlo evaluation.
+    """
+
+    breached_paths: int
+    """
+    Number of distinct paths that breached in at least one forecast period.
+    """
+    by_period: dict[str, float]
+    """
+    Per-forecast-period breach probability in timeline order.
+    """
+    metric: str
+    """
+    Simulated metric / node identifier tested.
+    """
+    n_paths: int
+    """
+    Total number of simulated paths.
+    """
+    overall_probability: float
+    """
+    Fraction of simulated paths breaching in at least one forecast period.
+    """
+    undefined_base_paths: int
+    """
+    Number of distinct paths that produced an `UndefinedBase` observation in
+    at least one forecast period.
+    """
+
 class MonteCarloConfigDict(TypedDict):
     """
     Path count, seed and reported percentiles of a Monte Carlo statement-model evaluation.
@@ -2482,6 +2919,15 @@ class MonteCarloConfigDict(TypedDict):
     Base random seed used to derive per-path streams: an exact unsigned
     64-bit integer, a canonical decimal string in JSON (`"42"`, never the
     number `42`) so every host carries it exactly.
+    """
+    undefined_base_as_tail: NotRequired[bool]
+    """
+    Treat `Unavailable(UndefinedBase)` samples (for example `debt_to_ebitda`
+    when a severe recession path produces non-positive EBITDA) as distressed
+    tail observations rather than marking the entire run incomplete.
+
+    Other unavailability reasons (`MissingInput`, `Masked`, etc.) still
+    produce `MonteCarloIncomplete`. Defaults to `false`.
     """
 
 NodeSelection: TypeAlias = AllNodes | list[Id]
@@ -2698,6 +3144,13 @@ OptionType: TypeAlias = Literal["call", "put"]
 Option payoff direction used by analytical and numerical model engines.
 """
 
+OveradvancePolicy: TypeAlias = Literal["error", "auto_paydown"]
+"""
+Policy applied when a commitment step-down, borrowing-base contraction, or
+letter-of-credit issuance causes `drawn + lc_outstanding` to exceed the
+facility's effective limit `min(commitment, borrowing_base)`.
+"""
+
 OvernightIndexConstraintApplication: TypeAlias = _host_OvernightIndexConstraintApplication | Literal["daily", "period"]
 """
 Where overnight index floors/caps are applied for daily-compounded rates.
@@ -2762,6 +3215,7 @@ PaymentPriority: TypeAlias = Literal[
     "fees",
     "interest",
     "amortization",
+    "reserve",
     "mandatory_prepayment",
     "voluntary_prepayment",
     "sweep",
@@ -2784,6 +3238,12 @@ class PercentileSeries(TypedDict):
     """
     Number of samples behind each quantile: the path count.
     """
+    undefined_base_counts: NotRequired[dict[str, int]]
+    """
+    Count of `Unavailable(UndefinedBase)` tail observations per forecast
+    period when `undefined_base_as_tail` is enabled. Omitted for periods
+    with zero undefined-base samples.
+    """
     value_type: NodeValueType
     """
     Units of every value: scalar, or money in one currency.
@@ -2791,7 +3251,10 @@ class PercentileSeries(TypedDict):
     values: dict[str, list[tuple[float, float] | list[float]]]
     """
     Period → `(probability, value)` pairs in ascending probability. The
-    value is the R-7 sample quantile, in `value_type` units.
+    value is the R-7 sample quantile, in `value_type` units. When
+    `undefined_base_as_tail` is enabled, quantiles are computed over finite
+    observations and periods where all paths were `UndefinedBase` hold an
+    empty vector.
     """
 
 class PeriodCalendarFiscal(TypedDict):
@@ -2887,6 +3350,12 @@ class PikElectionSpec(TypedDict):
     """
     Share of each elected coupon that capitalizes, a decimal in `(0, 1]`
     (`0.4` capitalizes 40% and pays 60% in cash; `1` is full PIK).
+    """
+    pik_margin_step_bp: NotRequired[DecimalWire]
+    """
+    Optional interest-rate margin step-up in basis points applied while the
+    PIK election is active (for example `75` for +75 bp during PIK, stepped
+    back down when reverting to cash). Defaults to `0`.
     """
 
 class Split1(TypedDict):
@@ -2999,6 +3468,33 @@ copula simulation) or applies the closed-form LHP conditional default
 probability uniformly to the pool.
 """
 
+class PreSweepLeverageSpec(TypedDict):
+    """
+    Built-in DAG-safe pre-sweep leverage ratio (`pre_sweep_debt / eval(denominator)`).
+
+    Evaluated inline at the `Sweep` rung from each selected facility's remaining
+    economic principal prior to the sweep divided by `denominator`, avoiding
+    same-period circularity in the statement graph.
+    """
+
+    denominator: str
+    """
+    Node reference or formula for the denominator (for example `"ebitda"` or
+    `"ltm_ebitda"`), in the waterfall currency. May not depend on a
+    same-period `cs` component.
+    """
+    facilities: FacilitySelection
+    """
+    Facilities whose pre-sweep economic principal balance forms the numerator.
+    """
+
+PrepaymentApplicationOrder: TypeAlias = Literal["inverse_order", "pro_rata", "forward_order"]
+"""
+Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+scheduled amortization installments.
+"""
+
 class PrepaymentOutcome(TypedDict):
     """
     What one prepayment priority requested and paid in a period.
@@ -3095,6 +3591,58 @@ class PricingFlowSelection(TypedDict):
     Sign convention of the node's amounts.
     """
 
+ProceedsSource: TypeAlias = Literal[
+    "asset_disposal",
+    "equity_issuance",
+    "debt_issuance",
+    "insurance",
+    "condemnation",
+    "extraordinary_receipt",
+]
+"""
+Event-driven mandatory prepayment proceeds source category.
+"""
+
+class ProceedsSweepRule(TypedDict):
+    """
+    Contractual rule sizing and timing an event-driven mandatory prepayment
+    sweep from extraordinary cash proceeds (asset sales, debt/equity issuance,
+    insurance/condemnation recoveries, extraordinary receipts).
+
+    Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
+    When `de_minimis_threshold` is configured, only the net excess strictly
+    above the basket is swept:
+    `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+    """
+
+    application_order: NotRequired[PrepaymentApplicationOrder | None]
+    """
+    Optional prepayment application order override (`InverseOrder`,
+    `ProRata`, or `ForwardOrder`) for this source; `None` inherits the
+    loan's `prepayment_application_order`.
+    """
+    de_minimis_threshold: NotRequired[Money | None]
+    """
+    Optional de-minimis threshold basket in the facility or waterfall
+    currency; only eligible proceeds strictly exceeding this threshold are
+    swept.
+    """
+    reinvestment_window_days: NotRequired[int | None]
+    """
+    Optional reinvestment window in calendar days. When set, un-reinvested
+    proceeds sweep on `event_date + reinvestment_window_days` (capped at
+    effective maturity on a standalone loan).
+    """
+    source: ProceedsSource
+    """
+    Triggering proceeds source category (unique per rule list).
+    """
+    sweep_percentage: float
+    """
+    Fraction of eligible excess net proceeds swept to mandatory prepayment,
+    as a decimal in `[0, 1]` (for example `1.0` for 100%).
+    """
+
 class ProjectedFixingDict(TypedDict):
     """
     One raw index observation needed by a projected floating coupon.
@@ -3172,6 +3720,48 @@ class RateSpecFixed(TypedDict):
 
     fixed: Fixed
 
+class ReserveTargetSpecFixed(TypedDict):
+    """
+    Fixed target reserve balance in the waterfall currency.
+    """
+
+    amount: Money
+    """
+    Non-negative target amount.
+    """
+    type: Literal["fixed"]
+
+class ReserveTargetSpecExpression(TypedDict):
+    """
+    Pre-waterfall node or inline formula sizing the target balance.
+    """
+
+    expression: str
+    """
+    Node id or formula evaluating to a non-negative amount in waterfall currency.
+    """
+    type: Literal["expression"]
+
+class ReserveTargetSpecMonthsOfDebtService(TypedDict):
+    """
+    Target equal to `months` months of period scheduled debt service
+    (`paid_fees + paid_cash_interest + paid_scheduled_principal`), scaled by
+    `months / period_months` from debt service paid ahead of the reserve rung.
+    """
+
+    months: int
+    """
+    Number of months of scheduled debt service to hold (e.g. `6` for a 6-month DSRA).
+    """
+    type: Literal["months_of_debt_service"]
+
+ReserveTargetSpec: TypeAlias = (
+    ReserveTargetSpecFixed | ReserveTargetSpecExpression | ReserveTargetSpecMonthsOfDebtService
+)
+"""
+Target balance rule for a waterfall reserve account (such as a DSRA).
+"""
+
 ResultNumber: TypeAlias = float | Literal["nan", "inf", "-inf"]
 
 class ReturnFloorKindMoic(TypedDict):
@@ -3207,6 +3797,33 @@ Use [`ReturnFloorKind::Moic`] for money-multiple protection (common in
 leveraged loans and private credit) or [`ReturnFloorKind::Xirr`] for
 annualized IRR protection.
 """
+
+class RevolverLiquiditySpec(TypedDict):
+    """
+    Dynamic revolving-credit liquidity plug for the waterfall.
+
+    In forecast periods, `auto_draw` draws listed revolvers (in order, up to
+    each facility's period-close undrawn commitment) whenever pre-debt-service
+    cash is below scheduled debt service plus `minimum_cash_node`. Excess cash
+    above `minimum_cash_node` automatically repays drawn balances on listed
+    revolvers ahead of other prepayments when `auto_repay` is enabled. Actual
+    periods are never modified.
+    """
+
+    auto_draw: NotRequired[bool]
+    """
+    Automatically draw available commitment to cover operating shortfalls,
+    scheduled debt service, and `minimum_cash_node`. Defaults to `true`.
+    """
+    auto_repay: NotRequired[bool]
+    """
+    Automatically repay drawn balances on `facility_ids` from excess cash
+    above `minimum_cash_node`. Defaults to `true`.
+    """
+    facility_ids: list[str]
+    """
+    Non-empty, unique list of revolving-credit facility IDs in draw order.
+    """
 
 RollRule: TypeAlias = _host_RollRule | Literal["none", "imm"]
 """
@@ -3517,6 +4134,39 @@ StatementNumericMode: TypeAlias = Literal["float64"]
 Numeric mode used for evaluation.
 """
 
+class StatementProceedsSweepSpec(TypedDict):
+    """
+    Statement-level event-driven mandatory proceeds sweep specification.
+
+    Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
+    of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
+    (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
+    (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+    When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
+    dated obligations due `close + window_days`, paid in the period containing
+    their due date with unpaid arrears carried forward.
+    """
+
+    facilities: FacilitySelection
+    """
+    Eligible borrowing facilities that receive the mandatory prepayment.
+    """
+    proceeds_expression: str
+    """
+    Pre-waterfall node or formula yielding non-negative net proceeds for
+    the period in the waterfall currency (zero in periods with no event).
+    """
+    reinvestment_expression: NotRequired[str | None]
+    """
+    Optional pre-waterfall node or formula yielding the reinvested portion
+    of proceeds in the waterfall currency (`0 <= reinvested <= proceeds`).
+    """
+    rule: ProceedsSweepRule
+    """
+    Contractual proceeds sweep rule (source, sweep percentage, optional
+    de-minimis threshold, optional reinvestment window, optional order).
+    """
+
 class StochasticToggle(TypedDict):
     """
     Stochastic (sigmoid) toggle configuration.
@@ -3673,6 +4323,34 @@ FxDigitalOption) through `metric_pricing_overrides.theta_day_basis`.
 ThresholdDirection: TypeAlias = Literal["above", "below"]
 """
 Direction for threshold comparison.
+"""
+
+ThresholdSchedule: TypeAlias = _host_ThresholdSchedule | list[tuple[DateWire, float] | list[DateWire | float]]
+"""
+Piecewise-constant threshold schedule for covenants.
+
+Entries are stored sorted by date ascending. The effective threshold for a
+test date is the last entry with date <= test_date. If no entry applies,
+[`ThresholdSchedule::threshold_for`] returns `None`.
+"""
+
+class ThresholdTestMaximum(TypedDict):
+    """
+    Maximum allowed value
+    """
+
+    maximum: float
+
+class ThresholdTestMinimum(TypedDict):
+    """
+    Minimum required value
+    """
+
+    minimum: float
+
+ThresholdTest: TypeAlias = ThresholdTestMaximum | ThresholdTestMinimum
+"""
+Threshold test type (maximum or minimum bound)
 """
 
 class ThresholdToggle(TypedDict):
@@ -3937,6 +4615,55 @@ the supported bases because each is exactly days over a constant, which
 makes the conversion from the canonical ACT/365F rate exact.
 """
 
+class AblCollateralCategory(TypedDict):
+    """
+    One collateral bucket contributing to a corporate ABL borrowing base
+    (for example eligible accounts receivable at an 85% advance rate or
+    eligible inventory at a 50% advance rate with a sublimit).
+    """
+
+    advance_rate: float
+    """
+    Advance rate applied to eligible collateral, as a decimal in `[0, 1]`
+    (for example `0.85` for 85%).
+    """
+    eligible_balance: Money
+    """
+    Opening eligible collateral balance in force from `issue_date`, in the
+    facility currency (non-negative).
+    """
+    max_concentration: NotRequired[float | None]
+    """
+    Optional maximum share of the gross borrowing base that this category
+    may represent, as a decimal in `(0, 1]` (for example `0.35` caps
+    inventory at 35% of gross borrowing base).
+    """
+    name: str
+    """
+    Unique identifier for the collateral category (for example `"accounts_receivable"`).
+    """
+    sublimit: NotRequired[Money | None]
+    """
+    Optional dollar cap on this category's borrowing-base contribution, in
+    the facility currency.
+    """
+
+class AblReserve(TypedDict):
+    """
+    Availability or dilution reserve deducted from the gross ABL borrowing base
+    (for example landlord rent reserve, dilution reserve, or bank-product reserve).
+    """
+
+    amount: Money
+    """
+    Reserve amount deducted from gross borrowing base, in the facility
+    currency (non-negative).
+    """
+    name: str
+    """
+    Human-readable reserve name (for example `"dilution_reserve"`).
+    """
+
 class AdjustmentCapReference(TypedDict):
     """
     A limit of `fraction` times the positive part of a base node's value
@@ -4032,6 +4759,89 @@ class AmortizationSpecCustomPrincipal(TypedDict):
 
     custom_principal: CustomPrincipal
 
+class LevelPayment(TypedDict):
+    amortization_periods: NotRequired[int | None]
+    """
+    Optional total amortization period count (must be at least the number
+    of active coupon boundaries; values greater than the active count
+    leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+    Mutually exclusive with `final_notional`.
+    """
+    end: NotRequired[DateWire | None]
+    """
+    Optional economic end of level-payment amortization (defaults to the
+    terminal coupon accrual boundary).
+    """
+    final_notional: NotRequired[Money | None]
+    """
+    Optional target remaining balloon principal at `end`. Mutually
+    exclusive with `amortization_periods`. Defaults to zero when neither
+    is set.
+    """
+    reset_policy: NotRequired[LevelPaymentResetPolicy]
+    """
+    Policy for floating-rate resets and step-up coupon changes. Defaults
+    to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+    """
+    start: NotRequired[DateWire | None]
+    """
+    Optional economic amortization start (interest-only grace period ends
+    on `start`; installments fall on coupon boundaries strictly after it).
+    Defaults to the issue date.
+    """
+
+class AmortizationSpecLevelPayment(TypedDict):
+    """
+    Annuity / level total debt service (principal plus cash interest) over
+    active coupon accrual boundaries in `(start, end]`.
+
+    Computes the periodic level payment using exact period accrual discount
+    factors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day
+    counts (`Act/360`, `Act/365F`) and stub periods without residual drift.
+    Supports an optional interest-only grace period via `start`, an explicit
+    balloon target via `final_notional`, or an amortization horizon longer
+    than loan maturity via `amortization_periods` (mutually exclusive with
+    `final_notional`).
+    """
+
+    level_payment: LevelPayment
+
+class WeightedSchedule(TypedDict):
+    end: NotRequired[DateWire | None]
+    """
+    Optional economic end of weighted amortization (defaults to the
+    terminal coupon accrual boundary).
+    """
+    final_notional: NotRequired[Money | None]
+    """
+    Optional target remaining principal after the weighted schedule
+    completes. Defaults to zero.
+    """
+    start: NotRequired[DateWire | None]
+    """
+    Optional economic amortization start (grace/IO period ends on `start`;
+    weights apply to coupon boundaries strictly after it). Defaults to
+    the issue date.
+    """
+    weights: list[float]
+    """
+    Non-negative period weights aligned 1-to-1 with active coupon
+    boundaries in `(start, end]`. Must be non-empty with strictly
+    positive sum.
+    """
+
+class AmortizationSpecWeightedSchedule(TypedDict):
+    """
+    Period-weighted scheduled amortization across active coupon accrual
+    boundaries in `(start, end]`.
+
+    Non-negative weights are aligned 1-to-1 with the active coupon boundaries
+    and normalized by their sum to distribute `(funded_principal - final_notional)`.
+    Supports seasonal, step-up, step-down, and deferred weighted profiles.
+    """
+
+    weighted_schedule: WeightedSchedule
+
 AmortizationSpec: TypeAlias = (
     _host_AmortizationSpec
     | Literal["none"]
@@ -4041,12 +4851,14 @@ AmortizationSpec: TypeAlias = (
     | AmortizationSpecPercentOfRemainingPerPeriod
     | AmortizationSpecLinearBetween
     | AmortizationSpecCustomPrincipal
+    | AmortizationSpecLevelPayment
+    | AmortizationSpecWeightedSchedule
 )
 """
 Amortization specification for principal over time.
 
 Describes how principal amortizes or is exchanged during the life of the contract.
-Used by instruments (e.g., bonds) and cashflow legs for consistent behavior.
+Used by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior.
 """
 
 AmountOrScalar: TypeAlias = Money | float
@@ -4098,6 +4910,45 @@ class AppliedAdjustmentDict(TypedDict):
     raw_amount: AmountOrScalar
     """
     The signed amount before capping
+    """
+
+class AppliedBasketCap(TypedDict):
+    """
+    Applied aggregate headroom and haircut summary for one shared cap basket in
+    a single reporting period.
+    """
+
+    applied_total: AmountOrScalar
+    """
+    Signed sum of member applied amounts after individual and basket caps.
+    """
+    basket_id: str
+    """
+    Identifier of the shared basket.
+    """
+    cap_base: NotRequired[AmountOrScalar | None]
+    """
+    Value the basket cap was sized against, for a reference cap.
+    """
+    cap_limit: AmountOrScalar
+    """
+    Non-negative aggregate limit on member adjustment magnitudes.
+    """
+    haircut: AmountOrScalar
+    """
+    Non-negative magnitude haircut specifically imposed by this basket cap.
+    """
+    is_capped: bool
+    """
+    Whether this basket cap reduced at least one member adjustment.
+    """
+    name: str
+    """
+    Display name of the shared basket.
+    """
+    raw_total: AmountOrScalar
+    """
+    Signed sum of member raw amounts before individual or basket caps.
     """
 
 class BalanceSheetArticulation(TypedDict):
@@ -4320,6 +5171,21 @@ class CashSweepEvent(TypedDict):
     Date of cash sweep prepayment
     """
 
+class CashTrapSpec(TypedDict):
+    """
+    Cash-trap trigger attached to a waterfall reserve account.
+    """
+
+    trap_percentage: NotRequired[float]
+    """
+    Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
+    Defaults to `1.0`.
+    """
+    trigger: CashTrapTrigger
+    """
+    Trigger condition that activates cash trapping.
+    """
+
 class CashflowBreakdown(TypedDict):
     """
     Breakdown of cashflows by type for a single period.
@@ -4347,6 +5213,12 @@ class CashflowBreakdown(TypedDict):
     after it (liability), from the instrument's own earning terms. Interest
     already due and unpaid is `interest_arrears`, not part of this amount.
     Hedge-leg accrual valuation is outside the debt-service contract and is zero.
+    """
+    commitment: NotRequired[Money | None]
+    """
+    Revolving-credit facility commitment in force at the period close
+    (`0` before issue or on/after maturity). `Some` on evaluator-produced
+    breakdowns of a revolving credit facility.
     """
     debt_balance: Money
     """
@@ -4406,6 +5278,12 @@ class CashflowBreakdown(TypedDict):
     [`Self::interest_income_cash_or_zero`] when a currency-preserving zero
     is more convenient than an optional value.
     """
+    lc_outstanding: NotRequired[Money | None]
+    """
+    Letters of credit outstanding at the period close on a revolving
+    credit facility. `Some` on evaluator-produced breakdowns of a
+    revolving credit facility.
+    """
     mandatory_prepayment: NotRequired[Money | None]
     """
     Part of `principal_payment` paid at the waterfall's
@@ -4456,6 +5334,12 @@ class CashflowBreakdown(TypedDict):
     Positive amount in the breakdown's currency; `Some` on
     evaluator-produced breakdowns.
     """
+    revolver_draw: NotRequired[Money | None]
+    """
+    Dynamic liquidity draw funded by the waterfall on a revolving credit
+    facility in this period (`0` when no dynamic draw occurred). `Some` on
+    evaluator-produced breakdowns of a revolving credit facility.
+    """
     scheduled_cash_interest_due: NotRequired[Money | None]
     """
     Scheduled cash interest that fell due in the period under the
@@ -4494,6 +5378,12 @@ class CashflowBreakdown(TypedDict):
     Part of `principal_payment` paid by the excess-cash-flow sweep at the
     waterfall's `Sweep` priority. Zero when no waterfall ran. Same sign,
     currency and absence rule as [`Self::scheduled_principal`].
+    """
+    undrawn_capacity: NotRequired[Money | None]
+    """
+    Undrawn borrowing capacity at the period close:
+    `max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on
+    evaluator-produced breakdowns of a revolving credit facility.
     """
     voluntary_prepayment: NotRequired[Money | None]
     """
@@ -4887,6 +5777,22 @@ class ConvertibleSettlement(TypedDict):
     Fixed number of shares to deliver, finite and nonnegative.
     """
 
+class CorporateBorrowingBaseSpecSchedule(TypedDict):
+    """
+    Piecewise-constant dated borrowing-base cap schedule `(date, cap)`.
+
+    Before the first scheduled date no borrowing-base cap applies; on and
+    after each date the corresponding cap remains in force until the next
+    entry.
+    """
+
+    caps: list[tuple[DateWire, Money] | list[DateWire | Money]]
+    """
+    Ordered `(effective_date, borrowing_base_cap)` pairs with strictly
+    increasing dates and non-negative amounts in the facility currency.
+    """
+    type: Literal["schedule"]
+
 class Split(TypedDict):
     cash_fraction: DecimalWire
     """
@@ -4915,6 +5821,117 @@ Coupon cashflow type for fixed/floating coupons.
 - `Split { cash_fraction, pik_fraction }`: decimal shares (summing to 1) of
   the coupon amount paid in cash and capitalized.
 """
+
+class AccelerateMaturity(TypedDict):
+    new_maturity: DateWire
+    """
+    New accelerated maturity date
+    """
+
+class CovenantConsequenceAccelerateMaturity(TypedDict):
+    """
+    Accelerate loan maturity date
+    """
+
+    accelerate_maturity: AccelerateMaturity
+
+CovenantConsequence: TypeAlias = (
+    _host_CovenantConsequence
+    | Literal["default"]
+    | CovenantConsequenceRateIncrease
+    | CovenantConsequenceCashSweep
+    | Literal["block_distributions"]
+    | CovenantConsequenceRequireCollateral
+    | CovenantConsequenceAccelerateMaturity
+    | Literal["draw_stop"]
+    | CovenantConsequenceCashTrap
+)
+"""
+Consequence of covenant breach
+"""
+
+class CovenantStatementUnitMoney(TypedDict):
+    """
+    Monetary amount whose denomination must match the covenant terms.
+    """
+
+    currency: Currency
+    """
+    Expected consistent ISO reporting currency.
+    """
+    kind: Literal["money"]
+
+CovenantStatementUnit: TypeAlias = CovenantStatementUnitRatio | CovenantStatementUnitMoney
+"""
+Comparable units of an elected statement observation bound to a covenant metric.
+"""
+
+class Custom(TypedDict):
+    metric: str
+    """
+    Name of metric to test
+    """
+    test: ThresholdTest
+    """
+    Threshold test (min or max)
+    """
+
+class CovenantTypeCustom(TypedDict):
+    """
+    Custom covenant with metric and threshold test
+    """
+
+    custom: Custom
+
+CovenantType: TypeAlias = (
+    _host_CovenantType
+    | CovenantTypeMaxDebtToEbitda
+    | CovenantTypeMinInterestCoverage
+    | CovenantTypeMinFixedChargeCoverage
+    | CovenantTypeMaxTotalLeverage
+    | CovenantTypeMaxSeniorLeverage
+    | CovenantTypeMinAssetCoverage
+    | CovenantTypeNegative
+    | CovenantTypeAffirmative
+    | CovenantTypeCustom
+    | CovenantTypeBasket
+    | CovenantTypeMinDscr
+    | CovenantTypeMaxNetDebtToEbitda
+    | CovenantTypeMaxCapex
+    | CovenantTypeMinLiquidity
+    | CovenantTypeMaxLtv
+    | CovenantTypeMinDebtYield
+)
+"""
+Type of financial or operational covenant
+"""
+
+class CovenantWaiverDict(TypedDict):
+    """
+    A covenant waiver or amendment granted by lenders.
+    """
+
+    amended_threshold: NotRequired[float | None]
+    """
+    Amended threshold (if this is an amendment rather than a full waiver).
+    """
+    covenant_id: str
+    """
+    Stable instance identifier of the waived covenant
+    (from [`Covenant::label`]).
+    """
+    description: str
+    """
+    Free-text description of the waiver terms.
+    """
+    effective_date: DateWire
+    """
+    Start date of the waiver period.
+    """
+    expiry_date: NotRequired[DateWire | None]
+    """
+    End date of the waiver period (None = permanent amendment).
+    """
 
 class MarketAnchored(TypedDict):
     credit_curve_id: Id
@@ -4996,6 +6013,28 @@ class DistressCashflow(TypedDict):
     Actual payment date of the cash.
     """
 
+class DistributionGateSpec(TypedDict):
+    """
+    Conditional gate controlling whether residual cash may be distributed to equity.
+
+    In each period with residual cash after the payment stack, `condition` is
+    evaluated as a strict Boolean expression (truthiness is never inferred).
+    When `true`, residual cash flows to `Equity`; when `false`, distributions
+    are blocked and residual cash is either swept to `trap_sweep_facilities`
+    (if set) or retained on the balance sheet in `retained_cash`.
+    """
+
+    condition: str
+    """
+    Strict Boolean DSL expression (e.g., `"lag(dscr, 1) >= 1.25"`).
+    May not depend on a same-period `cs` component.
+    """
+    trap_sweep_facilities: NotRequired[FacilitySelection | None]
+    """
+    Optional facilities to sweep trapped cash into when the gate is closed.
+    When `None`, trapped cash stays in `retained_cash`.
+    """
+
 class DrawEvent(TypedDict):
     """
     A scheduled draw `{date, amount}` on a committed facility.
@@ -5039,6 +6078,35 @@ class DrawRepaySpecDeterministic(TypedDict):
     """
 
     deterministic: list[DrawRepayEvent]
+
+class EcfStepDownSpec(TypedDict):
+    """
+    Metric-driven step-down schedule for an excess-cash-flow sweep.
+
+    The step-down metric (either an explicit pre-waterfall `metric` expression
+    or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
+    period and compared against `tiers` in ascending `max_threshold` order. The
+    first tier satisfying `metric <= tier.max_threshold` supplies the effective
+    sweep percentage; values strictly above the highest tier use
+    [`EcfSweepSpec::sweep_percentage`].
+    """
+
+    metric: NotRequired[str]
+    """
+    Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
+    Must evaluate to a finite number and may not depend on a same-period `cs`
+    component. Required unless `pre_sweep_leverage` is set; must be empty
+    when `pre_sweep_leverage` is set.
+    """
+    pre_sweep_leverage: NotRequired[PreSweepLeverageSpec | None]
+    """
+    Built-in DAG-safe pre-sweep leverage metric evaluated inline at the
+    `Sweep` rung. Mutually exclusive with `metric`.
+    """
+    tiers: list[EcfSweepTier]
+    """
+    Non-empty tiers ordered strictly ascending by `max_threshold`.
+    """
 
 class EcfSweepSpecDict(TypedDict):
     """
@@ -5088,6 +6156,13 @@ class EcfSweepSpecDict(TypedDict):
     the next sweep. `0` is due at the close of the measured period. When
     omitted the sweep is paid in the period it is measured and an unpaid
     amount is reported, not carried.
+    """
+    step_down: NotRequired[EcfStepDownSpec | None]
+    """
+    Optional metric-driven step-down schedule (for example 50% sweep
+    stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
+    matching tier's percentage overrides `sweep_percentage`; values above
+    every tier keep `sweep_percentage`.
     """
     sweep_percentage: float
     """
@@ -5994,6 +7069,35 @@ class ModelEditSetForecast(TypedDict):
     Node that takes the forecast.
     """
 
+class MonteCarloBreachSpec(TypedDict):
+    """
+    Directional breach test (above or below threshold, optional step-downs and distressed-tail counting) over Monte Carlo paths.
+    """
+
+    count_undefined_base_as_breach: NotRequired[bool]
+    """
+    When `true`, treat `Unavailable(UndefinedBase)` samples (such as
+    leverage when EBITDA turns zero or negative) as breaches.
+    """
+    direction: BreachDirection
+    """
+    Breach comparison direction (`above` or `below`).
+    """
+    metric: str
+    """
+    Simulated metric / node identifier to test.
+    """
+    period_thresholds: NotRequired[dict[str, AmountOrScalar]]
+    """
+    Optional per-period step-down or step-up thresholds overriding
+    `threshold` for specific forecast periods.
+    """
+    threshold: AmountOrScalar
+    """
+    Uniform threshold in the metric's units applied to every forecast period
+    not overridden in `period_thresholds`.
+    """
+
 class MonteCarloIncomplete(TypedDict):
     """
     Why a Monte Carlo run published no statistics.
@@ -6107,6 +7211,12 @@ class NormalizationResultDict(TypedDict):
     Per-period normalization outcome: base value, applied adjustments and final value.
     """
 
+    addbacks_pct_of_adjusted: NotRequired[float | None]
+    """
+    Share of the adjusted metric attributable to applied adjustments
+    (`total_applied_adjustments / final_value`) as a decimal fraction when
+    `final_value > 0`. `None` when unavailable or when `final_value <= 0`.
+    """
     adjustments: NotRequired[list[AppliedAdjustment]]
     """
     The bridge rows in declaration order. Empty when the period is
@@ -6117,6 +7227,11 @@ class NormalizationResultDict(TypedDict):
     The reported value of the target node. Absent when the period is
     unavailable because the target itself has no value.
     """
+    baskets: NotRequired[list[AppliedBasketCap]]
+    """
+    Per-basket cap utilization and haircut summaries, in basket declaration
+    order. Empty when no baskets are configured or the period is unavailable.
+    """
     final_value: NotRequired[AmountOrScalar | None]
     """
     The adjusted value. Absent when the period is unavailable.
@@ -6124,6 +7239,21 @@ class NormalizationResultDict(TypedDict):
     period: PeriodId
     """
     The period this result applies to
+    """
+    total_applied_adjustments: NotRequired[AmountOrScalar | None]
+    """
+    Signed sum of all applied adjustment amounts after individual and
+    basket caps (`final_value - base_value`). Absent when unavailable.
+    """
+    total_cap_haircut: NotRequired[AmountOrScalar | None]
+    """
+    Non-negative total magnitude removed by individual and shared basket
+    caps (`Σ (|raw_i| - |applied_i|)`). Absent when unavailable.
+    """
+    total_raw_adjustments: NotRequired[AmountOrScalar | None]
+    """
+    Signed sum of all raw adjustment amounts before individual or basket
+    caps. Absent when the period is unavailable.
     """
     unavailable: NotRequired[UnavailableReason | None]
     """
@@ -6223,6 +7353,69 @@ class PeriodPlanDict(TypedDict):
     periods: list[Period]
     """
     Chronologically ordered reporting periods, with optional gaps.
+    """
+
+class ProceedsEvent(TypedDict):
+    """
+    Dated realization of extraordinary proceeds subject to a
+    [`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).
+    """
+
+    date: DateWire
+    """
+    Economic date on which net cash proceeds were received.
+    """
+    net_proceeds: Money
+    """
+    Net cash proceeds received after expenses and taxes, in the loan
+    currency (non-negative).
+    """
+    reinvested_amount: NotRequired[Money | None]
+    """
+    Optional portion reinvested within the rule's reinvestment window, in
+    the loan currency (`0 <= reinvested_amount <= net_proceeds`).
+    """
+    source: ProceedsSource
+    """
+    Proceeds source category matching a configured [`ProceedsSweepRule`].
+    """
+
+class ReserveSpec(TypedDict):
+    """
+    Multi-period waterfall reserve account (for example a DSRA or cash-trap account).
+    """
+
+    allow_debt_service_draw: NotRequired[bool]
+    """
+    Allow drawing this reserve to cover scheduled debt service (`Fees`,
+    `Interest`, `Amortization`) before shortfalls or revolver draws occur.
+    Defaults to `true`.
+    """
+    cash_trap: NotRequired[CashTrapSpec | None]
+    """
+    Optional inline cash-trap trigger trapping excess cash into this account.
+    """
+    id: str
+    """
+    Unique non-empty reserve account identifier (for example `"dsra"`).
+    """
+    opening_balance: Money
+    """
+    Opening balance carried into the first period of the model (non-negative).
+    """
+    release_excess: NotRequired[bool]
+    """
+    Release balance above `target` back into waterfall cash when no cash
+    trap is active. Defaults to `true`.
+    """
+    sweep_trapped_to: NotRequired[FacilitySelection | None]
+    """
+    Optional facilities to sweep trapped cash into instead of retaining it
+    in the reserve balance.
+    """
+    target: ReserveTargetSpec
+    """
+    Target balance rule evaluated each period at the `Reserve` rung.
     """
 
 class ResultCell(TypedDict):
@@ -6416,6 +7609,43 @@ class ReturnFloorSpec(TypedDict):
     Protection window. Default: [`ProtectionWindow::Full`].
     """
 
+class RevolverTermOutSpec(TypedDict):
+    """
+    Term-out conversion specification turning a revolving credit facility into
+    an amortizing term loan on [`conversion_date`](Self::conversion_date).
+
+    On `conversion_date`:
+    - Revolving availability terminates (no further draws; undrawn commitment
+      and facility fees cease).
+    - A one-off conversion fee (`term_out_fee_bp` × converted balance) is
+      emitted if positive.
+    - `term_out_margin_step_bp` is added cumulatively to the coupon margin for
+      the post-conversion amortizing leg.
+    - Remaining drawn balance amortizes from `conversion_date` to `maturity`
+      under [`amortization`](Self::amortization) through `CashFlowBuilder`.
+    """
+
+    amortization: AmortizationSpec
+    """
+    Amortization schedule applied to the converted balance over
+    `[conversion_date, maturity]`.
+    """
+    conversion_date: DateWire
+    """
+    Date the revolving period ends and the drawn balance converts to an
+    amortizing term loan (strictly inside `(issue_date, maturity)`).
+    """
+    term_out_fee_bp: NotRequired[DecimalWire]
+    """
+    One-off term-out conversion fee in basis points of the converted drawn
+    balance (non-negative; `50` = 0.50%). Defaults to zero.
+    """
+    term_out_margin_step_bp: NotRequired[DecimalWire]
+    """
+    Cumulative margin step in basis points applied from `conversion_date`
+    onward (`100` = +1.00%). Defaults to zero.
+    """
+
 class RevolvingCreditFees(TypedDict):
     """
     Fee structure for a revolving credit facility.
@@ -6508,6 +7738,21 @@ qualifying, including high-yield sectors represented by SIMM buckets 7-12.
 Credit non-qualifying is reserved for securitizations and other exposures
 governed by the non-qualifying risk class.
 """
+
+class SpringingConditionDict(TypedDict):
+    """
+    Optional activation condition for springing covenants.
+    """
+
+    metric_id: Id
+    """
+    Metric that controls activation (e.g., revolver utilization), named by
+    its statements node ID.
+    """
+    test: ThresholdTest
+    """
+    Threshold test applied to the metric.
+    """
 
 class StatementEvalStats(TypedDict):
     """
@@ -6646,6 +7891,17 @@ class TermLoanCovenantEvents(TypedDict):
     """
     PIK toggle schedule
     """
+    proceeds_events: NotRequired[list[ProceedsEvent]]
+    """
+    Dated extraordinary proceeds events evaluated against `proceeds_rules`
+    to emit mandatory `CFKind::PrePayment` sweeps.
+    """
+    proceeds_rules: NotRequired[list[ProceedsSweepRule]]
+    """
+    Event-driven mandatory prepayment rules keyed by proceeds source
+    (asset sales, debt/equity issuances, insurance/condemnation recoveries,
+    extraordinary receipts). Each `ProceedsSource` may appear at most once.
+    """
 
 class VarConfig(TypedDict):
     """
@@ -6710,6 +7966,11 @@ class WaterfallSpecDict(TypedDict):
     distribution when `Equity` is the terminal priority and retained cash
     when `Equity` is absent.
     """
+    distribution_gate: NotRequired[DistributionGateSpec | None]
+    """
+    Optional boolean gate controlling whether residual cash may be
+    distributed to equity. Requires `Equity` in `priority_of_payments`.
+    """
     ecf_sweep: NotRequired[EcfSweepSpec | None]
     """
     Excess Cash Flow (ECF) sweep specification.
@@ -6721,6 +7982,13 @@ class WaterfallSpecDict(TypedDict):
 
     Supplied together with `MandatoryPrepayment` in
     `priority_of_payments`: neither is valid without the other.
+    """
+    minimum_cash_node: NotRequired[str | None]
+    """
+    Optional minimum cash reserve held before prepayments, sweeps, and
+    equity distributions: a node ID or inline formula in the waterfall
+    currency. Must be finite and non-negative and may not depend on a
+    same-period `cs` component.
     """
     payment_classes: NotRequired[list[PaymentClassSpec]]
     """
@@ -6739,12 +8007,55 @@ class WaterfallSpecDict(TypedDict):
     Priority order of payments (default: Fees > Interest > Amortization > Equity).
     Include each prepayment priority explicitly alongside its sizing configuration.
     """
+    proceeds_sweeps: NotRequired[list[StatementProceedsSweepSpec]]
+    """
+    Event-driven mandatory proceeds sweeps (asset sales, debt/equity
+    issuance, insurance/condemnation recoveries, extraordinary receipts)
+    executed at [`PaymentPriority::MandatoryPrepayment`] alongside (or
+    instead of) [`mandatory_prepayment`](Self::mandatory_prepayment).
+    """
+    reserves: NotRequired[list[ReserveSpec]]
+    """
+    Reserve accounts (e.g. DSRA, cash-trap accounts) funded, drawn, or
+    released at the `Reserve` priority rung.
+
+    Supplied together with `PaymentPriority::Reserve` in
+    `priority_of_payments`: neither is valid without the other.
+    """
+    revolver_liquidity: NotRequired[RevolverLiquiditySpec | None]
+    """
+    Optional dynamic revolving-credit liquidity plug that auto-draws to
+    cover cash shortfalls / minimum-cash deficits and auto-repays drawn
+    revolvers from excess cash above `minimum_cash_node`.
+    """
     voluntary_prepayment: NotRequired[PrepaymentSpec | None]
     """
     The at-par voluntary prepayment: its amount and eligible facilities.
 
     Supplied together with `VoluntaryPrepayment` in
     `priority_of_payments`: neither is valid without the other.
+    """
+
+class AblBalanceUpdate(TypedDict):
+    """
+    Dated borrowing-base certificate update revising collateral balances and/or
+    availability reserves from `date` onward (piecewise constant).
+    """
+
+    category_balances: NotRequired[dict[str, Money]]
+    """
+    Updated eligible balances keyed by [`AblCollateralCategory::name`].
+    Categories omitted from the map retain their prior balance.
+    """
+    date: DateWire
+    """
+    Effective date of the borrowing-base certificate (strictly after
+    `issue_date` and on or before `maturity`).
+    """
+    reserves: NotRequired[list[AblReserve] | None]
+    """
+    Optional replacement reserve schedule effective from `date` onward.
+    `None` retains the previously active reserves.
     """
 
 class AdjustmentCapAbsolute(TypedDict):
@@ -6878,100 +8189,6 @@ the JSON shape is the struct's fields plus a `type` tag. Convert into a
 boxed [`Check`] via [`BuiltinCheckSpec::to_check`].
 """
 
-class CapitalStructureCashflowsDict(TypedDict):
-    """
-    Aggregated cashflows from capital structure instruments by period.
-
-    Instances of this type are produced by the evaluator and exposed to the DSL
-    via the `cs.*` namespace. It keeps both per-instrument details and totals so
-    that downstream consumers can drill down or report aggregates.
-
-    Monetary fields are stored as [`Money`] to preserve currency identity. The
-    component accessor returns raw `f64` amounts in the instrument's native
-    currency or the reporting currency for totals. Callers that need currency
-    metadata should inspect the underlying maps directly.
-    """
-
-    available_cash: NotRequired[dict[str, Money]]
-    """
-    Cash the waterfall had to allocate in each period: the value of
-    `WaterfallSpec.available_cash_node`, floored at zero (a negative pool
-    is reported as a `NegativeAvailableCashFloored` warning), in the
-    waterfall's currency.
-
-    Only populated for periods in which a waterfall ran; empty for models
-    without a waterfall and for JSON written before this field existed.
-    Reconciles the period's uses:
-    `fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.
-    """
-    by_instrument: dict[str, dict[str, CashflowBreakdown]]
-    """
-    Map of instrument_id → (period_id → cashflow_type → amount)
-    """
-    consolidation_unavailable: NotRequired[dict[str, str]]
-    """
-    Why a period has no consolidated `totals`, when consolidation was
-    requested and could not be completed (for example a missing FX quote).
-    Per-instrument and native-currency values of the period are
-    unaffected.
-    """
-    distress_cash: NotRequired[dict[str, list[DistressCashflow]]]
-    """
-    Distress cash by period: recoveries, accrual paid on default and
-    protection payments, each with its instrument, native currency and
-    actual payment date, in schedule order.
-
-    These amounts are outside scheduled debt service: they are in no
-    breakdown, total or waterfall claim, and they change no principal.
-    Only periods with a distress row have an entry.
-    """
-    equity_distribution: NotRequired[dict[str, Money]]
-    """
-    Residual cash distributed to equity per period: the cash left after
-    fees, interest and principal when `Equity` is the waterfall's terminal
-    priority, and zero when it is not.
-
-    Only populated for periods in which a waterfall ran. With the
-    per-period allocations,
-    `fees + cash interest + principal + equity + retained == available cash`
-    exactly.
-    """
-    fx_conversions: NotRequired[dict[str, list[FxConversionRecord]]]
-    """
-    Every FX conversion applied to form the consolidated `totals`, by
-    period: the currency pair, the rate, the date it was read on and how
-    it was obtained. Empty when every instrument is in the reporting
-    currency.
-    """
-    prepayments: NotRequired[dict[str, list[PrepaymentOutcome]]]
-    """
-    What each configured prepayment requested, paid and left unpaid in
-    each period, in the waterfall's priority order.
-
-    Only populated for periods in which a waterfall with a prepayment
-    priority ran. An unpaid amount is not carried forward: a prepayment
-    request is not a dated contractual obligation.
-    """
-    reporting_currency: NotRequired[Currency | None]
-    """
-    Reporting currency used for `totals` (if populated)
-    """
-    retained_cash: NotRequired[dict[str, Money]]
-    """
-    Residual cash the company retains per period: the cash left after the
-    payment stack when `Equity` is not a priority, and zero when it is.
-
-    Only populated for periods in which a waterfall ran.
-    """
-    totals: NotRequired[dict[str, CashflowBreakdown]]
-    """
-    Total cashflows across all instruments in the reporting currency (if available)
-    """
-    totals_by_currency: NotRequired[dict[str, dict[str, CashflowBreakdown]]]
-    """
-    Totals bucketed by native instrument currency
-    """
-
 class CashReconciliation(TypedDict):
     """
     Reconciles closing cash to opening cash plus classified cash flows and
@@ -7077,6 +8294,166 @@ class CheckSuiteSpecDict(TypedDict):
     name: str
     """
     Suite name.
+    """
+
+class CorporateBorrowingBaseSpecCollateral(TypedDict):
+    """
+    Collateral-bucket borrowing base with per-category advance rates,
+    dollar sublimits, concentration caps, availability reserves, and dated
+    borrowing-base certificate updates.
+    """
+
+    balance_updates: NotRequired[list[AblBalanceUpdate]]
+    """
+    Dated borrowing-base certificate updates, strictly increasing in date.
+    """
+    categories: list[AblCollateralCategory]
+    """
+    Opening collateral buckets and advance-rate rules.
+    """
+    reserves: NotRequired[list[AblReserve]]
+    """
+    Opening availability/dilution reserves deducted from gross
+    borrowing base.
+    """
+    type: Literal["collateral"]
+
+CorporateBorrowingBaseSpec: TypeAlias = CorporateBorrowingBaseSpecSchedule | CorporateBorrowingBaseSpecCollateral
+"""
+Corporate ABL borrowing-base specification capping drawable availability on a
+[`RevolvingCredit`](super::RevolvingCredit).
+"""
+
+class CovenantDict(TypedDict):
+    """
+    Financial covenant specification with test frequency and consequences.
+    """
+
+    consequences: list[CovenantConsequence]
+    """
+    Actions taken if covenant is breached
+    """
+    covenant_type: CovenantType
+    """
+    Type of covenant (leverage, coverage, etc.)
+    """
+    cure_period_days: NotRequired[int | None]
+    """
+    Optional cure period in days before default
+    """
+    is_active: bool
+    """
+    Whether the covenant is currently active
+    """
+    label: str
+    """
+    Required instance label disambiguating covenants of the same type.
+
+    [`CovenantType::covenant_id`] is discriminant-only, so two covenants of
+    the same type (e.g. a senior and a total leverage test, or two baskets)
+    would collide in compliance reports and breach tracking without a
+    distinct label. Waivers and breaches key off it.
+    """
+    scope: CovenantScope
+    """
+    Whether the covenant is maintenance or incurrence.
+    """
+    springing_condition: NotRequired[SpringingCondition | None]
+    """
+    Optional activation condition for springing covenants.
+    """
+    test_frequency: Tenor
+    """
+    How frequently the covenant is tested.
+
+    Descriptive metadata only: the engine does **not** enforce this
+    schedule. Callers control test dates by choosing when to invoke
+    [`super::CovenantEngine::evaluate`].
+    """
+
+class CovenantBreachDict(TypedDict):
+    """
+    Covenant breach tracking.
+    """
+
+    actual_value: NotRequired[float | None]
+    """
+    Actual value that caused the breach
+    """
+    applied_consequences: list[CovenantConsequence]
+    """
+    Successfully applied prefix of `consequences`; retries resume after it.
+    """
+    breach_date: DateWire
+    """
+    Date of the breach
+    """
+    consequences: list[CovenantConsequence]
+    """
+    Consequences captured from the effective specification at the breach date.
+    This immutable execution order survives later amendments and window changes.
+    """
+    covenant_id: NotRequired[str]
+    """
+    Stable identifier matching [`Covenant::label`].
+    """
+    covenant_type: str
+    """
+    Human-readable description (from `Display`).
+    """
+    cure_deadline: NotRequired[DateWire | None]
+    """
+    Cure period end date (if applicable)
+    """
+    is_cured: bool
+    """
+    Whether the breach has been cured
+    """
+    threshold: NotRequired[float | None]
+    """
+    Required threshold
+    """
+
+class CovenantObservationBinding(TypedDict):
+    """
+    Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
+    """
+
+    node: str
+    """
+    Exact statement node identifier, with no name fallback.
+    """
+    unit: CovenantStatementUnit
+    """
+    Expected monetary or ratio units.
+    """
+
+class CovenantSpecDict(TypedDict):
+    """
+    Covenant evaluation specification.
+    """
+
+    covenant: Covenant
+    """
+    The covenant to evaluate
+    """
+    denominator_metric_id: NotRequired[Id | None]
+    """
+    Earnings denominator used to validate a leverage ratio. Required for net
+    debt/EBITDA, where a negative ratio can mean net cash or negative earnings.
+    Values must be finite and in the same reporting-period convention as the
+    ratio. A non-positive denominator makes the test a breach with no headroom.
+    """
+    metric_id: NotRequired[Id | None]
+    """
+    Metric ID to use for evaluation (for financial covenants), conventionally
+    a statements node ID such as `debt_to_ebitda`, `ebitda`,
+    `interest_coverage`, or `dscr`.
+    """
+    threshold_schedule: NotRequired[ThresholdSchedule | None]
+    """
+    Time-varying threshold schedule that overrides the static threshold in
+    [`CovenantType`] when present. Enables leverage step-down schedules.
     """
 
 class CsaSpecDict(TypedDict):
@@ -7876,6 +9253,15 @@ class RevolvingCreditDict(TypedDict):
     """
     Attributes for scenario selection and tagging
     """
+    borrowing_base: NotRequired[CorporateBorrowingBaseSpec | None]
+    """
+    Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).
+
+    When present, borrowing availability, draw checks, overadvance cure,
+    `available_capacity`, and stochastic utilization caps use
+    `effective_limit = min(commitment, borrowing_base)`. Contractual
+    commitment and facility fees continue accruing on `commitment`.
+    """
     business_day_convention: NotRequired[BusinessDayConvention]
     """
     Business-day convention applied to payment dates (interest, fees and
@@ -7998,6 +9384,12 @@ class RevolvingCreditDict(TypedDict):
     `oid_eir_amortization` metrics. `None` (the default) reports with fees
     included, the same as `Some(OidEirSpec::default())`.
     """
+    overadvance_policy: NotRequired[OveradvancePolicy]
+    """
+    Policy applied when a commitment step-down, borrowing-base contraction,
+    or LC issuance causes `drawn + lc_outstanding > effective_limit`.
+    Defaults to [`OveradvancePolicy::Error`].
+    """
     payment_lag_days: NotRequired[int]
     """
     Business days between an accrual end and its payment date, on
@@ -8050,6 +9442,11 @@ class RevolvingCreditDict(TypedDict):
     - `None`: No stub allowed (dates must align exactly)
 
     Defaults to `ShortFront` for maximum flexibility with unaligned dates.
+    """
+    term_out: NotRequired[RevolverTermOutSpec | None]
+    """
+    Optional term-out conversion turning the revolver into an amortizing
+    term loan on `conversion_date`.
     """
     yield_basis: YieldBasis
     """
@@ -8334,8 +9731,9 @@ class TermLoanDict(TypedDict):
     amortization: AmortizationSpec
     """
     Scheduled principal amortization (the shared cashflows
-    `AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;
-    `PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw.
+    `AmortizationSpec`). All variants are supported; original-balance rules
+    (`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and
+    `LinearBetween` / `LevelPayment` apply per funded draw.
     """
     attributes: Attributes
     """
@@ -8414,6 +9812,13 @@ class TermLoanDict(TypedDict):
     """
     Optional EIR amortization settings for reporting schedules
     """
+    prepayment_application_order: NotRequired[PrepaymentApplicationOrder]
+    """
+    Policy controlling how unscheduled prepayments (cash sweeps, proceeds
+    sweeps, or external waterfall postings) reduce future scheduled
+    amortization installments. Defaults to
+    [`PrepaymentApplicationOrder::InverseOrder`].
+    """
     quote_compounding: Compounding
     """
     Quote compounding of the discount margin and z-spread (pricing,
@@ -8480,6 +9885,28 @@ class AdjustmentDict(TypedDict):
     value: AdjustmentValue
     """
     How the adjustment value is calculated
+    """
+
+class AdjustmentBasketCap(TypedDict):
+    """
+    Shared aggregate cap across a group of adjustments.
+    """
+
+    cap: AdjustmentCap
+    """
+    Aggregate limit on the summed magnitudes of member adjustments.
+    """
+    id: str
+    """
+    Unique identifier for the shared basket.
+    """
+    name: str
+    """
+    Human-readable label shown in the normalization bridge.
+    """
+    selector: BasketSelector
+    """
+    Which adjustments share this basket's cap headroom.
     """
 
 class CapFloorDict(TypedDict):
@@ -8625,6 +10052,165 @@ class CapFloorDict(TypedDict):
       shifted forward and strike must both be positive.
     - `Normal`: Bachelier model using normal quotes in decimal rate units;
       handles negative rates. Incompatible source conventions return errors.
+    """
+
+class CapitalStructureCashflowsDict(TypedDict):
+    """
+    Aggregated cashflows from capital structure instruments by period.
+
+    Instances of this type are produced by the evaluator and exposed to the DSL
+    via the `cs.*` namespace. It keeps both per-instrument details and totals so
+    that downstream consumers can drill down or report aggregates.
+
+    Monetary fields are stored as [`Money`] to preserve currency identity. The
+    component accessor returns raw `f64` amounts in the instrument's native
+    currency or the reporting currency for totals. Callers that need currency
+    metadata should inspect the underlying maps directly.
+    """
+
+    available_cash: NotRequired[dict[str, Money]]
+    """
+    Cash the waterfall had to allocate in each period: the value of
+    `WaterfallSpec.available_cash_node`, floored at zero (a negative pool
+    is reported as a `NegativeAvailableCashFloored` warning), in the
+    waterfall's currency.
+
+    Only populated for periods in which a waterfall ran; empty for models
+    without a waterfall and for JSON written before this field existed.
+    Reconciles the period's uses:
+    `fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.
+    """
+    by_instrument: dict[str, dict[str, CashflowBreakdown]]
+    """
+    Map of instrument_id → (period_id → cashflow_type → amount)
+    """
+    consolidation_unavailable: NotRequired[dict[str, str]]
+    """
+    Why a period has no consolidated `totals`, when consolidation was
+    requested and could not be completed (for example a missing FX quote).
+    Per-instrument and native-currency values of the period are
+    unaffected.
+    """
+    covenant_breaches: NotRequired[dict[str, list[CovenantBreach]]]
+    """
+    Covenant breach snapshots recorded at the close of each evaluated period
+    when `CapitalStructureSpec::covenants` is configured.
+    """
+    distress_cash: NotRequired[dict[str, list[DistressCashflow]]]
+    """
+    Distress cash by period: recoveries, accrual paid on default and
+    protection payments, each with its instrument, native currency and
+    actual payment date, in schedule order.
+
+    These amounts are outside scheduled debt service: they are in no
+    breakdown, total or waterfall claim, and they change no principal.
+    Only periods with a distress row have an entry.
+    """
+    equity_distribution: NotRequired[dict[str, Money]]
+    """
+    Residual cash distributed to equity per period: the cash left after
+    fees, interest and principal when `Equity` is the waterfall's terminal
+    priority, and zero when it is not.
+
+    Only populated for periods in which a waterfall ran. With the
+    per-period allocations,
+    `fees + cash interest + principal + equity + retained == available cash`
+    exactly.
+    """
+    fx_conversions: NotRequired[dict[str, list[FxConversionRecord]]]
+    """
+    Every FX conversion applied to form the consolidated `totals`, by
+    period: the currency pair, the rate, the date it was read on and how
+    it was obtained. Empty when every instrument is in the reporting
+    currency.
+    """
+    prepayments: NotRequired[dict[str, list[PrepaymentOutcome]]]
+    """
+    What each configured prepayment requested, paid and left unpaid in
+    each period, in the waterfall's priority order.
+
+    Only populated for periods in which a waterfall with a prepayment
+    priority ran. An unpaid amount is not carried forward: a prepayment
+    request is not a dated contractual obligation.
+    """
+    reporting_currency: NotRequired[Currency | None]
+    """
+    Reporting currency used for `totals` (if populated)
+    """
+    reserve_balances: NotRequired[dict[str, dict[str, Money]]]
+    """
+    Closing reserve account balances by reserve id and period (for example
+    `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
+    """
+    reserve_funding: NotRequired[dict[str, Money]]
+    """
+    Total cash deposited into reserve accounts (replenishment plus trapped
+    cash retained in reserves) in each period, in the waterfall currency.
+    """
+    reserve_release: NotRequired[dict[str, Money]]
+    """
+    Total cash released from reserve accounts (debt-service draws plus
+    excess releases) in each period, in the waterfall currency.
+    """
+    retained_cash: NotRequired[dict[str, Money]]
+    """
+    Residual cash the company retains per period: the cash left after the
+    payment stack when `Equity` is not a priority, and zero when it is.
+
+    Only populated for periods in which a waterfall ran.
+    """
+    revolver_draws: NotRequired[dict[str, Money]]
+    """
+    Total dynamic revolving-credit liquidity draws funded by the waterfall
+    in each period, in the waterfall currency.
+
+    Populated only for periods in which a waterfall with
+    `revolver_liquidity` ran; zero when no draw was needed.
+    """
+    totals: NotRequired[dict[str, CashflowBreakdown]]
+    """
+    Total cashflows across all instruments in the reporting currency (if available)
+    """
+    totals_by_currency: NotRequired[dict[str, dict[str, CashflowBreakdown]]]
+    """
+    Totals bucketed by native instrument currency
+    """
+
+class CapitalStructureCovenantsSpec(TypedDict):
+    """
+    Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).
+
+    Each period is evaluated in two DAG-safe passes (pre-waterfall, waterfall,
+    post-waterfall); after Pass 2 completes and all statement and `cs.*` metrics
+    are final, the engine evaluates maintenance covenants at period close.
+    Uncured breaches past their cure deadline apply their contractual
+    consequences starting in the next period without creating
+    any same-period circularity.
+    """
+
+    bindings: dict[str, CovenantObservationBinding]
+    """
+    Explicit statement node bindings for every metric, denominator, and
+    springing condition referenced by `specs`.
+    """
+    consequence_targets: FacilitySelection
+    """
+    Eligible facilities (term loans and/or revolvers) that receive
+    instrument-level consequences (`RateIncrease`, `DrawStop`,
+    `AccelerateMaturity`, `Default`).
+    """
+    enforce_consequences: NotRequired[bool]
+    """
+    Whether uncured breaches automatically enforce their consequences on
+    subsequent periods. Defaults to `true`.
+    """
+    specs: list[CovenantSpec]
+    """
+    Financial and operational covenant specifications tested each period.
+    """
+    waivers: NotRequired[list[CovenantWaiver]]
+    """
+    Optional lender waivers and threshold amendments.
     """
 
 class CashFlowAccrualDict(TypedDict):
@@ -8979,6 +10565,14 @@ class NormalizationConfigDict(TypedDict):
     adjustments: NotRequired[list[Adjustment]]
     """
     Adjustments, applied in this order
+    """
+    basket_caps: NotRequired[list[AdjustmentBasketCap]]
+    """
+    Optional shared aggregate cap baskets constraining groups of adjustments
+    (for example a combined 25% of EBITDA basket for synergies and
+    restructuring). Each adjustment may belong to at most one basket, and
+    basket headroom is consumed in adjustment declaration order after any
+    per-adjustment cap.
     """
     output_node: str
     """
@@ -9344,6 +10938,11 @@ class BondDict(TypedDict):
     """
     Scenario-only pricing adjustments.
     """
+    settlement_calendar_id: NotRequired[Id | None]
+    """
+    Calendar for counting the regular-way secondary-market settlement lag.
+    When omitted, settlement uses the coupon schedule's calendar.
+    """
     settlement_days: NotRequired[int]
     """
     Number of settlement days after trade date (e.g., 2 for T+2).
@@ -9354,6 +10953,10 @@ class CapitalStructureSpec(TypedDict):
     Capital structure specification.
     """
 
+    covenants: NotRequired[CapitalStructureCovenantsSpec | None]
+    """
+    Optional closed-loop maintenance covenant package evaluated at period close
+    """
     debt_instruments: NotRequired[list[DebtInstrumentSpec]]
     """
     Debt instruments (bonds, loans, swaps)
@@ -9658,6 +11261,14 @@ ConversionSpec: TypeAlias = _host_ConversionSpec | ConversionSpecDict
 
 ConvertibleBond: TypeAlias = _host_ConvertibleBond | ConvertibleBondDict
 
+Covenant: TypeAlias = _host_Covenant | CovenantDict
+
+CovenantBreach: TypeAlias = _host_CovenantBreach | CovenantBreachDict
+
+CovenantSpec: TypeAlias = _host_CovenantSpec | CovenantSpecDict
+
+CovenantWaiver: TypeAlias = _host_CovenantWaiver | CovenantWaiverDict
+
 CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
 
 DynamicRecoverySpec: TypeAlias = _host_DynamicRecoverySpec | DynamicRecoverySpecDict
@@ -9696,6 +11307,8 @@ MetricPricingOverrides: TypeAlias = _host_MetricPricingOverrides | MetricPricing
 
 Money: TypeAlias = _host_Money | MoneyDict
 
+MonteCarloBreachResult: TypeAlias = _host_MonteCarloBreachResult | MonteCarloBreachResultDict
+
 MonteCarloConfig: TypeAlias = _host_MonteCarloConfig | MonteCarloConfigDict
 
 MonteCarloResults: TypeAlias = _host_MonteCarloResults | MonteCarloResultsDict
@@ -9726,6 +11339,8 @@ RollupSpec: TypeAlias = _host_RollupSpec | RollupSpecDict
 
 SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
 
+SpringingCondition: TypeAlias = _host_SpringingCondition | SpringingConditionDict
+
 StatementResult: TypeAlias = _host_StatementResult | StatementResultDict
 
 StepUpCouponSpec: TypeAlias = _host_StepUpCouponSpec | StepUpCouponSpecDict
@@ -9739,7 +11354,11 @@ TermLoan: TypeAlias = _host_TermLoan | TermLoanDict
 WaterfallSpec: TypeAlias = _host_WaterfallSpec | WaterfallSpecDict
 
 __all__ = [
+    "AblBalanceUpdate",
+    "AblCollateralCategory",
+    "AblReserve",
     "Adjustment",
+    "AdjustmentBasketCap",
     "AdjustmentCap",
     "AdjustmentValue",
     "AllNodes",
@@ -9747,15 +11366,18 @@ __all__ = [
     "AmountOrScalar",
     "AntiDilutionPolicy",
     "AppliedAdjustment",
+    "AppliedBasketCap",
     "AssetDynamics",
     "Attributes",
     "BalanceSheetArticulation",
     "BarrierCrossing",
+    "BasketSelector",
     "Bond",
     "BondQuoteInput",
     "BondRiskBasis",
     "BootstrapParams",
     "BoundsParams",
+    "BreachDirection",
     "BreakevenConfig",
     "BreakevenMode",
     "BreakevenTarget",
@@ -9771,6 +11393,7 @@ __all__ = [
     "CapFloorVolType",
     "CapitalFxPolicy",
     "CapitalStructureCashflows",
+    "CapitalStructureCovenantsSpec",
     "CapitalStructureSpec",
     "CapitalStructureWarning",
     "CashFlow",
@@ -9780,6 +11403,8 @@ __all__ = [
     "CashReconciliation",
     "CashSettlementMethod",
     "CashSweepEvent",
+    "CashTrapSpec",
+    "CashTrapTrigger",
     "CashflowBreakdown",
     "CashflowRepresentation",
     "CashflowSpec",
@@ -9806,7 +11431,17 @@ __all__ = [
     "ConversionSpec",
     "ConvertibleBond",
     "ConvertibleSettlement",
+    "CorporateBorrowingBaseSpec",
     "CouponType",
+    "Covenant",
+    "CovenantBreach",
+    "CovenantConsequence",
+    "CovenantObservationBinding",
+    "CovenantScope",
+    "CovenantSpec",
+    "CovenantStatementUnit",
+    "CovenantType",
+    "CovenantWaiver",
     "CreditSpreadProcessSpec",
     "CreditStateVariable",
     "CsaSpec",
@@ -9822,6 +11457,7 @@ __all__ = [
     "DecimalWire",
     "DilutionEvent",
     "DistressCashflow",
+    "DistributionGateSpec",
     "DistributionParams",
     "DividendAdjustment",
     "DrawEvent",
@@ -9829,7 +11465,9 @@ __all__ = [
     "DrawRepaySpec",
     "DynamicRecoveryModel",
     "DynamicRecoverySpec",
+    "EcfStepDownSpec",
     "EcfSweepSpec",
+    "EcfSweepTier",
     "EcfTerm",
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
@@ -9868,6 +11506,7 @@ __all__ = [
     "IssuePrice",
     "LcEvent",
     "LetterOfCreditSpec",
+    "LevelPaymentResetPolicy",
     "LeverageHazardMap",
     "LoanCall",
     "LoanCallSchedule",
@@ -9892,6 +11531,8 @@ __all__ = [
     "ModelConfig",
     "ModelEdit",
     "Money",
+    "MonteCarloBreachResult",
+    "MonteCarloBreachSpec",
     "MonteCarloConfig",
     "MonteCarloIncomplete",
     "MonteCarloResults",
@@ -9912,6 +11553,7 @@ __all__ = [
     "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
+    "OveradvancePolicy",
     "OvernightCoupon",
     "OvernightCouponConvention",
     "OvernightIndexConstraintApplication",
@@ -9935,19 +11577,28 @@ __all__ = [
     "PikToggle",
     "PikToggleSpec",
     "PoolGranularity",
+    "PreSweepLeverageSpec",
+    "PrepaymentApplicationOrder",
     "PrepaymentOutcome",
     "PrepaymentSpec",
     "PriceTrigger",
     "PricingFlowSelection",
+    "ProceedsEvent",
+    "ProceedsSource",
+    "ProceedsSweepRule",
     "ProjectedFixing",
     "ProtectionWindow",
     "RateOptionType",
     "RateSpec",
+    "ReserveSpec",
+    "ReserveTargetSpec",
     "ResultCell",
     "ResultNumber",
     "RetainedEarningsReconciliation",
     "ReturnFloorKind",
     "ReturnFloorSpec",
+    "RevolverLiquiditySpec",
+    "RevolverTermOutSpec",
     "RevolvingCredit",
     "RevolvingCreditFees",
     "RollRule",
@@ -9967,8 +11618,10 @@ __all__ = [
     "SignConventionPolicy",
     "SimmCreditClassification",
     "SimmCreditSector",
+    "SpringingCondition",
     "StatementEvalStats",
     "StatementNumericMode",
+    "StatementProceedsSweepSpec",
     "StatementResult",
     "StepUpCouponSpec",
     "StochasticToggle",
@@ -9985,6 +11638,8 @@ __all__ = [
     "TermLoanCovenantEvents",
     "ThetaDayBasis",
     "ThresholdDirection",
+    "ThresholdSchedule",
+    "ThresholdTest",
     "ThresholdToggle",
     "TimeSeriesParams",
     "ToggleExerciseModel",

@@ -70,11 +70,19 @@ pub enum CsComponent {
     PrincipalArrears,
     /// Face already paid for whose reduction is not yet effective.
     PrincipalAdvanceReserve,
+    /// Facility commitment in force at the period close (revolving facilities).
+    Commitment,
+    /// Letters of credit outstanding at the period close (revolving facilities).
+    LcOutstanding,
+    /// Undrawn borrowing capacity (`max(commitment - debt_balance - lc_outstanding, 0)`).
+    UndrawnCapacity,
+    /// Dynamic liquidity draw funded by the waterfall on a revolving facility.
+    RevolverDraw,
 }
 
 impl CsComponent {
     /// Every component, in documentation order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 28] = [
         Self::InterestExpense,
         Self::InterestExpenseCash,
         Self::InterestExpensePik,
@@ -99,6 +107,10 @@ impl CsComponent {
         Self::RepaymentRefunds,
         Self::FundingProceeds,
         Self::FundingPrincipal,
+        Self::Commitment,
+        Self::LcOutstanding,
+        Self::UndrawnCapacity,
+        Self::RevolverDraw,
     ];
 
     /// The component's name in a `cs.<component>.<scope>` reference.
@@ -129,6 +141,10 @@ impl CsComponent {
             Self::RepaymentRefunds => "repayment_refunds",
             Self::FundingProceeds => "funding_proceeds",
             Self::FundingPrincipal => "funding_principal",
+            Self::Commitment => "commitment",
+            Self::LcOutstanding => "lc_outstanding",
+            Self::UndrawnCapacity => "undrawn_capacity",
+            Self::RevolverDraw => "revolver_draw",
         }
     }
 
@@ -177,6 +193,10 @@ impl CsComponent {
             Self::RepaymentRefunds => recorded(flow.repayment_refunds),
             Self::FundingProceeds => recorded(flow.funding_proceeds),
             Self::FundingPrincipal => recorded(flow.funding_principal),
+            Self::Commitment => recorded(flow.commitment),
+            Self::LcOutstanding => recorded(flow.lc_outstanding),
+            Self::UndrawnCapacity => recorded(flow.undrawn_capacity),
+            Self::RevolverDraw => recorded(flow.revolver_draw),
         }
     }
 }

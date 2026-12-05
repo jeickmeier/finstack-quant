@@ -6,6 +6,7 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
+from finstack_quant.cashflows import SculptedDebtResult as _host_SculptedDebtResult
 from finstack_quant.cashflows.accrual import AccrualConfig as _host_AccrualConfig
 from finstack_quant.cashflows.accrual import ExCouponRule as _host_ExCouponRule
 from finstack_quant.cashflows.aggregation import PeriodAggregation as _host_PeriodAggregation
@@ -155,19 +156,41 @@ class AmortizationSpecCustomPrincipal(TypedDict):
 
     custom_principal: CustomPrincipal
 
-AmortizationSpec: TypeAlias = (
-    _host_AmortizationSpec
-    | Literal["none"]
-    | AmortizationSpecLinearTo
-    | AmortizationSpecStepRemaining
-    | AmortizationSpecPercentOfOriginalPerPeriod
-    | AmortizationSpecPercentOfRemainingPerPeriod
-    | AmortizationSpecLinearBetween
-    | AmortizationSpecCustomPrincipal
-)
-"""
-Cashflow amortization specification.
-"""
+class WeightedSchedule(TypedDict):
+    end: NotRequired[DateWire | None]
+    """
+    Optional economic end of weighted amortization (defaults to the
+    terminal coupon accrual boundary).
+    """
+    final_notional: NotRequired[Money | None]
+    """
+    Optional target remaining principal after the weighted schedule
+    completes. Defaults to zero.
+    """
+    start: NotRequired[DateWire | None]
+    """
+    Optional economic amortization start (grace/IO period ends on `start`;
+    weights apply to coupon boundaries strictly after it). Defaults to
+    the issue date.
+    """
+    weights: list[float]
+    """
+    Non-negative period weights aligned 1-to-1 with active coupon
+    boundaries in `(start, end]`. Must be non-empty with strictly
+    positive sum.
+    """
+
+class AmortizationSpecWeightedSchedule(TypedDict):
+    """
+    Period-weighted scheduled amortization across active coupon accrual
+    boundaries in `(start, end]`.
+
+    Non-negative weights are aligned 1-to-1 with the active coupon boundaries
+    and normalized by their sum to distribute `(funded_principal - final_notional)`.
+    Supports seasonal, step-up, step-down, and deferred weighted profiles.
+    """
+
+    weighted_schedule: WeightedSchedule
 
 CFKind: TypeAlias = (
     _host_CFKind
@@ -248,6 +271,11 @@ the canonical label.
 CashflowRepresentation: TypeAlias = Literal["contractual", "projected", "placeholder", "no_residual"]
 """
 Meaning of the emitted schedule relative to pricing and waterfall policy.
+"""
+
+CfadsAlignment: TypeAlias = Literal["exact", "aggregate_by_period"]
+"""
+How caller-supplied CFADS observations align to coupon / debt-service periods.
 """
 
 class Split(TypedDict):
@@ -550,6 +578,14 @@ Day counts are business days and must be non-negative.
 - BoE SONIA conventions `docs/REFERENCES.md#boe-sonia-key-features`
 """
 
+LevelPaymentResetPolicy: TypeAlias = Literal[
+    "reamortize_on_reset", "fixed_payment_cap_zero", "fixed_payment_negative_amort"
+]
+"""
+Policy controlling how [`AmortizationSpec::LevelPayment`] responds to
+coupon rate changes (floating-rate resets or step-up coupon steps).
+"""
+
 class MarginStepSpec(TypedDict):
     """
     A dated floating-margin step, effective from its date.
@@ -564,23 +600,6 @@ class MarginStepSpec(TypedDict):
     """
     Floating margin over the index from `date`, in basis points
     (`250` = 2.50%); replaces the base `spread_bp`.
-    """
-
-class NotionalDict(TypedDict):
-    """
-    Notional amount with an optional amortisation rule.
-
-    Combines initial principal with amortization behavior for complete
-    notional lifecycle management.
-    """
-
-    amort: AmortizationSpec
-    """
-    Amortisation rule applied after each period.
-    """
-    initial: Money
-    """
-    Initial principal amount outstanding at leg inception.
     """
 
 OvernightIndexConstraintApplication: TypeAlias = _host_OvernightIndexConstraintApplication | Literal["daily", "period"]
@@ -624,6 +643,13 @@ class PaymentStepSpec(TypedDict):
 PeriodAggregation: TypeAlias = _host_PeriodAggregation | dict[str, dict[str, Money]]
 """
 Currency-preserving cashflow totals by reporting period.
+"""
+
+PrepaymentApplicationOrder: TypeAlias = Literal["inverse_order", "pro_rata", "forward_order"]
+"""
+Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+scheduled amortization installments.
 """
 
 class PrepaymentModelSpecConstant(TypedDict):
@@ -711,11 +737,24 @@ class PrincipalEventSpec(TypedDict):
     JSON representation of an explicit principal event.
     """
 
+    application_order: NotRequired[PrepaymentApplicationOrder | None]
+    """
+    Optional per-event override for how a `CFKind::PrePayment` reduction
+    adjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or
+    `ForwardOrder`). `None` inherits the builder's `prepayment_application_order`.
+    """
+    cap_to_outstanding: NotRequired[bool]
+    """
+    When `true` and `delta < 0`, cap the repayment and its cash leg at the
+    live outstanding balance instead of failing if prior amortization or
+    sweeps reduced the balance below `-delta`.
+    """
     cash: NotRequired[Money | None]
     """
     Optional settlement amount before classification-dependent sign handling.
-    When omitted, amortization repayments use `-delta` and draws use `delta`.
-    Amortization emits this amount as a receipt; other kinds negate it.
+    When omitted, amortization and prepayment repayments use `-delta` and
+    draws use `delta`. Amortization and prepayment emit this amount as a
+    receipt; other kinds negate it.
     """
     date: DateWire
     """
@@ -774,6 +813,19 @@ class ProjectedFixingDict(TypedDict):
     rejects non-finite values so they cannot be mistaken for an unavailable fixing.
     """
 
+class Fixed1(TypedDict):
+    rate: float
+    """
+    Annual rate as a decimal (`0.06` = 6%).
+    """
+
+class RateSpecFixed(TypedDict):
+    """
+    Fixed all-in annual rate.
+    """
+
+    fixed: Fixed1
+
 class RecoveryModelSpecDict(TypedDict):
     """
     Cashflow recovery-model specification.
@@ -824,6 +876,109 @@ calculation requires nominal month-grid coupons.
 - CME IMM date rules (third Wednesday of the contract month)
 """
 
+class SculptedPeriod(TypedDict):
+    """
+    Per-period cashflow and coverage breakdown of a sculpted debt schedule.
+    """
+
+    accrual_end: DateWire
+    """
+    Period accrual end date (economic balance date).
+    """
+    accrual_start: DateWire
+    """
+    Period accrual start date.
+    """
+    actual_dscr: NotRequired[float | None]
+    """
+    Realized DSCR (`cfads / total_debt_service`), or `None` if `total_debt_service == 0`.
+    """
+    cfads: Money
+    """
+    Period CFADS aligned to this debt-service period.
+    """
+    closing_balance: Money
+    """
+    Closing principal balance after scheduled principal (before terminal balloon redemption).
+    """
+    effective_rate: float
+    """
+    Effective annual coupon rate (decimal).
+    """
+    fees: Money
+    """
+    Recurring balance-based fees for the period.
+    """
+    interest: Money
+    """
+    Cash coupon interest for the period.
+    """
+    opening_balance: Money
+    """
+    Opening principal balance at period start.
+    """
+    payment_date: DateWire
+    """
+    Adjusted cash payment date.
+    """
+    scheduled_principal: Money
+    """
+    Sculpted scheduled principal repayment (`CFKind::Amortization`).
+    """
+    target_dscr: float
+    """
+    Contractual target DSCR for this period.
+    """
+    total_debt_service: Money
+    """
+    Total scheduled debt service (`interest + fees + scheduled_principal`).
+    """
+    year_fraction: float
+    """
+    Accrual year fraction for the period.
+    """
+
+SculptingBindingConstraint: TypeAlias = Literal["dscr", "max_debt", "min_llcr"]
+"""
+Which sizing constraint determined [`SculptedDebtResult::sized_principal`].
+"""
+
+class SculptingConstraints(TypedDict):
+    """
+    Additional sizing and amortization constraints on DSCR debt sculpting.
+    """
+
+    grace_end: NotRequired[DateWire | None]
+    """
+    Optional interest-only grace end date; periods with `accrual_end <= grace_end`
+    have zero scheduled principal repayment.
+    """
+    llcr_discount_curve_id: NotRequired[Id | None]
+    """
+    Optional discount curve identifier for discounting CFADS in LLCR sizing.
+    When omitted, CFADS is discounted at the debt's own period interest+fee factors.
+    """
+    max_debt: NotRequired[Money | None]
+    """
+    Optional maximum debt size (e.g., leverage or LTV cap). When binding,
+    target DSCR is scaled up uniformly so the smaller loan still amortizes
+    cleanly to `target_balloon`.
+    """
+    min_llcr: NotRequired[float | None]
+    """
+    Optional minimum Loan Life Coverage Ratio (`PV(CFADS) / sized_principal >= min_llcr`).
+    """
+    non_negative_principal: NotRequired[bool]
+    """
+    Enforce non-negative scheduled principal (`P_i >= 0`) in every period
+    (default `true`). When `true`, CFADS dips clamp debt capacity so neither
+    negative amortization nor a DSCR breach occurs.
+    """
+    target_balloon: NotRequired[Money | None]
+    """
+    Optional target residual balloon principal at maturity (defaults to zero).
+    """
+
 StubKind: TypeAlias = _host_StubKind | Literal["none", "short_front", "short_back", "long_front", "long_back"]
 """
 Stub period handling when start/end dates don't align with payment frequency.
@@ -861,6 +1016,41 @@ Stub conventions are important for:
 - [`ScheduleBuilder::stub_rule`] to configure stub behavior
 """
 
+class TargetDscrSpecConstant(TypedDict):
+    """
+    Constant target DSCR across every debt-service period (must be finite and > 0).
+    """
+
+    dscr: float
+    """
+    Target coverage ratio (e.g., `1.30` for 1.30x DSCR).
+    """
+    type: Literal["constant"]
+
+class TargetDscrSpecStepped(TypedDict):
+    """
+    Piecewise-constant effective-from target DSCR schedule.
+
+    Each `(effective_date, dscr)` pair applies from `effective_date` forward
+    until the next step. Dates must be strictly increasing and every `dscr`
+    must be finite and strictly positive.
+    """
+
+    schedule: list[tuple[DateWire, float] | list[DateWire | float]]
+    """
+    Ordered `(effective_date, target_dscr)` step pairs.
+    """
+    type: Literal["stepped"]
+
+TargetDscrSpec: TypeAlias = TargetDscrSpecConstant | TargetDscrSpecStepped
+"""
+Target Debt Service Coverage Ratio (DSCR) profile over the loan life.
+
+Project finance structures commonly pair a lower target DSCR during
+contracted off-take phases (e.g., 1.25x) with a higher target DSCR during
+merchant phases (e.g., 1.40x).
+"""
+
 class AccrualConfigDict(TypedDict):
     """
     Schedule-driven accrued-interest configuration.
@@ -878,6 +1068,69 @@ class AccrualConfigDict(TypedDict):
     [`InputError::MissingFrequencyForActActIsma`](finstack_quant_core::InputError::MissingFrequencyForActActIsma);
     Other day counts use their own contractual context.
     """
+
+class LevelPayment(TypedDict):
+    amortization_periods: NotRequired[int | None]
+    """
+    Optional total amortization period count (must be at least the number
+    of active coupon boundaries; values greater than the active count
+    leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+    Mutually exclusive with `final_notional`.
+    """
+    end: NotRequired[DateWire | None]
+    """
+    Optional economic end of level-payment amortization (defaults to the
+    terminal coupon accrual boundary).
+    """
+    final_notional: NotRequired[Money | None]
+    """
+    Optional target remaining balloon principal at `end`. Mutually
+    exclusive with `amortization_periods`. Defaults to zero when neither
+    is set.
+    """
+    reset_policy: NotRequired[LevelPaymentResetPolicy]
+    """
+    Policy for floating-rate resets and step-up coupon changes. Defaults
+    to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+    """
+    start: NotRequired[DateWire | None]
+    """
+    Optional economic amortization start (interest-only grace period ends
+    on `start`; installments fall on coupon boundaries strictly after it).
+    Defaults to the issue date.
+    """
+
+class AmortizationSpecLevelPayment(TypedDict):
+    """
+    Annuity / level total debt service (principal plus cash interest) over
+    active coupon accrual boundaries in `(start, end]`.
+
+    Computes the periodic level payment using exact period accrual discount
+    factors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day
+    counts (`Act/360`, `Act/365F`) and stub periods without residual drift.
+    Supports an optional interest-only grace period via `start`, an explicit
+    balloon target via `final_notional`, or an amortization horizon longer
+    than loan maturity via `amortization_periods` (mutually exclusive with
+    `final_notional`).
+    """
+
+    level_payment: LevelPayment
+
+AmortizationSpec: TypeAlias = (
+    _host_AmortizationSpec
+    | Literal["none"]
+    | AmortizationSpecLinearTo
+    | AmortizationSpecStepRemaining
+    | AmortizationSpecPercentOfOriginalPerPeriod
+    | AmortizationSpecPercentOfRemainingPerPeriod
+    | AmortizationSpecLinearBetween
+    | AmortizationSpecCustomPrincipal
+    | AmortizationSpecLevelPayment
+    | AmortizationSpecWeightedSchedule
+)
+"""
+Cashflow amortization specification.
+"""
 
 class CashFlowAccrualDict(TypedDict):
     """
@@ -1245,6 +1498,23 @@ class FloatingRateSpecDict(TypedDict):
     Spread/margin over index in basis points. Uses Decimal for exact representation.
     """
 
+class NotionalDict(TypedDict):
+    """
+    Notional amount with an optional amortisation rule.
+
+    Combines initial principal with amortization behavior for complete
+    notional lifecycle management.
+    """
+
+    amort: AmortizationSpec
+    """
+    Amortisation rule applied after each period.
+    """
+    initial: Money
+    """
+    Initial principal amount outstanding at leg inception.
+    """
+
 class PaymentProgramSpecProgram(TypedDict):
     """
     Apply consecutive payment splits from dated boundaries.
@@ -1259,6 +1529,26 @@ class PaymentProgramSpecProgram(TypedDict):
 PaymentProgramSpec: TypeAlias = PaymentProgramSpecWindow | PaymentProgramSpecProgram
 """
 One canonical payment-split instruction.
+"""
+
+class RateSpecFloating(TypedDict):
+    """
+    Floating index plus spread, with the canonical floor, cap, gearing and
+    reset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).
+
+    Single-observation term coupons share the builder's benchmark projection
+    and fixing selection; without a fixing calendar they count weekdays.
+    """
+
+    floating: FloatingRateSpec
+
+RateSpec: TypeAlias = RateSpecFixed | RateSpecFloating
+"""
+Contractual coupon of a loan facility or note: a fixed all-in rate or a
+floating index plus spread.
+
+Shared by the valuations term loan, revolving credit facility, asset-backed
+facility and structured-credit tranche coupons.
 """
 
 class ScheduleParamsDict(TypedDict):
@@ -1336,6 +1626,56 @@ class ScheduleParamsDict(TypedDict):
     """
     Stub-handling rule used when the start/end dates do not fit an exact
     whole number of periods.
+    """
+
+class SculptingRequest(TypedDict):
+    """
+    DSCR / target-coverage debt sculpting request.
+    """
+
+    as_of: NotRequired[DateWire | None]
+    """
+    Optional valuation cutoff date separating historical fixings from projected forwards.
+    """
+    cfads: list[tuple[DateWire, Money] | list[DateWire | Money]]
+    """
+    Forecast Cash Flow Available for Debt Service (`(date, amount)` pairs) in `currency`.
+    """
+    cfads_alignment: NotRequired[CfadsAlignment]
+    """
+    How `cfads` dates map onto debt-service coupon boundaries. Defaults to [`CfadsAlignment::Exact`].
+    """
+    constraints: NotRequired[SculptingConstraints]
+    """
+    Optional grace period, balloon, max-debt cap, LLCR cap, and non-negative principal policy.
+    """
+    currency: Currency
+    """
+    Currency of CFADS, debt principal, and emitted cashflows.
+    """
+    issue_date: DateWire
+    """
+    Loan origination / issue date.
+    """
+    maturity: DateWire
+    """
+    Loan maturity date.
+    """
+    periodic_fee_bp: NotRequired[DecimalWire]
+    """
+    Optional recurring drawn-balance fee in annual basis points (`100` = 1% p.a.).
+    """
+    rate: RateSpec
+    """
+    Debt coupon specification (fixed decimal rate or floating index + spread).
+    """
+    schedule: ScheduleParams
+    """
+    Payment frequency, day count, calendar, BDC, stub, and payment lag conventions.
+    """
+    target_dscr: TargetDscrSpec
+    """
+    Target DSCR profile (constant or stepped by effective date).
     """
 
 class StepUpCouponSpecDict(TypedDict):
@@ -1828,6 +2168,52 @@ class ScheduleBuildOpts(TypedDict):
     zero representative notional in the first flow's currency (USD if empty).
     """
 
+class SculptedDebtResultDict(TypedDict):
+    """
+    DSCR-sculpted debt sizing result, amortization schedule, and coverage diagnostics.
+    """
+
+    amortization: AmortizationSpec
+    """
+    Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`.
+    """
+    average_dscr: float
+    """
+    Total CFADS divided by total scheduled debt service over the loan life.
+    """
+    binding_constraint: SculptingBindingConstraint
+    """
+    Constraint that determined `sized_principal`.
+    """
+    dscr_uplift_factor: float
+    """
+    Uniform DSCR multiplier applied when `max_debt` or `min_llcr` bound (`1.0` when DSCR binds).
+    """
+    llcr: NotRequired[float | None]
+    """
+    Realized Loan Life Coverage Ratio (`PV(CFADS) / sized_principal`), if `sized_principal > 0`.
+    """
+    min_dscr: float
+    """
+    Minimum realized DSCR across all periods with positive debt service.
+    """
+    periods: list[SculptedPeriod]
+    """
+    Per-period sculpted balances, debt service, and realized coverage ratios.
+    """
+    schedule: CashFlowSchedule
+    """
+    Materialized and validated [`CashFlowSchedule`] matching `sized_principal` and `amortization`.
+    """
+    sized_principal: Money
+    """
+    Final sized initial principal respecting all active constraints.
+    """
+    unconstrained_principal: Money
+    """
+    Pure DSCR-sculpted capacity before `max_debt` and `min_llcr` caps.
+    """
+
 class CashflowScheduleBuildSpec(TypedDict):
     """
     Cashflow schedule build specification.
@@ -1860,6 +2246,11 @@ class CashflowScheduleBuildSpec(TypedDict):
     payment_program: NotRequired[list[PaymentProgramSpec]]
     """
     Payment-split instructions, applied after coupon instructions.
+    """
+    prepayment_application_order: NotRequired[PrepaymentApplicationOrder]
+    """
+    Policy controlling how unscheduled prepayments reduce future scheduled
+    amortization installments. Defaults to [`PrepaymentApplicationOrder::InverseOrder`].
     """
     principal_events: NotRequired[list[PrincipalEventSpec]]
     """
@@ -1899,6 +2290,8 @@ RecoveryModelSpec: TypeAlias = _host_RecoveryModelSpec | RecoveryModelSpecDict
 
 ScheduleParams: TypeAlias = _host_ScheduleParams | ScheduleParamsDict
 
+SculptedDebtResult: TypeAlias = _host_SculptedDebtResult | SculptedDebtResultDict
+
 StepUpCouponSpec: TypeAlias = _host_StepUpCouponSpec | StepUpCouponSpecDict
 
 __all__ = [
@@ -1911,6 +2304,7 @@ __all__ = [
     "CashFlowSchedule",
     "CashflowRepresentation",
     "CashflowScheduleBuildSpec",
+    "CfadsAlignment",
     "CouponLegSpec",
     "CouponType",
     "DayCountContextState",
@@ -1923,6 +2317,7 @@ __all__ = [
     "FloatingCouponSpec",
     "FloatingLegCompounding",
     "FloatingRateSpec",
+    "LevelPaymentResetPolicy",
     "MarginStepSpec",
     "Notional",
     "OvernightCoupon",
@@ -1930,14 +2325,22 @@ __all__ = [
     "PaymentProgramSpec",
     "PaymentStepSpec",
     "PeriodAggregation",
+    "PrepaymentApplicationOrder",
     "PrepaymentModelSpec",
     "PrincipalEventSpec",
     "PrincipalExchange",
     "ProjectedFixing",
+    "RateSpec",
     "RecoveryModelSpec",
     "RollRule",
     "ScheduleBuildOpts",
     "ScheduleParams",
+    "SculptedDebtResult",
+    "SculptedPeriod",
+    "SculptingBindingConstraint",
+    "SculptingConstraints",
+    "SculptingRequest",
     "StepUpCouponSpec",
     "StubKind",
+    "TargetDscrSpec",
 ]

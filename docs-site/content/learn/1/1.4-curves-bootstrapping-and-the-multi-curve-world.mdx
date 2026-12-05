@@ -68,7 +68,7 @@ The discount curve $D_d$ prices payment timing; the projection curve supplies co
 
 Curve risk consequently has several coordinates: which quote, which curve role, which pillar, and which bump unit. Lesson 2.2 formalizes that information in qualified DV01 keys. Today we preserve those identities in the input envelope, calibrated market and comparison tables.
 
-The notebooks use several deliberately separate market fixtures. `analyst_book.build_market` constructs the staged, quote-calibrated analyst market. `_shared.market.build_demo_market` is a compact cross-asset demonstration, while `usd_ois_curve` is the instrument-lab curve and `usd_ois_2026` is a reporting-date curve. A repeated curve ID does not imply repeated values. Compare base date, pillars, interpolation, and role before comparing results across those examples.
+The notebooks use several deliberately separate markets. `analyst_book.build_market` constructs the staged, quote-calibrated analyst market. `_shared.market.build_demo_market` is a compact cross-asset market for the at-scale notebook, and many tours type a small curve of their own into the cell. A repeated curve ID does not imply repeated values. Compare base date, pillars, interpolation, and role before comparing results across those examples.
 
 </Standard>
 
@@ -106,9 +106,7 @@ OIS_QUOTES = [
 
 def ois_envelope(interpolation: str = "log_linear") -> CalibrationEnvelope:
     """One discount step over the six quotes, with the interpolation used between its pillars."""
-    discount = DiscountCurveParams(
-        curve_id="USD-OIS", currency="USD", base_date=AS_OF, interpolation=interpolation
-    )
+    discount = DiscountCurveParams(currency="USD", base_date=AS_OF, interpolation=interpolation)
     plan = CalibrationPlan(
         [CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes")],
         quote_sets={"usd_rate_quotes": [quote.id for quote in OIS_QUOTES]},
@@ -178,9 +176,8 @@ fra_quotes = [
 
 def projection_envelope(projection_quotes: list[RateQuote]) -> CalibrationEnvelope:
     """USD-OIS from the six quotes, then USD-SOFR-3M from `projection_quotes` on that curve."""
-    discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
+    discount = DiscountCurveParams(currency="USD", base_date=AS_OF)
     projection = ForwardCurveParams(
-        curve_id="USD-SOFR-3M",
         currency="USD",
         base_date=AS_OF,
         index_tenor=Tenor.parse("3M"),
@@ -309,6 +306,8 @@ Inspect DF and forward changes together. The remaining quotes still fit, but the
 
 {/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="exercise-missing-quote" role="exercise" */}
 ```python exec id=exercise-missing-quote role=exercise
+import pandas as pd
+
 complete = ois_envelope()
 reduced = complete.without_quote("USD-OIS-SWAP-5Y")
 first, second = [calibrate(x) for x in (complete, reduced)]
@@ -324,7 +323,7 @@ rows = [
     for t in (1, 2, 3, 5, 7, 9)
 ]
 
-print(rows)
+print(pd.DataFrame(rows).to_string(index=False))
 ```
 {/* /notebook-block */}
 

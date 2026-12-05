@@ -96,6 +96,11 @@
         {
           "kind": "vol_surface",
           "id": "SPX-VOL",
+          "expiry_clock": {
+            "reference_date": "2026-04-30",
+            "day_count": "act_365f",
+            "context": {}
+          },
           "expiries": [
             0.0833333333,
             0.25,

@@ -126,7 +126,7 @@
         },
         "vol_surface_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-          "description": "Equity volatility surface ID"
+          "description": "Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date."
         }
       },
       "required": [

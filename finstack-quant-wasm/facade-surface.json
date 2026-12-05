@@ -424,7 +424,8 @@
       "scheduleParamsUsdCorporateBond",
       "scheduleParamsUsdSofrSwap",
       "scheduleParamsValidate",
-      "schema"
+      "schema",
+      "sculptDebt"
     ]
   },
   "cashflows.AccrualIndex": {
@@ -453,6 +454,7 @@
       "floatingCf",
       "free",
       "paymentSplitProgram",
+      "prepaymentApplicationOrder",
       "principal",
       "principalExchange",
       "stepUpCf"
@@ -630,6 +632,9 @@
     "kind": "function"
   },
   "cashflows.schema.validate": {
+    "kind": "function"
+  },
+  "cashflows.sculptDebt": {
     "kind": "function"
   },
   "core": {
@@ -1193,7 +1198,7 @@
     "constructor": true,
     "statics": [],
     "methods": ["countBusinessDays", "free", "isBusinessDay", "isHoliday", "toString"],
-    "getters": ["metadata"]
+    "getters": ["metadata", "supportedPeriods"]
   },
   "core.adjust": {
     "kind": "function"
@@ -1449,7 +1454,7 @@
   "core.VolSurface": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson"],
+    "statics": ["flat", "fromJson"],
     "methods": ["free", "toJson"],
     "getters": [
       "displacements",
@@ -1458,6 +1463,7 @@
       "gridShape",
       "id",
       "interpolationMode",
+      "isFlat",
       "quoteType",
       "secondaryAxis",
       "secondaryValues",
@@ -1468,8 +1474,17 @@
     "kind": "class",
     "constructor": true,
     "statics": ["fromJson"],
-    "methods": ["forwardAt", "free", "paramsAt", "toJson"],
-    "getters": ["expiries", "forwards", "gridShape", "id", "interpolationMode", "params", "tenors"]
+    "methods": ["forwardAt", "free", "paramsAt", "toJson", "withExpiryClock"],
+    "getters": [
+      "expiries",
+      "expiryClock",
+      "forwards",
+      "gridShape",
+      "id",
+      "interpolationMode",
+      "params",
+      "tenors"
+    ]
   },
   "core.VolCubeExpirySlice": {
     "kind": "class",
@@ -3549,6 +3564,7 @@
       "attributes",
       "bookId",
       "entityId",
+      "instrument",
       "instrumentId",
       "positionId",
       "quantity",
@@ -3933,10 +3949,12 @@
       "mergeIntoResults",
       "modelNodeIds",
       "monteCarloBreachProbability",
+      "monteCarloEvaluateBreach",
       "monteCarloPercentileByPeriod",
       "nodeToDatedSchedule",
       "nodeToPricingFlows",
       "normalizationConfigAddAdjustment",
+      "normalizationConfigAddBasketCap",
       "normalizationConfigAdjustmentCount",
       "normalize",
       "parseAndCompile",
@@ -4001,6 +4019,7 @@
       "build",
       "compute",
       "constant",
+      "covenants",
       "currency",
       "forecast",
       "free",
@@ -4062,6 +4081,9 @@
     "kind": "function"
   },
   "statements.monteCarloBreachProbability": {
+    "kind": "function"
+  },
+  "statements.monteCarloEvaluateBreach": {
     "kind": "function"
   },
   "statements.monteCarloPercentileByPeriod": {
@@ -4143,6 +4165,9 @@
     "kind": "function"
   },
   "statements.normalizationConfigAddAdjustment": {
+    "kind": "function"
+  },
+  "statements.normalizationConfigAddBasketCap": {
     "kind": "function"
   },
   "statements.validateNormalizationConfigJson": {
@@ -4230,23 +4255,27 @@
       "CorkscrewExtension",
       "CreditScorecardExtension",
       "DependencyTracer",
+      "addLeveragedTaxSchedule",
       "addNcfBuildup",
       "addNoiBuildup",
       "addPropertyOperatingStatement",
       "addRentRoll",
       "addRollForward",
       "addVintageBuildup",
+      "addWorkingCapitalSchedule",
       "assessStatementCovenants",
       "backtestForecast",
       "capitalStructureSummary",
       "capitalStructureSummaryTable",
       "classifyStage",
       "companyMetricsGet",
+      "computeCovenantCushions",
       "computeEcl",
       "computeEclWeighted",
       "computeImpairedEcl",
       "computeImpairedEclWeighted",
       "computeMultiple",
+      "covenantCushionsTable",
       "creditAssessment",
       "creditAssessmentToText",
       "dcfInputs",
@@ -4274,6 +4303,9 @@
       "goalSeekSpec",
       "impairedEclResultTable",
       "lboResultTable",
+      "parameterSpecCurveParallelBp",
+      "parameterSpecForecastPath",
+      "parameterSpecParameterKey",
       "parameterSpecWithPercentages",
       "peerFilterAccepts",
       "peerSetFromUniverse",
@@ -4284,6 +4316,8 @@
       "plSummaryReportText",
       "qualitativeFlagsActiveDefaultEvidence",
       "qualitativeFlagsActiveFlags",
+      "recoveryWaterfall",
+      "recoveryWaterfallTable",
       "regressionFairValue",
       "relativeValueReport",
       "relativeValueReportTable",
@@ -4412,6 +4446,12 @@
   "statements_analytics.capitalStructureSummaryTable": {
     "kind": "function"
   },
+  "statements_analytics.recoveryWaterfall": {
+    "kind": "function"
+  },
+  "statements_analytics.recoveryWaterfallTable": {
+    "kind": "function"
+  },
   "statements_analytics.assessStatementCovenants": {
     "kind": "function"
   },
@@ -4419,6 +4459,12 @@
     "kind": "function"
   },
   "statements_analytics.statementCovenantForecastTable": {
+    "kind": "function"
+  },
+  "statements_analytics.computeCovenantCushions": {
+    "kind": "function"
+  },
+  "statements_analytics.covenantCushionsTable": {
     "kind": "function"
   },
   "statements_analytics.runChecks": {
@@ -4488,6 +4534,12 @@
     "kind": "function"
   },
   "statements_analytics.addRollForward": {
+    "kind": "function"
+  },
+  "statements_analytics.addWorkingCapitalSchedule": {
+    "kind": "function"
+  },
+  "statements_analytics.addLeveragedTaxSchedule": {
     "kind": "function"
   },
   "statements_analytics.addNoiBuildup": {
@@ -4596,6 +4648,15 @@
     "kind": "function"
   },
   "statements_analytics.parameterSpecWithPercentages": {
+    "kind": "function"
+  },
+  "statements_analytics.parameterSpecForecastPath": {
+    "kind": "function"
+  },
+  "statements_analytics.parameterSpecCurveParallelBp": {
+    "kind": "function"
+  },
+  "statements_analytics.parameterSpecParameterKey": {
     "kind": "function"
   },
   "statements_analytics.sensitivityConfigParameterCount": {
@@ -5024,6 +5085,7 @@
       "metricPricingOverrides",
       "notionalLimit",
       "oidEir",
+      "prepaymentApplicationOrder",
       "quoteCompounding",
       "rate",
       "scenarioPricingOverrides",
@@ -5049,6 +5111,7 @@
     ],
     "getters": [
       "attributes",
+      "borrowingBase",
       "businessDayConvention",
       "calendarId",
       "commitment",
@@ -5072,6 +5135,7 @@
       "maturity",
       "metricPricingOverrides",
       "oidEir",
+      "overadvancePolicy",
       "paymentLagDays",
       "quoteCompounding",
       "rate",
@@ -5080,6 +5144,7 @@
       "scheduledFees",
       "settlementDays",
       "stub",
+      "termOut",
       "yieldBasis"
     ]
   },
@@ -5849,7 +5914,7 @@
   "valuations.instruments.CreditDefaultSwap": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromConvention", "fromJson"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
@@ -8889,6 +8954,7 @@
       "metricPricingOverrides",
       "notionalLimit",
       "oidEir",
+      "prepaymentApplicationOrder",
       "quoteCompounding",
       "rate",
       "scenarioPricingOverrides",
@@ -8905,6 +8971,7 @@
     "statics": [],
     "methods": [
       "attributes",
+      "borrowingBase",
       "build",
       "businessDayConvention",
       "calendarId",
@@ -8927,6 +8994,7 @@
       "maturity",
       "metricPricingOverrides",
       "oidEir",
+      "overadvancePolicy",
       "paymentLagDays",
       "quoteCompounding",
       "rate",
@@ -8935,6 +9003,7 @@
       "scheduledFees",
       "settlementDays",
       "stub",
+      "termOut",
       "yieldBasis"
     ],
     "getters": []

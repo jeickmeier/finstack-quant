@@ -3,11 +3,11 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "179307975bcf12e3821f1e061aa1c9689a8abf06b6d28875176d6b0b010e0b19"
+      "sha256": "287dfdc41e5f6ec1c88ccf30f81a3aee991a1fc51f22dbd0f4d436a988808fa6"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
-      "sha256": "9199e3197ac1576ea82e0195430f69085c95344d8189c5a8ec1acced641ade1d"
+      "sha256": "fd23aa630d3fc83cb720f727c992791e78c7fc21666e7795b6f0f9d65bdcd07f"
     },
     {
       "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",

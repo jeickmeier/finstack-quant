@@ -8,7 +8,7 @@ from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.statements._evaluator import StatementResult
-from finstack_quant._wire.statements import AdjustmentCap
+from finstack_quant._wire.statements import AdjustmentBasketCap, AdjustmentCap
 
 class AppliedAdjustment(_FactoryOnly):
     """One adjustment applied to a normalized statement metric.
@@ -377,6 +377,45 @@ class NormalizationConfig:
         """
         ...
 
+    def add_basket_cap(self, basket_cap: AdjustmentBasketCap) -> NormalizationConfig:
+        """Append a shared add-back basket cap covering multiple adjustments.
+
+        Parameters
+        ----------
+        basket_cap : AdjustmentBasketCap
+            Serialized ``AdjustmentBasketCap`` with ``id``, ``name``,
+            ``selector`` (``{"type": "ids", "ids": [...]}`` or
+            ``{"type": "categories", "categories": [...]}``), and ``cap``
+            (an ``AdjustmentCap`` dict).
+
+        Returns
+        -------
+        NormalizationConfig
+            This configuration, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``basket_cap`` is malformed or duplicates an existing basket id.
+        """
+        ...
+
+    @property
+    def basket_caps(self) -> list[dict[str, Any]]:
+        """Return shared add-back basket caps in declaration order.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Serialized ``AdjustmentBasketCap`` dictionaries.
+
+        Raises
+        ------
+        ValueError
+            If the stored basket caps cannot be serialized.
+        """
+        ...
+
     def validate(self) -> None:
         """Check the configuration on its own.
 
@@ -559,6 +598,82 @@ class NormalizationResult(_FactoryOnly):
             The reason label of the missing input, such as
             ``"missing_input"`` or ``"hidden_by_cutoff"``; ``None`` when the
             period has a value.
+        """
+        ...
+    @property
+    def total_raw_adjustments(self) -> float | None:
+        """Return the signed sum of raw adjustments before any cap.
+
+        Returns
+        -------
+        float | None
+            Sum of uncapped adjustment amounts in target units, or ``None`` when
+            the period is unavailable.
+
+        Notes
+        -----
+        This accessor does not raise; it returns stored result data.
+        """
+        ...
+    @property
+    def total_applied_adjustments(self) -> float | None:
+        """Return the signed sum of applied adjustments after all caps.
+
+        Returns
+        -------
+        float | None
+            Net applied adjustment amount (``final_value - base_value``) in target
+            units, or ``None`` when the period is unavailable.
+
+        Notes
+        -----
+        This accessor does not raise; it returns stored result data.
+        """
+        ...
+    @property
+    def total_cap_haircut(self) -> float | None:
+        """Return total adjustment magnitude removed by individual and basket caps.
+
+        Returns
+        -------
+        float | None
+            Non-negative haircut amount in target units, or ``None`` when the
+            period is unavailable.
+
+        Notes
+        -----
+        This accessor does not raise; it returns stored result data.
+        """
+        ...
+    @property
+    def addbacks_pct_of_adjusted(self) -> float | None:
+        """Return applied adjustments as a decimal share of positive ``final_value``.
+
+        Returns
+        -------
+        float | None
+            ``total_applied_adjustments / final_value`` as a decimal fraction, or
+            ``None`` when unavailable or ``final_value <= 0``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns stored result data.
+        """
+        ...
+    @property
+    def baskets(self) -> list[dict[str, Any]]:
+        """Return per-basket cap utilization and haircut summaries.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Serialized ``AppliedBasketCap`` entries in declaration order; empty
+            when no baskets were configured or the period is unavailable.
+
+        Raises
+        ------
+        ValueError
+            If the stored basket summaries cannot be serialized.
         """
         ...
     def __repr__(self) -> str: ...

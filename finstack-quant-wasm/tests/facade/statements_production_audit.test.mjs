@@ -132,10 +132,10 @@ test('goal seek rejects a discontinuity that brackets the target without reachin
   assert.throws(
     () =>
       statements_analytics.goalSeek(JSON.stringify(m), {
-        target: { node: 'target', period: '2025Q4' },
+        target: { kind: 'cell', node: 'target', period: '2025Q4' },
         target_value: 0.5,
         target_tolerance: 1e-9,
-        driver: { node: 'revenue', period: '2025Q4' },
+        driver: { kind: 'cell', node: 'revenue', period: '2025Q4' },
         driver_tolerance: 1e-10,
         max_iterations: 100,
         as_of: '2024-12-31',

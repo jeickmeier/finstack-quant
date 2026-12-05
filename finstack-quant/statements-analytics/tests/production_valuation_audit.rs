@@ -2,7 +2,7 @@
 use finstack_quant_core::{dates::PeriodId, market_data::context::MarketContext};
 use finstack_quant_statements::{builder::ModelBuilder, types::AmountOrScalar};
 use finstack_quant_statements_analytics::analysis::{
-    GoalSeekCell, GoalSeekSearch, GoalSeekSpec, goal_seek,
+    GoalSeekDriver, GoalSeekSearch, GoalSeekSpec, GoalSeekTarget, goal_seek,
 };
 use time::macros::date;
 
@@ -38,13 +38,13 @@ fn discontinuous_objective_is_rejected_without_mutation() {
         let error = goal_seek(
             &model,
             &GoalSeekSpec {
-                target: GoalSeekCell {
+                target: GoalSeekTarget::Cell {
                     node: "target".into(),
                     period: q,
                 },
                 target_value: AmountOrScalar::Scalar(0.5),
                 target_tolerance: AmountOrScalar::Scalar(1e-7),
-                driver: GoalSeekCell {
+                driver: GoalSeekDriver::Cell {
                     node: "driver".into(),
                     period: q,
                 },
@@ -94,7 +94,8 @@ fn credit_reports_and_checks_reject_mixed_currency_ratios() {
         model_builder.build().unwrap()
     };
     let mut results = Evaluator::new().evaluate(&model).unwrap();
-    let report = credit_assessment(&results, period).unwrap();
+    let cfg = finstack_quant_statements_analytics::analysis::CreditAssessmentConfig::standard();
+    let report = credit_assessment(&results, period, &cfg).unwrap();
     assert_eq!(report.leverage_ratio, None);
     assert_eq!(report.interest_coverage, None);
     let context = CheckContext::new(&model, &results);
@@ -113,7 +114,7 @@ fn credit_reports_and_checks_reject_mixed_currency_ratios() {
     assert!(leverage.execute(&context).is_err());
     assert!(coverage.execute(&context).is_err());
     results.node_value_types.clear();
-    let report = credit_assessment(&results, period).unwrap();
+    let report = credit_assessment(&results, period, &cfg).unwrap();
     assert_eq!(report.leverage_ratio, None);
     assert_eq!(report.interest_coverage, None);
     let context = CheckContext::new(&model, &results);
@@ -177,8 +178,11 @@ fn credit_reports_reject_contradictory_numeric_and_monetary_values() {
         model_builder.build().unwrap()
     };
     let mut results = Evaluator::new().evaluate(&model).unwrap();
+    let cfg = finstack_quant_statements_analytics::analysis::CreditAssessmentConfig::standard();
     assert_eq!(
-        credit_assessment(&results, period).unwrap().leverage_ratio,
+        credit_assessment(&results, period, &cfg)
+            .unwrap()
+            .leverage_ratio,
         Some(5.0)
     );
     results.cells.get_mut("ebitda").unwrap().insert(
@@ -186,7 +190,9 @@ fn credit_reports_reject_contradictory_numeric_and_monetary_values() {
         finstack_quant_statements::evaluator::ResultCell::scalar(1_000.0).expect("finite"),
     );
     assert_eq!(
-        credit_assessment(&results, period).unwrap().leverage_ratio,
+        credit_assessment(&results, period, &cfg)
+            .unwrap()
+            .leverage_ratio,
         None
     );
     let precise = Money::from_decimal_str("100.12345", Currency::USD).unwrap();
@@ -196,7 +202,9 @@ fn credit_reports_reject_contradictory_numeric_and_monetary_values() {
         finstack_quant_statements::evaluator::ResultCell::money(precise),
     );
     assert_eq!(
-        credit_assessment(&results, period).unwrap().leverage_ratio,
+        credit_assessment(&results, period, &cfg)
+            .unwrap()
+            .leverage_ratio,
         Some(500.0 / precise.amount())
     );
 }

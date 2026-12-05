@@ -93,6 +93,7 @@ fn sweep(percentage: f64, target: Option<&str>) -> EcfSweepSpec {
             |id| crate::capital_structure::FacilitySelection::Named(vec![id]),
         ),
         payment_lag_days: None,
+        step_down: None,
     }
 }
 
@@ -321,6 +322,7 @@ fn a_pik_request_leaves_the_current_coupon_and_its_arrears_in_cash() {
                     pik_fraction: rust_decimal::Decimal::ONE,
                     min_coupon_periods: 0,
                     notice_days: 0,
+                    pik_margin_step_bp: rust_decimal::Decimal::ZERO,
                 }],
             }),
             ..Default::default()
@@ -1163,6 +1165,7 @@ fn elected_sweep(facilities: FacilitySelection) -> WaterfallSpec {
             sweep_percentage: 0.5,
             facilities,
             payment_lag_days: None,
+            step_down: None,
         }),
         ..Default::default()
     }

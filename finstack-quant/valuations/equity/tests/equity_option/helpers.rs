@@ -51,8 +51,9 @@ pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> 
 }
 
 /// Build a flat volatility surface (same vol for all strikes/expiries)
-pub fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
+pub fn build_flat_vol_surface(vol: f64, base_date: Date, vol_surface_id: &str) -> VolSurface {
     VolSurface::builder(vol_surface_id)
+        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(base_date))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
@@ -68,11 +69,12 @@ pub fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) 
 }
 
 /// Build a smile vol surface (higher vol at wings)
-pub fn build_smile_vol_surface(_base_date: Date, vol_surface_id: &str) -> VolSurface {
+pub fn build_smile_vol_surface(base_date: Date, vol_surface_id: &str) -> VolSurface {
     let expiries = [0.25, 0.5, 1.0, 2.0];
     let strikes = [70.0, 90.0, 100.0, 110.0, 130.0];
 
     VolSurface::builder(vol_surface_id)
+        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(base_date))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)

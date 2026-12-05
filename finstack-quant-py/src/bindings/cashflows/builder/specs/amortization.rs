@@ -3,12 +3,13 @@
 use crate::bindings::extract::{DateMoneyRows, date_money_to_py, extract_dated_flows, tag};
 use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use finstack_quant_cashflows::builder::{AmortizationSpec, Notional};
+use finstack_quant_cashflows::builder::{AmortizationSpec, LevelPaymentResetPolicy, Notional};
 use pyo3::prelude::*;
 
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::extract::parse_label;
 use crate::bindings::repr_support::enum_repr_from_serde as enum_repr;
 use crate::errors::core_to_py;
 
@@ -103,6 +104,47 @@ impl PyAmortizationSpec {
             },
         })
     }
+
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.level_payment")]
+    #[staticmethod]
+    #[pyo3(signature = (start=None, end=None, final_notional=None, amortization_periods=None, reset_policy="reamortize_on_reset"))]
+    fn level_payment(
+        start: Option<&Bound<'_, PyAny>>,
+        end: Option<&Bound<'_, PyAny>>,
+        final_notional: Option<PyMoney>,
+        amortization_periods: Option<u32>,
+        reset_policy: &str,
+    ) -> PyResult<Self> {
+        let reset_policy: LevelPaymentResetPolicy = parse_label(reset_policy, "reset_policy")?;
+        Ok(Self {
+            inner: AmortizationSpec::LevelPayment {
+                start: start.map(py_to_date).transpose()?,
+                end: end.map(py_to_date).transpose()?,
+                final_notional: final_notional.map(|m| m.inner),
+                amortization_periods,
+                reset_policy,
+            },
+        })
+    }
+
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.weighted_schedule")]
+    #[staticmethod]
+    #[pyo3(signature = (weights, start=None, end=None, final_notional=None))]
+    fn weighted_schedule(
+        weights: Vec<f64>,
+        start: Option<&Bound<'_, PyAny>>,
+        end: Option<&Bound<'_, PyAny>>,
+        final_notional: Option<PyMoney>,
+    ) -> PyResult<Self> {
+        Ok(Self {
+            inner: AmortizationSpec::WeightedSchedule {
+                start: start.map(py_to_date).transpose()?,
+                end: end.map(py_to_date).transpose()?,
+                weights,
+                final_notional: final_notional.map(|m| m.inner),
+            },
+        })
+    }
 }
 
 serde_repr!(PyAmortizationSpec, "AmortizationSpec", enum_fields);
@@ -127,14 +169,35 @@ py_py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.c
 py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.cashflows.builder._specs.amortization") |s| {
     kind -> PyResult<String> = tag(&s.inner);
 
-    final_notional -> Option<PyMoney> = match s.inner {
-        AmortizationSpec::LinearTo { final_notional } => Some(PyMoney::from_inner(final_notional)),
+    final_notional -> Option<PyMoney> = match &s.inner {
+        AmortizationSpec::LinearTo { final_notional } => Some(PyMoney::from_inner(*final_notional)),
+        AmortizationSpec::LevelPayment { final_notional, .. }
+        | AmortizationSpec::WeightedSchedule { final_notional, .. } => {
+            final_notional.map(PyMoney::from_inner)
+        }
         _ => None,
     };
 
     pct -> Option<f64> = match s.inner {
         AmortizationSpec::PercentOfOriginalPerPeriod { pct }
         | AmortizationSpec::PercentOfRemainingPerPeriod { pct } => Some(pct),
+        _ => None,
+    };
+
+    amortization_periods -> Option<u32> = match s.inner {
+        AmortizationSpec::LevelPayment { amortization_periods, .. } => amortization_periods,
+        _ => None,
+    };
+
+    reset_policy -> PyResult<Option<String>> = match s.inner {
+        AmortizationSpec::LevelPayment { reset_policy, .. } => {
+            crate::bindings::extract::label(&reset_policy).map(Some)
+        }
+        _ => Ok(None),
+    };
+
+    weights -> Option<Vec<f64>> = match &s.inner {
+        AmortizationSpec::WeightedSchedule { weights, .. } => Some(weights.clone()),
         _ => None,
     };
 });

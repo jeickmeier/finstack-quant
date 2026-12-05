@@ -51,6 +51,14 @@ export interface NormalizationConfigWire {
    */
   adjustments?: D_38F91644B05Ebd53D53E[];
   /**
+   * Optional shared aggregate cap baskets constraining groups of adjustments
+   * (for example a combined 25% of EBITDA basket for synergies and
+   * restructuring). Each adjustment may belong to at most one basket, and
+   * basket headroom is consumed in adjustment declaration order after any
+   * per-adjustment cap.
+   */
+  basket_caps?: DB25550B7Cde2D5188E5F[];
+  /**
    * The new node the adjusted metric is published under (e.g.,
    * "adjusted_ebitda"). It must differ from `target_node` and from every
    * node the result already holds.
@@ -285,4 +293,67 @@ export interface DEd941Ef877Ec5Af43B4C {
     | "ZMW"
     | "ZWG"
     | "ZWL";
+}
+/**
+ * Shared aggregate cap across a group of adjustments.
+ */
+export interface DB25550B7Cde2D5188E5F {
+  /**
+   * A cap on the magnitude of one adjustment. The adjustment keeps its sign.
+   * Each cap applies to its own adjustment only; it is not a shared basket.
+   */
+  cap:
+    | {
+        /**
+         * Non-negative limit: a scalar for a scalar target, money in the
+         * target's currency for a monetary one.
+         */
+        amount: DEd941Ef877Ec5Af43B4C | number;
+        type: "absolute";
+      }
+    | {
+        /**
+         * When `base_node` is the target: size the cap against its reported
+         * value (the default) or against the reported value plus every
+         * earlier applied adjustment. Any other base node is always read at
+         * its reported value.
+         */
+        base_mode?: "reported" | "progressive";
+        /**
+         * Node the cap is sized against; it must share the target's units.
+         */
+        base_node: string;
+        /**
+         * Non-negative decimal fraction of the base (0.30 for 30%). It may
+         * exceed 1.
+         */
+        fraction: number;
+        type: "reference";
+      };
+  /**
+   * Unique identifier for the shared basket.
+   */
+  id: string;
+  /**
+   * Human-readable label shown in the normalization bridge.
+   */
+  name: string;
+  /**
+   * Which adjustments share this basket's cap headroom.
+   */
+  selector:
+    | {
+        /**
+         * Identifiers matching [`Adjustment::id`].
+         */
+        ids: string[];
+        type: "adjustment_ids";
+      }
+    | {
+        /**
+         * Category labels matched against [`Adjustment::category`].
+         */
+        categories: string[];
+        type: "categories";
+      };
 }

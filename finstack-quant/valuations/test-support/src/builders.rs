@@ -86,7 +86,8 @@ impl TestMarketBuilder {
             &[0.5, 1.0, 2.0],
             &[80.0, 100.0, 120.0],
             self.vol,
-        );
+        )
+        .with_expiry_clock(crate::volatility::act365f_clock(self.as_of));
 
         let mut market = MarketContext::new()
             .insert(disc_curve)

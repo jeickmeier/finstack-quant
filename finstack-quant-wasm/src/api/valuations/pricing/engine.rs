@@ -190,8 +190,9 @@ pub fn price_instrument(
 /// market.insert(core.DiscountCurve.flat("USD-OIS", "2024-01-01", 0.04, "act_365f"));
 /// market.insertPrice("EQUITY-SPOT", 4600, "USD");
 /// market.insertPrice("EQUITY-DIVYIELD", 0.01);
+/// const expiryClock = new core.VolatilityClock(core.createDate(2024, 1, 15), "act_365f");
 /// market.insert(new core.VolSurface("EQUITY-VOL", [0.25, 1, 2], [4000, 4500, 5000],
-///   Array(9).fill(0.2), { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" }));
+///   Array(9).fill(0.2), { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol", expiryClock }));
 /// const greeks = valuations.instruments.standardOptionGreeks(option.toJson(), market.toJson(), "2024-01-15");
 /// console.log((greeks.delta ?? 0) > 0); // true
 /// ```

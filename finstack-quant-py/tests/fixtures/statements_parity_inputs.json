@@ -445,8 +445,11 @@
     "mode": "diagonal",
     "parameters": [
       {
-        "node_id": "revenue",
-        "period_id": "2025Q2",
+        "target": {
+          "kind": "cell",
+          "node_id": "revenue",
+          "period_id": "2025Q2"
+        },
         "base_value": 120.0,
         "perturbations": [
           110.0,

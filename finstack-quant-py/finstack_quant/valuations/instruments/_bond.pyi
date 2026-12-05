@@ -256,7 +256,8 @@ class Bond(_FactoryOnly):
         convention : str
             Bond convention preset (``"us_treasury"``, ``"us_agency"``,
             ``"german_bund"``, ``"uk_gilt"``, ``"french_oat"``, ``"jgb"``,
-            ``"us_corporate"``, ``"eur_corporate"``).
+            ``"us_corporate"``, ``"eur_corporate"``). Treasury and USD Fed book-entry
+            agency bonds use ``usny`` for payments and ``ficc_gsd`` for regular-way settlement.
         discount_curve_id : str
             Discount curve identifier used for pricing.
 
@@ -373,7 +374,7 @@ class Bond(_FactoryOnly):
         Create a floating-rate bond with an explicit convention preset.
 
         Mirrors Rust ``Bond::floating_with_convention``: the preset supplies
-        settlement lag, business-day convention and calendar.
+        settlement lag, business-day convention, payment calendar and settlement calendar.
 
         Parameters
         ----------
@@ -908,12 +909,12 @@ class Bond(_FactoryOnly):
     @property
     def settlement_convention(self) -> dict[str, object] | None:
         """
-        Settlement convention (settlement lag, ex-coupon period) in serde form.
+        Regular-way settlement and ex-coupon conventions in serde form.
 
         Returns
         -------
         dict[str, object] | None
-            ``{"settlement_days": ..., "ex_coupon_days": ..., "ex_coupon_calendar_id": ..., "ex_coupon_after_record": ...}`` or ``None``.
+            The settlement lag, ex-coupon period, their calendar IDs and the record-date convention, or ``None`` when unset.
 
         Notes
         -----
@@ -1429,7 +1430,10 @@ class BondBuilder(_FactoryOnly):
         Parameters
         ----------
         value : BondSettlementConvention
-            Rust ``BondSettlementConvention`` in serde form (a ``dict``); every key is optional, e.g. ``{"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None}``. Set ``ex_coupon_after_record`` when settlement on the record date retains the coupon.
+            All keys are optional. For U.S. Treasury secondary settlement use
+            ``{"settlement_days": 1, "settlement_calendar_id": "ficc_gsd"}``.
+            An omitted settlement calendar uses the payment calendar.
+            Set ``ex_coupon_after_record`` when settlement on the record date retains the coupon.
 
         Returns
         -------

@@ -39,7 +39,7 @@ domain crate as a module (`finstack_quant::core`, `finstack_quant::valuations`,
 | [`valuations`](finstack-quant/valuations/README.md) | Umbrella over the framework and the seven family crates under one path tree; instruments that hold other families' legs (basket, composite, levered real estate); the `STANDARD` registry; the JSON loader (the closed world of instrument types); schemas | valuations/core, the seven family crates, core, cashflows, models, valuations/macros |
 | [`calibration`](finstack-quant/calibration/README.md) | Curve, hazard, inflation and vol bootstraps; SABR fits; base correlation; global calibration | valuations/core, valuations/rates, valuations/credit, core, cashflows, models |
 | [`attribution`](finstack-quant/attribution/README.md) | Multi-period P&L attribution (waterfall, Taylor, metrics-based) | calibration, valuations, factor, models, core, cashflows |
-| [`statements`](finstack-quant/statements/README.md) | Statement model graph and period evaluation (Value > Forecast > Formula) | valuations, core, cashflows |
+| [`statements`](finstack-quant/statements/README.md) | Statement model graph and period evaluation (Value > Forecast > Formula) | valuations, covenants, core, cashflows |
 | [`statements-analytics`](finstack-quant/statements-analytics/README.md) | DCF, scenario sets, sensitivity, ECL, backtesting, covenant forecasting | statements, valuations, covenants, models, core |
 | [`scenarios`](finstack-quant/scenarios/README.md) | Deterministic shock and roll DSL and engine | attribution, calibration, statements, valuations, models, core, cashflows |
 | [`portfolio`](finstack-quant/portfolio/README.md) | Positions and books, base-currency rollups | attribution, calibration, factor, margin, scenarios, valuations, core, cashflows |
@@ -63,7 +63,7 @@ fixed-income + rates → structured-credit
 valuations/core + the seven family crates → valuations
 valuations/{core, rates, credit} → calibration
 calibration + valuations + factor + models → attribution
-valuations → statements → statements-analytics
+valuations + covenants → statements → statements-analytics
 attribution + calibration + statements + valuations + models → scenarios
 attribution + calibration + factor + margin + scenarios + valuations → portfolio
 ```

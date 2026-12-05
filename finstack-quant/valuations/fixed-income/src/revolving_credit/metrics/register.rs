@@ -83,8 +83,9 @@ pub(crate) fn register_revolving_credit_metrics(
     Ok(())
 }
 
-/// Calculator for available facility capacity (commitment - drawn).
+/// Calculator for available facility capacity (`effective_limit - drawn - lc`).
 ///
+/// Respects any active corporate ABL borrowing base (`min(commitment, borrowing_base)`).
 /// Returns the amount as a float (in the instrument's currency units).
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct AvailableCapacityCalculator;
@@ -94,10 +95,10 @@ impl MetricCalculator for AvailableCapacityCalculator {
         let facility: &RevolvingCredit = context.instrument_as()?;
         let drawn = drawn_at(facility, context.as_of, context.as_of)?;
         let available = facility
-            .commitment_at(context.as_of)
+            .effective_limit_at(context.as_of)
             .checked_sub(drawn)?
             .checked_sub(facility.lc_outstanding_at(context.as_of))?;
-        Ok(available.amount())
+        Ok(available.amount().max(0.0))
     }
 }
 

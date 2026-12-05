@@ -345,6 +345,21 @@ def build_cases() -> dict[str, Any]:
     # -- credit ------------------------------------------------------------
     credit_market = cef_cases._credit_market()
     cds = ins.CreditDefaultSwap.example()
+    convention_cds = ins.CreditDefaultSwap.from_convention(
+        "isda_eu",
+        Bps(100.0),
+        {
+            "id": "CDS-EU-5Y",
+            "notional": Money(10_000_000.0, Currency("EUR")),
+            "side": "receive",
+            "start": "2024-03-20",
+            "end": "2029-06-20",
+            "recovery_rate": 0.4,
+            "discount_curve_id": "EUR-OIS",
+            "include_valuation_date_cashflows": False,
+            "credit_curve_id": "CORP-HAZARD",
+        },
+    )
     index = ins.CdsIndex.from_preset(
         ins.CdsIndexParams.cdx_na_ig(42, 1, Bps(100.0)),
         {
@@ -369,6 +384,7 @@ def build_cases() -> dict[str, Any]:
         "market": credit_market.to_json(),
         "cds_price": cds_result.price,
         "cds_par_spread": cds_result["par_spread"],
+        "cds_from_convention": convention_cds.to_json(),
         "index": index.to_json(),
         "index_par_spread": index_result["par_spread"],
         "index_risky_pv01": index_result["risky_pv01"],

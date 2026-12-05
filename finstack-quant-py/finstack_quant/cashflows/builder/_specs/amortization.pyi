@@ -231,15 +231,108 @@ class AmortizationSpec(_FactoryOnly):
         """
         ...
 
+    @staticmethod
+    def level_payment(
+        start: datetime.date | str | None = None,
+        end: datetime.date | str | None = None,
+        final_notional: Money | None = None,
+        amortization_periods: int | None = None,
+        reset_policy: str = "reamortize_on_reset",
+    ) -> AmortizationSpec:
+        """
+        Annuity / level total debt service (principal plus cash interest) over active coupon boundaries.
+
+        Parameters
+        ----------
+        start : datetime.date | str | None, default None
+            Optional economic grace/IO end date; level-payment installments
+            occur on coupon accrual boundaries strictly after ``start``.
+        end : datetime.date | str | None, default None
+            Optional economic end of level-payment amortization (defaults to
+            the terminal coupon accrual boundary).
+        final_notional : Money | None, default None
+            Optional target balloon principal at ``end``; mutually exclusive
+            with ``amortization_periods``.
+        amortization_periods : int | None, default None
+            Optional total amortization period count (may exceed remaining
+            loan periods to imply a natural balloon); mutually exclusive with
+            ``final_notional``.
+        reset_policy : str, default "reamortize_on_reset"
+            Reset behavior on floating or step-up rate changes:
+            ``"reamortize_on_reset"``, ``"fixed_payment_cap_zero"``, or
+            ``"fixed_payment_negative_amort"``.
+
+        Returns
+        -------
+        AmortizationSpec
+            A level-payment amortization rule.
+
+        Raises
+        ------
+        ValueError
+            If ``reset_policy`` is unrecognized or either date cannot be parsed.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.builder import AmortizationSpec
+        >>> AmortizationSpec.level_payment(amortization_periods=360).kind
+        'level_payment'
+        """
+        ...
+
+    @staticmethod
+    def weighted_schedule(
+        weights: list[float],
+        start: datetime.date | str | None = None,
+        end: datetime.date | str | None = None,
+        final_notional: Money | None = None,
+    ) -> AmortizationSpec:
+        """
+        Period-weighted scheduled amortization across active coupon boundaries in ``(start, end]``.
+
+        Parameters
+        ----------
+        weights : list[float]
+            Non-negative period weights aligned 1-to-1 with active coupon
+            boundaries; normalized by their sum to distribute
+            ``funded_principal - final_notional``.
+        start : datetime.date | str | None, default None
+            Optional economic grace/IO end date; weights apply to boundaries
+            strictly after ``start``.
+        end : datetime.date | str | None, default None
+            Optional economic end date (defaults to the terminal coupon
+            accrual boundary).
+        final_notional : Money | None, default None
+            Optional target remaining principal after the weighted schedule
+            completes (defaults to zero).
+
+        Returns
+        -------
+        AmortizationSpec
+            A period-weighted amortization rule.
+
+        Raises
+        ------
+        ValueError
+            If either date cannot be parsed.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.builder import AmortizationSpec
+        >>> AmortizationSpec.weighted_schedule([1.0, 2.0, 2.0, 1.0]).kind
+        'weighted_schedule'
+        """
+        ...
+
     @property
     def kind(self) -> str:
         """
-        Variant label: ``"none"``, ``"linear_to"``, ``"step_remaining"``, ``"percent_of_original_per_period"``, ``"percent_of_remaining_per_period"``, ``"linear_between"`` or ``"custom_principal"``.
+        Variant label: ``"none"``, ``"linear_to"``, ``"step_remaining"``, ``"percent_of_original_per_period"``, ``"percent_of_remaining_per_period"``, ``"linear_between"``, ``"custom_principal"``, ``"level_payment"`` or ``"weighted_schedule"``.
 
         Returns
         -------
         str
-            Variant label: ``"none"``, ``"linear_to"``, ``"step_remaining"``, ``"percent_of_original_per_period"``, ``"percent_of_remaining_per_period"``, ``"linear_between"`` or ``"custom_principal"``.
+            Variant label naming the active amortization rule.
 
         Notes
         -----
@@ -250,12 +343,12 @@ class AmortizationSpec(_FactoryOnly):
     @property
     def final_notional(self) -> Money | None:
         """
-        Target notional for ``linear_to``, else ``None``.
+        Target notional for ``linear_to``, ``level_payment``, or ``weighted_schedule``, else ``None``.
 
         Returns
         -------
         Money | None
-            Target notional for ``linear_to``, else ``None``.
+            Target remaining notional if configured on the variant, else ``None``.
 
         Notes
         -----
@@ -321,6 +414,56 @@ class AmortizationSpec(_FactoryOnly):
         -------
         list[tuple[datetime.date, Money]] | None
             ``(date, amount)`` pairs for ``custom_principal``, else ``None``.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def amortization_periods(self) -> int | None:
+        """
+        Total amortization period count for ``level_payment``, else ``None``.
+
+        Returns
+        -------
+        int | None
+            Configured amortization periods when ``kind == "level_payment"``, else ``None``.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def reset_policy(self) -> str | None:
+        """
+        Rate-reset policy label for ``level_payment``, else ``None``.
+
+        Returns
+        -------
+        str | None
+            ``"reamortize_on_reset"``, ``"fixed_payment_cap_zero"``, or
+            ``"fixed_payment_negative_amort"`` when ``kind == "level_payment"``,
+            else ``None``.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def weights(self) -> list[float] | None:
+        """
+        Period weights for ``weighted_schedule``, else ``None``.
+
+        Returns
+        -------
+        list[float] | None
+            List of non-negative period weights when ``kind == "weighted_schedule"``, else ``None``.
 
         Notes
         -----

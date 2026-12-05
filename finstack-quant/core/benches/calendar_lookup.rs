@@ -42,7 +42,8 @@ fn checked_fixture(id: &str) -> (&'static dyn HolidayCalendar, Vec<Date>) {
     for &date in &dates {
         let holiday = cal.is_holiday(date).expect("calendar lookup");
         let business = cal.is_business_day(date).expect("calendar lookup");
-        assert_eq!(business, !date.is_weekend() && !holiday);
+        let budget_session = id == "bse" && date == time::macros::date!(2025 - 02 - 01);
+        assert_eq!(business, budget_session || (!date.is_weekend() && !holiday));
         holidays += usize::from(holiday);
         business_days += usize::from(business);
     }

@@ -1,0 +1,37 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/working_capital_nodes.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Generated node identifiers for a working-capital schedule.",
+  "properties": {
+    "ap_node": {
+      "description": "Period-end Accounts Payable node ID.",
+      "type": "string"
+    },
+    "ar_node": {
+      "description": "Period-end Accounts Receivable node ID.",
+      "type": "string"
+    },
+    "change_in_nwc_node": {
+      "description": "Per-period change in Net Working Capital node ID.",
+      "type": "string"
+    },
+    "inventory_node": {
+      "description": "Period-end Inventory node ID.",
+      "type": "string"
+    },
+    "nwc_node": {
+      "description": "Period-end Net Working Capital node ID (`AR + Inventory - AP`).",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ar_node",
+    "inventory_node",
+    "ap_node",
+    "nwc_node",
+    "change_in_nwc_node"
+  ],
+  "title": "WorkingCapitalNodes",
+  "type": "object"
+}

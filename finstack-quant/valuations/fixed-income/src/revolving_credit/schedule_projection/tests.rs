@@ -31,6 +31,9 @@ fn create_test_facility(
         commitment_steps: Vec::new(),
         margin_steps: Vec::new(),
         lc: None,
+        borrowing_base: None,
+        overadvance_policy: Default::default(),
+        term_out: None,
         scheduled_fees: Vec::new(),
         oid_eir: None,
         fees: crate::revolving_credit::types::RevolvingCreditFees::default(),
@@ -510,7 +513,8 @@ fn test_apply_draw_repay_event_draw() {
         is_draw: true,
     };
 
-    let new_balance = apply_draw_repay_event(balance, &event, commitment)
+    let zero_lc = Money::from((0_i64, Currency::USD));
+    let new_balance = apply_draw_repay_event(balance, &event, commitment, zero_lc)
         .expect("Draw/repay event application should succeed");
     assert_eq!(new_balance.amount(), 7_000_000.0);
 }
@@ -529,7 +533,8 @@ fn test_apply_draw_repay_event_repay() {
         is_draw: false,
     };
 
-    let new_balance = apply_draw_repay_event(balance, &event, commitment)
+    let zero_lc = Money::from((0_i64, Currency::USD));
+    let new_balance = apply_draw_repay_event(balance, &event, commitment, zero_lc)
         .expect("Draw/repay event application should succeed");
     assert_eq!(new_balance.amount(), 4_000_000.0);
 }
@@ -548,7 +553,8 @@ fn test_apply_draw_repay_event_exceeds_commitment() {
         is_draw: true,
     };
 
-    let result = apply_draw_repay_event(balance, &event, commitment);
+    let zero_lc = Money::from((0_i64, Currency::USD));
+    let result = apply_draw_repay_event(balance, &event, commitment, zero_lc);
     assert!(result.is_err());
     assert!(
         result
@@ -622,7 +628,15 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
             .expect("missing valid fixing series should return Ok(None)")
             .is_none()
     );
-    assert!(CashflowEngine::deterministic(&valid_facility, &market, start, &[]).is_ok());
+    assert!(
+        CashflowEngine::deterministic(
+            &valid_facility,
+            &market,
+            start,
+            &crate::loan_terms::LoanScheduleAdjustments::default(),
+        )
+        .is_ok()
+    );
 
     // Invalid index_id must propagate a Validation error rather than silently returning None.
     for invalid_id in ["FIXING:USD-SOFR-3M", "", "  ", " USD-SOFR-3M"] {
@@ -635,8 +649,13 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
             "expected Validation error for '{invalid_id}', got: {err}"
         );
 
-        let engine_err = CashflowEngine::deterministic(&invalid_facility, &market, start, &[])
-            .expect_err("unseasoned deterministic schedule must propagate invalid index_id");
+        let engine_err = CashflowEngine::deterministic(
+            &invalid_facility,
+            &market,
+            start,
+            &crate::loan_terms::LoanScheduleAdjustments::default(),
+        )
+        .expect_err("unseasoned deterministic schedule must propagate invalid index_id");
         assert_eq!(engine_err.kind(), ErrorKind::Validation);
     }
 

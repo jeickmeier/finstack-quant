@@ -507,6 +507,8 @@ class LboRequest:
         exit_debt_node: str,
         exit_cash_node: str,
         exit_claims_node: str | None = None,
+        interim_distributions_node: str | None = None,
+        include_waterfall_equity_distributions: bool = False,
         checks: LboQualification | None = None,
     ) -> None:
         """Point-in-time assumptions for an acquisition and projected exit.
@@ -529,6 +531,14 @@ class LboRequest:
             Projected eligible closing cash node.
         exit_claims_node : str | None
             Optional node for other claims ranking ahead of common equity.
+        interim_distributions_node : str | None
+            Optional monetary statement node holding dated interim sponsor equity
+            distributions between entry and exit. Mutually exclusive with
+            ``include_waterfall_equity_distributions``.
+        include_waterfall_equity_distributions : bool
+            When ``True``, include dated interim equity distributions from
+            evaluated capital-structure waterfall cashflows. Mutually exclusive
+            with ``interim_distributions_node``.
         checks : LboQualification | None
             Optional check suite and requirement policy:
             ``{"suite": ..., "required": bool}``. ``suite`` is a tagged choice:
@@ -685,6 +695,32 @@ class LboRequest:
         -------
         str | None
             The exact node for claims ahead of common equity, when the request supplies one.
+        """
+        ...
+
+    @property
+    def interim_distributions_node(self) -> str | None:
+        """Return the optional statement node holding interim sponsor distributions.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            Node identifier for dated sponsor dividend inflows, or ``None``.
+        """
+        ...
+
+    @property
+    def include_waterfall_equity_distributions(self) -> bool:
+        """Return whether evaluated waterfall equity distributions feed sponsor returns.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        bool
+            ``True`` when waterfall equity distributions are included in MOIC and XIRR.
         """
         ...
 
@@ -956,6 +992,34 @@ class LboExitBridge(_FactoryOnly):
         -------
         float | None
             Sponsor multiple on committed cash when transaction funding reconciles.
+        """
+        ...
+
+    @property
+    def sized_irr(self) -> float | None:
+        """Get the annualized ACT/365F sponsor XIRR on implied required sponsor cash.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Annualized decimal IRR (e.g. ``0.25`` = 25%), or ``None`` when
+            required cash is non-positive, proceeds are wiped out, or undated.
+        """
+        ...
+
+    @property
+    def funded_irr(self) -> float | None:
+        """Get the annualized ACT/365F sponsor XIRR on actual funded sponsor cash.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Annualized decimal IRR when transaction funding reconciles with zero
+            funding gap, or ``None`` otherwise.
         """
         ...
 

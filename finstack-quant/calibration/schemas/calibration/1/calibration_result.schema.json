@@ -3580,6 +3580,10 @@
           ],
           "description": "Optional calibration clock mapping calendar dates to source expiry year fractions."
         },
+        "flat": {
+          "description": "Marks a flat surface: its one stored node (expiry 1, secondary\ncoordinate 1) is the volatility at every expiry and every strike or\ntenor. Written only when true; a surface without it is an observed grid.",
+          "type": "boolean"
+        },
         "id": {
           "description": "Surface identifier.",
           "type": "string"

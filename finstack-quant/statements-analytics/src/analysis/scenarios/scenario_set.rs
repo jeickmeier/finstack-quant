@@ -38,6 +38,8 @@
 //! scenario can change any forecast method or parameter: growth rates, curves,
 //! seeds and volatilities of stochastic methods, external series, bounds.
 
+use super::sensitivity::rate_shock_to_bump;
+use super::types::RateShockCurveKind;
 use crate::analysis::{VarianceConfig, VarianceReport, run_variance};
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -52,18 +54,32 @@ use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+/// Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct MarketRateShock {
+    /// Curve identifier in the supplied [`MarketContext`] (e.g., `"USD-SOFR-3M"`).
+    pub curve_id: String,
+    /// Whether the curve is a forward or discount curve.
+    pub curve_kind: RateShockCurveKind,
+    /// Parallel shift in basis points (`100.0` = +100 bp = +1.00%).
+    pub shift_bp: f64,
+}
+
 /// Definition for a single named scenario.
 ///
 /// Scenarios are attached to a base [`FinancialModelSpec`] and specify an
-/// optional parent plus typed scalar or monetary value overrides and forecast
-/// specification overrides for named nodes.
+/// optional parent plus typed scalar or monetary value overrides, forecast
+/// specification overrides, and optional parallel interest-rate market shocks.
 ///
 /// The JSON representation mirrors the design docs example:
 ///
 /// ```json
 /// "downside": {
 ///   "parent": "base",
-///   "overrides": { "revenue_growth": -0.05, "margin": -0.02 }
+///   "overrides": { "revenue_growth": -0.05, "margin": -0.02 },
+///   "market_shocks": [{ "curve_id": "USD-SOFR-3M", "curve_kind": "forward", "shift_bp": 200.0 }]
 /// }
 /// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -110,6 +126,12 @@ pub struct ScenarioDefinition {
     /// that period.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub forecast_overrides: IndexMap<String, ForecastSpec>,
+
+    /// Optional parallel interest-rate curve shocks applied to the supplied
+    /// [`MarketContext`] for this scenario. Across a parent chain, a child's
+    /// shock replaces its parent's shock for the same `(curve_kind, curve_id)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub market_shocks: Vec<MarketRateShock>,
 }
 
 /// Registry of named scenarios built on top of a base model.
@@ -208,6 +230,7 @@ pub struct ScenarioDiff {
 ///         period_overrides: IndexMap::new(),
 ///         forecast_overrides: IndexMap::new(),
 ///         overrides: IndexMap::new(),
+///         market_shocks: Vec::new(),
 ///     },
 /// );
 /// scenarios.insert(
@@ -220,6 +243,7 @@ pub struct ScenarioDiff {
 ///             "revenue".to_string(),
 ///             AmountOrScalar::scalar(90.0),
 ///         )]),
+///         market_shocks: Vec::new(),
 ///     },
 /// );
 ///
@@ -250,21 +274,49 @@ pub fn evaluate_scenario_set(
         ));
     }
 
+    // Resolve all scenario overrides up front so invalid parent chains, bad
+    // market shocks, or market_shocks without a MarketContext fail fast before
+    // running any scenario.
+    let mut resolved = Vec::with_capacity(scenario_set.scenarios.len());
+    for name in scenario_set.scenarios.keys() {
+        let merged = scenario_set.resolve_overrides(name)?;
+        if context.is_none() && !merged.market_shocks.is_empty() {
+            return Err(Error::invalid_input(format!(
+                "Scenario '{name}' specifies market_shocks, which requires market, \
+                 as_of, and observation_cutoff"
+            )));
+        }
+        resolved.push((name.clone(), merged));
+    }
+
     let mut out = IndexMap::new();
 
-    for name in scenario_set.scenarios.keys() {
-        let merged_overrides = scenario_set.resolve_overrides(name)?;
+    for (name, merged_overrides) in resolved {
         let mut model = base_model.clone();
         apply_overrides(&mut model, &merged_overrides)?;
 
         let mut evaluator = Evaluator::new();
         let results = match context {
             Some((market, as_of, cutoff)) => {
-                evaluator.evaluate_with_market(&model, market, as_of, cutoff)?
+                if merged_overrides.market_shocks.is_empty() {
+                    evaluator.evaluate_with_market(&model, market, as_of, cutoff)?
+                } else {
+                    let bumps: Vec<_> = merged_overrides
+                        .market_shocks
+                        .iter()
+                        .map(|shock| {
+                            rate_shock_to_bump(&shock.curve_id, shock.curve_kind, shock.shift_bp)
+                        })
+                        .collect();
+                    let bumped = market.bump(bumps).map_err(|err| {
+                        Error::eval(format!("Scenario '{name}' market shock failed: {err}"))
+                    })?;
+                    evaluator.evaluate_with_market(&model, &bumped, as_of, cutoff)?
+                }
             }
             None => evaluator.evaluate(&model)?,
         };
-        out.insert(name.clone(), results);
+        out.insert(name, results);
     }
 
     Ok(ScenarioResults { scenarios: out })
@@ -320,6 +372,7 @@ pub fn evaluate_scenario_set(
 ///         period_overrides: IndexMap::new(),
 ///         forecast_overrides: IndexMap::new(),
 ///         overrides: IndexMap::new(),
+///         market_shocks: Vec::new(),
 ///     }),
 ///     ("downside".to_string(), ScenarioDefinition {
 ///         parent: Some("base".to_string()),
@@ -329,6 +382,7 @@ pub fn evaluate_scenario_set(
 ///             "revenue".to_string(),
 ///             AmountOrScalar::scalar(90.0),
 ///         )]),
+///         market_shocks: Vec::new(),
 ///     }),
 /// ]);
 ///
@@ -414,12 +468,14 @@ impl ScenarioSet {
     ///         period_overrides: IndexMap::new(),
     ///         forecast_overrides: IndexMap::new(),
     ///         overrides: IndexMap::new(),
+    ///         market_shocks: Vec::new(),
     ///     }),
     ///     ("stress".to_string(), ScenarioDefinition {
     ///         parent: Some("base".to_string()),
     ///         period_overrides: IndexMap::new(),
     ///         forecast_overrides: IndexMap::new(),
     ///         overrides: IndexMap::new(),
+    ///         market_shocks: Vec::new(),
     ///     }),
     /// ]);
     ///
@@ -465,6 +521,8 @@ impl ScenarioSet {
         let mut merged_periods: IndexMap<String, IndexMap<PeriodId, AmountOrScalar>> =
             IndexMap::new();
         let mut merged_forecasts = IndexMap::new();
+        let mut merged_shocks: IndexMap<(RateShockCurveKind, String), MarketRateShock> =
+            IndexMap::new();
 
         // Merge from oldest ancestor → target scenario so that later overrides win.
         for scenario_name in self.trace(name)? {
@@ -482,6 +540,15 @@ impl ScenarioSet {
                 for (node_id, forecast) in &def.forecast_overrides {
                     merged_forecasts.insert(node_id.clone(), forecast.clone());
                 }
+                for shock in &def.market_shocks {
+                    if shock.curve_id.trim().is_empty() || !shock.shift_bp.is_finite() {
+                        return Err(Error::invalid_input(format!(
+                            "Scenario '{scenario_name}' market_shock requires a non-empty \
+                             curve_id and finite shift_bp"
+                        )));
+                    }
+                    merged_shocks.insert((shock.curve_kind, shock.curve_id.clone()), shock.clone());
+                }
             }
         }
 
@@ -489,6 +556,7 @@ impl ScenarioSet {
             model_wide: merged,
             per_period: merged_periods,
             forecasts: merged_forecasts,
+            market_shocks: merged_shocks.into_values().collect(),
         })
     }
 }
@@ -498,6 +566,7 @@ struct ResolvedOverrides {
     model_wide: IndexMap<String, AmountOrScalar>,
     per_period: IndexMap<String, IndexMap<PeriodId, AmountOrScalar>>,
     forecasts: IndexMap<String, ForecastSpec>,
+    market_shocks: Vec<MarketRateShock>,
 }
 
 impl ScenarioResults {
@@ -611,6 +680,7 @@ impl ScenarioResults {
     ///         period_overrides: IndexMap::new(),
     ///         forecast_overrides: IndexMap::new(),
     ///         overrides: IndexMap::new(),
+    ///         market_shocks: Vec::new(),
     ///     }),
     ///     ("downside".to_string(), ScenarioDefinition {
     ///         parent: Some("base".to_string()),
@@ -620,6 +690,7 @@ impl ScenarioResults {
     ///             "revenue".to_string(),
     ///             AmountOrScalar::scalar(90.0),
     ///         )]),
+    ///         market_shocks: Vec::new(),
     ///     }),
     /// ]);
     /// let results = evaluate_scenario_set(&model, &ScenarioSet { scenarios }, None, None, None)?;
@@ -872,6 +943,11 @@ mod tests {
                 period_overrides: IndexMap::new(),
                 forecast_overrides: IndexMap::new(),
                 overrides: IndexMap::new(),
+                market_shocks: vec![MarketRateShock {
+                    curve_id: "USD-SOFR-3M".into(),
+                    curve_kind: RateShockCurveKind::Forward,
+                    shift_bp: 50.0,
+                }],
             },
         );
 
@@ -884,6 +960,11 @@ mod tests {
                 period_overrides: IndexMap::new(),
                 forecast_overrides: IndexMap::new(),
                 overrides: downside_overrides,
+                market_shocks: vec![MarketRateShock {
+                    curve_id: "USD-OIS".into(),
+                    curve_kind: RateShockCurveKind::Discount,
+                    shift_bp: 100.0,
+                }],
             },
         );
 
@@ -896,6 +977,11 @@ mod tests {
                 period_overrides: IndexMap::new(),
                 forecast_overrides: IndexMap::new(),
                 overrides: stress_overrides,
+                market_shocks: vec![MarketRateShock {
+                    curve_id: "USD-SOFR-3M".into(),
+                    curve_kind: RateShockCurveKind::Forward,
+                    shift_bp: 250.0,
+                }],
             },
         );
 
@@ -905,6 +991,8 @@ mod tests {
             .resolve_overrides("base")
             .expect("base overrides should resolve");
         assert!(base.model_wide.is_empty());
+        assert_eq!(base.market_shocks.len(), 1);
+        assert_eq!(base.market_shocks[0].shift_bp, 50.0);
 
         let downside = set
             .resolve_overrides("downside")
@@ -913,6 +1001,7 @@ mod tests {
             downside.model_wide.get("revenue"),
             Some(&AmountOrScalar::scalar(90_000.0))
         );
+        assert_eq!(downside.market_shocks.len(), 2);
 
         let stress = set
             .resolve_overrides("stress")
@@ -921,6 +1010,14 @@ mod tests {
             stress.model_wide.get("revenue"),
             Some(&AmountOrScalar::scalar(80_000.0))
         );
+        // Stress inherits USD-OIS (+100bp) and overrides USD-SOFR-3M to +250bp.
+        assert_eq!(stress.market_shocks.len(), 2);
+        let sofr = stress
+            .market_shocks
+            .iter()
+            .find(|s| s.curve_id == "USD-SOFR-3M")
+            .expect("sofr shock");
+        assert_eq!(sofr.shift_bp, 250.0);
     }
 
     #[test]

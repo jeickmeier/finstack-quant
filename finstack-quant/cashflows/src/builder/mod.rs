@@ -71,7 +71,7 @@ pub use overnight::{
 };
 pub use periods::{
     BuildPeriodsParams, SchedulePeriod, build_periods, build_single_period, compute_reset_date,
-    contractual_accrual, period_accrual, schedule_cashflow_accrual,
+    contractual_accrual, period_accrual, schedule_cashflow_accrual, term_reset_starts,
 };
 mod index_conventions;
 pub(crate) use index_conventions::validate_term_fixing_key;
@@ -88,7 +88,9 @@ pub use schedule::table::CashFlowRow;
 pub use schedule::types::{
     CashFlowMeta, CashFlowSchedule, CashflowRepresentation, OvernightCoupon,
 };
-pub use specs::amortization::{AmortizationSpec, Notional};
+pub use specs::amortization::{
+    AmortizationSpec, LevelPaymentResetPolicy, Notional, PrepaymentApplicationOrder,
+};
 pub use specs::coupon::{
     CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
     OvernightIndexConstraintApplication, StepUpCouponSpec,

@@ -951,6 +951,18 @@ pub enum CapitalStructureWarning {
         /// Unpaid amount in the waterfall currency.
         amount: f64,
     },
+    /// Residual cash was blocked from distribution to equity by
+    /// `WaterfallSpec::distribution_gate`.
+    DistributionBlocked {
+        /// Blocked cash amount in the waterfall currency (retained or swept).
+        amount: f64,
+    },
+    /// Dynamic revolver liquidity facilities were exhausted before covering
+    /// the period's cash deficit and minimum cash reserve.
+    RevolverExhausted {
+        /// Remaining uncovered cash deficit in the waterfall currency.
+        shortfall: f64,
+    },
 }
 
 /// Warning emitted during evaluation.

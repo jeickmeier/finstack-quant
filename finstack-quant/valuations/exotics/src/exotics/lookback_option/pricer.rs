@@ -1208,7 +1208,12 @@ mod tests {
 
         assert_eq!(unrecorded_call.expiry(), Some(expiry));
         let rolled = unrecorded_call
-            .theta_observed_state(&curves, date(2025, 1, 30), expiry)
+            .theta_observed_state(
+                &curves,
+                date(2025, 1, 30),
+                expiry,
+                unrecorded_call.default_model(),
+            )
             .expect("theta roll")
             .expect("records observed_max at expiry");
         let rolled_lookback = rolled

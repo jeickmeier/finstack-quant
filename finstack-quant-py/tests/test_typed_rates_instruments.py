@@ -387,6 +387,39 @@ def test_bond_future_uses_typed_terms_and_live_and_final_marks() -> None:
         terms.with_marks(float("nan"), None)
 
 
+def test_listed_future_terms_expose_every_wire_field_as_a_property() -> None:
+    from finstack_quant.valuations.instruments import BondFuture, ListedFutureTerms
+
+    terms = ListedFutureTerms(2, 1000, "USD", 112.25, "2025-09-19", "2025-09-30", "short")
+    assert (terms.contracts, terms.multiplier, terms.entry_price) == (2.0, 1000.0, 112.25)
+    assert terms.currency == Currency("USD")
+    assert (terms.quoted_price, terms.settlement_price) == (None, None)
+    assert terms.last_trading_date == datetime.date(2025, 9, 19)
+    assert terms.settlement_date == datetime.date(2025, 9, 30)
+    assert terms.position == "short"
+    assert terms.settlement == {"type": "cash"}
+
+    marked = terms.with_marks(112.75, 112.5)
+    assert (marked.quoted_price, marked.settlement_price) == (112.75, 112.5)
+    assert terms.with_contracts(5).contracts == 5.0
+    physical = terms.with_settlement({"type": "physical", "asset": "UST-10Y", "quantity_per_contract": 100_000.0})
+    assert physical.settlement == {"type": "physical", "asset": "UST-10Y", "quantity_per_contract": 100_000.0}
+
+    # Each property is the value of the wire field of the same name.
+    wire = json.loads(BondFuture.example().terms.to_json())
+    held = BondFuture.example().terms
+    assert wire["contracts"] == held.contracts
+    assert wire["multiplier"] == held.multiplier
+    assert wire["currency"] == str(held.currency)
+    assert wire["entry_price"] == held.entry_price
+    assert wire.get("quoted_price") == held.quoted_price
+    assert wire.get("settlement_price") == held.settlement_price
+    assert wire["last_trading_date"] == held.last_trading_date.isoformat()
+    assert wire["settlement_date"] == held.settlement_date.isoformat()
+    assert wire["position"] == held.position
+    assert wire["settlement"] == held.settlement
+
+
 def test_listed_options_use_native_typed_terms_and_preserve_price() -> None:
     from finstack_quant.core.market_data import DiscountCurve, MarketContext
     from finstack_quant.valuations.instruments import (

@@ -155,6 +155,144 @@ fn split_cash_pik_decimal(
     Ok((cash, posted.amount_decimal()))
 }
 
+/// Summary of coupons emitted for one accrual boundary `d`.
+///
+/// Consumed by [`super::emit_amortization_on`] for level-payment amortization
+/// (including negative-amortization capping on `FixedPaymentNegativeAmort`).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PeriodCouponSummary {
+    /// Total cash interest emitted across all legs on `d`.
+    pub(crate) cash_interest: Decimal,
+    /// Total PIK interest capitalized across all legs on `d`.
+    pub(crate) pik_interest: Decimal,
+    /// Indices in `BuildState::flows` of the cash coupon flows emitted on `d`.
+    pub(crate) cash_flow_indices: Vec<usize>,
+    /// Effective annual rate of the coupon period ending on `d`, if any.
+    pub(crate) effective_rate: Option<f64>,
+    /// Accrual factor of the coupon period ending on `d`, if any.
+    pub(crate) year_fraction: Option<f64>,
+    /// Contractual accrual metadata of the last complete coupon ending on `d`.
+    pub(crate) last_accrual: Option<CashFlowAccrual>,
+}
+
+impl PeriodCouponSummary {
+    fn record_cash(&mut self, index: usize, amount: Decimal) -> finstack_quant_core::Result<()> {
+        self.cash_flow_indices.push(index);
+        self.cash_interest = self.cash_interest.checked_add(amount).ok_or_else(|| {
+            finstack_quant_core::Error::Validation("cash coupon total exceeds Decimal range".into())
+        })?;
+        Ok(())
+    }
+
+    /// Merge another leg's coupon summary into `self`.
+    pub(crate) fn merge(&mut self, other: Self) -> finstack_quant_core::Result<()> {
+        self.cash_interest = self
+            .cash_interest
+            .checked_add(other.cash_interest)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "accumulated cash coupon exceeds the supported decimal range".into(),
+                )
+            })?;
+        self.pik_interest = self
+            .pik_interest
+            .checked_add(other.pik_interest)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "accumulated PIK principal exceeds the supported decimal range".into(),
+                )
+            })?;
+        self.cash_flow_indices.extend(other.cash_flow_indices);
+        if other.effective_rate.is_some() {
+            self.effective_rate = other.effective_rate;
+        }
+        if other.year_fraction.is_some() {
+            self.year_fraction = other.year_fraction;
+        }
+        if other.last_accrual.is_some() {
+            self.last_accrual = other.last_accrual;
+        }
+        Ok(())
+    }
+}
+
+/// Contractual or curve-projected period rate summary for one coupon period.
+///
+/// Used both by [`crate::builder::AmortizationSpec::LevelPayment`] and by
+/// [`crate::sculpting::sculpt_debt`] so annuity and sculpting math use the
+/// exact same day-count, fixing, forward-curve, cap/floor, and overnight
+/// compounding rules as coupon emission.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ProjectedPeriodRate {
+    /// Period accrual start date.
+    pub(crate) accrual_start: Date,
+    /// Period accrual end date (economic boundary).
+    pub(crate) accrual_end: Date,
+    /// Adjusted cash payment date.
+    pub(crate) payment_date: Date,
+    /// Exact contractual accrual year fraction for the full period.
+    pub(crate) year_fraction: f64,
+    /// Contractual fixed rate or projected all-in floating rate (decimal, e.g., 0.05 = 5%).
+    pub(crate) rate: f64,
+    /// `true` when this period belongs to a floating coupon schedule.
+    pub(crate) is_floating: bool,
+}
+
+fn fixed_period_accrual(
+    schedule: &FixedSchedule,
+    period: &SchedulePeriod,
+) -> finstack_quant_core::Result<(
+    finstack_quant_core::dates::DayCountContext<'static>,
+    CashFlowAccrual,
+)> {
+    let spec = &schedule.spec;
+    let day_count_ctx = crate::builder::periods::period_day_count_context(
+        period,
+        schedule.calendar,
+        crate::builder::periods::AccrualConventions {
+            grid_anchor: (spec.schedule.day_count == DayCount::ActActIsma)
+                .then_some(schedule.grid_anchor),
+            ..crate::builder::periods::AccrualConventions::from_schedule(&spec.schedule)
+        },
+        schedule.terminal_accrual_end == Some(period.accrual_end),
+    )?;
+    let original = crate::builder::schedule_cashflow_accrual(
+        period.accrual_start,
+        period.accrual_end,
+        spec.schedule.day_count,
+        None,
+        super::accrual_context_state(
+            &spec.schedule,
+            day_count_ctx.coupon_period,
+            schedule.terminal_accrual_end == Some(period.accrual_end),
+        )?,
+        schedule.grid_anchor,
+        spec.schedule.end_of_month,
+    )?;
+
+    Ok((day_count_ctx, original))
+}
+
+fn fixed_accrual_fraction(
+    schedule: &FixedSchedule,
+    period: &SchedulePeriod,
+    day_count_ctx: finstack_quant_core::dates::DayCountContext<'_>,
+    accrual: &CashFlowAccrual,
+) -> finstack_quant_core::Result<f64> {
+    let spec = &schedule.spec;
+    if spec.schedule.day_count == DayCount::ActActIsma {
+        accrual.year_fraction()
+    } else {
+        crate::builder::periods::contractual_accrual(
+            spec.schedule.day_count,
+            (period.accrual_start, period.accrual_end),
+            accrual.get_start(),
+            accrual.get_end(),
+            day_count_ctx,
+        )
+    }
+}
+
 /// Emit fixed coupon cashflows on a specific date.
 ///
 /// Processes all fixed coupon schedules for the given date, computing coupon
@@ -167,7 +305,9 @@ pub(crate) fn emit_fixed_coupons_on(
     ccy: Currency,
     stock: &mut Money,
     state: &mut BuildState,
-) -> finstack_quant_core::Result<()> {
+) -> finstack_quant_core::Result<PeriodCouponSummary> {
+    let opening_stock = *stock;
+    let mut summary = PeriodCouponSummary::default();
     let BuildState {
         flows: out_flows,
         outstanding_history,
@@ -178,7 +318,6 @@ pub(crate) fn emit_fixed_coupons_on(
 
     for schedule in fixed_schedules {
         let spec = &schedule.spec;
-        let calendar = schedule.calendar;
         let first = schedule
             .periods
             .partition_point(|entry| entry.period.accrual_end < d);
@@ -188,29 +327,7 @@ pub(crate) fn emit_fixed_coupons_on(
         {
             let period = &entry.period;
             let d = period.payment_date;
-            let day_count_ctx = crate::builder::periods::period_day_count_context(
-                period,
-                calendar,
-                crate::builder::periods::AccrualConventions {
-                    grid_anchor: (spec.schedule.day_count == DayCount::ActActIsma)
-                        .then_some(schedule.grid_anchor),
-                    ..crate::builder::periods::AccrualConventions::from_schedule(&spec.schedule)
-                },
-                schedule.terminal_accrual_end == Some(period.accrual_end),
-            )?;
-            let original = crate::builder::schedule_cashflow_accrual(
-                period.accrual_start,
-                period.accrual_end,
-                spec.schedule.day_count,
-                None,
-                super::accrual_context_state(
-                    &spec.schedule,
-                    day_count_ctx.coupon_period,
-                    schedule.terminal_accrual_end == Some(period.accrual_end),
-                )?,
-                schedule.grid_anchor,
-                spec.schedule.end_of_month,
-            )?;
+            let (day_count_ctx, original) = fixed_period_accrual(schedule, period)?;
 
             for (accrual_start, accrual_end, base_out) in super::balances::balance_segments(
                 outstanding_history,
@@ -223,17 +340,7 @@ pub(crate) fn emit_fixed_coupons_on(
                     .subperiod(accrual_start, accrual_end)?
                     .with_coupon_period(&original)?;
 
-                let yf = if spec.schedule.day_count == DayCount::ActActIsma {
-                    accrual.year_fraction()
-                } else {
-                    crate::builder::periods::contractual_accrual(
-                        spec.schedule.day_count,
-                        (period.accrual_start, period.accrual_end),
-                        accrual_start,
-                        accrual_end,
-                        day_count_ctx,
-                    )
-                }?;
+                let yf = fixed_accrual_fraction(schedule, period, day_count_ctx, &accrual)?;
 
                 let yf_dec = f64_to_decimal(yf)?;
                 let coupon_total_dec = base_out
@@ -257,6 +364,7 @@ pub(crate) fn emit_fixed_coupons_on(
                 let rate_f64 = spec.rate.as_f64();
                 // Gate on cash split, not amount sign, so negative-rate coupons emit.
                 if cash_fraction > Decimal::ZERO {
+                    summary.record_cash(out_flows.len(), cash_amt_dec)?;
                     let kind = if is_stub { CFKind::Stub } else { CFKind::Fixed };
                     out_flows.push(
                         CashFlowParams::new(
@@ -285,9 +393,20 @@ pub(crate) fn emit_fixed_coupons_on(
                     accrual,
                 )?;
             }
+            summary.year_fraction = Some(fixed_accrual_fraction(
+                schedule,
+                period,
+                day_count_ctx,
+                &original,
+            )?);
+            summary.effective_rate = Some(spec.rate.as_f64());
+            summary.last_accrual = Some(original);
         }
     }
-    Ok(())
+    summary.pik_interest = stock
+        .checked_sum_exact([opening_stock.checked_neg()])?
+        .amount_decimal();
+    Ok(summary)
 }
 
 /// Per-build market data resolved once for floating coupon emission.
@@ -519,6 +638,117 @@ fn project_segment_indices(
     }
 }
 
+fn reset_components(
+    schedule: &FloatSchedule,
+    parent: SchedulePeriod,
+) -> impl Iterator<Item = SchedulePeriod> + '_ {
+    let starts = schedule.term_reset_starts.as_deref().unwrap_or(&[]);
+    let first = starts.partition_point(|start| *start <= parent.accrual_start);
+    let last = starts.partition_point(|start| *start < parent.accrual_end);
+    let mut start = parent.accrual_start;
+    starts[first..last]
+        .iter()
+        .copied()
+        .chain([parent.accrual_end])
+        .map(move |end| {
+            let period = SchedulePeriod {
+                accrual_start: start,
+                accrual_end: end,
+                ..parent
+            };
+            start = end;
+            period
+        })
+}
+
+fn component_observation(
+    schedule: &FloatSchedule,
+    period: &SchedulePeriod,
+) -> finstack_quant_core::Result<(Date, FloatingRateObservation)> {
+    let spec = &schedule.spec;
+    let overnight = spec
+        .rate_spec
+        .compounding
+        .filter(FloatingLegCompounding::is_overnight);
+    let reset_date = match overnight {
+        // The overnight row records the contractual start. Daily fixings
+        // are dated separately in the compiled observation schedule.
+        Some(_) if spec.rate_spec.reset_lag_days == 0 => period.accrual_start,
+        Some(_) => compute_reset_date(
+            period.accrual_start,
+            spec.rate_spec.reset_lag_days,
+            spec.schedule.business_day_convention,
+            schedule.fixing_calendar,
+        )?,
+        None => crate::builder::term_reset_date(
+            spec.rate_spec.index_id.as_str(),
+            period.accrual_start,
+            spec.rate_spec.reset_lag_days,
+            Some(spec.schedule.business_day_convention),
+            Some(
+                spec.rate_spec
+                    .fixing_calendar_id
+                    .as_deref()
+                    .unwrap_or(&spec.schedule.calendar_id),
+            ),
+        )?,
+    };
+    let params = &schedule.rate_params;
+    let observation = if let Some(method) = overnight {
+        let basis = spec
+            .rate_spec
+            .overnight_basis
+            .unwrap_or(spec.schedule.day_count);
+        let day_count_basis = overnight_day_count_basis(basis)?;
+        let observations = OvernightObservationSchedule::compile(
+            period.accrual_start,
+            period.accrual_end,
+            method,
+            schedule.fixing_calendar,
+        )?;
+        let mut constraints = OvernightRateConstraints {
+            application: spec.rate_spec.overnight_index_constraints,
+            index_floor_bp: params.index_floor_bp,
+            index_cap_bp: params.index_cap_bp,
+        };
+        if constraints.application == crate::builder::OvernightIndexConstraintApplication::Period {
+            // Preserve unbounded prefixes; final period bounds are applied once below.
+            constraints.index_floor_bp = None;
+            constraints.index_cap_bp = None;
+        }
+        FloatingRateObservation::Overnight {
+            schedule: observations,
+            day_count_basis,
+            constraints,
+        }
+    } else {
+        FloatingRateObservation::Term { reset_date }
+    };
+    Ok((reset_date, observation))
+}
+
+fn coupon_economics(
+    schedule: &FloatSchedule,
+    observation: &FloatingRateObservation,
+) -> finstack_quant_core::Result<(Decimal, Decimal, FloatingCouponEconomics)> {
+    let spec = &schedule.spec;
+    let mut settlement_params = schedule.rate_params.clone();
+    if matches!(observation, FloatingRateObservation::Overnight { .. }) {
+        settlement_params.index_floor_bp = None;
+        settlement_params.index_cap_bp = None;
+        settlement_params.all_in_floor_bp = None;
+        settlement_params.all_in_cap_bp = None;
+    }
+    let (cash_fraction_dec, pik_fraction_dec) = spec.coupon_type.split_parts()?;
+    settlement_params.validate()?;
+    let economics = FloatingCouponEconomics {
+        cash_fraction: cash_fraction_dec.as_f64(),
+        pik_fraction: pik_fraction_dec.as_f64(),
+        rate_params: settlement_params,
+    };
+    Ok((cash_fraction_dec, pik_fraction_dec, economics))
+}
+
 /// Emit floating coupon cashflows on a specific date.
 ///
 /// Processes all floating coupon schedules for the given date, looking up forward
@@ -540,7 +770,9 @@ pub(crate) fn emit_float_coupons_on(
     market: ResolvedFloatMarket<'_>,
     stock: &mut Money,
     state: &mut BuildState,
-) -> finstack_quant_core::Result<()> {
+) -> finstack_quant_core::Result<PeriodCouponSummary> {
+    let opening_stock = *stock;
+    let mut summary = PeriodCouponSummary::default();
     let BuildState {
         flows: out_flows,
         projected_fixings,
@@ -564,9 +796,6 @@ pub(crate) fn emit_float_coupons_on(
             .take_while(|entry| entry.period.accrual_end == d)
         {
             let parent = &entry.period;
-            let reset_starts = schedule.term_reset_starts.as_deref().unwrap_or(&[]);
-            let first = reset_starts.partition_point(|start| *start <= parent.accrual_start);
-            let last = reset_starts.partition_point(|start| *start < parent.accrual_end);
             let parent_ctx = floating_accrual_context(schedule, parent, parent.accrual_end)?;
             let parent_accrual = crate::builder::schedule_cashflow_accrual(
                 parent.accrual_start,
@@ -581,19 +810,10 @@ pub(crate) fn emit_float_coupons_on(
                 schedule.grid_anchor,
                 spec.schedule.end_of_month,
             )?;
-            let mut component_start = parent.accrual_start;
             let mut parent_pik = Decimal::ZERO;
-            for component_end in reset_starts[first..last]
-                .iter()
-                .copied()
-                .chain([parent.accrual_end])
-            {
-                let period = &SchedulePeriod {
-                    accrual_start: component_start,
-                    accrual_end: component_end,
-                    ..*parent
-                };
-                component_start = component_end;
+            let mut total_rate_accrual = 0.0;
+            for component in reset_components(schedule, *parent) {
+                let period = &component;
                 let segments = super::balances::balance_segments(
                     outstanding_history,
                     period.accrual_start,
@@ -617,58 +837,8 @@ pub(crate) fn emit_float_coupons_on(
                     })
                 })
                 .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-                let overnight = spec
-                    .rate_spec
-                    .compounding
-                    .filter(FloatingLegCompounding::is_overnight);
-                let reset_date = match overnight {
-                    // The overnight row records the contractual start. Daily fixings
-                    // are dated separately in the compiled observation schedule.
-                    Some(_) if spec.rate_spec.reset_lag_days == 0 => period.accrual_start,
-                    Some(_) => compute_reset_date(
-                        period.accrual_start,
-                        spec.rate_spec.reset_lag_days,
-                        spec.schedule.business_day_convention,
-                        schedule.fixing_calendar,
-                    )?,
-                    None => crate::builder::term_reset_date(
-                        spec.rate_spec.index_id.as_str(),
-                        period.accrual_start,
-                        spec.rate_spec.reset_lag_days,
-                        Some(spec.schedule.business_day_convention),
-                        Some(
-                            spec.rate_spec
-                                .fixing_calendar_id
-                                .as_deref()
-                                .unwrap_or(&spec.schedule.calendar_id),
-                        ),
-                    )?,
-                };
-                let params = &schedule.rate_params;
-                let observation = if let Some(method) = overnight {
-                    let basis = spec
-                        .rate_spec
-                        .overnight_basis
-                        .unwrap_or(spec.schedule.day_count);
-                    let day_count_basis = overnight_day_count_basis(basis)?;
-                    let observations = OvernightObservationSchedule::compile(
-                        period.accrual_start,
-                        period.accrual_end,
-                        method,
-                        schedule.fixing_calendar,
-                    )?;
-                    let mut constraints = OvernightRateConstraints {
-                        application: spec.rate_spec.overnight_index_constraints,
-                        index_floor_bp: params.index_floor_bp,
-                        index_cap_bp: params.index_cap_bp,
-                    };
-                    if constraints.application
-                        == crate::builder::OvernightIndexConstraintApplication::Period
-                    {
-                        // Preserve unbounded prefixes; final period bounds are applied once below.
-                        constraints.index_floor_bp = None;
-                        constraints.index_cap_bp = None;
-                    }
+                let (reset_date, observation) = component_observation(schedule, period)?;
+                if matches!(observation, FloatingRateObservation::Overnight { .. }) {
                     let ctx = floating_accrual_context(schedule, period, period.accrual_end)?;
                     let accrual = crate::builder::schedule_cashflow_accrual(
                         period.accrual_start,
@@ -689,14 +859,7 @@ pub(crate) fn emit_float_coupons_on(
                         currency: ccy,
                         spec: spec.clone(),
                     });
-                    FloatingRateObservation::Overnight {
-                        schedule: observations,
-                        day_count_basis,
-                        constraints,
-                    }
-                } else {
-                    FloatingRateObservation::Term { reset_date }
-                };
+                }
                 let indices = project_segment_indices(
                     schedule,
                     period,
@@ -706,20 +869,8 @@ pub(crate) fn emit_float_coupons_on(
                     (market.observation_date, market.snapshot),
                     projected_fixings,
                 )?;
-                let mut settlement_params = params.clone();
-                if matches!(observation, FloatingRateObservation::Overnight { .. }) {
-                    settlement_params.index_floor_bp = None;
-                    settlement_params.index_cap_bp = None;
-                    settlement_params.all_in_floor_bp = None;
-                    settlement_params.all_in_cap_bp = None;
-                }
-                let (cash_fraction_dec, pik_fraction_dec) = spec.coupon_type.split_parts()?;
-                settlement_params.validate()?;
-                let economics = FloatingCouponEconomics {
-                    cash_fraction: cash_fraction_dec.as_f64(),
-                    pik_fraction: pik_fraction_dec.as_f64(),
-                    rate_params: settlement_params,
-                };
+                let (cash_fraction_dec, pik_fraction_dec, economics) =
+                    coupon_economics(schedule, &observation)?;
                 let settlements = segments
                     .iter()
                     .zip(indices)
@@ -777,7 +928,9 @@ pub(crate) fn emit_float_coupons_on(
                         spec.schedule.end_of_month,
                     )?
                     .with_coupon_period(&parent_accrual)?;
+                    total_rate_accrual += settlement.all_in_rate * segment.year_fraction;
                     if !cash_fraction_dec.is_zero() {
+                        summary.record_cash(out_flows.len(), cash_dec)?;
                         out_flows.push(
                             CashFlowParams::new(
                                 period.payment_date,
@@ -818,6 +971,15 @@ pub(crate) fn emit_float_coupons_on(
                     )
                 })?;
             }
+            let year_fraction =
+                floating_year_fraction(schedule, parent, parent.accrual_start, parent.accrual_end)?;
+            summary.year_fraction = Some(year_fraction);
+            summary.effective_rate = Some(if year_fraction > 0.0 {
+                total_rate_accrual / year_fraction
+            } else {
+                0.0
+            });
+            summary.last_accrual = Some(parent_accrual);
             if parent_pik < Decimal::ZERO {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "negative PIK coupon net amount {parent_pik} on {}",
@@ -826,7 +988,95 @@ pub(crate) fn emit_float_coupons_on(
             }
         }
     }
-    Ok(())
+    summary.pik_interest = stock
+        .checked_sum_exact([opening_stock.checked_neg()])?
+        .amount_decimal();
+    Ok(summary)
+}
+
+/// Determine each contractual coupon's accrual and annualized rate for annuities and sculpting.
+pub(crate) fn project_coupon_period_rates(
+    fixed_schedules: &[FixedSchedule],
+    float_schedules: &[FloatSchedule],
+    market: ResolvedFloatMarket<'_>,
+) -> finstack_quant_core::Result<Vec<ProjectedPeriodRate>> {
+    let mut out = Vec::new();
+    for schedule in fixed_schedules {
+        for entry in &schedule.periods {
+            let period = &entry.period;
+            let (ctx, original) = fixed_period_accrual(schedule, period)?;
+            out.push(ProjectedPeriodRate {
+                accrual_start: period.accrual_start,
+                accrual_end: period.accrual_end,
+                payment_date: period.payment_date,
+                year_fraction: fixed_accrual_fraction(schedule, period, ctx, &original)?,
+                rate: schedule.spec.rate.as_f64(),
+                is_floating: false,
+            });
+        }
+    }
+    let mut scratch_fixings = Vec::new();
+    for ((schedule, curve), fixings) in float_schedules
+        .iter()
+        .zip(market.curves)
+        .zip(market.fixings)
+    {
+        for entry in &schedule.periods {
+            let parent = &entry.period;
+            let year_fraction =
+                floating_year_fraction(schedule, parent, parent.accrual_start, parent.accrual_end)?;
+            let mut total_rate_accrual = 0.0;
+            for component in reset_components(schedule, *parent) {
+                let component_fraction = floating_year_fraction(
+                    schedule,
+                    parent,
+                    component.accrual_start,
+                    component.accrual_end,
+                )?;
+                let segment = FloatingAccrualSegment {
+                    start: component.accrual_start,
+                    end: component.accrual_end,
+                    notional: Decimal::ONE,
+                    year_fraction: component_fraction,
+                };
+                let (_, observation) = component_observation(schedule, &component)?;
+                scratch_fixings.clear();
+                let indices = project_segment_indices(
+                    schedule,
+                    &component,
+                    &[segment],
+                    &observation,
+                    (curve.as_deref(), *fixings),
+                    (market.observation_date, market.snapshot),
+                    &mut scratch_fixings,
+                )?;
+                let (_, _, economics) = coupon_economics(schedule, &observation)?;
+                let (index_rate, raw_rate) = indices[0];
+                let settlement = settle_floating_rate_amount(
+                    &economics,
+                    1.0,
+                    index_rate,
+                    raw_rate,
+                    component_fraction,
+                )?;
+                total_rate_accrual += settlement.all_in_rate * component_fraction;
+            }
+            out.push(ProjectedPeriodRate {
+                accrual_start: parent.accrual_start,
+                accrual_end: parent.accrual_end,
+                payment_date: parent.payment_date,
+                year_fraction,
+                rate: if year_fraction > 0.0 {
+                    total_rate_accrual / year_fraction
+                } else {
+                    0.0
+                },
+                is_floating: true,
+            });
+        }
+    }
+    out.sort_by_key(|p| p.accrual_end);
+    Ok(out)
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ pub mod aggregation;
 pub mod fixings;
 mod operations;
 pub mod schedule;
+pub mod sculpting;
 pub mod specs;
 
 pub use operations::*;

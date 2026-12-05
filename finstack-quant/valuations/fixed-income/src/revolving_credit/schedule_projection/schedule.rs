@@ -47,11 +47,27 @@ pub(crate) fn resolve_fixings<'a>(
 pub(crate) fn build_payment_periods(
     facility: &RevolvingCredit,
 ) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
+    build_payment_periods_to(facility, facility.maturity)
+}
+
+/// Build the canonical accrual/payment periods for a revolving credit facility
+/// up to an explicit `effective_maturity`.
+pub(crate) fn build_payment_periods_to(
+    facility: &RevolvingCredit,
+    effective_maturity: Date,
+) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
     use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
+
+    if effective_maturity <= facility.issue_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RevolvingCredit '{}': effective maturity {effective_maturity} must be after issue_date {}",
+            facility.id, facility.issue_date
+        )));
+    }
 
     let periods = build_periods(BuildPeriodsParams {
         start: facility.issue_date,
-        end: facility.maturity,
+        end: effective_maturity,
         frequency: facility.frequency,
         stub: facility.stub,
         business_day_convention: facility.business_day_convention,
@@ -233,13 +249,21 @@ pub(crate) fn index_basis_at(
 ///
 /// Returns an error if the schedule builder fails for floating rate facilities.
 pub(crate) fn build_reset_dates(facility: &RevolvingCredit) -> Result<Option<Vec<Date>>> {
+    build_reset_dates_to(facility, facility.maturity)
+}
+
+/// Build reset schedule dates up to an explicit `effective_maturity`.
+pub(crate) fn build_reset_dates_to(
+    facility: &RevolvingCredit,
+    effective_maturity: Date,
+) -> Result<Option<Vec<Date>>> {
     match &facility.rate {
         RateSpec::Floating(spec) => {
             use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
 
             let periods = build_periods(BuildPeriodsParams {
                 start: facility.issue_date,
-                end: facility.maturity,
+                end: effective_maturity,
                 frequency: spec.reset_frequency,
                 stub: facility.stub,
                 business_day_convention: facility.business_day_convention,
@@ -522,26 +546,32 @@ pub(crate) fn project_revolver_floating_rate(
 pub(crate) fn apply_draw_repay_event(
     current_balance: finstack_quant_core::money::Money,
     event: &super::super::types::DrawRepayEvent,
-    commitment: finstack_quant_core::money::Money,
+    effective_limit: finstack_quant_core::money::Money,
+    lc_outstanding: finstack_quant_core::money::Money,
 ) -> Result<finstack_quant_core::money::Money> {
     if event.is_draw {
         let new_balance = current_balance.checked_add(event.amount)?;
-        // Validate draw does not exceed commitment
-        if new_balance.amount() > commitment.amount() {
+        let total_usage = new_balance.checked_add(lc_outstanding)?;
+        // Validate draw plus letters of credit does not exceed effective limit
+        if total_usage.amount() > effective_limit.amount() + 1e-9 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Draw on {} would exceed commitment: {} > {}",
-                event.date, new_balance, commitment
+                "Draw on {} would exceed commitment limit: {} drawn + {} LC > {}",
+                event.date, new_balance, lc_outstanding, effective_limit
             )));
         }
         Ok(new_balance)
     } else {
         let event_amount = event.amount.amount();
-        if event_amount > current_balance.amount() {
+        if event_amount > current_balance.amount() + 1e-9 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Repayment on {} of {} exceeds current balance of {}",
                 event.date, event.amount, current_balance
             )));
         }
-        current_balance.checked_sub(event.amount)
+        let clamped = event_amount.min(current_balance.amount());
+        current_balance.checked_sub(finstack_quant_core::money::Money::new(
+            clamped,
+            event.amount.currency(),
+        )?)
     }
 }

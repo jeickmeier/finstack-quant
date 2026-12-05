@@ -12,13 +12,11 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
-    CouponElection, PrincipalPosting,
-};
+use finstack_quant_valuations::instruments::fixed_income::loan_terms::LoanScheduleAdjustments;
 use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
 use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
 
-/// Recompile `instrument`'s schedule with `postings` applied.
+/// Recompile `instrument`'s schedule with dynamic `adjustments` applied.
 ///
 /// A posting made at a period close takes effect on the following day: the
 /// close day still earns on the old principal. The owner dates the posting's
@@ -29,51 +27,47 @@ use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
 /// # Arguments
 ///
 /// * `instrument` - The borrowing. Only a term loan or a deterministic
-///   revolver can recompile its schedule from postings.
+///   revolver can recompile its schedule from adjustments.
 /// * `market` - Market the owner projects floating coupons and reads locked
 ///   fixings from.
 /// * `as_of` - Valuation date of the run, passed to the owner unchanged.
-/// * `postings` - Every principal change posted to the instrument so far, in
-///   its currency, each with the first day it earns interest.
-/// * `elections` - Every dated coupon election made for the instrument so
-///   far; only a term loan can carry any.
+/// * `adjustments` - Postings, coupon elections, dynamic margin steps,
+///   draw stop, and accelerated maturity currently in force for the instrument.
 ///
 /// # Errors
 ///
 /// Returns a capital-structure error when the instrument cannot rebuild from
-/// postings or the owner rejects one (wrong currency, outside the loan's
-/// life, before a revolver's balance anchor, beyond the principal or the
-/// commitment), and when the rebuilt schedule does not carry a posting.
-pub(crate) fn rebuild_from_postings(
+/// adjustments or the owner rejects them, and when the rebuilt schedule does
+/// not carry a posting.
+pub(crate) fn rebuild_from_adjustments(
     instrument: &dyn Instrument,
     market: &MarketContext,
     as_of: Date,
-    postings: &[PrincipalPosting],
-    elections: &[CouponElection],
+    adjustments: &LoanScheduleAdjustments<'_>,
 ) -> Result<CashFlowSchedule> {
     let any = instrument.as_any();
     let rebuilt = if let Some(loan) = any.downcast_ref::<TermLoan>() {
-        loan.cashflow_schedule_with_postings(market, as_of, postings, elections)
+        loan.cashflow_schedule_with_adjustments(market, as_of, adjustments)
     } else if let Some(revolver) = any.downcast_ref::<RevolvingCredit>() {
-        if !elections.is_empty() {
+        if !adjustments.elections.is_empty() {
             return Err(Error::capital_structure(format!(
                 "instrument '{}' is a revolving credit facility, which has no PIK coupon \
                  terms to elect",
                 instrument.id()
             )));
         }
-        revolver.cashflow_schedule_with_postings(market, as_of, postings)
+        revolver.cashflow_schedule_with_adjustments(market, as_of, adjustments)
     } else {
         return Err(Error::capital_structure(format!(
-            "instrument '{}' cannot rebuild its schedule after a principal change: only a \
+            "instrument '{}' cannot rebuild its schedule after an adjustment: only a \
              term loan or a revolving credit facility recompiles its coupons, principal and \
-             fees from posted principal",
+             fees from dynamic adjustments",
             instrument.id()
         )));
     }
     .map_err(|error| {
         Error::capital_structure(format!(
-            "instrument '{}' could not rebuild its schedule after a principal change: {error}",
+            "instrument '{}' could not rebuild its schedule after an adjustment: {error}",
             instrument.id()
         ))
     })?;
@@ -82,7 +76,7 @@ pub(crate) fn rebuild_from_postings(
     let zero = Money::from((0_i64, currency));
     let mut flows: Vec<CashFlow> = rebuilt.get_flows().to_vec();
     let mut moved = vec![false; flows.len()];
-    for posting in postings {
+    for posting in adjustments.postings {
         let close = posting
             .effective_date
             .previous_day()

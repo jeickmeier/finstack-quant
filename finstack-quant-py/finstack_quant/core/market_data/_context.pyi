@@ -725,11 +725,13 @@ class MarketContext:
         Returns
         -------
         MarketContext
-            Context containing the same market state and its own mutable handle.
+            Context with the same market state and an independent snapshot of any
+            attached FX matrix. Quote updates in either context affect only that context.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If the FX provider cannot supply a coherent quote snapshot.
         """
         ...
 

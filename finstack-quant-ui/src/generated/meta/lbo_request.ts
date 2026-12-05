@@ -2537,5 +2537,15 @@ export default [
     "description": "Date, actual closing uses and named admissible cash sources.",
     "ref": "#/$defs/LboFunding",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json#/$defs/LboFunding"
+  },
+  {
+    "path": "#/properties/include_waterfall_equity_distributions",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json#/properties/include_waterfall_equity_distributions",
+    "description": "When `true`, read dated interim sponsor equity distributions from the\nevaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).\nMutually exclusive with `interim_distributions_node`."
+  },
+  {
+    "path": "#/properties/interim_distributions_node",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json#/properties/interim_distributions_node",
+    "description": "Optional statement node holding dated interim sponsor equity distributions\n(nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).\nMutually exclusive with `include_waterfall_equity_distributions`."
   }
 ];

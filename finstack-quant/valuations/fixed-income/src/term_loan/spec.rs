@@ -16,9 +16,9 @@
 //!
 //! - [`DdtlSpec`]: Delayed-draw term loan features
 //! - [`TermLoanCovenantEvents`]: Covenant-driven events
-//! - `AmortizationSpec`: Principal repayment schedules (the shared cashflows
-//!   type; term loans accept every variant except `LinearTo` and
-//!   `StepRemaining`)
+//! - `AmortizationSpec`: Principal repayment schedules (all shared cashflows
+//!   variants are supported, including `LinearTo`, `StepRemaining`,
+//!   `LevelPayment`, and `WeightedSchedule`)
 //! - [`LoanCallSchedule`]: Borrower prepayment options
 //! - [`OidPolicy`]: Original issue discount handling
 //! - [`OidEirSpec`](crate::loan_terms::OidEirSpec): Effective interest rate amortization settings
@@ -46,7 +46,9 @@ use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
 use super::super::bond::MakeWholeSpec;
-use super::super::loan_terms::{CommitmentStep, DrawEvent, MarginStep};
+use super::super::loan_terms::{
+    CommitmentStep, DrawEvent, MarginStep, ProceedsEvent, ProceedsSweepRule,
+};
 
 /// Original Issue Discount (OID) policy for term loan origination.
 ///
@@ -348,6 +350,15 @@ pub struct TermLoanCovenantEvents {
         schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
     )]
     pub draw_stop_dates: Vec<Date>,
+    /// Event-driven mandatory prepayment rules keyed by proceeds source
+    /// (asset sales, debt/equity issuances, insurance/condemnation recoveries,
+    /// extraordinary receipts). Each `ProceedsSource` may appear at most once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proceeds_rules: Vec<ProceedsSweepRule>,
+    /// Dated extraordinary proceeds events evaluated against `proceeds_rules`
+    /// to emit mandatory `CFKind::PrePayment` sweeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proceeds_events: Vec<ProceedsEvent>,
 }
 
 /// Type of borrower call provision on a term loan.

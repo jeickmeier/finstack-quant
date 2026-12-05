@@ -83,7 +83,7 @@ impl JsHolidayCalendar {
             .map_err(to_js_err)
     }
 
-    /// Whether a date is a business day (neither a weekend nor a holiday).
+    /// Whether the market is open on the date, including exceptional sessions.
     ///
     /// # Arguments
     ///
@@ -110,9 +110,9 @@ impl JsHolidayCalendar {
     /// * `start` - First date counted, as days since 1970-01-01.
     /// * `end` - Exclusive end date, as days since 1970-01-01.
     ///
-    /// @returns Number of business days; `0` when `start` is on or after `end`.
+    /// @returns Number of business days; `0` for an empty supported interval.
     /// @throws `TypeError` if a date is not an integer; `FinstackError` (kind
-    /// `validation`) if a date is outside the supported range.
+    /// `validation`) for reversed intervals or an uncovered counted date.
     /// @param start - First date counted, as days since 1970-01-01.
     /// @param end - Exclusive end date, as days since 1970-01-01.
     #[wasm_bindgen(js_name = countBusinessDays)]
@@ -126,10 +126,21 @@ impl JsHolidayCalendar {
             .map_err(to_js_err)
     }
 
+    /// Inclusive coverage intervals, intersected across the members of a joint calendar.
+    ///
+    /// @returns Sorted pairs of ISO dates. A null lower or upper endpoint extends
+    /// to the date domain limit. Dates in gaps between pairs are unsupported.
+    /// @throws Throws if the coverage pairs cannot be represented as a JavaScript array.
+    #[wasm_bindgen(getter, js_name = supportedPeriods, unchecked_return_type = "Array<[string | null, string | null]>")]
+    pub fn supported_periods(&self) -> Result<JsValue, JsValue> {
+        to_js_value(&self.calendar.supported_periods())
+    }
+
     /// Calendar metadata, or `undefined` for union calendars.
     ///
-    /// A plain `CalendarMetadata` object with `id`, `name`,
-    /// `ignore_weekends`, and `supported_years`.
+    /// @returns A plain object with the market ID, name, weekend-label setting
+    /// and exact inclusive ISO `supported_periods`, or `undefined` for a joint calendar.
+    /// @throws Throws if the metadata cannot be represented as a JavaScript object.
     #[wasm_bindgen(getter, js_name = metadata, unchecked_return_type = "CalendarMetadata | undefined")]
     pub fn metadata(&self) -> Result<JsValue, JsValue> {
         match self.calendar.metadata() {

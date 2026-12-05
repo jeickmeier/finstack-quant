@@ -122,13 +122,13 @@ impl Bond {
     /// - **Day Count:** ACT/ACT ICMA
     /// - **Tenor:** Semi-annual
     /// - **Settlement:** T+1
-    /// - **Calendar:** US (Federal Reserve holidays)
+    /// - **Calendars:** New York Federal Reserve payments, FICC GSD settlement
     ///
     /// ## US Agency (use `BondConvention::UsAgency`)
     /// - **Day Count:** 30/360 (US Bond Basis)
     /// - **Tenor:** Semi-annual
     /// - **Settlement:** T+1
-    /// - **Calendar:** US (NYSE holidays)
+    /// - **Calendars:** New York Federal Reserve payments for USD book-entry debt, FICC GSD settlement
     ///
     /// ## United Kingdom (use `BondConvention::UkGilt`)
     /// - **Day Count:** ACT/ACT ICMA
@@ -1115,12 +1115,15 @@ impl Bond {
 fn convention_settlement(convention: crate::BondConvention) -> BondSettlementConvention {
     BondSettlementConvention {
         settlement_days: convention.settlement_days(),
+        settlement_calendar_id: match convention {
+            crate::BondConvention::UsTreasury | crate::BondConvention::UsAgency => {
+                Some("ficc_gsd".into())
+            }
+            _ => None,
+        },
         ex_coupon_days: convention.ex_coupon_days().unwrap_or(0),
         ex_coupon_after_record: convention == crate::BondConvention::UkGilt,
-        ex_coupon_calendar_id: convention
-            .calendar_id()
-            .map(|id| id.to_string())
-            .map(Into::into),
+        ex_coupon_calendar_id: convention.calendar_id().map(Into::into),
     }
 }
 

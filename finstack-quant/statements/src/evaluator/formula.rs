@@ -429,6 +429,10 @@ mod tests {
             repayment_refunds: None,
             funding_proceeds: None,
             funding_principal: None,
+            commitment: None,
+            lc_outstanding: None,
+            undrawn_capacity: None,
+            revolver_draw: None,
         };
         let mut totals = IndexMap::new();
         totals.insert(period, breakdown);

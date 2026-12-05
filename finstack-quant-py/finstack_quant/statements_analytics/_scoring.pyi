@@ -416,14 +416,19 @@ def score_statement(
     mapping: StatementScoringMapping,
     model: CreditScoringModel,
 ) -> ScoringResult:
-    """Compute a canonical distress score from an annual statement.
+    """Compute a canonical distress score from a statement period.
+
+    Balance-sheet stocks are read at ``period`` while income-statement flows are
+    summed over the complete trailing-twelve-month window ending at ``period``
+    (1 annual, 2 semiannual, 4 quarterly, or 12 monthly periods).
 
     Parameters
     ----------
     results : StatementResult
         Authoritative period plan and evaluated monetary observations.
     period : str
-        Exact full-year label containing flow and closing balance-sheet observations.
+        Period label (annual, semiannual, quarterly, or monthly) with a complete
+        trailing-twelve-month flow window and closing balance-sheet observations.
     mapping : StatementScoringMapping
         Same-currency monetary node IDs required by the selected score.
     model : CreditScoringModel
@@ -437,7 +442,8 @@ def score_statement(
     Raises
     ------
     ValueError
-        If a year, observation, currency, denominator or model input is invalid.
+        If the period, LTM window, observation, currency, denominator or model
+        input is invalid.
 
     Examples
     --------
@@ -474,16 +480,17 @@ def score_statement_series(
     rows: list[tuple[str, CreditScoringModel]],
     mapping: StatementScoringMapping,
 ) -> list[ScoringResult]:
-    """Calculate matched credit scores for an explicitly selected annual series.
+    """Calculate matched credit scores for an explicitly selected period series.
 
     Parameters
     ----------
     results : StatementResult
-        Evaluated annual monetary observations on a common period plan.
+        Evaluated monetary observations on a common period plan.
     rows : list of pairs
-        Distinct full-year periods with the model elected for each date.
+        Distinct periods (annual, semiannual, quarterly, or monthly with complete
+        LTM windows) paired with the model elected for each date.
     mapping : StatementScoringMapping
-        Exact financial statement node names shared by the requested years.
+        Exact financial statement node names shared by the requested periods.
 
     Returns
     -------
@@ -493,7 +500,7 @@ def score_statement_series(
     Raises
     ------
     ValueError
-        If a year repeats or any requested score fails validation.
+        If a period repeats or any requested score fails validation.
 
     Examples
     --------

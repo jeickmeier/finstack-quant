@@ -7622,6 +7622,11 @@ export default [
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/expiry_clock/anyOf/1"
   },
   {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/flat",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/flat",
+    "description": "Marks a flat surface: its one stored node (expiry 1, secondary\ncoordinate 1) is the volatility at every expiry and every strike or\ntenor. Written only when true; a surface without it is an observed grid."
+  },
+  {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/id",
     "description": "Surface identifier."

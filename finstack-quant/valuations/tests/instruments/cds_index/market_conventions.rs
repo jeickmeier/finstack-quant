@@ -50,7 +50,7 @@ fn test_cdx_na_ig_standard_conventions() {
     assert_eq!(idx.convention, CdsConvention::IsdaNa);
     assert_eq!(idx.premium_leg.frequency, Tenor::quarterly());
     assert_eq!(idx.premium_leg.day_count, DayCount::Act360);
-    assert_eq!(idx.premium_leg.calendar_id.as_deref(), Some("nyse"));
+    assert_eq!(idx.premium_leg.calendar_id.as_deref(), Some("usny"));
 }
 
 #[test]

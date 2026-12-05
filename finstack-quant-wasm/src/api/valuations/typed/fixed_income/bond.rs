@@ -129,7 +129,9 @@ impl JsBond {
     ///
     /// Mirrors Rust `Bond::with_convention`: frequency, day count, calendar,
     /// business-day convention, settlement lag and stub rule all come from the
-    /// preset. Chain `withStub` to override the preset's stub rule.
+    /// preset. Treasury and USD Fed book-entry agency bonds use `usny` for
+    /// payments and `ficc_gsd` for regular-way settlement. Chain `withStub` to
+    /// override the preset's stub rule.
     /// @param id - Unique instrument identifier.
     /// @param notional - Principal amount of the bond.
     /// @param couponRate - Annual coupon rate.
@@ -238,8 +240,8 @@ impl JsBond {
 
     /// Create a floating-rate bond (FRN) from a named market convention preset.
     ///
-    /// Mirrors Rust `Bond::floating_with_convention`: calendar, business-day
-    /// convention and settlement lag come from the preset; the coupon is
+    /// Mirrors Rust `Bond::floating_with_convention`. The preset supplies the
+    /// payment and settlement calendars, business-day convention and settlement lag. The coupon is
     /// `forward index + spread_bp`.
     /// @param params - `FloatingBondParams` (plain object or JSON text) with the
     /// same keys as `Bond.floating`: `id`, `notional` (Money wire object),
@@ -402,9 +404,9 @@ getters!(JsBond, "Bond", |i| {
         /// Explicit cashflow schedule overriding generated coupons, in serde form.
         /// @returns The schedule plain object, or `null`.
         custom_cashflows as customCashflows: "NonNullable<generated.valuations.Bond['custom_cashflows']> | null" => json(i.custom_cashflows),
-        /// Settlement convention (settlement lag, ex-coupon period) in serde form.
-        /// @returns `{"settlement_days": ..., "ex_coupon_days": ..., "ex_coupon_calendar_id": ..., "ex_coupon_after_record": ...}` or `null`.
-        settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'ex_coupon_days' | 'ex_coupon_calendar_id' | 'ex_coupon_after_record' > | null" => json(i.settlement_convention),
+        /// Regular-way settlement and ex-coupon conventions in serde form.
+        /// @returns The business-day lag, ex-coupon days, optional calendar IDs and the record-date convention, or `null` when unset. An omitted settlement calendar uses the payment calendar.
+        settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'settlement_calendar_id' | 'ex_coupon_days' | 'ex_coupon_calendar_id' | 'ex_coupon_after_record' > | null" => json(i.settlement_convention),
         /// Settlement lag in business days.
         /// @returns The lag, or `null` when no settlement convention is set.
         settlement_days as settlementDays: "number | null" => json(i.settlement_days()),
@@ -510,10 +512,10 @@ setters!(JsBondBuilder, "BondBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         custom_cashflows as customCashflows: "NonNullable<generated.valuations.Bond['custom_cashflows']>" => from_js_json,
         /// Set the settlement convention (settlement lag and ex-coupon period).
-        /// @param value - Rust `BondSettlementConvention` in serde form (plain object or JSON string), with optional settlement lag, ex-coupon offset and calendar. Set ex_coupon_after_record when settlement on the record date retains the coupon.
+        /// @param value - Rust `BondSettlementConvention` in serde form. For U.S. Treasury secondary settlement use `{"settlement_days": 1, "settlement_calendar_id": "ficc_gsd"}`. An omitted settlement calendar uses the payment calendar. Set `ex_coupon_after_record` when settlement on the record date retains the coupon.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'ex_coupon_days' | 'ex_coupon_calendar_id' | 'ex_coupon_after_record' >" => from_js_json,
+        settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'settlement_calendar_id' | 'ex_coupon_days' | 'ex_coupon_calendar_id' | 'ex_coupon_after_record' >" => from_js_json,
 });
 
 common_setters!(JsBondBuilder, "BondBuilder");

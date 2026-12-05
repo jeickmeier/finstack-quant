@@ -14,21 +14,22 @@
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CFKind;
-use finstack_quant_core::dates::{Date, DateExt, adjust};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, adjust};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 
 use crate::bond::Bond;
 
-/// Advance `as_of` by optional `settlement_days` on `schedule`'s calendar and
-/// business-day convention, clamping the result to `issue_date`.
+/// Advance `as_of` by optional `settlement_days` on the settlement calendar and
+/// apply the given business-day convention, clamping the result to `issue_date`.
 ///
 /// A configured but unknown calendar is an error; settlement never silently
 /// falls back to a weekday-only calendar.
 pub(crate) fn resolve_settlement_date(
     settlement_days: Option<u32>,
-    schedule: &finstack_quant_cashflows::builder::ScheduleParams,
+    calendar_id: &str,
+    business_day_convention: BusinessDayConvention,
     issue_date: Date,
     as_of: Date,
 ) -> Result<Date> {
@@ -41,22 +42,41 @@ pub(crate) fn resolve_settlement_date(
             "settlement_days {sd_u32} exceeds the supported range"
         ))
     })?;
-    let cal = finstack_quant_core::dates::calendar_by_id_strict(&schedule.calendar_id)?;
-    let advanced = as_of.add_business_days(sd, cal)?;
-    let adjusted = adjust(advanced, schedule.business_day_convention, cal)?;
+    let cal = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
+    // GSD accepts regular-way trades from a shortened cash-market session
+    // on its next processing day. See CME BrokerTec's March 30, 2026 notice.
+    let start = if sd == 1
+        && calendar_id.trim().eq_ignore_ascii_case("ficc_gsd")
+        && !as_of.is_weekend()
+        && !cal.is_business_day(as_of)?
+        && finstack_quant_core::dates::calendar_by_id_strict("sifma")?.is_business_day(as_of)?
+    {
+        as_of.add_business_days(1, cal)?
+    } else {
+        as_of
+    };
+    let advanced = start.add_business_days(sd, cal)?;
+    let adjusted = adjust(advanced, business_day_convention, cal)?;
     Ok(adjusted.max(issue_date))
 }
 
 /// Compute the settlement date from a trade/valuation date.
 ///
-/// Advances by the configured number of business days on the bond's payment
-/// calendar, then clamps the result to the issue date. A configured but
+/// Advances on the settlement calendar when supplied or the payment calendar
+/// otherwise, then clamps the result to the issue date. A configured but
 /// unknown calendar is an error; settlement never silently falls back to a
 /// weekday-only calendar.
 pub(crate) fn settlement_date(bond: &Bond, as_of: Date) -> Result<Date> {
+    let schedule = bond.cashflow_spec.schedule();
+    let calendar_id = bond
+        .settlement_convention
+        .as_ref()
+        .and_then(|convention| convention.settlement_calendar_id.as_deref())
+        .unwrap_or(&schedule.calendar_id);
     resolve_settlement_date(
         bond.settlement_days(),
-        bond.cashflow_spec.schedule(),
+        calendar_id,
+        schedule.business_day_convention,
         bond.issue_date,
         as_of,
     )
@@ -363,6 +383,45 @@ mod tests {
     }
 
     #[test]
+    fn treasury_and_agency_pay_good_friday_while_regular_way_trades_settle_monday() {
+        use finstack_quant_cashflows::CashflowProvider;
+
+        // The New York Fed received Treasury payments on Good Friday 2022.
+        let before_coupon = date!(2022 - 04 - 14);
+        let good_friday = date!(2022 - 04 - 15);
+        for convention in [
+            crate::BondConvention::UsTreasury,
+            crate::BondConvention::UsAgency,
+        ] {
+            let bond = Bond::with_convention(
+                "USD-FED-BOOK-ENTRY",
+                Money::from((1_000_i64, Currency::USD)),
+                finstack_quant_core::types::Rate::from_percent(4.0).expect("coupon rate"),
+                date!(2021 - 10 - 15),
+                date!(2032 - 10 - 15),
+                convention,
+                "USD-OIS",
+            )
+            .expect("USD bond");
+            let flows = bond
+                .dated_cashflows(&MarketContext::new(), before_coupon)
+                .expect("payments");
+            assert!(flows.contains(&(good_friday, Money::from((20_i64, Currency::USD)))));
+            assert!(flows.iter().any(|(date, _)| date.year() == 2032));
+            assert_eq!(
+                settlement_date(&bond, date!(2026 - 04 - 02)).expect("Thursday trade"),
+                date!(2026 - 04 - 06)
+            );
+            // BrokerTec accepted trades on Good Friday 2026, sent them to
+            // FICC on Monday and specified Tuesday for regular-way settlement.
+            assert_eq!(
+                settlement_date(&bond, date!(2026 - 04 - 03)).expect("Good Friday trade"),
+                date!(2026 - 04 - 07)
+            );
+        }
+    }
+
+    #[test]
     fn settlement_rejects_unknown_calendar() {
         let mut bond = t2_bond();
         if let crate::bond::CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
@@ -391,8 +450,7 @@ mod tests {
         bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
             settlement_days: 1,
             ex_coupon_days: 7,
-            ex_coupon_calendar_id: None,
-            ex_coupon_after_record: false,
+            ..Default::default()
         });
         let market = MarketContext::new();
 

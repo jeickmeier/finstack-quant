@@ -98,6 +98,44 @@
             "amount"
           ],
           "type": "object"
+        },
+        {
+          "description": "Residual cash was blocked from distribution to equity by\n`WaterfallSpec::distribution_gate`.",
+          "properties": {
+            "amount": {
+              "description": "Blocked cash amount in the waterfall currency (retained or swept).",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "distribution_blocked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dynamic revolver liquidity facilities were exhausted before covering\nthe period's cash deficit and minimum cash reserve.",
+          "properties": {
+            "kind": {
+              "const": "revolver_exhausted",
+              "type": "string"
+            },
+            "shortfall": {
+              "description": "Remaining uncovered cash deficit in the waterfall currency.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "shortfall"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1272,6 +1310,15 @@
           "minimum": 0,
           "type": "integer"
         },
+        "undefined_base_counts": {
+          "additionalProperties": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Count of `Unavailable(UndefinedBase)` tail observations per forecast\nperiod when `undefined_base_as_tail` is enabled. Omitted for periods\nwith zero undefined-base samples.",
+          "type": "object"
+        },
         "value_type": {
           "$ref": "#/$defs/NodeValueType",
           "description": "Units of every value: scalar, or money in one currency."
@@ -1295,7 +1342,7 @@
             },
             "type": "array"
           },
-          "description": "Period → `(probability, value)` pairs in ascending probability. The\nvalue is the R-7 sample quantile, in `value_type` units.",
+          "description": "Period → `(probability, value)` pairs in ascending probability. The\nvalue is the R-7 sample quantile, in `value_type` units. When\n`undefined_base_as_tail` is enabled, quantiles are computed over finite\nobservations and periods where all paths were `UndefinedBase` hold an\nempty vector.",
           "type": "object"
         }
       },

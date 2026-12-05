@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from finstack_quant.statements import schema as schema
 from finstack_quant.statements._monte_carlo import (
+    MonteCarloBreachResult as MonteCarloBreachResult,
     MonteCarloConfig as MonteCarloConfig,
     MonteCarloResults as MonteCarloResults,
 )
@@ -76,6 +77,7 @@ __all__ = [
     "MetricDefinition",
     "MixedNodeBuilder",
     "ModelBuilder",
+    "MonteCarloBreachResult",
     "MonteCarloConfig",
     "MonteCarloResults",
     "NodeId",

@@ -5,7 +5,7 @@
 
 use super::pipeline::CompiledCashFlowPlan;
 use super::schedule::CashFlowSchedule;
-use super::specs::PrincipalEventSpec;
+use super::specs::{LevelPaymentResetPolicy, PrepaymentApplicationOrder, PrincipalEventSpec};
 use crate::builder::{AmortizationSpec, Notional, PrincipalExchange};
 use finstack_quant_core::InputError;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
@@ -22,6 +22,18 @@ use super::date_generation::CompiledPeriod;
 use super::specs::FeeSpec;
 use tracing::debug;
 
+/// Runtime state for [`PreparedAmortization::LevelPayment`].
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LevelPaymentRuntime {
+    /// Current periodic total debt service target (principal + cash interest).
+    pub(super) current_pmt: Decimal,
+    /// Effective annual rate at which `current_pmt` was last solved.
+    pub(super) last_rate: f64,
+    /// Whether the next active boundary must re-solve `current_pmt`
+    /// (e.g., after a DDTL draw or a `ProRata` prepayment).
+    pub(super) needs_recalc: bool,
+}
+
 /// Internal state accumulated during schedule building.
 #[derive(Debug)]
 pub(super) struct BuildState {
@@ -37,6 +49,22 @@ pub(super) struct BuildState {
     /// (e.g., 600+ period amortizers). Converted to f64 only at API boundaries
     /// when passing to emission functions that operate in f64 space.
     pub(super) outstanding: Decimal,
+    /// Cumulative contractual principal funded so far (`initial` plus positive
+    /// `CFKind::Notional` events), used by original-balance amortization rules
+    /// so DDTL and plain loans share one canonical builder path.
+    pub(super) cumulative_funded: Decimal,
+    /// Whether any unscheduled `CFKind::PrePayment` reduction has occurred.
+    pub(super) had_unscheduled_prepayment: bool,
+    /// Cumulative unscheduled prepayment reductions (`-delta` on `CFKind::PrePayment`).
+    pub(super) cumulative_prepaid: Decimal,
+    /// Cumulative unscheduled prepayments applied in [`PrepaymentApplicationOrder::InverseOrder`].
+    pub(super) inverse_prepaid: Decimal,
+    /// Remaining credit pool for [`PrepaymentApplicationOrder::ForwardOrder`].
+    pub(super) prepayment_credit_pool: Decimal,
+    /// Cumulative multiplicative scale for [`PrepaymentApplicationOrder::ProRata`].
+    pub(super) pro_rata_scale: Decimal,
+    /// Lazily initialized runtime state for [`PreparedAmortization::LevelPayment`].
+    pub(super) level_payment_runtime: Option<LevelPaymentRuntime>,
 }
 
 #[derive(Debug)]
@@ -51,12 +79,12 @@ pub(super) struct AmortizationSetup {
 pub(super) enum PreparedAmortization {
     None,
     LinearTo {
-        installment: Decimal,
+        total_boundaries: usize,
         final_notional: Decimal,
     },
     StepRemaining(finstack_quant_core::FxHashMap<Date, Money>),
     OriginalPercent {
-        installment: Decimal,
+        fraction: Decimal,
     },
     RemainingPercent {
         fraction: Decimal,
@@ -65,9 +93,23 @@ pub(super) enum PreparedAmortization {
         boundaries: Vec<Date>,
     },
     CustomPrincipal(finstack_quant_core::FxHashMap<Date, Money>),
+    LevelPayment {
+        boundaries: Vec<Date>,
+        final_notional: Decimal,
+        amortization_periods: Option<u32>,
+        reset_policy: LevelPaymentResetPolicy,
+    },
+    WeightedSchedule {
+        boundaries: Vec<Date>,
+        normalized_weights: Vec<Decimal>,
+        last_positive_idx: usize,
+        final_notional: Decimal,
+    },
 }
 
-/// Apply an event's cash leg and checked economic balance movement.
+/// Apply an event's cash leg and checked economic balance movement, returning
+/// the effective principal delta actually applied (which may be smaller in
+/// magnitude when `event.cap_to_outstanding` is set).
 ///
 /// The caller enforces non-negativity once all events sharing a date are
 /// applied so same-day draws and repayments net atomically.
@@ -75,37 +117,51 @@ pub(super) fn apply_principal_event(
     event: &PrincipalEventSpec,
     outstanding: &mut Decimal,
     flows: &mut Vec<CashFlow>,
-) -> finstack_quant_core::Result<()> {
-    let cash = event.resolved_cash();
-    if event.delta.amount_decimal() == Decimal::ZERO && cash.amount_decimal() == Decimal::ZERO {
-        return Ok(());
-    }
-    let flow_amount = if event.kind == CFKind::Amortization {
-        cash.amount_decimal()
+) -> finstack_quant_core::Result<Decimal> {
+    let raw_delta = event.delta.amount_decimal();
+    let raw_cash = event.resolved_cash();
+    let (eff_delta, eff_cash) = if event.cap_to_outstanding && raw_delta < Decimal::ZERO {
+        let requested = -raw_delta;
+        let capped = requested.min((*outstanding).max(Decimal::ZERO));
+        if capped <= Decimal::ZERO {
+            return Ok(Decimal::ZERO);
+        }
+        let cash_dec = if raw_cash.amount_decimal() == Decimal::ZERO {
+            Decimal::ZERO
+        } else {
+            capped.min(raw_cash.amount_decimal())
+        };
+        (-capped, Money::from_decimal(cash_dec, raw_cash.currency()))
     } else {
-        -cash.amount_decimal()
+        (raw_delta, raw_cash)
+    };
+    if eff_delta == Decimal::ZERO && eff_cash.amount_decimal() == Decimal::ZERO {
+        return Ok(Decimal::ZERO);
+    }
+    let flow_amount = if matches!(event.kind, CFKind::Amortization | CFKind::PrePayment) {
+        eff_cash.amount_decimal()
+    } else {
+        -eff_cash.amount_decimal()
     };
     flows.push(
         CashFlowParams::new(
             event.payment_date,
             None,
-            Money::from_decimal(flow_amount, cash.currency()),
+            Money::from_decimal(flow_amount, eff_cash.currency()),
             event.kind,
             0.0,
             None,
         )
-        .with_principal_delta(event.delta)
+        .with_principal_delta(Money::from_decimal(eff_delta, event.delta.currency()))
         .with_principal_date(event.date)
         .build()?,
     );
-    *outstanding = outstanding
-        .checked_add(event.delta.amount_decimal())
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "outstanding principal exceeds the supported decimal range".into(),
-            )
-        })?;
-    Ok(())
+    *outstanding = outstanding.checked_add(eff_delta).ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "outstanding principal exceeds the supported decimal range".into(),
+        )
+    })?;
+    Ok(eff_delta)
 }
 
 fn validate_core_inputs(
@@ -132,7 +188,11 @@ fn validate_core_inputs(
         )));
     }
 
-    notional.validate()?;
+    let has_funding_events = b
+        .principal_events
+        .iter()
+        .any(|ev| ev.kind == CFKind::Notional && ev.delta.amount() > 0.0);
+    notional.validate_with_funding(has_funding_events)?;
 
     let out_of_range = notional
         .amort
@@ -173,10 +233,37 @@ fn derive_amortization_setup(
                 | AmortizationSpec::PercentOfOriginalPerPeriod { .. }
                 | AmortizationSpec::PercentOfRemainingPerPeriod { .. }
                 | AmortizationSpec::LinearBetween { .. }
+                | AmortizationSpec::LevelPayment { .. }
+                | AmortizationSpec::WeightedSchedule { .. }
         )
     {
         return Err(finstack_quant_core::Error::Validation("schedule-based amortization needs at least one accrual boundary, but the schedule produced none".to_string()));
     }
+
+    let collect_window_boundaries = |rule_name: &str,
+                                     start: Option<Date>,
+                                     end: Option<Date>|
+     -> finstack_quant_core::Result<Vec<Date>> {
+        if let Some(end_date) = end
+            && !payment_dates.contains_key(&end_date)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{rule_name} end {end_date} must be a coupon accrual boundary"
+            )));
+        }
+        let mut boundaries: Vec<Date> = payment_dates
+            .keys()
+            .copied()
+            .filter(|date| start.is_none_or(|s| *date > s) && end.is_none_or(|e| *date <= e))
+            .collect();
+        boundaries.sort_unstable();
+        if boundaries.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{rule_name} window contains no coupon accrual boundary"
+            )));
+        }
+        Ok(boundaries)
+    };
 
     let rule = match &notional.amort {
         AmortizationSpec::None => PreparedAmortization::None,
@@ -194,20 +281,14 @@ fn derive_amortization_setup(
             }
             PreparedAmortization::CustomPrincipal(map)
         }
-        AmortizationSpec::LinearTo { final_notional } => {
-            let initial = notional.initial.amount_decimal();
-            let final_notional = final_notional.amount_decimal();
-            let installment =
-                (initial - final_notional) / Decimal::from(payment_dates.len() as u64);
-            PreparedAmortization::LinearTo {
-                installment,
-                final_notional,
-            }
-        }
+        AmortizationSpec::LinearTo { final_notional } => PreparedAmortization::LinearTo {
+            total_boundaries: payment_dates.len(),
+            final_notional: final_notional.amount_decimal(),
+        },
         AmortizationSpec::PercentOfOriginalPerPeriod { pct } => {
-            let installment =
-                (notional.initial.amount_decimal() * f64_to_decimal(*pct)?).max(Decimal::ZERO);
-            PreparedAmortization::OriginalPercent { installment }
+            PreparedAmortization::OriginalPercent {
+                fraction: f64_to_decimal(*pct)?.max(Decimal::ZERO),
+            }
         }
         AmortizationSpec::PercentOfRemainingPerPeriod { pct } => {
             PreparedAmortization::RemainingPercent {
@@ -233,6 +314,78 @@ fn derive_amortization_setup(
             }
             PreparedAmortization::LinearBetween { boundaries }
         }
+        AmortizationSpec::LevelPayment {
+            start,
+            end,
+            final_notional,
+            amortization_periods,
+            reset_policy,
+        } => {
+            let boundaries = collect_window_boundaries("LevelPayment", *start, *end)?;
+            if let Some(periods) = amortization_periods
+                && (*periods as usize) < boundaries.len()
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LevelPayment amortization_periods ({periods}) must be at least the number \
+                     of active coupon boundaries ({})",
+                    boundaries.len()
+                )));
+            }
+            PreparedAmortization::LevelPayment {
+                boundaries,
+                final_notional: final_notional
+                    .as_ref()
+                    .map(Money::amount_decimal)
+                    .unwrap_or(Decimal::ZERO),
+                amortization_periods: *amortization_periods,
+                reset_policy: *reset_policy,
+            }
+        }
+        AmortizationSpec::WeightedSchedule {
+            start,
+            end,
+            weights,
+            final_notional,
+        } => {
+            let boundaries = collect_window_boundaries("WeightedSchedule", *start, *end)?;
+            if weights.len() != boundaries.len() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "WeightedSchedule weight count ({}) must match active coupon boundary count ({})",
+                    weights.len(),
+                    boundaries.len()
+                )));
+            }
+            let mut dec_weights = Vec::with_capacity(weights.len());
+            let mut weight_sum = Decimal::ZERO;
+            let mut last_positive_idx = 0;
+            for (idx, &w) in weights.iter().enumerate() {
+                let d = f64_to_decimal(w)?;
+                if d > Decimal::ZERO {
+                    last_positive_idx = idx;
+                }
+                weight_sum = weight_sum.checked_add(d).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "WeightedSchedule weights exceed Decimal range".into(),
+                    )
+                })?;
+                dec_weights.push(d);
+            }
+            if weight_sum <= Decimal::ZERO {
+                return Err(finstack_quant_core::Error::Validation(
+                    "WeightedSchedule weights must have a strictly positive sum".into(),
+                ));
+            }
+            let normalized_weights = dec_weights.into_iter().map(|w| w / weight_sum).collect();
+            PreparedAmortization::WeightedSchedule {
+                boundaries,
+                normalized_weights,
+                last_positive_idx,
+                final_notional: final_notional
+                    .as_ref()
+                    .map(Money::amount_decimal)
+                    .unwrap_or(Decimal::ZERO),
+            }
+        }
     };
 
     let final_amortization_date = payment_dates.keys().max().copied();
@@ -251,6 +404,7 @@ pub(super) fn initialize_build_state(
     estimated_dates: usize,
     principal_events: &[PrincipalEventSpec],
     principal_exchange: PrincipalExchange,
+    default_prepayment_order: PrepaymentApplicationOrder,
 ) -> finstack_quant_core::Result<BuildState> {
     let estimated_flows = estimated_dates * 3;
     let mut flows: Vec<CashFlow> = Vec::with_capacity(estimated_flows);
@@ -276,6 +430,12 @@ pub(super) fn initialize_build_state(
     }
 
     let mut outstanding = notional.initial.amount_decimal();
+    let mut cumulative_funded = notional.initial.amount_decimal();
+    let mut had_unscheduled_prepayment = false;
+    let mut cumulative_prepaid = Decimal::ZERO;
+    let mut inverse_prepaid = Decimal::ZERO;
+    let mut prepayment_credit_pool = Decimal::ZERO;
+    let mut pro_rata_scale = Decimal::ONE;
     // Preserve the opening balance and every pre-issue movement over the
     // actual accrual interval.
     let history_start = principal_events
@@ -299,7 +459,47 @@ pub(super) fn initialize_build_state(
         if ev.delta.amount_decimal() != Decimal::ZERO
             || ev.resolved_cash().amount_decimal() != Decimal::ZERO
         {
-            apply_principal_event(ev, &mut outstanding, &mut flows)?;
+            let bal_before = outstanding;
+            let delta = apply_principal_event(ev, &mut outstanding, &mut flows)?;
+            if ev.kind == CFKind::Notional && delta > Decimal::ZERO {
+                cumulative_funded = cumulative_funded.checked_add(delta).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "cumulative funding exceeds the supported decimal range".into(),
+                    )
+                })?;
+            } else if ev.kind == CFKind::PrePayment && delta < Decimal::ZERO {
+                let prepay = -delta;
+                had_unscheduled_prepayment = true;
+                cumulative_prepaid = cumulative_prepaid.checked_add(prepay).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "cumulative prepayment exceeds the supported decimal range".into(),
+                    )
+                })?;
+                match ev.application_order.unwrap_or(default_prepayment_order) {
+                    PrepaymentApplicationOrder::InverseOrder => {
+                        inverse_prepaid = inverse_prepaid.checked_add(prepay).ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "inverse prepayment total exceeds the supported decimal range"
+                                    .into(),
+                            )
+                        })?;
+                    }
+                    PrepaymentApplicationOrder::ForwardOrder => {
+                        prepayment_credit_pool =
+                            prepayment_credit_pool.checked_add(prepay).ok_or_else(|| {
+                                finstack_quant_core::Error::Validation(
+                                    "prepayment credit pool exceeds the supported decimal range"
+                                        .into(),
+                                )
+                            })?;
+                    }
+                    PrepaymentApplicationOrder::ProRata => {
+                        if bal_before > Decimal::ZERO {
+                            pro_rata_scale *= (bal_before - prepay).max(Decimal::ZERO) / bal_before;
+                        }
+                    }
+                }
+            }
             match outstanding_history.last_mut() {
                 Some((last_date, balance)) if *last_date == ev.date => *balance = outstanding,
                 _ => outstanding_history.push((ev.date, outstanding)),
@@ -328,6 +528,13 @@ pub(super) fn initialize_build_state(
         flows,
         outstanding_history,
         outstanding,
+        cumulative_funded,
+        had_unscheduled_prepayment,
+        cumulative_prepaid,
+        inverse_prepaid,
+        prepayment_credit_pool,
+        pro_rata_scale,
+        level_payment_runtime: None,
     })
 }
 
@@ -392,6 +599,8 @@ pub struct CashFlowBuilder {
     pub(super) payment_program: Vec<PaymentProgramPiece>,
     /// Whether to emit issue funding and maturity redemption notionals.
     pub(super) principal_exchange: PrincipalExchange,
+    /// Policy controlling how unscheduled prepayments reduce future scheduled amortization.
+    pub(super) prepayment_application_order: PrepaymentApplicationOrder,
     pub(super) pending_error: Option<finstack_quant_core::Error>,
 }
 
@@ -522,6 +731,16 @@ impl CashFlowBuilder {
         self.compile_plan()?.project(curves, observation_date)
     }
 
+    /// Compile the coupon schedule and project exact `(year_fraction, rate)` per period.
+    pub(crate) fn project_period_rates(
+        &self,
+        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        observation_date: Option<Date>,
+    ) -> finstack_quant_core::Result<Vec<super::emission::ProjectedPeriodRate>> {
+        self.compile_plan()?
+            .project_period_rates(curves, observation_date)
+    }
+
     fn compile_plan(&self) -> finstack_quant_core::Result<CompiledCashFlowPlan> {
         if let Some(err) = &self.pending_error {
             return Err(err.clone());
@@ -560,21 +779,23 @@ impl CashFlowBuilder {
 
         let (redemption_date, redemption_effective_date) =
             compute_redemption_dates(maturity, &fixed_schedules, &float_schedules);
-        let late_amortization = match &notional.amort {
-            AmortizationSpec::LinearBetween { start, end } => {
-                if *start < issue {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Date {start} is outside the allowed range [{issue} to {redemption_effective_date}]"
-                    )));
-                }
-                (*end > redemption_effective_date).then_some(*end)
-            }
-            _ => notional
+        let (win_start, win_end) = notional.amort.window_bounds();
+        if let Some(start) = win_start
+            && start < issue
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Date {start} is outside the allowed range [{issue} to {redemption_effective_date}]"
+            )));
+        }
+        let late_amortization = if let Some(end) = win_end {
+            (end > redemption_effective_date).then_some(end)
+        } else {
+            notional
                 .amort
                 .dated_amounts()
                 .iter()
                 .find(|(date, _)| *date > redemption_effective_date)
-                .map(|(date, _)| *date),
+                .map(|(date, _)| *date)
         };
         if let Some(date) = late_amortization {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -609,6 +830,7 @@ impl CashFlowBuilder {
             redemption_date,
             redemption_effective_date,
             principal_exchange: self.principal_exchange,
+            prepayment_application_order: self.prepayment_application_order,
         };
         plan.dates = plan.collect_all_dates()?;
         debug!(

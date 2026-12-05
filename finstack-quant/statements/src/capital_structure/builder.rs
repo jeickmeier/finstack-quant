@@ -19,6 +19,7 @@ fn ensure_capital_structure(cs: &mut Option<CapitalStructureSpec>) -> &mut Capit
         reporting_currency: None,
         fx_policy: None,
         waterfall: None,
+        covenants: None,
     })
 }
 
@@ -140,6 +141,7 @@ impl ModelBuilder {
     ///         sweep_percentage: 0.5, // 50% sweep
     ///         facilities: FacilitySelection::Named(vec!["TL-A".to_string()]),
     ///         payment_lag_days: None,
+    ///         step_down: None,
     ///     }),
     ///     ..WaterfallSpec::default()
     /// };
@@ -156,6 +158,21 @@ impl ModelBuilder {
         waterfall_spec: crate::capital_structure::WaterfallSpec,
     ) -> &mut Self {
         ensure_capital_structure(&mut self.capital_structure).waterfall = Some(waterfall_spec);
+        self
+    }
+
+    /// Configure closed-loop maintenance covenants for the capital structure.
+    ///
+    /// # Arguments
+    ///
+    /// * `covenants_spec` - Validated maintenance covenants, node bindings,
+    ///   waivers, and target facilities whose consequences take effect from the
+    ///   next period after an uncured breach.
+    pub fn covenants(
+        &mut self,
+        covenants_spec: crate::capital_structure::CapitalStructureCovenantsSpec,
+    ) -> &mut Self {
+        ensure_capital_structure(&mut self.capital_structure).covenants = Some(covenants_spec);
         self
     }
 }

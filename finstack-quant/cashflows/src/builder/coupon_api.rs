@@ -15,8 +15,8 @@ use super::compiler::{
 };
 use super::orchestrator::CashFlowBuilder;
 use super::specs::{
-    AmortizationSpec, CouponType, FeeSpec, FixedCouponSpec, FloatingCouponSpec, PrincipalEventSpec,
-    PrincipalExchange, StepUpCouponSpec,
+    AmortizationSpec, CouponType, FeeSpec, FixedCouponSpec, FloatingCouponSpec,
+    PrepaymentApplicationOrder, PrincipalEventSpec, PrincipalExchange, StepUpCouponSpec,
 };
 
 impl CashFlowBuilder {
@@ -730,12 +730,26 @@ impl CashFlowBuilder {
         self
     }
 
+    /// Configures how unscheduled prepayments (`CFKind::PrePayment`) reduce
+    /// future scheduled amortization installments.
+    ///
+    /// Defaults to [`PrepaymentApplicationOrder::InverseOrder`].
+    ///
+    /// # Arguments
+    ///
+    /// * `order` - Application order (`InverseOrder`, `ProRata`, or `ForwardOrder`).
+    #[must_use = "builder methods should be chained or terminated with .build(...)"]
+    pub fn prepayment_application_order(&mut self, order: PrepaymentApplicationOrder) -> &mut Self {
+        self.prepayment_application_order = order;
+        self
+    }
+
     /// Adds a single principal event.
     ///
     /// `delta` controls the outstanding balance change. The emitted cashflow
-    /// sign is derived from `kind`: `CFKind::Amortization` emits `cash` as a
-    /// positive repayment, while all other kinds emit `-cash` as a borrower
-    /// draw/notional cashflow.
+    /// sign is derived from `kind`: `CFKind::Amortization` and
+    /// `CFKind::PrePayment` emit `cash` as a positive repayment, while all
+    /// other kinds emit `-cash` as a borrower draw/notional cashflow.
     ///
     /// # Arguments
     ///
@@ -800,7 +814,53 @@ impl CashFlowBuilder {
             delta,
             cash,
             kind,
+            cap_to_outstanding: false,
+            application_order: None,
         };
+        let cash_leg = spec.resolved_cash();
+        if cash_leg.currency() != delta.currency() {
+            self.record_error(finstack_quant_core::Error::CurrencyMismatch {
+                expected: delta.currency(),
+                actual: cash_leg.currency(),
+            });
+            return self;
+        }
+        self.principal_events.push(spec);
+        self
+    }
+
+    /// Adds a principal event from a complete [`PrincipalEventSpec`], including
+    /// optional live-balance capping via [`PrincipalEventSpec::cap_to_outstanding`].
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` - Complete principal event specification.
+    #[must_use = "builder methods should be chained or terminated with .build(...)"]
+    pub fn add_principal_event_spec(&mut self, spec: PrincipalEventSpec) -> &mut Self {
+        if self.pending_error.is_some() {
+            return self;
+        }
+        let date = spec.date;
+        let delta = spec.delta;
+        match spec.kind {
+            CFKind::Amortization if delta.amount() > 0.0 || delta.amount().is_nan() => {
+                self.record_error(finstack_quant_core::Error::Validation(format!(
+                    "add_principal_event_spec: CFKind::Amortization requires delta <= 0 \
+                     (repayments reduce outstanding), got {} on {date}",
+                    delta.amount()
+                )));
+                return self;
+            }
+            CFKind::Notional if delta.amount() < 0.0 || delta.amount().is_nan() => {
+                self.record_error(finstack_quant_core::Error::Validation(format!(
+                    "add_principal_event_spec: CFKind::Notional requires delta >= 0 \
+                     (draws increase outstanding), got {} on {date}",
+                    delta.amount()
+                )));
+                return self;
+            }
+            _ => {}
+        }
         let cash_leg = spec.resolved_cash();
         if cash_leg.currency() != delta.currency() {
             self.record_error(finstack_quant_core::Error::CurrencyMismatch {

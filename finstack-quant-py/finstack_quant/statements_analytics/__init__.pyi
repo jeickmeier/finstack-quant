@@ -31,10 +31,12 @@ from finstack_quant.statements_analytics._analysis.runners import (
     variance_bridge as variance_bridge,
 )
 from finstack_quant.statements_analytics._covenants import (
+    CovenantCushionRow as CovenantCushionRow,
     StatementCovenantSpec as StatementCovenantSpec,
     StatementCovenantAssessment as StatementCovenantAssessment,
     StatementCovenantForecast as StatementCovenantForecast,
     assess_statement_covenants as assess_statement_covenants,
+    compute_covenant_cushions as compute_covenant_cushions,
     forecast_statement_covenants as forecast_statement_covenants,
 )
 from finstack_quant.statements_analytics._scorecards import (
@@ -51,8 +53,12 @@ from finstack_quant.statements_analytics._corkscrew import (
     CorkscrewReport as CorkscrewReport,
 )
 from finstack_quant.statements_analytics._templates import (
+    LeveragedTaxNodes as LeveragedTaxNodes,
+    WorkingCapitalNodes as WorkingCapitalNodes,
+    add_leveraged_tax_schedule as add_leveraged_tax_schedule,
     add_roll_forward as add_roll_forward,
     add_vintage_buildup as add_vintage_buildup,
+    add_working_capital_schedule as add_working_capital_schedule,
 )
 from finstack_quant.statements_analytics._templates_real_estate import (
     FreeRentWindowSpec as FreeRentWindowSpec,
@@ -163,6 +169,10 @@ from finstack_quant.statements_analytics._capital_structure import (
     MaturityWallBucket as MaturityWallBucket,
     capital_structure_summary as capital_structure_summary,
 )
+from finstack_quant.statements_analytics._recovery_waterfall import (
+    RecoveryWaterfallReport as RecoveryWaterfallReport,
+    recovery_waterfall as recovery_waterfall,
+)
 from finstack_quant.statements_analytics._relative_value import (
     RelativeValueCompany as RelativeValueCompany,
     RelativeValueDimension as RelativeValueDimension,
@@ -227,6 +237,7 @@ __all__ = [
     "CorkscrewReport",
     "CorporateAnalysis",
     "CorporateValuationResult",
+    "CovenantCushionRow",
     "CreditContextSpec",
     "CreditContextReport",
     "CreditMeasureRow",
@@ -258,6 +269,7 @@ __all__ = [
     "LboCheckMappings",
     "LeaseGrowthConvention",
     "LeaseSpec",
+    "LeveragedTaxNodes",
     "ManagementFeeBase",
     "ManagementFeeSpec",
     "MaturityWallBucket",
@@ -268,6 +280,7 @@ __all__ = [
     "PeerStats",
     "PropertyTemplateNodes",
     "QualitativeFlags",
+    "RecoveryWaterfallReport",
     "RegressionResult",
     "RelativeValueCompany",
     "RelativeValueDimension",
@@ -307,15 +320,19 @@ __all__ = [
     "EclScenario",
     "EclScenarioOutcome",
     "WeightedEclResult",
+    "WorkingCapitalNodes",
+    "add_leveraged_tax_schedule",
     "add_ncf_buildup",
     "add_noi_buildup",
     "add_property_operating_statement",
     "add_rent_roll",
     "add_roll_forward",
     "add_vintage_buildup",
+    "add_working_capital_schedule",
     "backtest_forecast",
     "capital_structure_summary",
     "classify_stage",
+    "compute_covenant_cushions",
     "compute_ecl",
     "compute_ecl_weighted",
     "compute_multiple",
@@ -354,6 +371,7 @@ __all__ = [
     "peer_stats",
     "percentile_rank",
     "pl_summary_report",
+    "recovery_waterfall",
     "regression_fair_value",
     "relative_value_report",
     "render_check_report_html",

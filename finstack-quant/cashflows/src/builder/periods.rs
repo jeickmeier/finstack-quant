@@ -651,6 +651,65 @@ pub fn build_periods(
     enrich_periods(periods, &params)
 }
 
+/// Resolve a facility's contractual term-rate reset grid within its payment periods.
+///
+/// # Arguments
+///
+/// * `spec` - Contractual rate terms. Simple coupons use the specified reset
+///   frequency independently of the index deposit tenor. Overnight coupons
+///   retain their daily observation conventions.
+/// * `schedule` - Coupon payment frequency, stub, end-of-month, calendar and
+///   roll conventions used to determine the parent accrual periods.
+/// * `start` - First contractual accrual date of the facility or term-out phase.
+/// * `end` - Last contractual accrual date, including any accelerated maturity.
+///
+/// Returns the ordered component starts for a distinct term reset cadence.
+/// An overnight or single-reset coupon needs no separate grid.
+///
+/// # Errors
+///
+/// Returns an error for invalid schedule conventions or for a term reset
+/// cadence longer than its contractual payment cadence.
+pub fn term_reset_starts(
+    spec: &super::FloatingRateSpec,
+    schedule: &ScheduleParams,
+    start: Date,
+    end: Date,
+) -> finstack_quant_core::Result<Option<Vec<Date>>> {
+    use super::FloatingLegCompounding;
+    use BusinessDayConvention::Unadjusted;
+
+    if spec.compounding.unwrap_or_default() != FloatingLegCompounding::Simple
+        || spec.reset_frequency == schedule.frequency
+    {
+        return Ok(None);
+    }
+    let coupons = build_periods(BuildPeriodsParams::from_schedule(
+        schedule, start, end, None,
+    ))?;
+    let mut reset_schedule = schedule.clone();
+    reset_schedule.frequency = spec.reset_frequency;
+    let mut starts = Vec::new();
+    for coupon in coupons {
+        let start = coupon.accrual_start;
+        if spec.reset_frequency.add_to_date(start, None, Unadjusted)?
+            > schedule.frequency.add_to_date(start, None, Unadjusted)?
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "loan reset cadence must be at least as frequent as payments".into(),
+            ));
+        }
+        let resets = build_periods(BuildPeriodsParams::from_schedule(
+            &reset_schedule,
+            start,
+            coupon.accrual_end,
+            None,
+        ))?;
+        starts.extend(resets.into_iter().map(|period| period.accrual_start));
+    }
+    Ok(Some(starts))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

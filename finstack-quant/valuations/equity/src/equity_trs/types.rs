@@ -453,6 +453,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
         market: &MarketContext,
         as_of: Date,
         rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
         let rolled_resets: Vec<Date> = self
             .schedule

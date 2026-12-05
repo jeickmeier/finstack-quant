@@ -828,13 +828,27 @@ export interface DA14F8298C0C4B21A1Ec6 {
   common_equity_residual: DF0101272Ae2F9A75933D3;
   enterprise_value: DF0101272Ae2F9A75933D4;
   /**
-   * Proceeds over actual cash only when the commitment reconciles the uses.
+   * Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the
+   * commitment reconciles transaction uses (`funding_gap == 0`), or `None`
+   * otherwise.
+   */
+  funded_irr?: number | null;
+  /**
+   * Proceeds (including any elected interim distributions) over actual cash
+   * only when the commitment reconciles the uses.
    */
   funded_moic?: number | null;
   net_debt: DF0101272Ae2F9A75933D5;
   other_claims: DF0101272Ae2F9A75933D6;
   /**
-   * Proceeds over implied required cash, when required cash is positive.
+   * Annualized ACT/365F sponsor XIRR on implied required sponsor cash
+   * (including dated interim distributions and exit proceeds), or `None` on
+   * nonpositive required cash, total wipeout with no inflows, or undated bridges.
+   */
+  sized_irr?: number | null;
+  /**
+   * Proceeds (including any elected interim distributions) over implied
+   * required cash, when required cash is positive.
    */
   sized_moic?: number | null;
   sponsor_proceeds: DF0101272Ae2F9A75933D7;

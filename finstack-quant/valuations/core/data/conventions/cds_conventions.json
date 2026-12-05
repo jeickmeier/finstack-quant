@@ -1,7 +1,7 @@
 {
   "schema": "finstack_quant.instruments.cds.conventions.registry.v2",
   "namespace": "instruments.cds.market_conventions",
-  "version": 3,
+  "version": 4,
   "entries": [
     {
       "ids": [
@@ -14,10 +14,10 @@
         "doc_clause": "isda_na",
         "day_count": "act_360",
         "payment_frequency": "3M",
-        "business_day_convention": "modified_following",
+        "business_day_convention": "following",
         "stub_convention": "short_front",
         "settlement_days": 3,
-        "calendar_id": "nyse"
+        "calendar_id": "usny"
       }
     },
     {

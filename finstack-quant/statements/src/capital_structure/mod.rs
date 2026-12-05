@@ -107,6 +107,7 @@
 
 mod builder;
 mod cashflows;
+mod covenants;
 pub(crate) mod integration;
 pub(crate) mod period_flows;
 mod principal;
@@ -122,6 +123,9 @@ pub use cashflows::{
     CapitalStructureCashflows, CashflowBreakdown, DistressCashflow, FxConversionRecord,
     PrepaymentOutcome, TOTAL_ROW_LABEL,
 };
+pub use covenants::{
+    CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+};
 pub use integration::build_instrument_from_spec;
 pub use period_flows::{
     SchedulePerspective, SuppliedSchedule, calculate_period_flows, scheduled_opening_principal,
@@ -131,8 +135,10 @@ pub use selector::{CsComponent, CsScope};
 pub(crate) use state::CapitalStructureState;
 pub(crate) use waterfall_spec::reject_pool_output_dependence;
 pub use waterfall_spec::{
-    EcfSweepSpec, EcfTerm, FacilitySelection, PaymentClassSpec, PaymentPriority, PikElectionSpec,
-    PikToggleSpec, PrepaymentSpec, WaterfallSpec, default_priority_of_payments,
+    CashTrapSpec, CashTrapTrigger, DistributionGateSpec, EcfStepDownSpec, EcfSweepSpec,
+    EcfSweepTier, EcfTerm, FacilitySelection, PaymentClassSpec, PaymentPriority, PikElectionSpec,
+    PikToggleSpec, PreSweepLeverageSpec, PrepaymentSpec, ReserveSpec, ReserveTargetSpec,
+    RevolverLiquiditySpec, StatementProceedsSweepSpec, WaterfallSpec, default_priority_of_payments,
 };
 
 #[cfg(test)]

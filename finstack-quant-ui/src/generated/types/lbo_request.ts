@@ -103,6 +103,18 @@ export interface LboRequestWire {
    */
   exit_valuation_date: string;
   funding: D_7A0D3Eb83D7275960E9C;
+  /**
+   * When `true`, read dated interim sponsor equity distributions from the
+   * evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+   * Mutually exclusive with `interim_distributions_node`.
+   */
+  include_waterfall_equity_distributions?: boolean;
+  /**
+   * Optional statement node holding dated interim sponsor equity distributions
+   * (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+   * Mutually exclusive with `include_waterfall_equity_distributions`.
+   */
+  interim_distributions_node?: string | null;
 }
 /**
  * Optional statement check suite and its effect on the LBO qualification.

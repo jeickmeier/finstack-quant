@@ -46,6 +46,13 @@
       },
       "type": "array"
     },
+    "basket_caps": {
+      "description": "Optional shared aggregate cap baskets constraining groups of adjustments\n(for example a combined 25% of EBITDA basket for synergies and\nrestructuring). Each adjustment may belong to at most one basket, and\nbasket headroom is consumed in adjustment declaration order after any\nper-adjustment cap.",
+      "items": {
+        "$ref": "#/$defs/d_b25550b7cde2d5188e5f"
+      },
+      "type": "array"
+    },
     "output_node": {
       "description": "The new node the adjusted metric is published under (e.g.,\n\"adjusted_ebitda\"). It must differ from `target_node` and from every\nnode the result already holds.",
       "type": "string"
@@ -1024,6 +1031,35 @@
         }
       ]
     },
+    "d_b25550b7cde2d5188e5f": {
+      "additionalProperties": false,
+      "description": "Shared aggregate cap across a group of adjustments.",
+      "properties": {
+        "cap": {
+          "$ref": "#/$defs/d_b067e48c60674cfe1858",
+          "description": "Aggregate limit on the summed magnitudes of member adjustments."
+        },
+        "id": {
+          "description": "Unique identifier for the shared basket.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Human-readable label shown in the normalization bridge.",
+          "type": "string"
+        },
+        "selector": {
+          "$ref": "#/$defs/d_f9e6f454c9e9ae6e2b7c",
+          "description": "Which adjustments share this basket's cap headroom."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "selector",
+        "cap"
+      ],
+      "type": "object"
+    },
     "d_b9875cc1f097d9f62ef9": {
       "description": "How a self-referential cap base (where `base_node == target_node`) is\nresolved each period.",
       "oneOf": [
@@ -1071,6 +1107,55 @@
         "currency"
       ],
       "type": "object"
+    },
+    "d_f9e6f454c9e9ae6e2b7c": {
+      "description": "Selects which adjustments share an aggregate cap basket.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Explicit adjustment IDs sharing this basket (non-empty, unique).",
+          "properties": {
+            "ids": {
+              "description": "Identifiers matching [`Adjustment::id`].",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "adjustment_ids",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ids"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Every adjustment whose [`Adjustment::category`] matches one of these\nlabels (non-empty, unique).",
+          "properties": {
+            "categories": {
+              "description": "Category labels matched against [`Adjustment::category`].",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "categories",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "categories"
+          ],
+          "type": "object"
+        }
+      ]
     }
   }
 }

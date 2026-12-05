@@ -24,7 +24,8 @@ use crate::errors::core_to_py;
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::fixed_income::revolving_credit::{
-    DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
+    CorporateBorrowingBaseSpec, DrawRepaySpec, OveradvancePolicy, RevolverTermOutSpec,
+    RevolvingCredit, RevolvingCreditFees,
 };
 
 use super::PyEnhancedMonteCarloResult;
@@ -106,6 +107,9 @@ py_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_quant.valuat
     business_day_convention -> PyResult<String> =
         label(&s.inner.business_day_convention);
 
+    overadvance_policy -> PyResult<String> =
+        label(&s.inner.overadvance_policy);
+
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
 
     payment_lag_days -> u32 = s.inner.payment_lag_days;
@@ -163,6 +167,17 @@ py_builder_setters!(PyRevolvingCreditBuilder("RevolvingCreditBuilder", module = 
             finstack_quant_valuations::instruments::fixed_income::loan_terms::LetterOfCreditSpec,
         > = opt_py_to_serde(py, value, "lc")?;
     } => |b| b.lc_opt(lc);
+    #[pyo3(signature = (value))]
+    borrowing_base(py: Python<'py>, value: Option<&Bound<'_, PyAny>>) {
+        let bb: Option<CorporateBorrowingBaseSpec> = opt_py_to_serde(py, value, "borrowing_base")?;
+    } => |b| b.borrowing_base_opt(bb);
+    overadvance_policy(value: &str) {
+        let policy: OveradvancePolicy = parse_label(value, "overadvance_policy")?;
+    } => |b| b.overadvance_policy(policy);
+    #[pyo3(signature = (value))]
+    term_out(py: Python<'py>, value: Option<&Bound<'_, PyAny>>) {
+        let term_out: Option<RevolverTermOutSpec> = opt_py_to_serde(py, value, "term_out")?;
+    } => |b| b.term_out_opt(term_out);
     margin_steps(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let steps: Vec<
             finstack_quant_valuations::instruments::fixed_income::loan_terms::MarginStep,
@@ -207,6 +222,16 @@ py_py_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_quant.val
     lc -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .lc
+            .as_ref())
+    };
+    borrowing_base -> PyResult<Option<Bound<'py, PyAny>>> = {
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
+            .borrowing_base
+            .as_ref())
+    };
+    term_out -> PyResult<Option<Bound<'py, PyAny>>> = {
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
+            .term_out
             .as_ref())
     };
     draw_repay_spec -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.draw_repay_spec);

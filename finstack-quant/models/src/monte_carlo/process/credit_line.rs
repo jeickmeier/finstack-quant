@@ -216,7 +216,7 @@ pub struct CreditLineProcessParams {
     /// Credit spread process parameters
     pub credit_spread: CreditSpreadParams,
     /// Correlation matrix (3x3) between [utilization, rate, credit]
-    /// Must be symmetric, positive definite, with ones on diagonal
+    /// Must be symmetric and positive semidefinite, with ones on the diagonal.
     pub correlation: Option<[[f64; 3]; 3]>,
     /// Time offset applied to MC time when mapping to market curve time axis
     /// (e.g., base_date→issue_date), so market-t = offset + path-t

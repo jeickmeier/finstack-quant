@@ -341,6 +341,7 @@ fn term_loan_pik_toggle_and_cash_sweep() {
             amount: Money::new(500_000.0, Currency::USD).expect("valid money fixture"),
         }],
         draw_stop_dates: vec![],
+        ..Default::default()
     };
 
     let loan = TermLoan::builder()

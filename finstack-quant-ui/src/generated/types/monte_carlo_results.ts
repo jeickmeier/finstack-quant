@@ -115,6 +115,22 @@ export type DCf776B61125046D84B45 =
               instrument_id: string;
               kind: "principal_shortfall";
               [k: string]: unknown;
+            }
+          | {
+              /**
+               * Blocked cash amount in the waterfall currency (retained or swept).
+               */
+              amount: number;
+              kind: "distribution_blocked";
+              [k: string]: unknown;
+            }
+          | {
+              kind: "revolver_exhausted";
+              /**
+               * Remaining uncovered cash deficit in the waterfall currency.
+               */
+              shortfall: number;
+              [k: string]: unknown;
             };
         [k: string]: unknown;
       };
@@ -360,6 +376,14 @@ export interface D_9Ebf84Cf8414D0C617Ec {
    */
   sample_count: number;
   /**
+   * Count of `Unavailable(UndefinedBase)` tail observations per forecast
+   * period when `undefined_base_as_tail` is enabled. Omitted for periods
+   * with zero undefined-base samples.
+   */
+  undefined_base_counts?: {
+    [k: string]: number;
+  };
+  /**
    * Units of every value: scalar, or money in one currency.
    */
   value_type:
@@ -538,7 +562,10 @@ export interface D_9Ebf84Cf8414D0C617Ec {
       };
   /**
    * Period → `(probability, value)` pairs in ascending probability. The
-   * value is the R-7 sample quantile, in `value_type` units.
+   * value is the R-7 sample quantile, in `value_type` units. When
+   * `undefined_base_as_tail` is enabled, quantiles are computed over finite
+   * observations and periods where all paths were `UndefinedBase` hold an
+   * empty vector.
    */
   values: {
     [k: string]: [number, number][];

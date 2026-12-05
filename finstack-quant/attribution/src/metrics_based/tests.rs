@@ -1253,6 +1253,48 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
 }
 
 #[test]
+fn direct_hazard_attribution_rejects_mismatched_bus252_calendars() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    let base = date!(2025 - 11 - 26);
+    // Both markets have the same complete parameter grid. Only the calendar
+    // that maps a year of 252 business days to civil dates differs.
+    let snapshot = |calendar: &str| {
+        let curve = HazardCurve::builder("HZ")
+            .base_date(base)
+            .day_count(DayCount::Bus252)
+            .calendar_id(calendar)
+            .recovery_rate(0.4)
+            .knots([(1.0, 0.03)])
+            .build()
+            .unwrap();
+        MarketContext::new().insert(curve).unwrap()
+    };
+    let open = snapshot("usny");
+    let close = snapshot("gblo");
+    let value = Money::from((100_000_i64, Currency::USD));
+    let inst: Arc<dyn Instrument> =
+        Arc::new(CreditCurvesTestInstrument::new("CREDIT", value, &["HZ"]));
+    let closing = ValuationResult::stamped(inst.id(), base, value);
+    for sensitivity in [
+        MetricId::Hazard01,
+        MetricId::custom("bucketed_hazard01::HZ::1y"),
+    ] {
+        let opening = ValuationResult::stamped(inst.id(), base, value)
+            .with_measures(IndexMap::from([(sensitivity, 50.0)]));
+        let error =
+            attribute_pnl_metrics_based(&inst, &open, &close, &opening, &closing, base, base)
+                .unwrap_err();
+        assert!(error.to_string().contains("incompatible Bus/252 calendars"));
+    }
+    // No direct intensity risk was requested. Optional movement diagnostics
+    // skip this incompatible clock, as they do for different source dates.
+    assert!(
+        attribute_pnl_metrics_based(&inst, &open, &close, &closing, &closing, base, base).is_ok()
+    );
+}
+
+#[test]
 fn credit_rejects_invalid_serialized_closing_pillar() {
     use finstack_quant_calibration::quotes::Pillar;
     use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;

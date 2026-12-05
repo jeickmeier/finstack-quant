@@ -28,6 +28,7 @@ const SCHEDULE = new Set([
   "day_count",
   "calendar_id",
   "payment_calendar_id",
+  "settlement_calendar_id",
   "fixing_calendar_id",
   "ex_coupon_calendar_id",
   "base_calendar_id",

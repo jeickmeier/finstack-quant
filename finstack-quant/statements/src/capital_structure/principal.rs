@@ -183,6 +183,12 @@ impl PrincipalAllocation {
         })
     }
 
+    /// Current economic principal balance (updated live after draws and prepayments).
+    #[must_use]
+    pub(crate) fn economic_balance(&self) -> Money {
+        self.economic
+    }
+
     /// Principal that can still be prepaid: economic principal less the face
     /// already paid for.
     pub(crate) fn get_prepayment_capacity(&self) -> Money {
@@ -196,6 +202,24 @@ impl PrincipalAllocation {
     pub(crate) fn pay_prepayment(&mut self, amount: Money) -> Result<()> {
         validate_payment(amount, self.get_prepayment_capacity())?;
         self.economic = self.economic.checked_sub(amount)?;
+        Ok(())
+    }
+
+    /// Record a dynamic liquidity draw posted by the waterfall onto a
+    /// revolving credit facility, increasing closing economic principal.
+    pub(crate) fn record_draw(&mut self, amount: Money) -> Result<()> {
+        if amount.currency() != self.economic.currency() {
+            return Err(Error::CurrencyMismatch(
+                self.economic.currency(),
+                amount.currency(),
+            ));
+        }
+        if amount.amount_decimal().is_sign_negative() && !amount.amount_decimal().is_zero() {
+            return Err(Error::capital_structure(
+                "Dynamic revolver draw cannot be negative",
+            ));
+        }
+        self.economic = self.economic.checked_add(amount)?;
         Ok(())
     }
 

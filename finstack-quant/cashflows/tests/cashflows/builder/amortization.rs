@@ -1164,4 +1164,367 @@ mod declining_and_dated_linear {
         };
         assert!(notional.validate().is_err());
     }
+
+    #[test]
+    fn level_payment_fixed_30_360_matches_closed_form_annuity() {
+        use finstack_quant_cashflows::builder::{LevelPaymentResetPolicy, ScheduleParams};
+        let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+        let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();
+        let principal = 1_000_000.0;
+        let rate = 0.08;
+        let spec = FixedCouponSpec {
+            coupon_type: CouponType::Cash,
+            rate: rust_decimal::Decimal::new(8, 2),
+            schedule: ScheduleParams {
+                frequency: Tenor::annual(),
+                day_count: DayCount::Thirty360,
+                business_day_convention: BusinessDayConvention::Unadjusted,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::None,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
+            },
+        };
+        let mut builder = CashFlowSchedule::builder();
+        let _ = builder
+            .principal(
+                Money::new(principal, Currency::USD).unwrap(),
+                issue,
+                maturity,
+            )
+            .amortization(AmortizationSpec::LevelPayment {
+                start: None,
+                end: None,
+                final_notional: None,
+                amortization_periods: None,
+                reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+            })
+            .fixed_cf(spec);
+        let sched = builder.build(None).expect("level payment schedule");
+
+        let expected_pmt = principal * rate / (1.0 - (1.0 + rate).powi(-5));
+        let mut by_date = std::collections::BTreeMap::<Date, f64>::new();
+        let mut total_amort = 0.0;
+        let mut total_interest = 0.0;
+        for cf in sched.get_flows() {
+            match cf.get_kind() {
+                CFKind::Fixed => {
+                    *by_date.entry(cf.get_date()).or_default() += cf.get_amount().amount();
+                    total_interest += cf.get_amount().amount();
+                }
+                CFKind::Amortization => {
+                    *by_date.entry(cf.get_date()).or_default() += cf.get_amount().amount();
+                    total_amort += cf.get_amount().amount();
+                }
+                CFKind::Notional if cf.get_date() == maturity => {
+                    panic!(
+                        "fully amortizing level_payment should leave zero maturity balloon, got {}",
+                        cf.get_amount().amount()
+                    );
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(by_date.len(), 5);
+        for (date, debt_service) in by_date {
+            assert!(
+                (debt_service - expected_pmt).abs() < 1e-6,
+                "on {date}: expected {expected_pmt:.8}, got {debt_service:.8}"
+            );
+        }
+        assert!((total_amort - principal).abs() < 1e-6);
+        // Matches canonical 5Y 8% $100m example scaled ($25.228m total interest)
+        assert!((total_interest - (5.0 * expected_pmt - principal)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn level_payment_act360_and_balloon_amortization_periods_exact() {
+        use finstack_quant_cashflows::builder::LevelPaymentResetPolicy;
+        let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+        let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
+        // Fully amortizing Act/360 with non-uniform quarter day counts (90, 91, 92, 92)
+        let mut builder = CashFlowSchedule::builder();
+        let _ = builder
+            .principal(
+                Money::new(1_000_000.0, Currency::USD).unwrap(),
+                issue,
+                maturity,
+            )
+            .amortization(AmortizationSpec::LevelPayment {
+                start: None,
+                end: None,
+                final_notional: Some(Money::new(400_000.0, Currency::USD).unwrap()),
+                amortization_periods: None,
+                reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+            })
+            .fixed_cf(quarterly_spec());
+        let sched = builder.build(None).expect("act360 balloon level_payment");
+        let maturity_notional: f64 = sched
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        assert!(
+            (maturity_notional - 400_000.0).abs() < 1e-6,
+            "{maturity_notional}"
+        );
+
+        // 1Y quarterly loan amortized over 20 quarters (5Y amort term) leaves natural balloon
+        let mut builder2 = CashFlowSchedule::builder();
+        let _ = builder2
+            .principal(
+                Money::new(1_000_000.0, Currency::USD).unwrap(),
+                issue,
+                maturity,
+            )
+            .amortization(AmortizationSpec::LevelPayment {
+                start: None,
+                end: None,
+                final_notional: None,
+                amortization_periods: Some(20),
+                reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+            })
+            .fixed_cf(quarterly_spec());
+        let sched2 = builder2.build(None).expect("amortization_periods balloon");
+        let balloon: f64 = sched2
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        assert!(balloon > 750_000.0 && balloon < 900_000.0, "{balloon}");
+        let total_principal_repaid: f64 = sched2
+            .get_flows()
+            .iter()
+            .filter(|cf| {
+                matches!(cf.get_kind(), CFKind::Amortization | CFKind::Notional)
+                    && cf.get_date() > issue
+            })
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        assert!((total_principal_repaid - 1_000_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn level_payment_floating_reset_policies_cover_recast_cap_zero_and_neg_amort() {
+        use finstack_quant_cashflows::builder::{
+            FloatingCouponSpec, FloatingRateSpec, LevelPaymentResetPolicy,
+            OvernightIndexConstraintApplication, ScheduleParams,
+        };
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::ForwardCurve;
+        use finstack_quant_core::types::CurveId;
+
+        let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+        let maturity = Date::from_calendar_date(2027, Month::January, 1).unwrap();
+        // Steep upward forward curve: ~2% in Y1, jumping sharply to ~35% in Y2 so Y2 interest > Y1 PMT!
+        let p_half = (-0.01_f64).exp();
+        let p_1 = (-0.02_f64).exp();
+        let p_1_5 = p_1 * (-0.175_f64).exp();
+        let p_2 = p_1 * (-0.35_f64).exp();
+        let fwd = ForwardCurve::builder("USD-FLOAT")
+            .base_date(issue)
+            .day_count(DayCount::Thirty360)
+            .index_tenor(Tenor::semi_annual())
+            .knots([
+                (0.0, 1.0),
+                (0.5, p_half),
+                (1.0, p_1),
+                (1.5, p_1_5),
+                (2.0, p_2),
+            ])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+            .build()
+            .expect("fwd");
+        let market = MarketContext::new().insert(fwd).expect("market");
+        let float_spec = FloatingCouponSpec {
+            coupon_type: CouponType::Cash,
+            rate_spec: FloatingRateSpec {
+                index_id: "USD-FLOAT".into(),
+                forward_curve_id: CurveId::new("USD-FLOAT"),
+                spread_bp: rust_decimal::Decimal::ZERO,
+                gearing: rust_decimal::Decimal::ONE,
+                gearing_includes_spread: true,
+                index_floor_bp: None,
+                index_cap_bp: None,
+                all_in_floor_bp: None,
+                all_in_cap_bp: None,
+                overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
+                reset_frequency: Tenor::semi_annual(),
+                index_tenor: None,
+                reset_lag_days: 0,
+                fixing_calendar_id: None,
+                compounding: None,
+                overnight_basis: None,
+                index_day_count: None,
+            },
+            schedule: ScheduleParams::semiannual_30360(),
+        };
+
+        let build = |policy: LevelPaymentResetPolicy| {
+            let mut b = CashFlowSchedule::builder();
+            let _ = b
+                .principal(Money::new(100.0, Currency::USD).unwrap(), issue, maturity)
+                .amortization(AmortizationSpec::LevelPayment {
+                    start: None,
+                    end: None,
+                    final_notional: None,
+                    amortization_periods: Some(20),
+                    reset_policy: policy,
+                })
+                .floating_cf(float_spec.clone());
+            b.build(Some(&market)).expect("floating level payment")
+        };
+
+        // 1. ReamortizeOnReset recasts higher payment in Y2 and still pays positive principal
+        let recast = build(LevelPaymentResetPolicy::ReamortizeOnReset);
+        let y2_amort: f64 = recast
+            .get_flows()
+            .iter()
+            .filter(|cf| {
+                cf.get_kind() == CFKind::Amortization
+                    && cf.get_date() > Date::from_calendar_date(2026, Month::January, 1).unwrap()
+            })
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        assert!(
+            y2_amort > 0.0,
+            "recast should still amortize when rate rises"
+        );
+
+        // 2. FixedPaymentCapZero pays full cash interest, 0 principal in high-rate periods, no PIK
+        let cap_zero = build(LevelPaymentResetPolicy::FixedPaymentCapZero);
+        assert!(
+            cap_zero
+                .get_flows()
+                .iter()
+                .all(|cf| cf.get_kind() != CFKind::Pik)
+        );
+        let y2_cap_amort: f64 = cap_zero
+            .get_flows()
+            .iter()
+            .filter(|cf| {
+                cf.get_kind() == CFKind::Amortization
+                    && cf.get_date() > Date::from_calendar_date(2026, Month::January, 1).unwrap()
+            })
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        assert!(
+            y2_cap_amort.abs() < 1e-9,
+            "cap_zero should pay 0 principal when interest > PMT"
+        );
+
+        // 3. FixedPaymentNegativeAmort caps cash interest at PMT and capitalizes shortfall as PIK
+        let neg_amort = build(LevelPaymentResetPolicy::FixedPaymentNegativeAmort);
+        let pik_total: f64 = neg_amort
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() == CFKind::Pik)
+            .filter_map(|cf| cf.get_principal_delta())
+            .map(|d| d.amount())
+            .sum();
+        assert!(
+            pik_total > 0.0,
+            "negative amort should emit positive PIK capitalization"
+        );
+        let neg_balloon: f64 = neg_amort
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        let cap_balloon: f64 = cap_zero
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        assert!(
+            neg_balloon > cap_balloon + 1.0,
+            "negative amort balloon ({neg_balloon}) must exceed cap_zero balloon ({cap_balloon})"
+        );
+    }
+
+    #[test]
+    fn weighted_schedule_seasonal_with_balloon_and_prepayment_orders() {
+        use finstack_quant_cashflows::builder::PrepaymentApplicationOrder;
+        let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+        let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
+        let prepay_date = Date::from_calendar_date(2025, Month::February, 15).unwrap();
+        let weighted = AmortizationSpec::WeightedSchedule {
+            start: None,
+            end: None,
+            weights: vec![1.0, 2.0, 2.0, 1.0],
+            final_notional: Some(Money::new(400_000.0, Currency::USD).unwrap()),
+        };
+
+        // Base seasonal schedule without prepayment: 600k amortized in 1:2:2:1 = 100k, 200k, 200k, 100k + 400k balloon
+        let base_flows = amortization_flows(weighted.clone());
+        let expected = [100_000.0, 200_000.0, 200_000.0, 100_000.0];
+        for ((_, actual), exp) in base_flows.iter().zip(expected) {
+            assert!((actual - exp).abs() < 1e-6, "got {base_flows:?}");
+        }
+
+        // Compare InverseOrder, ProRata, and ForwardOrder after a $250k unscheduled prepayment
+        let run_order = |order: PrepaymentApplicationOrder| {
+            let mut b = CashFlowSchedule::builder();
+            let _ = b
+                .principal(
+                    Money::new(1_000_000.0, Currency::USD).unwrap(),
+                    issue,
+                    maturity,
+                )
+                .amortization(weighted.clone())
+                .prepayment_application_order(order)
+                .add_principal_event(
+                    prepay_date,
+                    prepay_date,
+                    Money::new(-250_000.0, Currency::USD).unwrap(),
+                    None,
+                    CFKind::PrePayment,
+                )
+                .fixed_cf(quarterly_spec());
+            let sched = b.build(None).expect("prepaid weighted schedule");
+            let amorts: Vec<f64> = sched
+                .get_flows()
+                .iter()
+                .filter(|cf| cf.get_kind() == CFKind::Amortization)
+                .map(|cf| cf.get_amount().amount())
+                .collect();
+            let balloon: f64 = sched
+                .get_flows()
+                .iter()
+                .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
+                .map(|cf| cf.get_amount().amount())
+                .sum();
+            (amorts, balloon)
+        };
+
+        // InverseOrder: scheduled 100k, 200k, 200k, 100k unchanged; balloon falls 400k -> 150k
+        let (inv_a, inv_b) = run_order(PrepaymentApplicationOrder::InverseOrder);
+        assert_eq!(inv_a.len(), 4);
+        assert!((inv_a[0] - 100_000.0).abs() < 1e-6);
+        assert!(
+            (inv_b - 150_000.0).abs() < 1e-6,
+            "{inv_a:?} balloon={inv_b}"
+        );
+
+        // ProRata: scale = 0.75 -> 75k, 150k, 150k, 75k; balloon = 300k
+        let (pr_a, pr_b) = run_order(PrepaymentApplicationOrder::ProRata);
+        assert!((pr_a[0] - 75_000.0).abs() < 1e-6, "{pr_a:?}");
+        assert!((pr_a[1] - 150_000.0).abs() < 1e-6, "{pr_a:?}");
+        assert!((pr_b - 300_000.0).abs() < 1e-6, "{pr_a:?} balloon={pr_b}");
+
+        // ForwardOrder: 250k credits Q1 (100k -> 0) and Q2 (200k -> 50k); Q3=200k, Q4=100k; balloon stays 400k
+        let (fw_a, fw_b) = run_order(PrepaymentApplicationOrder::ForwardOrder);
+        assert_eq!(fw_a.len(), 3, "Q1 fully credited: {fw_a:?}");
+        assert!((fw_a[0] - 50_000.0).abs() < 1e-6, "{fw_a:?}");
+        assert!((fw_a[1] - 200_000.0).abs() < 1e-6, "{fw_a:?}");
+        assert!((fw_a[2] - 100_000.0).abs() < 1e-6, "{fw_a:?}");
+        assert!((fw_b - 400_000.0).abs() < 1e-6, "balloon={fw_b}");
+    }
 }

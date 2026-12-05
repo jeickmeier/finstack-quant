@@ -6,7 +6,7 @@ mod endpoints;
 mod tests;
 
 pub(crate) use carry::{
-    TotalReturnCarryInputs, apply_total_return_carry, frozen_market_at_horizon,
+    TotalReturnCarryInputs, apply_total_return_carry, frozen_market_at_horizon, horizon_value,
     total_return_carry_inputs,
 };
 pub(crate) use endpoints::{

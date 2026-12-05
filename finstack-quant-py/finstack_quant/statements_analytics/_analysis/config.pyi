@@ -69,29 +69,99 @@ class ParameterSpec:
         >>> ParameterSpec.with_percentages("revenue", "2025Q1", 100.0, [-0.1, 0.1]).perturbations
         [99.9, 100.1]
         """
+    @staticmethod
+    def forecast_path(
+        node_id: str,
+        mode: Literal["absolute", "additive", "multiplicative_pct"],
+        perturbations: list[float],
+    ) -> ParameterSpec:
+        """
+        Build a forecast-path parameter shocking every forecast period of ``node_id``.
+
+        Parameters
+        ----------
+        node_id : str
+            Statement node identifier whose forecast periods are shocked together.
+        mode : Literal["absolute", "additive", "multiplicative_pct"]
+            ``"absolute"`` sets every forecast period to the perturbation value;
+            ``"additive"`` adds it to each baseline forecast period;
+            ``"multiplicative_pct"`` scales baseline forecast periods by ``1 + pct / 100``.
+        perturbations : list[float]
+            Ordered shock values applied one scenario at a time.
+
+        Returns
+        -------
+        ParameterSpec
+            Path-wide sensitivity parameter specification.
+
+        Raises
+        ------
+        ValueError
+            If ``mode`` is not one of the supported path shock modes.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import ParameterSpec
+        >>> ParameterSpec.forecast_path("ebitda", "multiplicative_pct", [-10.0, 0.0, 10.0]).parameter_key
+        'ebitda@forecast'
+        """
+    @staticmethod
+    def curve_parallel_bp(
+        curve_id: str,
+        curve_kind: Literal["forward", "discount"],
+        perturbations: list[float],
+    ) -> ParameterSpec:
+        """
+        Build a parallel interest-rate curve shift parameter in basis points.
+
+        Parameters
+        ----------
+        curve_id : str
+            Identifier of the forward or discount curve in ``MarketContext``.
+        curve_kind : Literal["forward", "discount"]
+            Curve registry target (``"forward"`` or ``"discount"``).
+        perturbations : list[float]
+            Parallel shifts in basis points (e.g. ``[-100.0, 0.0, 200.0]``).
+
+        Returns
+        -------
+        ParameterSpec
+            Curve-shock sensitivity parameter specification.
+
+        Raises
+        ------
+        ValueError
+            If ``curve_kind`` is not ``"forward"`` or ``"discount"``.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import ParameterSpec
+        >>> ParameterSpec.curve_parallel_bp("USD-SOFR-3M", "forward", [0.0, 200.0]).parameter_key
+        'curve:forward:USD-SOFR-3M'
+        """
     @property
     def node_id(self) -> str:
         """
-        Node identifier to perturb.
+        Node identifier (or curve identifier for ``curve_parallel_bp`` targets).
 
         This property does not raise.
 
         Returns
         -------
         str
-            Node identifier to perturb.
+            Node or curve identifier to perturb.
         """
     @property
-    def period(self) -> str:
+    def period(self) -> str | None:
         """
-        Period-id string of the perturbed value.
+        Period-id string for single-cell targets, or ``None`` for path/curve targets.
 
         This property does not raise.
 
         Returns
         -------
-        str
-            Period-id string of the perturbed value.
+        str | None
+            Period-id string of the perturbed cell, or ``None``.
         """
     @property
     def base_value(self) -> float:
@@ -108,14 +178,43 @@ class ParameterSpec:
     @property
     def perturbations(self) -> list[float]:
         """
-        Absolute replacement values applied one at a time.
+        Shock values applied one at a time.
 
         This property does not raise.
 
         Returns
         -------
         list[float]
-            Absolute replacement values applied one at a time.
+            Shock values applied one at a time.
+        """
+    @property
+    def parameter_key(self) -> str:
+        """
+        Canonical parameter key recorded in ``SensitivityResult`` and tornado entries.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            ``"{node}@{period}"``, ``"{node}@forecast"``, or
+            ``"curve:{curve_kind}:{curve_id}"``.
+        """
+    @property
+    def target(self) -> dict[str, Any]:
+        """
+        Explicit tagged sensitivity target (``cell``, ``forecast_path``, or ``curve_parallel_bp``).
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``SensitivityTarget`` dictionary identifying the perturbed
+            cell, forecast path, or market rate curve.
+
+        Raises
+        ------
+        ValueError
+            If the stored target cannot be serialized.
         """
     def to_json(self) -> str:
         """
@@ -464,11 +563,17 @@ class ScenarioSet:
         chain the child's forecast replaces the parent's for the same node.
     parents : dict[str, str] | None
         Optional scenario name to parent scenario name for inheritance.
+    market_shocks : dict[str, list[dict[str, Any]]] | None
+        Optional scenario name to list of ``MarketRateShock`` dicts
+        (``{"curve_id": str, "curve_kind": "forward" | "discount", "shift_bp": float}``)
+        applied to ``MarketContext`` when evaluating that scenario (inherited
+        and overridden by ``(curve_kind, curve_id)`` along parent chains).
 
     Raises
     ------
     ValueError
-        If a scenario override cannot be read or a parent name is not a string.
+        If a scenario override, parent mapping, or market shock list is malformed
+        or references an unknown scenario.
 
     Examples
     --------
@@ -479,7 +584,7 @@ class ScenarioSet:
     >>> ScenarioSet({"slow": {"revenue": ForecastSpec.growth(0.01)}}).names
     ['slow']
     """
-    def __init__(self, scenarios: Any, parents: Any | None = None) -> None: ...
+    def __init__(self, scenarios: Any, parents: Any | None = None, market_shocks: Any | None = None) -> None: ...
     @staticmethod
     def from_json(json: str) -> ScenarioSet:
         """

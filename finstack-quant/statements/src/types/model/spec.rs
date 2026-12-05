@@ -954,6 +954,15 @@ impl FinancialModelSpec {
         *at = SemanticLocation::Field("/capital_structure");
         if let Some(cs) = &self.capital_structure {
             cs.validate()?;
+            if let Some(waterfall) = &cs.waterfall {
+                for (setting, expression) in waterfall.sizing_expressions() {
+                    crate::capital_structure::reject_pool_output_dependence(
+                        &self.nodes,
+                        setting,
+                        expression,
+                    )?;
+                }
+            }
         }
 
         Ok(SemanticAnalysis { compiled, graph })

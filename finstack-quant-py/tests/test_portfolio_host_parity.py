@@ -449,3 +449,56 @@ def test_typed_position_authoring_copies_portfolio_and_preserves_units() -> None
     assert book.to_builder().position(extra).build().position_ids == ["DEP-LOT", "DEP-LOT-2"]
     with pytest.raises(PortfolioError, match="Duplicate position ID"):
         book.with_position(loaded)
+
+
+def test_position_instrument_reads_back_every_instrument_type() -> None:
+    """A position returns what it holds, in the form its constructor takes."""
+    from finstack_quant.valuations import instruments, schema as valuations_schema
+    from finstack_quant.valuations.instruments import validate_instrument_json
+
+    classes: dict[str, str] = {}
+    envelopes: list[str] = []
+    for instrument_type in valuations_schema.instrument_types():
+        envelope = json.loads(valuations_schema.get(f"{instrument_type}.schema.json"))["examples"][0]
+        canonical = validate_instrument_json(envelope)
+        position = Position("P", envelope, 1.0)
+        held = position.instrument
+
+        if isinstance(held, dict):
+            # A registered type with no typed class comes back as its canonical envelope.
+            assert held == json.loads(canonical)
+            envelopes.append(instrument_type)
+        else:
+            assert held.to_json() == canonical
+            classes[instrument_type] = type(held).__name__
+        # Either form rebuilds the same holding.
+        assert Position("P", held, 1.0).to_json() == position.to_json()
+
+    # One class per typed instrument type, and only the DCF travels as an envelope.
+    assert envelopes == ["discounted_cash_flow"]
+    assert len(set(classes.values())) == len(classes)
+    # Every class that has a builder is reached, and nothing outside the public classes is returned.
+    with_builder = {
+        name
+        for name in instruments.__all__
+        if isinstance(getattr(instruments, name), type) and hasattr(getattr(instruments, name), "to_builder")
+    }
+    assert with_builder <= set(classes.values()) <= set(instruments.__all__) | {"CompositeInstrument"}
+
+
+def test_position_instrument_is_a_copy_whatever_built_the_position() -> None:
+    from finstack_quant.valuations.instruments import Deposit
+
+    deposit = Deposit.example()
+    typed_built = Position("DEP-LOT", deposit, 2.0)
+    dict_built = Position("DEP-LOT", json.loads(deposit.to_json()), 2.0)
+    loaded = Position.from_json(typed_built.to_json())
+
+    for position in (typed_built, dict_built, loaded):
+        held = position.instrument
+        assert type(held) is Deposit
+        assert held.to_json() == deposit.to_json()
+        assert position.instrument is not held
+
+    book = Portfolio.builder("book", "USD", "2025-01-15").position(typed_built).build()
+    assert [type(position.instrument) for position in book.positions] == [Deposit]

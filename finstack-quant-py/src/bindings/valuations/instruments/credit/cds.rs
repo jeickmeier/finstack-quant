@@ -8,6 +8,7 @@ use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::market::conventions::CdsConvention;
 use finstack_quant_valuations::market::conventions::CdsValuationConvention;
@@ -30,6 +31,29 @@ py_typed_instrument!(
     instrument_expiry,
     example,
 );
+
+#[pymethods]
+impl PyCreditDefaultSwap {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds", "CreditDefaultSwap.from_convention")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(convention, coupon_bp, params)")]
+    fn from_convention(
+        convention: &str,
+        coupon_bp: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let convention = parse_label::<CdsConvention>(convention, "convention")?;
+        let coupon_bp = crate::bindings::extract::decimal_bps_from_any(coupon_bp)?;
+        let params = crate::bindings::json_bridge::py_to_serde::<
+            finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams,
+        >(params.py(), params, "CdsTradeParams")?;
+        finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap::from_convention(
+            convention, coupon_bp, params,
+        )
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
+    }
+}
 
 py_getters!(PyCreditDefaultSwap("CreditDefaultSwap", module = "finstack_quant.valuations.instruments._credit.cds") |s| {
     include_valuation_date_cashflows -> bool = s.inner.include_valuation_date_cashflows;

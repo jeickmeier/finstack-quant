@@ -177,6 +177,15 @@ pub fn apply_market_scenario(
 
     for (surface_id, shifts) in vol_shifts_by_surface {
         let mut surface = base_market.get_surface(&surface_id)?.as_ref().clone();
+        // A history point names a grid node. The one stored node of a flat
+        // surface is its whole level, so a point that happened to share its
+        // coordinates would move every expiry and strike.
+        if surface.is_flat() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "historical volatility points cannot be applied to flat surface '{surface_id}': \
+                 it has one level and no grid nodes"
+            )));
+        }
         for VolPointShift {
             expiry,
             strike,
@@ -793,6 +802,30 @@ mod tests {
             assert!(apply_market_scenario(&scenario, &market, None).is_err());
             assert_eq!(market.get_surface("VOL")?.vols(), &[0.2; 4]);
         }
+
+        // A history point is refused on a flat surface even at the coordinates
+        // of its one stored node, which would otherwise move the whole level.
+        let flat = VolSurface::flat(
+            "FLAT",
+            0.2,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::BlackLognormal,
+        )?;
+        let (node_expiry, node_strike, _) = flat
+            .grid_points()
+            .next()
+            .ok_or_else(|| finstack_quant_core::Error::Validation("no node".into()))?;
+        let flat_market = MarketContext::new().insert_surface(flat);
+        for (expiry, strike) in [(node_expiry, node_strike), (0.5, 100.0)] {
+            let scenario = MarketScenario::new(
+                date!(2024 - 01 - 02),
+                vec![point("FLAT", expiry, strike, 0.01)],
+            );
+            let error = apply_market_scenario(&scenario, &flat_market, None)
+                .expect_err("a flat surface has no nodes for a history point");
+            assert!(error.to_string().contains("flat surface 'FLAT'"), "{error}");
+        }
+        assert_eq!(flat_market.get_surface("FLAT")?.vols(), &[0.2]);
         Ok(())
     }
 

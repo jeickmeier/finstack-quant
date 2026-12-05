@@ -4,8 +4,10 @@ use crate::api::statements::JsModelBuilder;
 use crate::utils::input::{
     from_js_json, js_f64_seq, js_opt_f64, js_opt_string_seq, js_string, js_string_seq,
 };
-use crate::utils::to_js_err;
-use finstack_quant_statements_analytics::templates::{real_estate, roll_forward, vintage};
+use crate::utils::{to_js_err, to_js_value};
+use finstack_quant_statements_analytics::templates::{
+    cash_tax, real_estate, roll_forward, vintage, working_capital,
+};
 use wasm_bindgen::prelude::*;
 
 fn refs(names: &[String]) -> Vec<&str> {
@@ -269,4 +271,61 @@ pub fn validate_renewal_spec_json(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] json: JsValue,
 ) -> Result<String, JsValue> {
     crate::utils::input::validated_json(&json, real_estate::RenewalSpec::validate)
+}
+
+/// Add a DSO / DIO / DPO working-capital and delta-NWC schedule to an active builder.
+///
+/// Twin of Python `add_working_capital_schedule` (Rust `working_capital::add_working_capital_schedule`).
+/// @param builder - Active `ModelBuilder` configured with uniform Annual, SemiAnnual, Quarterly, or Monthly periods.
+/// @param spec - Optional `WorkingCapitalSpec` (object or JSON); omit to use standard node names and a 365-day basis.
+/// @returns `WorkingCapitalNodes` object naming the generated AR, inventory, AP, NWC, and `change_in_nwc` nodes.
+///
+/// # Errors
+///
+/// Throws with kind `validation` if the builder has no periods or an unsupported
+/// cadence, `days_basis` is non-positive, or `spec` is invalid.
+#[wasm_bindgen(
+    js_name = addWorkingCapitalSchedule,
+    unchecked_return_type = "generated.statements_analytics.WorkingCapitalNodes"
+)]
+pub fn add_working_capital_schedule(
+    builder: &mut JsModelBuilder,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "generated.statements_analytics.WorkingCapitalSpec | string | null"
+    )]
+    spec: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let spec: working_capital::WorkingCapitalSpec =
+        crate::utils::wire::js_opt_wire(spec.as_ref(), "spec")?.unwrap_or_default();
+    let nodes = working_capital::add_working_capital_schedule(builder.builder_mut()?, &spec)
+        .map_err(to_js_err)?;
+    to_js_value(&nodes)
+}
+
+/// Add an IRC 163(j) interest-limitation and NOL cash-tax schedule to an active builder.
+///
+/// Twin of Python `add_leveraged_tax_schedule` (Rust `cash_tax::add_leveraged_tax_schedule`).
+/// @param builder - Active `ModelBuilder` whose periods have already been configured.
+/// @param spec - `LeveragedTaxSpec` (object or JSON) naming `ebit_node`, `interest_expense_node`, `ati_node`, `statutory_tax_rate`, and optional caps/opening balances/prefix.
+/// @returns `LeveragedTaxNodes` object naming all 13 generated interest-cap, NOL, taxable-income, and cash-tax nodes.
+///
+/// # Errors
+///
+/// Throws with kind `validation` if the builder has no periods or `spec` has
+/// empty node names or rates outside `[0, 1]`.
+#[wasm_bindgen(
+    js_name = addLeveragedTaxSchedule,
+    unchecked_return_type = "generated.statements_analytics.LeveragedTaxNodes"
+)]
+pub fn add_leveraged_tax_schedule(
+    builder: &mut JsModelBuilder,
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.LeveragedTaxSpec | string"
+    )]
+    spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec: cash_tax::LeveragedTaxSpec = from_js_json(&spec, "spec")?;
+    let nodes =
+        cash_tax::add_leveraged_tax_schedule(builder.builder_mut()?, &spec).map_err(to_js_err)?;
+    to_js_value(&nodes)
 }

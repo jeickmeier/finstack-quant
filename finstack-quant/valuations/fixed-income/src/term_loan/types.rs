@@ -48,10 +48,9 @@ use rust_decimal::Decimal;
 use super::spec::{DdtlSpec, LoanCallSchedule, TermLoanCovenantEvents};
 use crate::loan_terms::OidEirSpec;
 use crate::loan_terms::UpfrontFee;
-use finstack_quant_cashflows::builder::AmortizationSpec;
-use finstack_quant_cashflows::builder::CouponType;
-use finstack_quant_cashflows::builder::FloatingRateSpec;
-use finstack_quant_cashflows::builder::RateSpec;
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CouponType, FloatingRateSpec, PrepaymentApplicationOrder, RateSpec,
+};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -180,9 +179,21 @@ pub struct TermLoan {
     pub credit_curve_id: Option<CurveId>,
 
     /// Scheduled principal amortization (the shared cashflows
-    /// `AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;
-    /// `PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw.
+    /// `AmortizationSpec`). All variants are supported; original-balance rules
+    /// (`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and
+    /// `LinearBetween` / `LevelPayment` apply per funded draw.
     pub amortization: AmortizationSpec,
+
+    /// Policy controlling how unscheduled prepayments (cash sweeps, proceeds
+    /// sweeps, or external waterfall postings) reduce future scheduled
+    /// amortization installments. Defaults to
+    /// [`PrepaymentApplicationOrder::InverseOrder`].
+    #[builder(default)]
+    #[serde(
+        default,
+        skip_serializing_if = "PrepaymentApplicationOrder::is_inverse_order"
+    )]
+    pub prepayment_application_order: PrepaymentApplicationOrder,
 
     /// Coupon split type (Cash/PIK/Split)
     #[builder(default = CouponType::Cash)]
@@ -401,12 +412,28 @@ impl TermLoan {
     fn validate_amortization(&self, context: &str) -> finstack_quant_core::Result<()> {
         match &self.amortization {
             AmortizationSpec::None => {}
-            AmortizationSpec::LinearTo { .. } | AmortizationSpec::StepRemaining { .. } => {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "{context} amortization supports none, linear_between, \
-                     percent_of_original_per_period, percent_of_remaining_per_period and \
-                     custom_principal"
-                )));
+            AmortizationSpec::LinearTo { final_notional } => {
+                self.validate_money(*final_notional, "linear_to final_notional", false)?;
+                if final_notional.amount() > self.notional_limit.amount() + 1e-6 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} linear_to final_notional cannot exceed notional_limit"
+                    )));
+                }
+            }
+            AmortizationSpec::StepRemaining { schedule } => {
+                for (date, remaining) in schedule {
+                    if *date <= self.issue_date || *date > self.maturity {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "{context} step_remaining dates must lie in (issue, maturity]"
+                        )));
+                    }
+                    self.validate_money(*remaining, "step_remaining target", false)?;
+                }
+                if schedule.windows(2).any(|w| w[0].0 >= w[1].0) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} step_remaining dates must be strictly increasing"
+                    )));
+                }
             }
             AmortizationSpec::LinearBetween { start, end } => {
                 if *start < self.issue_date || *start >= *end || *end > self.maturity {
@@ -440,6 +467,99 @@ impl TermLoan {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "{context} custom amortization must be strictly ordered and cannot exceed notional"
                     )));
+                }
+            }
+            AmortizationSpec::LevelPayment {
+                start,
+                end,
+                final_notional,
+                amortization_periods,
+                reset_policy: _,
+            } => {
+                if let Some(s) = start
+                    && (*s < self.issue_date || *s >= self.maturity)
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} level_payment start must lie in [issue, maturity)"
+                    )));
+                }
+                if let Some(e) = end
+                    && (*e <= self.issue_date || *e > self.maturity)
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} level_payment end must lie in (issue, maturity]"
+                    )));
+                }
+                if let (Some(s), Some(e)) = (start, end)
+                    && s >= e
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} level_payment start must precede end"
+                    )));
+                }
+                if final_notional.is_some() && amortization_periods.is_some() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} level_payment cannot set both final_notional and amortization_periods"
+                    )));
+                }
+                if let Some(periods) = amortization_periods
+                    && *periods == 0
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} level_payment amortization_periods must be strictly positive"
+                    )));
+                }
+                if let Some(target) = final_notional {
+                    self.validate_money(*target, "level_payment final_notional", false)?;
+                    if target.amount() > self.notional_limit.amount() + 1e-6 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "{context} level_payment final_notional cannot exceed notional_limit"
+                        )));
+                    }
+                }
+            }
+            AmortizationSpec::WeightedSchedule {
+                start,
+                end,
+                weights,
+                final_notional,
+            } => {
+                if let Some(s) = start
+                    && (*s < self.issue_date || *s >= self.maturity)
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} weighted_schedule start must lie in [issue, maturity)"
+                    )));
+                }
+                if let Some(e) = end
+                    && (*e <= self.issue_date || *e > self.maturity)
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} weighted_schedule end must lie in (issue, maturity]"
+                    )));
+                }
+                if let (Some(s), Some(e)) = (start, end)
+                    && s >= e
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} weighted_schedule start must precede end"
+                    )));
+                }
+                if weights.is_empty()
+                    || weights.iter().any(|w| !w.is_finite() || *w < 0.0)
+                    || weights.iter().sum::<f64>() <= 0.0
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{context} weighted_schedule weights must be non-empty, finite, non-negative with positive sum"
+                    )));
+                }
+                if let Some(target) = final_notional {
+                    self.validate_money(*target, "weighted_schedule final_notional", false)?;
+                    if target.amount() > self.notional_limit.amount() + 1e-6 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "{context} weighted_schedule final_notional cannot exceed notional_limit"
+                        )));
+                    }
                 }
             }
         }
@@ -600,6 +720,40 @@ impl TermLoan {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{context} covenant event dates must be strictly increasing within each schedule"
             )));
+        }
+        let mut seen_sources = std::collections::BTreeSet::new();
+        for rule in &covenants.proceeds_rules {
+            if !seen_sources.insert(rule.source) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} covenants.proceeds_rules contains duplicate rule for {:?}",
+                    rule.source
+                )));
+            }
+            rule.validate(Some(self.currency))?;
+        }
+        for (idx, event) in covenants.proceeds_events.iter().enumerate() {
+            if event.date <= self.issue_date || event.date > self.maturity {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} covenants.proceeds_events[{idx}] dated {} must lie in (issue_date, maturity]",
+                    event.date
+                )));
+            }
+            self.validate_money(event.net_proceeds, "proceeds_events net_proceeds", false)?;
+            if let Some(reinvested) = event.reinvested_amount {
+                self.validate_money(reinvested, "proceeds_events reinvested_amount", false)?;
+            }
+            let Some(rule) = covenants
+                .proceeds_rules
+                .iter()
+                .find(|r| r.source == event.source)
+            else {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} covenants.proceeds_events[{idx}] references {:?} with no matching entry in proceeds_rules",
+                    event.source
+                )));
+            };
+            let _ = rule.compute_sweep_amount(event.net_proceeds, event.reinvested_amount)?;
+            let _ = rule.due_date(event.date)?;
         }
         Ok(())
     }
@@ -967,48 +1121,43 @@ impl TermLoan {
         crate::term_loan::cashflows::coupon_period_starts(self)
     }
 
-    /// Recompile the contractual schedule with principal postings and coupon
-    /// elections applied.
+    /// Recompile the contractual schedule with dynamic schedule adjustments applied.
     ///
     /// The schedule is rebuilt from the loan's own terms, not adjusted row by
     /// row: each affected coupon accrues on the dated principal under the
-    /// loan's rate, day count and cash/PIK split, balance-based fees follow
-    /// the changed balance, and later amortization and the maturity
-    /// redemption are sized on what remains. With no postings this is the
-    /// loan's ordinary projected schedule.
+    /// loan's rate, day count, cash/PIK split, dynamic margin steps, and PIK
+    /// spread premiums; draw stops halt later DDTL draws; balance-based fees
+    /// follow the changed balance; and an accelerated maturity truncates the
+    /// schedule and redeems remaining principal early. With default adjustments
+    /// this is the loan's ordinary projected schedule.
     ///
     /// # Arguments
     ///
     /// * `market` - Market the loan's floating coupons and fixings are read
     ///   from; a fixed-rate loan needs none of it.
-    /// * `as_of` - Market information cutoff for observed and projected rates.
-    /// * `postings` - Principal changes already settled outside the schedule,
-    ///   in the loan currency. Each takes effect at the start of its
-    ///   `effective_date`, which must be after issue and no later than
-    ///   maturity, and appears as a zero-cash `PrePayment` row carrying the
-    ///   principal change.
-    /// * `elections` - Dated coupon payment elections. From its
-    ///   `effective_date`, which must start a coupon period, each coupon is
-    ///   paid as the election's cash, PIK or split type until the next
-    ///   election; the PIK share is zero cash and capitalizes once on the
-    ///   coupon date. An election replaces a contractual PIK toggle of the
-    ///   same date.
+    /// * `as_of` - Market information cutoff for realized and projected interest rates.
+    /// * `adjustments` - Off-schedule principal postings, dated PIK coupon
+    ///   elections (with optional spread step-ups), dynamic margin steps,
+    ///   draw-stop date, and accelerated maturity date.
     ///
     /// # Errors
     ///
     /// Returns a validation error when a posting is in another currency, is
     /// effective outside the life of the loan or repays more than the
-    /// principal outstanding on its date, or an election does not start a
-    /// coupon period, and propagates schedule errors.
-    pub fn cashflow_schedule_with_postings(
+    /// principal outstanding on its date, an election does not start a
+    /// coupon period, or an accelerated maturity is on or before `issue_date`,
+    /// and propagates schedule errors.
+    pub fn cashflow_schedule_with_adjustments(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-        postings: &[crate::loan_terms::PrincipalPosting],
-        elections: &[crate::loan_terms::CouponElection],
+        as_of: Date,
+        adjustments: &crate::loan_terms::LoanScheduleAdjustments<'_>,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = crate::term_loan::cashflows::generate_cashflows_with_postings(
-            self, market, as_of, postings, elections,
+        let schedule = crate::term_loan::cashflows::generate_cashflows_with_adjustments(
+            self,
+            market,
+            as_of,
+            adjustments,
         )?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,

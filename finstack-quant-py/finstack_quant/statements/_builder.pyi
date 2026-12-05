@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.statements import CapitalStructureCovenantsSpec
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import PeriodPlan
@@ -663,7 +664,7 @@ class ModelBuilder:
     def waterfall(self, waterfall_spec: WaterfallSpec) -> ModelBuilder:
         """
         Attach a waterfall specification (priorities, ECF sweep, PIK toggle,
-        payment classes, and optional prepay nodes).
+        payment classes, reserves, and optional prepay nodes).
 
         Parameters
         ----------
@@ -680,6 +681,36 @@ class ModelBuilder:
         ------
         ValueError
             If the builder has already been consumed.
+
+        """
+        ...
+
+    def covenants(self, covenants_spec: CapitalStructureCovenantsSpec) -> ModelBuilder:
+        """
+        Attach closed-loop maintenance covenants and consequence enforcement rules
+        to the capital structure.
+
+        Covenants are evaluated after each forecast period closes and enforced
+        on subsequent periods without introducing intra-period circularity.
+
+        Parameters
+        ----------
+        covenants_spec : CapitalStructureCovenantsSpec
+            Serialized ``CapitalStructureCovenantsSpec`` containing ``specs``,
+            ``bindings`` (metric id to ``{"node": str, "unit": ...}``),
+            optional ``waivers``, ``consequence_targets``, and
+            ``enforce_consequences``.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``covenants_spec`` is malformed or the builder has already been
+            consumed.
 
         """
         ...

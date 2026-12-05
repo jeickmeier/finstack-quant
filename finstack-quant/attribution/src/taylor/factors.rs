@@ -637,7 +637,13 @@ pub(super) fn compute_theta_factor(
 
     *repricings += 1;
     let frozen = frozen_market_at_horizon(instrument.as_ref(), market_t0, as_of_t0, as_of_t1)?;
-    let pv_t0_at_t1 = instrument.value(&frozen, as_of_t1)?;
+    let pv_t0_at_t1 = crate::pnl_support::horizon_value(
+        instrument.as_ref(),
+        &frozen,
+        Some(market_t0),
+        as_of_t0,
+        as_of_t1,
+    )?;
     let pv_diff = pv_t0_at_t1.amount() - pv_t0.amount();
 
     let cash = collect_period_cash(

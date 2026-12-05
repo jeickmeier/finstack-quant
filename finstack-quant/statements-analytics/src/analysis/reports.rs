@@ -15,9 +15,11 @@
 //! println!("{report}");
 //! ```
 
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use finstack_quant_statements::evaluator::StatementResult;
+use finstack_quant_statements::types::NodeValueType;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -375,42 +377,206 @@ pub(crate) fn trailing_sum_at(
     Ok(total.is_finite().then_some(total))
 }
 
-/// Leverage ratio (total debt / TTM EBITDA) at `at`. `None` if inputs missing
-/// or TTM EBITDA is zero.
+/// Explicit node mapping for [`credit_assessment`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CreditAssessmentConfig {
+    /// Statement node holding period-end gross debt (e.g., `"total_debt"`).
+    pub debt_node: String,
+    /// Statement node holding single-period EBITDA (summed over TTM).
+    pub ebitda_node: String,
+    /// Statement node holding single-period statement interest expense (summed over TTM).
+    pub interest_expense_node: String,
+    /// Optional statement node holding period-end cash for net leverage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_node: Option<String>,
+    /// Optional statement node holding single-period cash interest (excluding PIK)
+    /// for cash interest coverage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_interest_node: Option<String>,
+    /// Optional statement node holding single-period capital expenditures (positive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capex_node: Option<String>,
+    /// Optional statement node holding single-period free cash flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fcf_node: Option<String>,
+    /// Optional statement node holding period-end total liquidity (cash + undrawn revolver).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquidity_node: Option<String>,
+}
+
+impl CreditAssessmentConfig {
+    /// Standard node mapping using conventional statement node IDs (`total_debt`,
+    /// `ebitda`, `interest_expense`, `cash`, `cash_interest`, `capex`,
+    /// `free_cash_flow`, and `total_liquidity`).
+    #[must_use]
+    pub fn standard() -> Self {
+        Self {
+            debt_node: "total_debt".to_string(),
+            ebitda_node: "ebitda".to_string(),
+            interest_expense_node: "interest_expense".to_string(),
+            cash_node: Some("cash".to_string()),
+            cash_interest_node: Some("cash_interest".to_string()),
+            capex_node: Some("capex".to_string()),
+            fcf_node: Some("free_cash_flow".to_string()),
+            liquidity_node: Some("total_liquidity".to_string()),
+        }
+    }
+}
+
+impl Default for CreditAssessmentConfig {
+    fn default() -> Self {
+        Self::standard()
+    }
+}
+
+/// Leverage ratio (debt / TTM EBITDA) at `at`. `None` if inputs missing or
+/// TTM EBITDA is zero/negative.
 fn leverage_at(
     results: &StatementResult,
+    debt_node: &str,
+    ebitda_node: &str,
     at: &PeriodId,
 ) -> finstack_quant_statements::Result<Option<f64>> {
-    if super::units::validate_matching_units(results, "total_debt", "ebitda", at).is_err() {
+    if super::units::validate_matching_units(results, debt_node, ebitda_node, at).is_err() {
         return Ok(None);
     }
-    let Some(debt) = crate::cell_float(results, "total_debt", at) else {
+    let Some(debt) = crate::cell_float(results, debt_node, at) else {
         return Ok(None);
     };
-    let Some(ebitda) = trailing_sum_at(results, "ebitda", at)? else {
+    let Some(ebitda) = trailing_sum_at(results, ebitda_node, at)? else {
         return Ok(None);
     };
     let ratio = debt / ebitda;
     Ok((debt.is_finite() && ebitda > 0.0 && ratio.is_finite()).then_some(ratio))
 }
 
-/// Interest coverage (TTM EBITDA / TTM interest expense) at `at`. `None` if
-/// inputs missing or TTM interest is zero.
-fn interest_coverage_at(
+/// Net leverage ratio ((debt - cash) / TTM EBITDA) at `at`.
+fn net_leverage_at(
     results: &StatementResult,
+    debt_node: &str,
+    cash_node: &str,
+    ebitda_node: &str,
     at: &PeriodId,
 ) -> finstack_quant_statements::Result<Option<f64>> {
-    if super::units::validate_matching_units(results, "ebitda", "interest_expense", at).is_err() {
+    if super::units::validate_matching_units(results, debt_node, ebitda_node, at).is_err()
+        || super::units::validate_matching_units(results, debt_node, cash_node, at).is_err()
+    {
+        return Ok(None);
+    }
+    let (Some(debt), Some(cash)) = (
+        crate::cell_float(results, debt_node, at),
+        crate::cell_float(results, cash_node, at),
+    ) else {
+        return Ok(None);
+    };
+    let Some(ebitda) = trailing_sum_at(results, ebitda_node, at)? else {
+        return Ok(None);
+    };
+    let ratio = (debt - cash) / ebitda;
+    Ok(
+        (debt.is_finite() && cash.is_finite() && ebitda > 0.0 && ratio.is_finite())
+            .then_some(ratio),
+    )
+}
+
+/// Interest coverage (TTM EBITDA / TTM interest) at `at`. `None` if inputs
+/// missing or TTM interest is zero/negative.
+fn interest_coverage_at(
+    results: &StatementResult,
+    ebitda_node: &str,
+    interest_node: &str,
+    at: &PeriodId,
+) -> finstack_quant_statements::Result<Option<f64>> {
+    if super::units::validate_matching_units(results, ebitda_node, interest_node, at).is_err() {
         return Ok(None);
     }
     let (Some(ebitda), Some(interest)) = (
-        trailing_sum_at(results, "ebitda", at)?,
-        trailing_sum_at(results, "interest_expense", at)?,
+        trailing_sum_at(results, ebitda_node, at)?,
+        trailing_sum_at(results, interest_node, at)?,
     ) else {
         return Ok(None);
     };
     let ratio = ebitda / interest;
     Ok((interest > 0.0 && ratio.is_finite()).then_some(ratio))
+}
+
+/// (TTM EBITDA - TTM CapEx) / TTM interest at `at`. `None` if inputs are
+/// missing, units differ, or TTM interest is zero/negative.
+fn ebitda_less_capex_coverage_at(
+    results: &StatementResult,
+    ebitda_node: &str,
+    capex_node: &str,
+    interest_node: &str,
+    at: &PeriodId,
+) -> finstack_quant_statements::Result<Option<f64>> {
+    if super::units::validate_matching_units(results, ebitda_node, capex_node, at).is_err()
+        || super::units::validate_matching_units(results, ebitda_node, interest_node, at).is_err()
+    {
+        return Ok(None);
+    }
+    let (Some(ebitda), Some(capex), Some(interest)) = (
+        trailing_sum_at(results, ebitda_node, at)?,
+        trailing_sum_at(results, capex_node, at)?,
+        trailing_sum_at(results, interest_node, at)?,
+    ) else {
+        return Ok(None);
+    };
+    let ratio = (ebitda - capex) / interest;
+    Ok((interest > 0.0 && ratio.is_finite()).then_some(ratio))
+}
+
+/// TTM FCF / period-end gross debt at `at`.
+fn fcf_to_debt_at(
+    results: &StatementResult,
+    fcf_node: &str,
+    debt_node: &str,
+    at: &PeriodId,
+) -> finstack_quant_statements::Result<Option<f64>> {
+    if super::units::validate_matching_units(results, fcf_node, debt_node, at).is_err() {
+        return Ok(None);
+    }
+    let Some(debt) = crate::cell_float(results, debt_node, at) else {
+        return Ok(None);
+    };
+    let Some(ttm_fcf) = trailing_sum_at(results, fcf_node, at)? else {
+        return Ok(None);
+    };
+    let ratio = ttm_fcf / debt;
+    Ok((debt > 0.0 && ratio.is_finite()).then_some(ratio))
+}
+
+/// Resolve the common reporting currency from any configured monetary node at
+/// `period` (`None` if scalar-only or mixed currencies).
+fn infer_assessment_currency(
+    results: &StatementResult,
+    period: &PeriodId,
+    config: &CreditAssessmentConfig,
+) -> Option<Currency> {
+    let mut found: Option<Currency> = None;
+    let nodes = [
+        Some(config.debt_node.as_str()),
+        Some(config.ebitda_node.as_str()),
+        Some(config.interest_expense_node.as_str()),
+        config.cash_node.as_deref(),
+        config.cash_interest_node.as_deref(),
+        config.capex_node.as_deref(),
+        config.fcf_node.as_deref(),
+        config.liquidity_node.as_deref(),
+    ];
+    for node in nodes.into_iter().flatten() {
+        if let Ok(Some(NodeValueType::Monetary { currency })) =
+            super::units::node_unit_at(results, node, period)
+        {
+            match found {
+                None => found = Some(currency),
+                Some(existing) if existing != currency => return None,
+                Some(_) => {}
+            }
+        }
+    }
+    found
 }
 
 /// One period's structured credit metrics. Each metric is `None` when it
@@ -423,22 +589,90 @@ pub struct CreditAssessmentPoint {
     pub period: String,
     /// Total debt / TTM EBITDA.
     pub leverage_ratio: Option<f64>,
-    /// TTM EBITDA / TTM interest expense.
+    /// Net debt (`total_debt - cash`) / TTM EBITDA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_leverage: Option<f64>,
+    /// TTM EBITDA / TTM statement interest expense.
     pub interest_coverage: Option<f64>,
+    /// TTM EBITDA / TTM cash interest expense (excluding PIK).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_interest_coverage: Option<f64>,
+    /// `(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when
+    /// configured or `interest_expense_node` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ebitda_less_capex_coverage: Option<f64>,
+    /// TTM free cash flow / period-end gross debt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fcf_to_debt: Option<f64>,
     /// Free cash flow at this period.
     pub free_cash_flow: Option<f64>,
+    /// Total liquidity (cash plus undrawn revolver availability) at this period.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_liquidity: Option<f64>,
 }
 
 impl CreditAssessmentPoint {
     fn compute(
         results: &StatementResult,
         period: PeriodId,
+        config: &CreditAssessmentConfig,
     ) -> finstack_quant_statements::Result<Self> {
+        let net_leverage = match config.cash_node.as_deref() {
+            Some(cash) => net_leverage_at(
+                results,
+                &config.debt_node,
+                cash,
+                &config.ebitda_node,
+                &period,
+            )?,
+            None => None,
+        };
+        let cash_interest_coverage = match config.cash_interest_node.as_deref() {
+            Some(ci) => interest_coverage_at(results, &config.ebitda_node, ci, &period)?,
+            None => None,
+        };
+        let capex_interest_node = config
+            .cash_interest_node
+            .as_deref()
+            .unwrap_or(&config.interest_expense_node);
+        let ebitda_less_capex_coverage = match config.capex_node.as_deref() {
+            Some(capex) => ebitda_less_capex_coverage_at(
+                results,
+                &config.ebitda_node,
+                capex,
+                capex_interest_node,
+                &period,
+            )?,
+            None => None,
+        };
+        let fcf_to_debt = match config.fcf_node.as_deref() {
+            Some(fcf) => fcf_to_debt_at(results, fcf, &config.debt_node, &period)?,
+            None => None,
+        };
+        let free_cash_flow = config
+            .fcf_node
+            .as_deref()
+            .and_then(|fcf| crate::cell_value(results, fcf, &period));
+        let total_liquidity = config
+            .liquidity_node
+            .as_deref()
+            .and_then(|liq| crate::cell_value(results, liq, &period));
+
         Ok(Self {
             period: period.to_string(),
-            leverage_ratio: leverage_at(results, &period)?,
-            interest_coverage: interest_coverage_at(results, &period)?,
-            free_cash_flow: crate::cell_value(results, "free_cash_flow", &period),
+            leverage_ratio: leverage_at(results, &config.debt_node, &config.ebitda_node, &period)?,
+            net_leverage,
+            interest_coverage: interest_coverage_at(
+                results,
+                &config.ebitda_node,
+                &config.interest_expense_node,
+                &period,
+            )?,
+            cash_interest_coverage,
+            ebitda_less_capex_coverage,
+            fcf_to_debt,
+            free_cash_flow,
+            total_liquidity,
         })
     }
 }
@@ -458,8 +692,9 @@ fn credit_assessment_period_index(
         })
 }
 
-/// Structured credit assessment: leverage, interest coverage, and free cash
-/// flow at a `period` plus a per-period series for trend display.
+/// Structured credit assessment: gross/net leverage, total/cash interest
+/// coverage, FCF/Debt, free cash flow, and liquidity at a `period` plus a
+/// per-period series for trend display.
 ///
 /// Use [`Self::to_text`] to render the computed point without evaluating it again.
 ///
@@ -468,7 +703,7 @@ fn credit_assessment_period_index(
 /// ```rust
 /// # use finstack_quant_statements::evaluator::StatementResult;
 /// # use finstack_quant_core::dates::{Period, PeriodCalendar, PeriodId, PeriodPlan};
-/// # use finstack_quant_statements_analytics::analysis::credit_assessment;
+/// # use finstack_quant_statements_analytics::analysis::{credit_assessment, CreditAssessmentConfig};
 /// let q4 = PeriodId::quarter(2025, 4)?;
 /// let mut results = StatementResult::new();
 /// let period = Period {
@@ -479,10 +714,11 @@ fn credit_assessment_period_index(
 /// };
 /// results.periods = Some(PeriodPlan::new(PeriodCalendar::Gregorian, vec![period])?);
 /// results.set_scalar("total_debt", q4, 300.0)?;
-/// let assessment = credit_assessment(&results, q4)?;
+/// let cfg = CreditAssessmentConfig::standard();
+/// let assessment = credit_assessment(&results, q4, &cfg)?;
 /// assert_eq!(assessment.period, "2025Q4");
 /// // A period the results do not contain is an error, not a null assessment.
-/// assert!(credit_assessment(&results, PeriodId::annual(2025).expect("valid annual period")).is_err());
+/// assert!(credit_assessment(&results, PeriodId::annual(2025).expect("valid annual period"), &cfg).is_err());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -490,12 +726,30 @@ fn credit_assessment_period_index(
 pub struct CreditAssessment {
     /// Assessment period rendered as a string (e.g. `"2025Q4"`).
     pub period: String,
-    /// Leverage ratio at `period`.
+    /// Reporting currency inferred from monetary nodes (`None` for scalar models).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Currency>,
+    /// Gross leverage ratio at `period`.
     pub leverage_ratio: Option<f64>,
-    /// Interest coverage at `period`.
+    /// Net leverage ratio at `period`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_leverage: Option<f64>,
+    /// Total interest coverage at `period`.
     pub interest_coverage: Option<f64>,
+    /// Cash interest coverage at `period`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_interest_coverage: Option<f64>,
+    /// `(TTM EBITDA - TTM CapEx) / TTM interest` at `period`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ebitda_less_capex_coverage: Option<f64>,
+    /// TTM free cash flow to gross debt at `period`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fcf_to_debt: Option<f64>,
     /// Free cash flow at `period`.
     pub free_cash_flow: Option<f64>,
+    /// Total liquidity at `period`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_liquidity: Option<f64>,
     /// Per-period series (ascending) for trend display.
     pub series: Vec<CreditAssessmentPoint>,
 }
@@ -530,15 +784,25 @@ impl CreditAssessment {
                     ),
                 ),
                 numeric("leverage_ratio", |point| point.leverage_ratio),
+                numeric("net_leverage", |point| point.net_leverage),
                 numeric("interest_coverage", |point| point.interest_coverage),
+                numeric("cash_interest_coverage", |point| {
+                    point.cash_interest_coverage
+                }),
+                numeric("ebitda_less_capex_coverage", |point| {
+                    point.ebitda_less_capex_coverage
+                }),
+                numeric("fcf_to_debt", |point| point.fcf_to_debt),
                 numeric("free_cash_flow", |point| point.free_cash_flow),
+                numeric("total_liquidity", |point| point.total_liquidity),
             ],
             metadata: Default::default(),
         }
     }
 }
 
-/// Compute a structured credit assessment from statement results.
+/// Compute a structured credit assessment from statement results using explicit
+/// node bindings in `config`.
 ///
 /// The series spans every period of [`StatementResult::periods`] up to and
 /// including `period`, in timeline order. Ratios are unavailable for incompatible node types
@@ -555,6 +819,9 @@ impl CreditAssessment {
 ///   It must be one of [`StatementResult::periods`], in the model's own
 ///   frequency: `2025` is the annual period, not
 ///   the last quarter of a quarterly model.
+/// * `config` - Statement node identifiers for debt, EBITDA, interest, and
+///   optional cash, cash interest, CapEx, FCF, and liquidity lines (see
+///   [`CreditAssessmentConfig::standard`]).
 ///
 /// # Errors
 ///
@@ -565,20 +832,27 @@ impl CreditAssessment {
 pub fn credit_assessment(
     results: &StatementResult,
     period: PeriodId,
+    config: &CreditAssessmentConfig,
 ) -> finstack_quant_statements::Result<CreditAssessment> {
     let index = credit_assessment_period_index(results, period)?;
     let mut series = Vec::with_capacity(index + 1);
     for entry in &results.get_periods()[..index] {
-        series.push(CreditAssessmentPoint::compute(results, entry.id)?);
+        series.push(CreditAssessmentPoint::compute(results, entry.id, config)?);
     }
-    let point = CreditAssessmentPoint::compute(results, period)?;
+    let point = CreditAssessmentPoint::compute(results, period, config)?;
     series.push(point.clone());
 
     Ok(CreditAssessment {
         period: point.period,
+        currency: infer_assessment_currency(results, &period, config),
         leverage_ratio: point.leverage_ratio,
+        net_leverage: point.net_leverage,
         interest_coverage: point.interest_coverage,
+        cash_interest_coverage: point.cash_interest_coverage,
+        ebitda_less_capex_coverage: point.ebitda_less_capex_coverage,
+        fcf_to_debt: point.fcf_to_debt,
         free_cash_flow: point.free_cash_flow,
+        total_liquidity: point.total_liquidity,
         series,
     })
 }
@@ -586,23 +860,58 @@ pub fn credit_assessment(
 impl CreditAssessment {
     /// Format the available assessment-period metrics as a plain-text report.
     ///
-    /// Ratios are displayed as multiples and free cash flow in millions.
-    /// Unavailable values are omitted.
+    /// Ratios are displayed as multiples (or percentages for FCF/Debt), and
+    /// monetary flows/balances are printed in exact native units prefixed by
+    /// the ISO currency code when monetary (never assuming `$` or silently
+    /// scaling by `1e6`). Unavailable values are omitted.
     pub fn to_text(&self) -> String {
         let mut output = format!("Credit Assessment as of {}\n\n", self.period);
 
+        let format_amount = |value: f64| -> String {
+            match self.currency {
+                Some(ccy) => format!("{ccy} {value:.2}"),
+                None => format!("{value:.2}"),
+            }
+        };
+
         if let Some(leverage) = self.leverage_ratio {
-            output.push_str(&format!("Total Debt / TTM EBITDA:    {:.2}x\n", leverage));
+            output.push_str(&format!("Total Debt / TTM EBITDA:    {leverage:.2}x\n"));
+        }
+
+        if let Some(net_lev) = self.net_leverage {
+            output.push_str(&format!("Net Debt / TTM EBITDA:      {net_lev:.2}x\n"));
         }
 
         if let Some(coverage) = self.interest_coverage {
-            output.push_str(&format!("TTM EBITDA / TTM Interest:  {:.2}x\n", coverage));
+            output.push_str(&format!("TTM EBITDA / TTM Interest:  {coverage:.2}x\n"));
+        }
+
+        if let Some(cash_cov) = self.cash_interest_coverage {
+            output.push_str(&format!("TTM EBITDA / Cash Interest: {cash_cov:.2}x\n"));
+        }
+
+        if let Some(capex_cov) = self.ebitda_less_capex_coverage {
+            output.push_str(&format!("(EBITDA - CapEx) Coverage:  {capex_cov:.2}x\n"));
+        }
+
+        if let Some(fcf_debt) = self.fcf_to_debt {
+            output.push_str(&format!(
+                "TTM FCF / Total Debt:       {:.2}%\n",
+                fcf_debt * 100.0
+            ));
         }
 
         if let Some(fcf) = self.free_cash_flow {
             output.push_str(&format!(
-                "Free Cash Flow:             ${:.2}M\n",
-                fcf / 1_000_000.0
+                "Free Cash Flow:             {}\n",
+                format_amount(fcf)
+            ));
+        }
+
+        if let Some(liq) = self.total_liquidity {
+            output.push_str(&format!(
+                "Total Liquidity:            {}\n",
+                format_amount(liq)
             ));
         }
 
@@ -777,9 +1086,11 @@ mod tests {
             .set_scalar("free_cash_flow", period, 2_500_000.0)
             .expect("finite");
         record_periods(&mut results);
-        let assessment = credit_assessment(&results, period).expect("known period");
+        let cfg = CreditAssessmentConfig::standard();
+        let assessment = credit_assessment(&results, period, &cfg).expect("known period");
 
         assert_eq!(assessment.period, period.to_string());
+        assert_eq!(assessment.currency, None);
         assert_eq!(assessment.leverage_ratio, Some(3.0));
         assert_eq!(assessment.interest_coverage, Some(10.0));
         assert_eq!(assessment.free_cash_flow, Some(2_500_000.0));
@@ -788,8 +1099,13 @@ mod tests {
             Some(&CreditAssessmentPoint {
                 period: assessment.period.clone(),
                 leverage_ratio: assessment.leverage_ratio,
+                net_leverage: assessment.net_leverage,
                 interest_coverage: assessment.interest_coverage,
+                cash_interest_coverage: assessment.cash_interest_coverage,
+                ebitda_less_capex_coverage: assessment.ebitda_less_capex_coverage,
+                fcf_to_debt: assessment.fcf_to_debt,
                 free_cash_flow: assessment.free_cash_flow,
+                total_liquidity: assessment.total_liquidity,
             }),
         );
         assert_eq!(
@@ -798,9 +1114,49 @@ mod tests {
                 "Credit Assessment as of 2025Q4\n\n",
                 "Total Debt / TTM EBITDA:    3.00x\n",
                 "TTM EBITDA / TTM Interest:  10.00x\n",
-                "Free Cash Flow:             $2.50M\n",
+                "Free Cash Flow:             2500000.00\n",
             ),
         );
+
+        // Monetary EUR model prints exact ISO currency code (never `$` or `/ 1e6`).
+        let eur_period = PeriodId::annual(2025).expect("annual");
+        let eur = |v: f64| finstack_quant_core::money::Money::new(v, Currency::EUR).expect("eur");
+        let mut eur_res = StatementResult::new();
+        eur_res.set_money_series("adj_debt", [(eur_period, eur(400.0))].into_iter().collect());
+        eur_res.set_money_series(
+            "adj_ebitda",
+            [(eur_period, eur(100.0))].into_iter().collect(),
+        );
+        eur_res.set_money_series("tot_int", [(eur_period, eur(25.0))].into_iter().collect());
+        eur_res.set_money_series("cash_int", [(eur_period, eur(20.0))].into_iter().collect());
+        eur_res.set_money_series("cash_bal", [(eur_period, eur(50.0))].into_iter().collect());
+        eur_res.set_money_series("capex_eur", [(eur_period, eur(20.0))].into_iter().collect());
+        eur_res.set_money_series("fcf", [(eur_period, eur(40.0))].into_iter().collect());
+        eur_res.set_money_series("liq", [(eur_period, eur(120.0))].into_iter().collect());
+        record_periods(&mut eur_res);
+        let custom_cfg = CreditAssessmentConfig {
+            debt_node: "adj_debt".into(),
+            ebitda_node: "adj_ebitda".into(),
+            interest_expense_node: "tot_int".into(),
+            cash_node: Some("cash_bal".into()),
+            cash_interest_node: Some("cash_int".into()),
+            capex_node: Some("capex_eur".into()),
+            fcf_node: Some("fcf".into()),
+            liquidity_node: Some("liq".into()),
+        };
+        let eur_assessment = credit_assessment(&eur_res, eur_period, &custom_cfg).expect("eur");
+        assert_eq!(eur_assessment.currency, Some(Currency::EUR));
+        assert_eq!(eur_assessment.leverage_ratio, Some(4.0));
+        assert_eq!(eur_assessment.net_leverage, Some(3.5));
+        assert_eq!(eur_assessment.interest_coverage, Some(4.0));
+        assert_eq!(eur_assessment.cash_interest_coverage, Some(5.0));
+        assert_eq!(eur_assessment.ebitda_less_capex_coverage, Some(4.0));
+        assert_eq!(eur_assessment.fcf_to_debt, Some(0.10));
+        assert_eq!(eur_assessment.total_liquidity, Some(120.0));
+        let text = eur_assessment.to_text();
+        assert!(text.contains("EUR 40.00"), "{text}");
+        assert!(text.contains("EUR 120.00"), "{text}");
+        assert!(!text.contains('$'), "{text}");
     }
 
     #[test]
@@ -812,7 +1168,8 @@ mod tests {
             (&results, PeriodId::annual(2025).expect("year")),
             (&empty, PeriodId::quarter(2025, 1).expect("quarter")),
         ] {
-            let error = credit_assessment(results, period).expect_err("absent");
+            let error = credit_assessment(results, period, &CreditAssessmentConfig::standard())
+                .expect_err("absent");
             assert!(
                 error
                     .to_string()
@@ -845,6 +1202,7 @@ mod tests {
         let assessment = credit_assessment(
             &results,
             PeriodId::quarter(2025, 4).expect("valid period fixture"),
+            &CreditAssessmentConfig::standard(),
         )
         .expect("known period");
 
@@ -925,6 +1283,7 @@ mod tests {
         let report = credit_assessment(
             &results,
             PeriodId::quarter(2025, 4).expect("valid period fixture"),
+            &CreditAssessmentConfig::standard(),
         )
         .expect("valid window");
 
@@ -945,7 +1304,8 @@ mod tests {
         let at: PeriodId = "FY2025Q2".parse().expect("fiscal quarter");
         results.set_scalar("total_debt", at, 4.0).expect("finite");
         record_periods(&mut results);
-        let assessment = credit_assessment(&results, at).expect("known period");
+        let assessment = credit_assessment(&results, at, &CreditAssessmentConfig::standard())
+            .expect("known period");
         assert_eq!(assessment.leverage_ratio, Some(1.0));
         assert_eq!(assessment.interest_coverage, Some(2.0));
         results
@@ -954,7 +1314,7 @@ mod tests {
             .expect("ebitda")
             .swap_remove(&"FY2024Q4".parse::<PeriodId>().expect("quarter"));
         assert_eq!(
-            credit_assessment(&results, at)
+            credit_assessment(&results, at, &CreditAssessmentConfig::standard())
                 .expect("known period")
                 .leverage_ratio,
             None
@@ -989,7 +1349,7 @@ mod tests {
                 .set_scalar("total_debt", at, f64::from(days))
                 .expect("finite");
             assert_eq!(
-                credit_assessment(&results, at)
+                credit_assessment(&results, at, &CreditAssessmentConfig::standard())
                     .expect("known period")
                     .leverage_ratio,
                 Some(1.0)
@@ -1002,7 +1362,7 @@ mod tests {
                 .expect("ebitda")
                 .swap_remove(&PeriodId::day(year, 1).expect("day"));
             assert_eq!(
-                credit_assessment(&results, at)
+                credit_assessment(&results, at, &CreditAssessmentConfig::standard())
                     .expect("known period")
                     .leverage_ratio,
                 None

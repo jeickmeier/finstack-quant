@@ -47,7 +47,8 @@ fn close(label: &str, actual: f64, expected: f64, bound: f64) {
 }
 
 fn emit(case: &str, data: Value) {
-    eprintln!("FQ_OIS_DIAGNOSTIC {}", json!({"case": case, "data": data}));
+    let record = json!({"case": case, "data": data}).to_string();
+    eprintln!("FQ_OIS_DIAGNOSTIC {record}");
 }
 
 // Keep these inputs identical to benches/swap_pricing.rs::create_ois_swap.

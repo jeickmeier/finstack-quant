@@ -286,6 +286,18 @@ impl Evaluator {
             });
         };
         let mut opening_state = crate::capital_structure::CapitalStructureState::new();
+        if let Some(cs_spec) = &model.capital_structure {
+            if let Some(waterfall) = &cs_spec.waterfall {
+                for reserve in &waterfall.reserves {
+                    opening_state
+                        .reserve_balances
+                        .insert(reserve.id.clone(), reserve.opening_balance);
+                }
+            }
+            if let Some(covenants) = &cs_spec.covenants {
+                opening_state.covenant_engine = Some(covenants.build_engine()?);
+            }
+        }
         if let Some(first_period) = model.periods.first() {
             for (instrument_id, instrument) in &instruments {
                 let opening_balance = instrument_opening_balance(

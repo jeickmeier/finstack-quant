@@ -1,21 +1,82 @@
-//! Qualified point-in-time goal seek over an editable forecast assumption.
+//! Qualified point-in-time goal seek over a forecast cell, full forecast path,
+//! or parallel interest-rate curve shift against a cell or horizon-extreme target.
+
+use std::collections::HashSet;
 
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_statements::evaluator::{CellSource, Evaluator, RunProvenance, StatementResult};
-use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec};
+use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, NodeValueType};
 use finstack_quant_statements::{Error, Result};
 
-/// Explicit cell address for the goal-seek driver or target.
+use super::scenarios::sensitivity::{apply_forecast_path_shock, rate_shock_to_bump};
+use super::scenarios::types::{PathShockMode, RateShockCurveKind};
+
+/// Direction of an extreme over a multi-period horizon target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ExtremeKind {
+    /// Minimum value across the target horizon (e.g., minimum liquidity or minimum DSCR).
+    Min,
+    /// Maximum value across the target horizon (e.g., peak leverage).
+    Max,
+}
+
+/// Editable driver solved by [`goal_seek`].
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct GoalSeekCell {
-    /// Exact node identifier in the prepared financial statement.
-    pub node: String,
-    /// Existing row of the statement forecast.
-    pub period: PeriodId,
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GoalSeekDriver {
+    /// Single explicit editable assumption cell in a forecast period.
+    Cell {
+        /// Exact node identifier in the prepared financial statement.
+        node: String,
+        /// Existing forecast period identifier.
+        period: PeriodId,
+    },
+    /// Uniform shock applied across every forecast period of `node` relative
+    /// to its baseline evaluated path (`Absolute`, `Additive`, or
+    /// `MultiplicativePct` where `-15.0` = -15% haircut).
+    ForecastPath {
+        /// Exact statement node identifier (explicit, forecast, or calculated).
+        node: String,
+        /// Transformation applied to every forecast period's baseline value.
+        mode: PathShockMode,
+    },
+    /// Parallel interest-rate curve shift in basis points (`100.0` = +100 bp)
+    /// applied to the supplied [`MarketContext`].
+    CurveParallelBp {
+        /// Curve identifier in the supplied market context (e.g., `"USD-SOFR-3M"`).
+        curve_id: String,
+        /// Whether the curve is a forward or discount curve.
+        curve_kind: RateShockCurveKind,
+    },
+}
+
+/// Target metric matched by [`goal_seek`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GoalSeekTarget {
+    /// Single cell at `(node, period)`.
+    Cell {
+        /// Exact target node identifier.
+        node: String,
+        /// Target period identifier.
+        period: PeriodId,
+    },
+    /// Minimum or maximum of `node` across an explicit non-empty horizon of
+    /// periods (e.g., minimum cash or minimum DSCR across `2025Q2..2027Q4`).
+    HorizonExtreme {
+        /// Exact target node identifier.
+        node: String,
+        /// Distinct model periods defining the monitoring horizon.
+        periods: Vec<PeriodId>,
+        /// Whether to target the horizon minimum or maximum.
+        extreme: ExtremeKind,
+    },
 }
 
 /// Caller-elected policy for finding the root bracket in driver units.
@@ -50,15 +111,16 @@ pub enum GoalSeekSearch {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct GoalSeekSpec {
-    /// Editable, selected explicit assumption in a forecast period.
-    pub driver: GoalSeekCell,
-    /// Target cell in the same or a later forecast period.
-    pub target: GoalSeekCell,
-    /// Desired amount or scalar, in the target cell's native units.
+    /// Driver varied by the solver (forecast cell, full forecast path, or
+    /// parallel interest-rate curve shock in basis points).
+    pub driver: GoalSeekDriver,
+    /// Target cell or horizon extreme (`Min` / `Max`) matched to `target_value`.
+    pub target: GoalSeekTarget,
+    /// Desired amount or scalar, in the target's native units.
     pub target_value: AmountOrScalar,
     /// Absolute residual tolerance in the exact type and units of the target.
     pub target_tolerance: AmountOrScalar,
-    /// Finite positive root tolerance in the driver cell's units.
+    /// Finite positive root tolerance in the driver's units.
     pub driver_tolerance: f64,
     /// Budget for the Brent iterations following the bracket check or search.
     pub max_iterations: u32,
@@ -84,7 +146,8 @@ impl GoalSeekSpec {
     /// Validate the explicit search geometry, tolerances and information date.
     ///
     /// # Errors
-    /// Rejects invalid, nonfinite or inconsistent dates, target controls and search domains.
+    /// Rejects invalid, nonfinite or inconsistent dates, target controls,
+    /// empty/duplicate horizon periods, blank curve IDs, and invalid search domains.
     pub fn validate(&self) -> Result<()> {
         if self.observed_through > self.as_of
             || !self.target_value.value().is_finite()
@@ -95,6 +158,28 @@ impl GoalSeekSpec {
             return Err(Error::invalid_input(
                 "Goal seek requires a valid cutoff, finite target and nonnegative absolute tolerance in target units",
             ));
+        }
+        if let GoalSeekDriver::CurveParallelBp { curve_id, .. } = &self.driver
+            && curve_id.trim().is_empty()
+        {
+            return Err(Error::invalid_input(
+                "Goal seek CurveParallelBp driver requires a non-empty curve_id",
+            ));
+        }
+        if let GoalSeekTarget::HorizonExtreme { periods, .. } = &self.target {
+            if periods.is_empty() {
+                return Err(Error::invalid_input(
+                    "Goal seek HorizonExtreme target requires at least one period",
+                ));
+            }
+            let mut seen = HashSet::with_capacity(periods.len());
+            for &p in periods {
+                if !seen.insert(p) {
+                    return Err(Error::invalid_input(format!(
+                        "Goal seek HorizonExtreme target lists period {p} more than once"
+                    )));
+                }
+            }
         }
         BrentSolver::new(self.driver_tolerance, self.max_iterations as usize)?;
         let (lower, upper) = match self.search {
@@ -132,7 +217,9 @@ impl GoalSeekSpec {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct GoalSeekResult {
-    /// Exact reported driver in its original scalar or monetary type.
+    /// Exact reported driver in its native units (node units for `Cell` and
+    /// `Absolute`/`Additive` paths; scalar percentage for `MultiplicativePct`;
+    /// scalar basis points for `CurveParallelBp`).
     pub solved_value: AmountOrScalar,
     /// Requested amount or scalar in target units.
     pub target_value: AmountOrScalar,
@@ -152,7 +239,7 @@ pub struct GoalSeekResult {
     pub original_run: RunProvenance,
     /// Provenance for the fresh run at the reported typed driver.
     pub solved_run: RunProvenance,
-    /// Fingerprint of the held market used for all evaluation calls.
+    /// Fingerprint of the market snapshot at the verified solution.
     pub market_hash: String,
     /// Verified runnable copy when requested.
     pub model: Option<FinancialModelSpec>,
@@ -176,29 +263,58 @@ impl GoalSeekResult {
     }
 }
 
-fn selected_value(
+fn read_cell(
     run: &StatementResult,
-    key: &GoalSeekCell,
+    node: &str,
+    period: PeriodId,
     assumption: bool,
 ) -> Result<AmountOrScalar> {
-    let cell = run.get_cell(&key.node, &key.period).ok_or_else(|| {
-        Error::eval(format!(
-            "Goal seek cannot read '{}' at {}",
-            key.node, key.period
-        ))
-    })?;
+    let cell = run
+        .get_cell(node, &period)
+        .ok_or_else(|| Error::eval(format!("Goal seek cannot read '{node}' at {period}")))?;
     if assumption && cell.source != Some(CellSource::Value) {
         return Err(Error::eval(format!(
-            "Goal seek driver '{}' at {} must be a visible selected assumption",
-            key.node, key.period
+            "Goal seek driver '{node}' at {period} must be a visible selected assumption"
         )));
     }
     cell.value.ok_or_else(|| {
         Error::eval(format!(
-            "Goal seek cell '{}' at {} is {:?}: {:?}",
-            key.node, key.period, cell.status, cell.reason
+            "Goal seek cell '{node}' at {period} is {:?}: {:?}",
+            cell.status, cell.reason
         ))
     })
+}
+
+fn read_target(run: &StatementResult, target: &GoalSeekTarget) -> Result<AmountOrScalar> {
+    match target {
+        GoalSeekTarget::Cell { node, period } => read_cell(run, node, *period, false),
+        GoalSeekTarget::HorizonExtreme {
+            node,
+            periods,
+            extreme,
+        } => {
+            let mut best: Option<AmountOrScalar> = None;
+            for &period in periods {
+                let value = read_cell(run, node, period, false)?;
+                best = match best {
+                    None => Some(value),
+                    Some(current) => {
+                        if current.currency() != value.currency() {
+                            return Err(Error::eval(format!(
+                                "Goal seek horizon target '{node}' changed units at {period}"
+                            )));
+                        }
+                        let take = match extreme {
+                            ExtremeKind::Min => value.value() < current.value(),
+                            ExtremeKind::Max => value.value() > current.value(),
+                        };
+                        Some(if take { value } else { current })
+                    }
+                };
+            }
+            best.ok_or_else(|| Error::invalid_input("Goal seek horizon target has no periods"))
+        }
+    }
 }
 
 fn checked_difference(
@@ -233,40 +349,98 @@ fn accepts(residual: AmountOrScalar, tolerance: AmountOrScalar) -> bool {
     }
 }
 
-/// Reuse a prepared graph to verify the reported typed root on one held snapshot.
+/// Solve for the driver value (forecast cell, forecast path shock, or parallel
+/// interest-rate curve shift) that drives a cell or horizon-extreme target to
+/// `spec.target_value`, then verify the root in a fresh run.
 ///
 /// # Arguments
-/// * `model` - Statement model with a source snapshot and the existing editable forecast cell.
-/// * `spec` - Dated driver, target and absolute acceptance tolerances with a bounded search policy.
-/// * `market` - Held capital-structure market data or an empty market for unlinked models.
+///
+/// * `model` - Statement model with a source snapshot and the targeted periods.
+/// * `spec` - Dated driver, target, absolute acceptance tolerances, and
+///   bounded search policy.
+/// * `market` - Held capital-structure market data (or an empty market for
+///   unlinked models). Bumped per trial when `spec.driver` is
+///   [`GoalSeekDriver::CurveParallelBp`].
 ///
 /// # Errors
+///
 /// Rejects unavailable or masked assumptions, unit or currency mismatches,
-/// invalid search domains, failed trials, and verified residuals outside the
-/// elected target tolerance.
+/// invalid search domains, failed trials, market bump errors, and verified
+/// residuals outside the elected target tolerance.
 pub fn goal_seek(
     model: &FinancialModelSpec,
     spec: &GoalSeekSpec,
     market: &MarketContext,
 ) -> Result<GoalSeekResult> {
     spec.validate()?;
-    let driver_period = model
-        .periods
-        .iter()
-        .position(|p| p.id == spec.driver.period && !p.is_actual)
-        .ok_or_else(|| {
-            Error::invalid_input("Goal seek driver must be in an existing forecast period")
-        })?;
-    let target_period = model
-        .periods
-        .iter()
-        .position(|p| p.id == spec.target.period)
-        .ok_or_else(|| Error::invalid_input("Goal seek target period is absent"))?;
-    if target_period < driver_period {
-        return Err(Error::invalid_input(
-            "Goal seek target must be in the same or a later period than the editable assumption",
-        ));
+
+    // Validate period addresses against the model plan.
+    let driver_period_idx = match &spec.driver {
+        GoalSeekDriver::Cell { period, .. } => {
+            let idx = model
+                .periods
+                .iter()
+                .position(|p| p.id == *period && !p.is_actual)
+                .ok_or_else(|| {
+                    Error::invalid_input("Goal seek driver must be in an existing forecast period")
+                })?;
+            Some(idx)
+        }
+        GoalSeekDriver::ForecastPath { node, .. } => {
+            if !model.nodes.contains_key(node.as_str()) {
+                return Err(Error::invalid_input(format!(
+                    "Goal seek driver node '{node}' is not in the model"
+                )));
+            }
+            if !model.periods.iter().any(|p| !p.is_actual) {
+                return Err(Error::invalid_input(
+                    "Goal seek ForecastPath driver requires at least one forecast period",
+                ));
+            }
+            None
+        }
+        GoalSeekDriver::CurveParallelBp { .. } => None,
+    };
+
+    match &spec.target {
+        GoalSeekTarget::Cell { period, .. } => {
+            let target_idx = model
+                .periods
+                .iter()
+                .position(|p| p.id == *period)
+                .ok_or_else(|| Error::invalid_input("Goal seek target period is absent"))?;
+            if let Some(driver_idx) = driver_period_idx
+                && target_idx < driver_idx
+            {
+                return Err(Error::invalid_input(
+                    "Goal seek target must be in the same or a later period than the editable assumption",
+                ));
+            }
+        }
+        GoalSeekTarget::HorizonExtreme { periods, .. } => {
+            let mut max_target_idx = 0usize;
+            for &period in periods {
+                let idx = model
+                    .periods
+                    .iter()
+                    .position(|p| p.id == period)
+                    .ok_or_else(|| {
+                        Error::invalid_input(format!(
+                            "Goal seek horizon period {period} is absent from the model"
+                        ))
+                    })?;
+                max_target_idx = max_target_idx.max(idx);
+            }
+            if let Some(driver_idx) = driver_period_idx
+                && max_target_idx < driver_idx
+            {
+                return Err(Error::invalid_input(
+                    "Goal seek horizon must include at least one period on or after the driver period",
+                ));
+            }
+        }
     }
+
     let mut evaluator = Evaluator::new();
     let prepared = evaluator.prepare(model)?;
     let initial = evaluator.evaluate_prepared_at(
@@ -280,56 +454,129 @@ pub fn goal_seek(
         .provenance
         .clone()
         .ok_or_else(|| Error::eval("Missing original goal-seek run provenance"))?;
-    let market_hash = original_run
+    let initial_market_hash = original_run
         .market_content_hash
         .clone()
         .ok_or_else(|| Error::eval("Goal seek requires a coherent captured market snapshot"))?;
-    let initial_assumption = selected_value(&initial, &spec.driver, true)?;
-    checked_difference(
-        selected_value(&initial, &spec.target, false)?,
-        spec.target_value,
-    )?;
+
+    // Check initial driver/target compatibility before entering Brent.
+    let driver_currency = match &spec.driver {
+        GoalSeekDriver::Cell { node, period } => {
+            read_cell(&initial, node, *period, true)?.currency()
+        }
+        GoalSeekDriver::ForecastPath { node, mode } => match mode {
+            PathShockMode::Absolute | PathShockMode::Additive => {
+                match model
+                    .nodes
+                    .get(node.as_str())
+                    .and_then(|n| n.value_type)
+                    .or_else(|| initial.node_value_types.get(node.as_str()).copied())
+                {
+                    Some(NodeValueType::Monetary { currency }) => Some(currency),
+                    _ => None,
+                }
+            }
+            PathShockMode::MultiplicativePct => None,
+        },
+        GoalSeekDriver::CurveParallelBp { .. } => None,
+    };
+    checked_difference(read_target(&initial, &spec.target)?, spec.target_value)?;
+
     let mut working = model.clone();
-    let mut evaluations = 1;
-    let mut trial = |candidate| -> Result<(AmountOrScalar, AmountOrScalar, StatementResult)> {
-        let driver = if let Some(currency) = initial_assumption.currency() {
+    let mut path_prepared: Option<finstack_quant_statements::evaluator::PreparedEvaluation> = None;
+    let mut evaluations = 1usize;
+
+    let mut trial = |candidate: f64| -> Result<(AmountOrScalar, AmountOrScalar, StatementResult)> {
+        let driver_typed = if let Some(currency) = driver_currency {
             AmountOrScalar::amount(candidate, currency)?
         } else {
             AmountOrScalar::Scalar(candidate)
         };
-        let slot = working
-            .nodes
-            .get_mut(spec.driver.node.as_str())
-            .and_then(|node| node.values.as_mut())
-            .and_then(|values| values.get_mut(&spec.driver.period))
-            .ok_or_else(|| Error::eval("Admitted goal-seek assumption slot disappeared"))?;
-        *slot = driver;
-        evaluations += 1;
-        let result = evaluator.evaluate_prepared_at(
-            &working,
-            &prepared,
-            market,
-            spec.as_of,
-            spec.observed_through,
-        )?;
-        if result
-            .provenance
-            .as_ref()
-            .and_then(|run| run.market_content_hash.as_ref())
-            != Some(&market_hash)
-        {
-            return Err(Error::eval(
-                "Goal seek trial used a different or unavailable market snapshot",
-            ));
-        }
-        if selected_value(&result, &spec.driver, true)? != driver {
-            return Err(Error::eval(
-                "Goal seek evaluation did not select the supplied typed driver",
-            ));
-        }
-        let achieved = selected_value(&result, &spec.target, false)?;
-        Ok((driver, achieved, result))
+
+        let result = match &spec.driver {
+            GoalSeekDriver::Cell { node, period } => {
+                let slot = working
+                    .nodes
+                    .get_mut(node.as_str())
+                    .and_then(|n| n.values.as_mut())
+                    .and_then(|values| values.get_mut(period))
+                    .ok_or_else(|| Error::eval("Admitted goal-seek assumption slot disappeared"))?;
+                *slot = driver_typed;
+                evaluations += 1;
+                let res = evaluator.evaluate_prepared_at(
+                    &working,
+                    &prepared,
+                    market,
+                    spec.as_of,
+                    spec.observed_through,
+                )?;
+                if res
+                    .provenance
+                    .as_ref()
+                    .and_then(|run| run.market_content_hash.as_ref())
+                    != Some(&initial_market_hash)
+                {
+                    return Err(Error::eval(
+                        "Goal seek trial used a different or unavailable market snapshot",
+                    ));
+                }
+                if read_cell(&res, node, *period, true)? != driver_typed {
+                    return Err(Error::eval(
+                        "Goal seek evaluation did not select the supplied typed driver",
+                    ));
+                }
+                res
+            }
+            GoalSeekDriver::ForecastPath { node, mode } => {
+                working = model.clone();
+                apply_forecast_path_shock(&mut working, &initial, node, *mode, candidate)?;
+                let plan = match &path_prepared {
+                    Some(plan) => plan,
+                    None => path_prepared.insert(evaluator.prepare(&working)?),
+                };
+                evaluations += 1;
+                let res = evaluator.evaluate_prepared_at(
+                    &working,
+                    plan,
+                    market,
+                    spec.as_of,
+                    spec.observed_through,
+                )?;
+                if res
+                    .provenance
+                    .as_ref()
+                    .and_then(|run| run.market_content_hash.as_ref())
+                    != Some(&initial_market_hash)
+                {
+                    return Err(Error::eval(
+                        "Goal seek trial used a different or unavailable market snapshot",
+                    ));
+                }
+                res
+            }
+            GoalSeekDriver::CurveParallelBp {
+                curve_id,
+                curve_kind,
+            } => {
+                let bump = rate_shock_to_bump(curve_id, *curve_kind, candidate);
+                let bumped_market = market
+                    .bump([bump])
+                    .map_err(|err| Error::eval(format!("Goal seek market bump failed: {err}")))?;
+                evaluations += 1;
+                evaluator.evaluate_prepared_at(
+                    model,
+                    &prepared,
+                    &bumped_market,
+                    spec.as_of,
+                    spec.observed_through,
+                )?
+            }
+        };
+
+        let achieved = read_target(&result, &spec.target)?;
+        Ok((driver_typed, achieved, result))
     };
+
     let mut objective = |candidate| -> finstack_quant_core::Result<f64> {
         let (_, achieved, _) = trial(candidate).map_err(|err| {
             finstack_quant_core::Error::Validation(format!(
@@ -370,6 +617,10 @@ pub fn goal_seek(
     let solved_run = verified
         .provenance
         .ok_or_else(|| Error::eval("Missing solved goal-seek run provenance"))?;
+    let market_hash = solved_run
+        .market_content_hash
+        .clone()
+        .unwrap_or(initial_market_hash);
     Ok(GoalSeekResult {
         solved_value: driver,
         target_value: spec.target_value,
@@ -388,7 +639,13 @@ pub fn goal_seek(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{DayCount, Tenor};
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::{CurveId, InstrumentId};
     use finstack_quant_statements::builder::ModelBuilder;
+    use finstack_quant_statements::types::FinancialStatementInstrument;
     use time::macros::date;
 
     #[test]
@@ -403,11 +660,11 @@ mod tests {
         let model = builder.build().unwrap();
         let original_hash = model.content_hash().unwrap();
         let spec = GoalSeekSpec {
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "driver".into(),
                 period: last,
             },
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "target".into(),
                 period: last,
             },
@@ -433,5 +690,163 @@ mod tests {
             result.model.unwrap().content_hash().unwrap(),
             result.solved_run.model_content_hash
         );
+    }
+
+    #[test]
+    fn forecast_path_ebitda_haircut_solves_horizon_minimum_cash_breakeven() {
+        let q1 = PeriodId::quarter(2025, 1).unwrap();
+        let q2 = PeriodId::quarter(2025, 2).unwrap();
+        let q3 = PeriodId::quarter(2025, 3).unwrap();
+        let q4 = PeriodId::quarter(2025, 4).unwrap();
+
+        // Quarterly model: Q1 actual (EBITDA=100), Q2-Q4 forecast (baseline EBITDA = 100 each).
+        // Fixed debt service = 80/quarter; opening cash = 30.
+        // Under uniform EBITDA haircut h% (in [-100, 0]):
+        //   EBITDA_q = 100 * (1 + h/100) for Q2..Q4
+        //   Quarterly FCF = EBITDA_q - 80
+        //   Cumulative cash at Q4 (minimum over Q2..Q4 when FCF < 0):
+        //     30 + 3 * (100 * (1 + h/100) - 80) = 0  =>  100*(1+h/100) = 70  =>  h = -30%.
+        let mut builder = ModelBuilder::new("liquidity-breakeven");
+        builder.periods("2025Q1..Q4", Some("2025Q1")).unwrap();
+        builder.source_snapshot("credit-forecast-2025-03-31");
+        builder.value_scalar(
+            "revenue",
+            &[(q1, 400.0), (q2, 400.0), (q3, 400.0), (q4, 400.0)],
+        );
+        builder
+            .availability_dates("revenue", &[(q1, date!(2025 - 03 - 31))])
+            .unwrap();
+        builder.compute("ebitda", "revenue * 0.25").unwrap();
+        builder.compute("cash_flow", "ebitda - 80.0").unwrap();
+        builder
+            .compute(
+                "ending_cash",
+                "coalesce(lag(ending_cash, 1), 30.0) + cash_flow",
+            )
+            .unwrap();
+        let model = builder.build().unwrap();
+
+        // Note: Q1 actual has cash_flow = 20 -> Q1 ending_cash = 50.
+        // Wait: Q2..Q4 starts from Q1 ending_cash = 50!
+        // So 50 + 3 * (100*(1+h/100) - 80) = 0 => 300*(1+h/100) = 190 => 1+h/100 = 19/30 => h = -36.666667%.
+        let expected_h = (190.0 / 300.0 - 1.0) * 100.0;
+        let spec = GoalSeekSpec {
+            driver: GoalSeekDriver::ForecastPath {
+                node: "ebitda".into(),
+                mode: PathShockMode::MultiplicativePct,
+            },
+            target: GoalSeekTarget::HorizonExtreme {
+                node: "ending_cash".into(),
+                periods: vec![q2, q3, q4],
+                extreme: ExtremeKind::Min,
+            },
+            target_value: AmountOrScalar::Scalar(0.0),
+            target_tolerance: AmountOrScalar::Scalar(1e-6),
+            driver_tolerance: 1e-9,
+            max_iterations: 64,
+            search: GoalSeekSearch::Bracket {
+                lower: -80.0,
+                upper: 0.0,
+            },
+            as_of: date!(2025 - 03 - 31),
+            observed_through: date!(2025 - 03 - 31),
+            update_model: false,
+        };
+        let solved = goal_seek(&model, &spec, &MarketContext::new()).unwrap();
+        assert!(
+            (solved.solved_value.value() - expected_h).abs() < 1e-6,
+            "expected {expected_h}, got {}",
+            solved.solved_value.value()
+        );
+        assert!(solved.achieved_value.value().abs() <= 1e-6);
+    }
+
+    #[test]
+    fn curve_parallel_bp_driver_solves_horizon_min_dscr_breakeven() {
+        use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
+
+        let base_date = date!(2024 - 12 - 15);
+        let q1 = PeriodId::quarter(2025, 1).unwrap();
+        let q2 = PeriodId::quarter(2025, 2).unwrap();
+        let q3 = PeriodId::quarter(2025, 3).unwrap();
+        let q4 = PeriodId::quarter(2025, 4).unwrap();
+
+        let mut flt_bond = Bond::example().unwrap();
+        flt_bond.id = InstrumentId::new("FLT-FRN");
+        flt_bond.notional = Money::new(10_000_000.0, Currency::USD).unwrap();
+        flt_bond.issue_date = base_date;
+        flt_bond.maturity = date!(2027 - 12 - 15);
+        flt_bond.discount_curve_id = CurveId::new("USD-OIS");
+        flt_bond.cashflow_spec = CashflowSpec::floating(
+            "USD-SOFR-3M",
+            300.0,
+            Tenor::quarterly(),
+            DayCount::Act360,
+            Some(0),
+        )
+        .unwrap();
+
+        let ois = DiscountCurve::builder("USD-OIS")
+            .base_date(base_date)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+            .build()
+            .unwrap();
+        let sofr = ForwardCurve::flat("USD-SOFR-3M", base_date, 0.04, DayCount::Act360).unwrap();
+        let market = MarketContext::new()
+            .insert(ois)
+            .unwrap()
+            .insert(sofr)
+            .unwrap();
+
+        let mut builder = ModelBuilder::new("rate-breakeven");
+        builder.periods("2025Q1..Q4", None).unwrap();
+        builder.source_snapshot("rate-breakeven-2024-12-15");
+        builder.value_money(
+            "ebitda",
+            &[
+                (q1, Money::new(300_000.0, Currency::USD).unwrap()),
+                (q2, Money::new(300_000.0, Currency::USD).unwrap()),
+                (q3, Money::new(300_000.0, Currency::USD).unwrap()),
+                (q4, Money::new(300_000.0, Currency::USD).unwrap()),
+            ],
+        );
+        builder.add_debt("FLT-FRN", FinancialStatementInstrument::Bond(flt_bond));
+        builder
+            .compute("dscr", "ratio(ebitda, cs.interest_expense_cash.FLT-FRN)")
+            .unwrap();
+        let model = builder.build().unwrap();
+
+        let spec = GoalSeekSpec {
+            driver: GoalSeekDriver::CurveParallelBp {
+                curve_id: "USD-SOFR-3M".into(),
+                curve_kind: RateShockCurveKind::Forward,
+            },
+            target: GoalSeekTarget::HorizonExtreme {
+                node: "dscr".into(),
+                periods: vec![q1, q2, q3, q4],
+                extreme: ExtremeKind::Min,
+            },
+            target_value: AmountOrScalar::Scalar(1.0),
+            target_tolerance: AmountOrScalar::Scalar(1e-4),
+            driver_tolerance: 1e-4,
+            max_iterations: 64,
+            search: GoalSeekSearch::Bracket {
+                lower: 0.0,
+                upper: 1000.0,
+            },
+            as_of: base_date,
+            observed_through: base_date,
+            update_model: false,
+        };
+        let solved = goal_seek(&model, &spec, &market).unwrap();
+        assert!(
+            solved.solved_value.value() > 400.0 && solved.solved_value.value() < 600.0,
+            "expected ~480-520bp SOFR shock to hit DSCR=1.0x, got {}bp",
+            solved.solved_value.value()
+        );
+        assert!((solved.achieved_value.value() - 1.0).abs() <= 1e-4);
     }
 }

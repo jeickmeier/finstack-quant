@@ -157,6 +157,7 @@ const EXPORTED_KEYS = [
   'scheduleParamsUsdSofrSwap',
   'scheduleParamsValidate',
   'schema',
+  'sculptDebt',
 ];
 
 test('coupon settlement getters expose exact quoted shares', () => {

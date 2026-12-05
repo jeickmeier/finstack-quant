@@ -192,11 +192,13 @@ macro_rules! impl_future_option_instrument {
             /// * `market` - Market at `as_of`; not read, the held price is on the instrument.
             /// * `as_of` - Valuation date the roll starts from.
             /// * `rolled_date` - Date theta reprices at.
+            /// * `_model` - Selected pricing model. This observation rule uses the instrument's lifecycle terms.
             fn theta_observed_state(
                 &self,
                 market: &finstack_quant_core::market_data::context::MarketContext,
                 as_of: finstack_quant_core::dates::Date,
                 rolled_date: finstack_quant_core::dates::Date,
+                _model: $crate::pricer::ModelKey,
             ) -> finstack_quant_core::Result<Option<Box<dyn $crate::instruments::Instrument>>> {
                 let _ = market;
                 let Some(terms) = self.terms.expired_over_roll(as_of, rolled_date)? else {

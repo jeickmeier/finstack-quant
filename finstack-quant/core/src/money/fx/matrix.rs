@@ -554,7 +554,8 @@ impl FxMatrix {
     ///
     /// The result holds only quotes, so it can itself be captured and shocked
     /// again. Its shocked pivot crosses are stored quotes, so they report
-    /// `triangulated == false`.
+    /// `triangulated == false`. A zero bump preserves the frozen baseline's
+    /// quote stores and routing, including the response to subsequent leg shocks.
     ///
     /// # Arguments
     ///
@@ -578,6 +579,9 @@ impl FxMatrix {
         let baseline = Self::from_state(&state)?;
         let reference_rate = baseline.rate(reference)?.rate;
         shock.apply(reference.from, reference.to, reference_rate)?;
+        if bump == 0.0 {
+            return Ok(baseline);
+        }
         Self::from_state(&shock.shocked_state(&baseline, &state)?)
     }
 

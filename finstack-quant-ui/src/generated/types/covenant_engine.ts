@@ -38,6 +38,19 @@ export type D_916628D26F1Bb84896B6 =
          */
         new_maturity: string;
       };
+    }
+  | "draw_stop"
+  | {
+      cash_trap: {
+        /**
+         * Optional reserve account id in a waterfall; falls back to retained cash when omitted.
+         */
+        reserve_id?: string | null;
+        /**
+         * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
+         */
+        trap_percentage?: number;
+      };
     };
 /**
  * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
@@ -314,6 +327,22 @@ export interface D_73E2A3D0B082Dde59923 {
         min_liquidity: {
           /**
            * Minimum required liquidity
+           */
+          threshold: number;
+        };
+      }
+    | {
+        max_ltv: {
+          /**
+           * Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+           */
+          threshold: number;
+        };
+      }
+    | {
+        min_debt_yield: {
+          /**
+           * Minimum required debt yield (decimal, e.g. `0.09` for 9%)
            */
           threshold: number;
         };

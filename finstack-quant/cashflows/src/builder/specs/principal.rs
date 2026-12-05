@@ -71,23 +71,34 @@ pub struct PrincipalEventSpec {
     /// Outstanding balance delta. Positive increases outstanding, negative repays.
     pub delta: Money,
     /// Optional settlement amount before classification-dependent sign handling.
-    /// When omitted, amortization repayments use `-delta` and draws use `delta`.
-    /// Amortization emits this amount as a receipt; other kinds negate it.
+    /// When omitted, amortization and prepayment repayments use `-delta` and
+    /// draws use `delta`. Amortization and prepayment emit this amount as a
+    /// receipt; other kinds negate it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cash: Option<Money>,
     /// Cashflow classification to emit.
     pub kind: CFKind,
+    /// When `true` and `delta < 0`, cap the repayment and its cash leg at the
+    /// live outstanding balance instead of failing if prior amortization or
+    /// sweeps reduced the balance below `-delta`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cap_to_outstanding: bool,
+    /// Optional per-event override for how a `CFKind::PrePayment` reduction
+    /// adjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or
+    /// `ForwardOrder`). `None` inherits the builder's `prepayment_application_order`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_order: Option<super::PrepaymentApplicationOrder>,
 }
 
 impl PrincipalEventSpec {
     /// Settlement amount before classification-dependent sign handling.
     ///
-    /// When `cash` is omitted, amortization repayments use `-delta` and all
-    /// other kinds use `delta`.
+    /// When `cash` is omitted, amortization and prepayment repayments use
+    /// `-delta` and all other kinds use `delta`.
     #[must_use]
     pub(crate) fn resolved_cash(&self) -> Money {
         self.cash.unwrap_or(match self.kind {
-            CFKind::Amortization => self.delta.checked_neg(),
+            CFKind::Amortization | CFKind::PrePayment => self.delta.checked_neg(),
             _ => self.delta,
         })
     }

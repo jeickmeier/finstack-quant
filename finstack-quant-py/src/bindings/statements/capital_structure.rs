@@ -59,7 +59,7 @@ impl PyEcfSweepSpec {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, cash_measure, sweep_percentage, facilities, deductions=[], credits=[], payment_lag_days=None)"
+        text_signature = "(*, cash_measure, sweep_percentage, facilities, deductions=[], credits=[], payment_lag_days=None, step_down=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
@@ -89,6 +89,7 @@ serde_getters!(
             deductions = &s.inner.deductions;
             credits = &s.inner.credits;
             facilities = &s.inner.facilities;
+            step_down = &s.inner.step_down;
         }
 );
 
@@ -221,7 +222,7 @@ impl PyWaterfallSpec {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, priority_of_payments=['fees', 'interest', 'amortization', 'equity'], available_cash_node='cash', ecf_sweep=None, pik_toggle=None, payment_classes=[], mandatory_prepayment=None, voluntary_prepayment=None)"
+        text_signature = "(*, priority_of_payments=['fees', 'interest', 'amortization', 'equity'], available_cash_node='cash', ecf_sweep=None, pik_toggle=None, payment_classes=[], mandatory_prepayment=None, voluntary_prepayment=None, minimum_cash_node=None, distribution_gate=None, revolver_liquidity=None, reserves=[], proceeds_sweeps=[])"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let merged = match fields {
@@ -259,6 +260,7 @@ py_getters!(PyWaterfallSpec("WaterfallSpec", module = "finstack_quant.statements
         .map(|priority| label(&priority))
         .collect();
     available_cash_node -> &str = s.inner.available_cash_node.as_str();
+    minimum_cash_node -> Option<&str> = s.inner.minimum_cash_node.as_deref();
     ecf_sweep -> Option<PyEcfSweepSpec> = s
         .inner
         .ecf_sweep
@@ -289,6 +291,16 @@ py_py_getters!(PyWaterfallSpec("WaterfallSpec", module = "finstack_quant.stateme
         .inner
         .voluntary_prepayment
         .as_ref());
+    distribution_gate -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
+        .inner
+        .distribution_gate
+        .as_ref());
+    revolver_liquidity -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
+        .inner
+        .revolver_liquidity
+        .as_ref());
+    reserves -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.reserves);
+    proceeds_sweeps -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.proceeds_sweeps);
 });
 
 serde_repr!(PyWaterfallSpec, "WaterfallSpec");
@@ -373,6 +385,16 @@ py_py_getters!(PyCapitalStructureCashflows("CapitalStructureCashflows", module =
     equity_distribution -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.equity_distribution);
     retained_cash -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.retained_cash);
     available_cash -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.available_cash);
+    revolver_draws -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.revolver_draws);
+    reserve_balances -> PyResult<Bound<'py, PyDict>> = {
+        let out = PyDict::new(py);
+        for (reserve_id, by_period) in &s.inner.reserve_balances {
+            out.set_item(reserve_id, period_money_map_to_py(py, by_period)?)?;
+        }
+        Ok(out)
+    };
+    reserve_funding -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.reserve_funding);
+    reserve_release -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.reserve_release);
 });
 
 serde_getters!(
@@ -385,6 +407,7 @@ serde_getters!(
             fx_conversions = &s.inner.fx_conversions;
             consolidation_unavailable = &s.inner.consolidation_unavailable;
             distress_cash = &s.inner.distress_cash;
+            covenant_breaches = &s.inner.covenant_breaches;
         }
 );
 

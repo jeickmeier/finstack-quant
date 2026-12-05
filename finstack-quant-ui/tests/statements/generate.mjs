@@ -81,8 +81,11 @@ const sensitivity = JSON.parse(await read("analyst-sensitivity-run.json"));
 const sensitivityResult = native.runSensitivity(modelJson, {
   mode: sensitivity.mode,
   parameters: sensitivity.parameters.map((parameter) => ({
-    node_id: parameter.nodeId,
-    period_id: parameter.periodId,
+    target: {
+      kind: "cell",
+      node_id: parameter.nodeId,
+      period_id: parameter.periodId,
+    },
     base_value: cellNumber(evaluated, parameter.nodeId, parameter.periodId),
     pct_range: parameter.pctRange,
   })),
@@ -106,10 +109,18 @@ await write(
   "analyst-goal-seek.json",
   serializeHost(
     native.goalSeek(modelJson, {
-      target: { node: seek.targetNode, period: seek.targetPeriod },
+      target: {
+        kind: "cell",
+        node: seek.targetNode,
+        period: seek.targetPeriod,
+      },
       target_value: seek.targetValue,
       target_tolerance: seek.targetTolerance,
-      driver: { node: seek.driverNode, period: seek.driverPeriod },
+      driver: {
+        kind: "cell",
+        node: seek.driverNode,
+        period: seek.driverPeriod,
+      },
       driver_tolerance: seek.driverTolerance,
       max_iterations: seek.maxIterations,
       as_of: seek.asOf,

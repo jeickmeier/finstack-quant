@@ -356,6 +356,23 @@ impl JsCashFlowBuilder {
         Ok(())
     }
 
+    /// Set how unscheduled prepayments reduce future scheduled amortization installments.
+    ///
+    /// @param order - `"inverse_order"` (default), `"pro_rata"`, or `"forward_order"`.
+    /// @returns The builder, for chaining.
+    /// @throws If `order` is not a valid `PrepaymentApplicationOrder` (kind `validation`).
+    #[wasm_bindgen(js_name = prepaymentApplicationOrder)]
+    pub fn prepayment_application_order(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.cashflows.PrepaymentApplicationOrder")]
+        order: JsValue,
+    ) -> Result<(), JsValue> {
+        let _ = self
+            .inner
+            .prepayment_application_order(js_wire(&order, "order")?);
+        Ok(())
+    }
+
     /// Add a dated principal event (draw, repayment or other balance change).
     ///
     /// @param date - ISO-8601 economic date on which the outstanding balance changes.

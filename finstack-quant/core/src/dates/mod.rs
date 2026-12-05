@@ -44,8 +44,8 @@
 //!
 //! ## Features
 //!
-//! - **26 built-in market calendars**: major exchanges, central banks, and
-//!   settlement systems, generated at build time from `data/calendars/*.json`
+//! - **Built-in calendars** include 25 named market calendars and a weekends-only
+//!   convention, generated at build time from `data/calendars/*.json`
 //!   (see [`available_calendars`](crate::dates::available_calendars) for the exact identifier list)
 //! - **Rule-based definitions**: JSON-defined rules for transparency and auditability
 //! - **Cached rule evaluation**: cached years are materialized lazily into a
@@ -60,49 +60,38 @@
 //!
 //! The first lookup for a calendar year inside the cache range materializes
 //! a 366-bit raw rule-holiday mask and business-day prefix sums. Subsequent
-//! holiday and business-day predicates are constant-time bit lookups, while
-//! interval counts combine at most one prefix-sum lookup per year. Dates outside
-//! the cache range retain direct rule scanning.
+//! point queries check the admitted periods and look up dated exceptions using
+//! binary search. Ordinary holidays use the year bitset, and business-day
+//! counts use its prefix sums. Covered years outside the cache use rule scanning.
 //!
-//! The cache is an implementation detail: public predicates are unchanged.
-//! [`HolidayCalendar::is_holiday`](crate::dates::HolidayCalendar::is_holiday) still applies each calendar's
-//! `ignore_weekends` behavior, and business-day checks still combine raw rule
-//! holidays with the calendar's configured weekend rule.
+//! Dated openings and closures take precedence over ordinary holidays and
+//! venue weekend rules in both evaluation paths. Holiday labels also honor
+//! each calendar's `ignore_weekends` setting.
 //!
-//! ## Supported Date Range
+//! ## Supported Dates
 //!
-//! The year cache and astronomical/lunar tables cover **1970-2150**. This is
-//! a computational range, not certification of market holidays throughout it.
-//! Published coverage is calendar-specific: SGSI moving holidays cover 2024-2027,
-//! NSE/BSE moving holidays cover 2024-2026, and Matariki dates end in 2052.
-//! Consult each calendar's source notes in `data/calendars/*.json` and the
-//! independent annual fixtures. Recurring rules outside published coverage may omit closures;
-//! the boolean predicate API cannot report an unsupported-year error.
-//! Years outside the cache range still evaluate directly and emit a one-time
-//! warning; table-based holidays may be unavailable. Trading, settlement,
-//! banking/accrual, and fixing-publication calendars are distinct contracts.
+//! Each market calendar admits exact inclusive date intervals exposed by
+//! [`HolidayCalendar::supported_periods`]. A market calendar can have gaps.
+//! A point query, roll or business-day count returns a validation error when
+//! it needs an uncovered date. Joint calendar coverage is the intersection of
+//! all member intervals. Market purpose, sources and exceptions are maintained
+//! in `data/calendars/*.json`. The `weekends_only` calendar is unrestricted.
 //!
-//! ## Key Concepts
+//! ## Holidays and Business Days
 //!
-//! ### Holiday vs. Business Day
-//!
-//! - **Holiday**: Non-working date as defined by a specific market calendar
-//!   (e.g., Christmas, Lunar New Year, bank holidays)
-//! - **Business day**: Any day that is not a weekend (Saturday/Sunday) AND not
-//!   a market-specific holiday
-//!
-//! Many calendars include weekends in their holiday definitions for convenience,
-//! while others intentionally omit them. Regardless, [`HolidayCalendar::is_business_day`](crate::dates::HolidayCalendar::is_business_day)
-//! uses the configured weekend rule (Saturday/Sunday for built-in calendars).
+//! A business day follows the market's normal weekday regime, holidays and
+//! exceptional trading or settlement sessions. Some calendars omit routine
+//! weekends from holiday labels, so scheduling uses the business-day predicate.
 //!
 //! **Guideline**: Use `is_business_day` for scheduling and date adjustments.
 //! Use `is_holiday` only when you need market-specific holiday information.
 //!
 //! ## Calendar Types
 //!
-//! - **Exchange calendars**: `nyse`, `jpx`, `hkex`, `tsx`, `cme`, `eurex`, etc.
-//! - **Settlement calendars**: `target2` (Eurozone), `usny` (Federal Reserve
-//!   Bank of New York), `sifma` (US bond market), `sofr`
+//! - **Exchange calendars** include `nyse`, `jpx`, `hkex`, `tsx` and `eurex`.
+//! - **Settlement calendars** include `target2` and `usny`.
+//! - **Market-specific conventions** include SIFMA's U.S. bond-market
+//!   recommendations (`sifma`) and SOFR repo value dates (`sofr`).
 //! - **Country calendars**: banking holidays such as `gblo` (London), `jpto`
 //!   (Tokyo) and `defr` (Frankfurt); see [`available_calendars`](crate::dates::available_calendars) for the full list
 
@@ -123,8 +112,8 @@ pub use volatility_clock::VolatilityClock;
 pub use calendar::business_days::WEEKENDS_ONLY_ID;
 pub use calendar::business_days::canonical_calendar_id;
 pub use calendar::business_days::{
-    BusinessDayConvention, CalendarMetadata, HolidayCalendar, adjust, available_calendars,
-    calendar_by_id_strict,
+    BusinessDayConvention, CalendarMetadata, CalendarPeriod, HolidayCalendar, adjust,
+    available_calendars, calendar_by_id_strict,
 };
 pub use calendar::calendars_generated::WEEKENDS_ONLY;
 

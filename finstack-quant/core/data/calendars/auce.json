@@ -11,13 +11,20 @@
     { "type": "easter_offset", "name": "Good Friday", "days": -3 },
     { "type": "easter_offset", "name": "Easter Monday", "days": 0 },
     { "type": "fixed", "name": "ANZAC Day", "month": "april", "day": 25, "observed": "none" },
-    { "type": "exact_date", "name": "Additional Day for ANZAC Day (NSW trial, 2026)", "year": 2026, "month": "april", "day": 27 },
-    { "type": "exact_date", "name": "Additional Day for ANZAC Day (NSW trial, 2027)", "year": 2027, "month": "april", "day": 26 },
     { "type": "nth_weekday", "name": "King's Birthday", "n": 2, "weekday": "monday", "month": "june" },
     { "type": "nth_weekday", "name": "Bank Holiday", "n": 1, "weekday": "monday", "month": "august" },
     { "type": "nth_weekday", "name": "Labour Day", "n": 1, "weekday": "monday", "month": "october" },
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "mon_if_sat_tue_if_sun" },
     { "type": "fixed", "name": "Boxing Day", "month": "december", "day": 26, "observed": "mon_if_sat_tue_if_sun" }
   ],
-  "notes": "Sydney/NSW banking calendar, including the August bank holiday and October Labour Day. It is not a universal Australian state or ASX trading calendar. Modern Australia Day observance is January 26, Mondayized only on weekends; exceptional historical notices require dated maintenance. The ANZAC Additional Days of 2026-04-27 and 2027-04-26 are dated NSW additions under the published two-year trial (record CORE-CONVENTIONS-005 #3); they are not extrapolated to later years and do not apply to the separate ASX convention."
+  "notes": "Sydney/NSW weekday banking convention. The Public Holidays Act 2010, Retail Trading Act, amendments and additional-day orders support the current regime from 2011. The August bank holiday and additional ANZAC days in the pinned NSW annual table apply to banks. Historical local declarations and bank-specific dispensations under the former Banks and Bank Holidays Act are unqualified for 1970–2010. Future dates beyond the published schedule project the statutory rules. https://legislation.nsw.gov.au/view/pdf/asmade/act-2010-115",
+  "exceptions": [
+    { "date": "2011-04-26", "status": "closed", "reason": "Easter Monday displaced by ANZAC Day", "source": "https://legislation.nsw.gov.au/view/pdf/asmade/act-2010-115" },
+    { "date": "2022-09-22", "status": "closed", "reason": "National Day of Mourning for Queen Elizabeth II", "source": "https://legislation.nsw.gov.au/view/pdf/asmade/sl-2022-550" },
+    { "date": "2026-04-27", "status": "closed", "reason": "Additional Day for ANZAC Day (NSW trial, 2026)", "source": "https://www.nsw.gov.au/about-nsw/public-holidays" },
+    { "date": "2027-04-26", "status": "closed", "reason": "Additional Day for ANZAC Day (NSW trial, 2027)", "source": "https://www.nsw.gov.au/about-nsw/public-holidays" }
+  ],
+  "supported_periods": [
+    { "from": "2011-01-01" }
+  ]
 }

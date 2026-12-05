@@ -506,6 +506,26 @@
       "title": "Attributes",
       "type": "object"
     },
+    "d_2e2feac34c17709f6ad0": {
+      "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps).",
+      "oneOf": [
+        {
+          "const": "reamortize_on_reset",
+          "description": "Re-solve the level payment from the live outstanding balance over the\nremaining amortization periods whenever the coupon rate changes\n(standard ARM / floating-rate commercial mortgage convention).",
+          "type": "string"
+        },
+        {
+          "const": "fixed_payment_cap_zero",
+          "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap scheduled principal at zero\n(cash interest is still paid in full, leaving a larger residual balloon).",
+          "type": "string"
+        },
+        {
+          "const": "fixed_payment_negative_amort",
+          "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap cash interest paid at the fixed\npayment and capitalize the unpaid interest shortfall into principal as\n`CFKind::Pik` (negative amortization).",
+          "type": "string"
+        }
+      ]
+    },
     "d_388080c95408ddde3010": {
       "description": "Where overnight index floors/caps are applied for daily-compounded rates.",
       "oneOf": [
@@ -582,6 +602,20 @@
             "$ref": "#/$defs/d_6452ed90bbd41f2ff746"
           },
           "type": "array"
+        },
+        "proceeds_events": {
+          "description": "Dated extraordinary proceeds events evaluated against `proceeds_rules`\nto emit mandatory `CFKind::PrePayment` sweeps.",
+          "items": {
+            "$ref": "#/$defs/d_b4059688b7a80d0d5e7a"
+          },
+          "type": "array"
+        },
+        "proceeds_rules": {
+          "description": "Event-driven mandatory prepayment rules keyed by proceeds source\n(asset sales, debt/equity issuances, insurance/condemnation recoveries,\nextraordinary receipts). Each `ProceedsSource` may appear at most once.",
+          "items": {
+            "$ref": "#/$defs/d_408513ed68cfdda67ead"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -589,6 +623,57 @@
         "pik_toggles",
         "cash_sweeps",
         "draw_stop_dates"
+      ],
+      "type": "object"
+    },
+    "d_408513ed68cfdda67ead": {
+      "additionalProperties": false,
+      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_percentage`.",
+      "properties": {
+        "application_order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_8b67ab5340fdfc5e3e82"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional prepayment application order override (`InverseOrder`,\n`ProRata`, or `ForwardOrder`) for this source; `None` inherits the\nloan's `prepayment_application_order`."
+        },
+        "de_minimis_threshold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_4ba43030fede59fe5993"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional de-minimis threshold basket in the facility or waterfall\ncurrency; only eligible proceeds strictly exceeding this threshold are\nswept."
+        },
+        "reinvestment_window_days": {
+          "description": "Optional reinvestment window in calendar days. When set, un-reinvested\nproceeds sweep on `event_date + reinvestment_window_days` (capped at\neffective maturity on a standalone loan).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/d_b09edbe22eb47ed95c0f",
+          "description": "Triggering proceeds source category (unique per rule list)."
+        },
+        "sweep_percentage": {
+          "description": "Fraction of eligible excess net proceeds swept to mandatory prepayment,\nas a decimal in `[0, 1]` (for example `1.0` for 100%).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source",
+        "sweep_percentage"
       ],
       "type": "object"
     },
@@ -996,7 +1081,7 @@
       "properties": {
         "amortization": {
           "$ref": "#/$defs/d_a7fceb51ed4391c22730",
-          "description": "Scheduled principal amortization (the shared cashflows\n`AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;\n`PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw."
+          "description": "Scheduled principal amortization (the shared cashflows\n`AmortizationSpec`). All variants are supported; original-balance rules\n(`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and\n`LinearBetween` / `LevelPayment` apply per funded draw."
         },
         "attributes": {
           "$ref": "#/$defs/d_2c88e4d1e2e4f7c22e02",
@@ -1117,6 +1202,10 @@
             }
           ],
           "description": "Optional EIR amortization settings for reporting schedules"
+        },
+        "prepayment_application_order": {
+          "$ref": "#/$defs/d_8b67ab5340fdfc5e3e82",
+          "description": "Policy controlling how unscheduled prepayments (cash sweeps, proceeds\nsweeps, or external waterfall postings) reduce future scheduled\namortization installments. Defaults to\n[`PrepaymentApplicationOrder::InverseOrder`]."
         },
         "quote_compounding": {
           "$ref": "#/$defs/d_3c96817dfc7700fe5865",
@@ -1373,6 +1462,26 @@
       "exclusiveMinimum": 0,
       "format": "double",
       "type": "number"
+    },
+    "d_8b67ab5340fdfc5e3e82": {
+      "description": "Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as\ncash sweeps, proceeds sweeps, or external waterfall postings) reduce future\nscheduled amortization installments.",
+      "oneOf": [
+        {
+          "const": "inverse_order",
+          "description": "Credit prepayments against the maturity balloon and latest scheduled\ninstallments first, leaving near-term scheduled installments unchanged\nuntil the remaining balance is exhausted (standard institutional term\nloan mandatory-sweep convention).",
+          "type": "string"
+        },
+        {
+          "const": "pro_rata",
+          "description": "Scale all remaining scheduled amortization installments proportionally\nby `(balance_before - prepayment) / balance_before`.",
+          "type": "string"
+        },
+        {
+          "const": "forward_order",
+          "description": "Credit prepayments against the earliest upcoming scheduled installments\nin chronological order (standard LSTA voluntary-prepayment / direct\norder of maturity convention).",
+          "type": "string"
+        }
+      ]
     },
     "d_937c784c4c0df9557e1f": {
       "additionalProperties": false,
@@ -2353,7 +2462,7 @@
       ]
     },
     "d_a7fceb51ed4391c22730": {
-      "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds) and cashflow legs for consistent behavior.",
+      "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior.",
       "oneOf": [
         {
           "const": "none",
@@ -2530,6 +2639,129 @@
             "custom_principal"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`).",
+          "properties": {
+            "level_payment": {
+              "additionalProperties": false,
+              "properties": {
+                "amortization_periods": {
+                  "description": "Optional total amortization period count (must be at least the number\nof active coupon boundaries; values greater than the active count\nleave a natural balloon redeemed as `CFKind::Notional` at maturity).\nMutually exclusive with `final_notional`.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "end": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/d_1b2ccb88c9229e7463e8"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic end of level-payment amortization (defaults to the\nterminal coupon accrual boundary)."
+                },
+                "final_notional": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/d_4ba43030fede59fe5993"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional target remaining balloon principal at `end`. Mutually\nexclusive with `amortization_periods`. Defaults to zero when neither\nis set."
+                },
+                "reset_policy": {
+                  "$ref": "#/$defs/d_2e2feac34c17709f6ad0",
+                  "default": "reamortize_on_reset",
+                  "description": "Policy for floating-rate resets and step-up coupon changes. Defaults\nto [`LevelPaymentResetPolicy::ReamortizeOnReset`]."
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/d_1b2ccb88c9229e7463e8"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic amortization start (interest-only grace period ends\non `start`; installments fall on coupon boundaries strictly after it).\nDefaults to the issue date."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "level_payment"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Period-weighted scheduled amortization across active coupon accrual\nboundaries in `(start, end]`.\n\nNon-negative weights are aligned 1-to-1 with the active coupon boundaries\nand normalized by their sum to distribute `(funded_principal - final_notional)`.\nSupports seasonal, step-up, step-down, and deferred weighted profiles.",
+          "properties": {
+            "weighted_schedule": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/d_1b2ccb88c9229e7463e8"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic end of weighted amortization (defaults to the\nterminal coupon accrual boundary)."
+                },
+                "final_notional": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/d_4ba43030fede59fe5993"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional target remaining principal after the weighted schedule\ncompletes. Defaults to zero."
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/d_1b2ccb88c9229e7463e8"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic amortization start (grace/IO period ends on `start`;\nweights apply to coupon boundaries strictly after it). Defaults to\nthe issue date."
+                },
+                "weights": {
+                  "description": "Non-negative period weights aligned 1-to-1 with active coupon\nboundaries in `(start, end]`. Must be non-empty with strictly\npositive sum.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "weights"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "weighted_schedule"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2616,6 +2848,41 @@
         {
           "const": "oas",
           "description": "OAS breakeven, in **basis points** (sensitivity: CS01).\n\nNote that under [`BreakevenMode::Iterative`] the solve applies a\nparallel discount-curve shift. For an instrument with embedded\noptionality that is a duration-space answer, not a true OAS shift,\nbecause OAS is defined relative to the option model.",
+          "type": "string"
+        }
+      ]
+    },
+    "d_b09edbe22eb47ed95c0f": {
+      "description": "Event-driven mandatory prepayment proceeds source category.",
+      "oneOf": [
+        {
+          "const": "asset_disposal",
+          "description": "Net cash proceeds from non-ordinary-course asset sales or disposals.",
+          "type": "string"
+        },
+        {
+          "const": "equity_issuance",
+          "description": "Net cash proceeds from equity issuances (IPO, follow-on, sponsor equity cure).",
+          "type": "string"
+        },
+        {
+          "const": "debt_issuance",
+          "description": "Net cash proceeds from non-permitted or refinancing debt issuances.",
+          "type": "string"
+        },
+        {
+          "const": "insurance",
+          "description": "Casualty or property insurance recoveries not reinvested in replacement assets.",
+          "type": "string"
+        },
+        {
+          "const": "condemnation",
+          "description": "Condemnation or eminent-domain compensation awards.",
+          "type": "string"
+        },
+        {
+          "const": "extraordinary_receipt",
+          "description": "Other contractual extraordinary non-recurring cash receipts.",
           "type": "string"
         }
       ]
@@ -2729,6 +2996,41 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "d_b4059688b7a80d0d5e7a": {
+      "additionalProperties": false,
+      "description": "Dated realization of extraordinary proceeds subject to a\n[`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/d_1b2ccb88c9229e7463e8",
+          "description": "Economic date on which net cash proceeds were received."
+        },
+        "net_proceeds": {
+          "$ref": "#/$defs/d_4ba43030fede59fe5993",
+          "description": "Net cash proceeds received after expenses and taxes, in the loan\ncurrency (non-negative)."
+        },
+        "reinvested_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_4ba43030fede59fe5993"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional portion reinvested within the rule's reinvestment window, in\nthe loan currency (`0 <= reinvested_amount <= net_proceeds`)."
+        },
+        "source": {
+          "$ref": "#/$defs/d_b09edbe22eb47ed95c0f",
+          "description": "Proceeds source category matching a configured [`ProceedsSweepRule`]."
+        }
+      },
+      "required": [
+        "date",
+        "source",
+        "net_proceeds"
+      ],
       "type": "object"
     },
     "d_b556bbeb1ecf96c44c5a": {

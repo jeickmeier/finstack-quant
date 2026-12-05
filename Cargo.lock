@@ -998,6 +998,7 @@ dependencies = [
  "criterion",
  "finstack-quant-cashflows",
  "finstack-quant-core",
+ "finstack-quant-covenants",
  "finstack-quant-valuations",
  "indexmap",
  "jsonschema",

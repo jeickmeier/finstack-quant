@@ -42,7 +42,7 @@
                 },
                 "day_count": "act_act_isma",
                 "business_day_convention": "following",
-                "calendar_id": "sifma",
+                "calendar_id": "usny",
                 "stub": "short_front",
                 "end_of_month": false,
                 "payment_lag_days": 0
@@ -56,8 +56,9 @@
             "call_put": null,
             "attributes": {},
             "settlement_days": 1,
+            "settlement_calendar_id": "ficc_gsd",
             "ex_coupon_days": 0,
-            "ex_coupon_calendar_id": "sifma"
+            "ex_coupon_calendar_id": "usny"
           }
         },
         "quantity": 1,

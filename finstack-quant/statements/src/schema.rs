@@ -5,8 +5,8 @@ use serde_json::Value;
 use crate::adjustments::{NormalizationConfig, NormalizationResult};
 use crate::checks::CheckSuiteSpec;
 use crate::evaluator::{
-    DatedCell, MonteCarloConfig, MonteCarloResults, PricingFlowSelection, RollupSpec,
-    StatementResult,
+    DatedCell, MonteCarloBreachResult, MonteCarloBreachSpec, MonteCarloConfig, MonteCarloResults,
+    PricingFlowSelection, RollupSpec, StatementResult,
 };
 use crate::registry::MetricRegistry;
 use crate::types::{FinancialModelSpec, ForecastMethod, ForecastSpec, ModelEdit};
@@ -82,6 +82,7 @@ fn normalization_examples() -> finstack_quant_core::Result<Vec<Value>> {
                 cap: None,
             },
         ],
+        basket_caps: Vec::new(),
     };
 
     let value = serde_json::to_value(&config).map_err(|error| {
@@ -274,6 +275,32 @@ fn normalization_result_examples() -> finstack_quant_core::Result<Vec<Value>> {
     )
 }
 
+/// Breach specification testing whether leverage exceeds 5.0x in any forecast period.
+fn monte_carlo_breach_spec_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<crate::evaluator::MonteCarloBreachSpec>(
+        serde_json::json!({
+            "metric": "leverage",
+            "direction": "above",
+            "threshold": 5.0,
+            "count_undefined_base_as_breach": true
+        }),
+    )
+}
+
+/// Breach summary across 1,000 simulated paths.
+fn monte_carlo_breach_result_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<crate::evaluator::MonteCarloBreachResult>(
+        serde_json::json!({
+            "metric": "leverage",
+            "overall_probability": 0.12,
+            "by_period": { "2025Q1": 0.05, "2025Q2": 0.12 },
+            "breached_paths": 120,
+            "undefined_base_paths": 8,
+            "n_paths": 1000
+        }),
+    )
+}
+
 /// The crate's complete schema registry, in declaration order.
 ///
 /// The shared renderer owns the order artifacts are published in.
@@ -359,6 +386,22 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Percentile summaries of a Monte Carlo statement-model evaluation."
     )
     .with_examples(monte_carlo_results_examples),
+    finstack_quant_core::schema_artifact!(
+        MonteCarloBreachSpec,
+        "statements",
+        "monte_carlo_breach_spec",
+        Input,
+        "Directional breach test (above or below threshold, optional step-downs and distressed-tail counting) over Monte Carlo paths."
+    )
+    .with_examples(monte_carlo_breach_spec_examples),
+    finstack_quant_core::schema_artifact!(
+        MonteCarloBreachResult,
+        "statements",
+        "monte_carlo_breach_result",
+        Output,
+        "Overall and per-period breach probabilities, breached path counts, and undefined-base counts from Monte Carlo evaluation."
+    )
+    .with_examples(monte_carlo_breach_result_examples),
     finstack_quant_core::schema_artifact!(
         NormalizationResult,
         "statements",

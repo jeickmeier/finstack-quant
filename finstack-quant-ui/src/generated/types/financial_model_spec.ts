@@ -2,6 +2,110 @@
 // JSON wire shape only; runtime constraints remain in the schema.
 
 /**
+ * Consequence of covenant breach
+ */
+export type DDe83378E11511156843B =
+  | "default"
+  | {
+      rate_increase: {
+        /**
+         * Increase in basis points
+         */
+        bp_increase: number;
+      };
+    }
+  | {
+      cash_sweep: {
+        /**
+         * Percentage of cash flow to sweep
+         */
+        sweep_percentage: number;
+      };
+    }
+  | "block_distributions"
+  | {
+      require_collateral: {
+        /**
+         * Description of collateral requirement
+         */
+        description: string;
+      };
+    }
+  | {
+      accelerate_maturity: {
+        /**
+         * New accelerated maturity date
+         */
+        new_maturity: string;
+      };
+    }
+  | "draw_stop"
+  | {
+      cash_trap: {
+        /**
+         * Optional reserve account id in a waterfall; falls back to retained cash when omitted.
+         */
+        reserve_id?: string | null;
+        /**
+         * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
+         */
+        trap_percentage?: number;
+      };
+    };
+/**
+ * A phantom-typed identifier that prevents mixing different kinds of IDs.
+ *
+ * This type wraps a string identifier with a phantom type parameter to ensure
+ * type safety at compile time. Different `Id<T>` types with different `T`
+ * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+ *
+ * # Type Parameters
+ *
+ * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+ *
+ * # Invariants
+ *
+ * - Storage uses `Arc<str>` for efficient cloning
+ * - The phantom marker has zero size and runtime cost
+ * - Two `Id<T>` values are equal if their string values are equal
+ * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+ *
+ * # Examples
+ *
+ * ```rust
+ * use finstack_quant_core::types::{CurveId, InstrumentId};
+ *
+ * // Create IDs with different type tags
+ * let curve = CurveId::from("USD-SOFR");
+ * let bond = InstrumentId::from("ISIN:US912828XG60");
+ *
+ * // Can compare IDs of the same type
+ * assert_eq!(curve, CurveId::from("USD-SOFR"));
+ * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+ *
+ * // Cannot compare IDs of different types (compile error):
+ * // let _ = curve == bond;  // Error: mismatched types
+ * ```
+ *
+ * # Thread Safety
+ *
+ * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+ * safely share and clone IDs with minimal synchronization overhead.
+ */
+export type D_557De6D70142Abc041E8 = string;
+/**
+ * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+ */
+export type D_2331411247Fb4Fdd46Dd = string;
+/**
+ * Piecewise-constant threshold schedule for covenants.
+ *
+ * Entries are stored sorted by date ascending. The effective threshold for a
+ * test date is the last entry with date <= test_date. If no entry applies,
+ * [`ThresholdSchedule::threshold_for`] returns `None`.
+ */
+export type D_882952C5F1Ebf67Aa4F0 = [D_2331411247Fb4Fdd46Dd, number][];
+/**
  * Exact decimal encoded only as a JSON string.
  *
  * Restoration routes through [`crate::decimal::parse_decimal`], the single
@@ -76,47 +180,6 @@ export type D_872965Bd151A7E141244 =
         cutoff_days: number;
       };
     };
-/**
- * A phantom-typed identifier that prevents mixing different kinds of IDs.
- *
- * This type wraps a string identifier with a phantom type parameter to ensure
- * type safety at compile time. Different `Id<T>` types with different `T`
- * cannot be compared or mixed accidentally, preventing entire classes of bugs.
- *
- * # Type Parameters
- *
- * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
- *
- * # Invariants
- *
- * - Storage uses `Arc<str>` for efficient cloning
- * - The phantom marker has zero size and runtime cost
- * - Two `Id<T>` values are equal if their string values are equal
- * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
- *
- * # Examples
- *
- * ```rust
- * use finstack_quant_core::types::{CurveId, InstrumentId};
- *
- * // Create IDs with different type tags
- * let curve = CurveId::from("USD-SOFR");
- * let bond = InstrumentId::from("ISIN:US912828XG60");
- *
- * // Can compare IDs of the same type
- * assert_eq!(curve, CurveId::from("USD-SOFR"));
- * assert_ne!(curve, CurveId::from("EUR-ESTR"));
- *
- * // Cannot compare IDs of different types (compile error):
- * // let _ = curve == bond;  // Error: mismatched types
- * ```
- *
- * # Thread Safety
- *
- * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
- * safely share and clone IDs with minimal synchronization overhead.
- */
-export type D_557De6D70142Abc041E8 = string;
 /**
  * Supported day-count conventions with industry-standard definitions.
  *
@@ -327,10 +390,6 @@ export type D_686A28Cd91Db32D9583D =
   | "act_act_afb"
   | "bus_252";
 /**
- * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
- */
-export type D_2331411247Fb4Fdd46Dd = string;
-/**
  * Base cashflow specification (fixed or floating).
  */
 export type D_8D25A1938646339Aff0F =
@@ -399,6 +458,65 @@ export type D_8D25A1938646339Aff0F =
                  * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
                  */
                 items: [D_2331411247Fb4Fdd46Dd, DD5Bd42D8B6Ec6C31D7861][];
+              };
+            }
+          | {
+              level_payment: {
+                /**
+                 * Optional total amortization period count (must be at least the number
+                 * of active coupon boundaries; values greater than the active count
+                 * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+                 * Mutually exclusive with `final_notional`.
+                 */
+                amortization_periods?: number | null;
+                /**
+                 * Optional economic end of level-payment amortization (defaults to the
+                 * terminal coupon accrual boundary).
+                 */
+                end?: D_2331411247Fb4Fdd46Dd | null;
+                /**
+                 * Optional target remaining balloon principal at `end`. Mutually
+                 * exclusive with `amortization_periods`. Defaults to zero when neither
+                 * is set.
+                 */
+                final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+                /**
+                 * Policy for floating-rate resets and step-up coupon changes. Defaults
+                 * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+                 */
+                reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+                /**
+                 * Optional economic amortization start (interest-only grace period ends
+                 * on `start`; installments fall on coupon boundaries strictly after it).
+                 * Defaults to the issue date.
+                 */
+                start?: D_2331411247Fb4Fdd46Dd | null;
+              };
+            }
+          | {
+              weighted_schedule: {
+                /**
+                 * Optional economic end of weighted amortization (defaults to the
+                 * terminal coupon accrual boundary).
+                 */
+                end?: D_2331411247Fb4Fdd46Dd | null;
+                /**
+                 * Optional target remaining principal after the weighted schedule
+                 * completes. Defaults to zero.
+                 */
+                final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+                /**
+                 * Optional economic amortization start (grace/IO period ends on `start`;
+                 * weights apply to coupon boundaries strictly after it). Defaults to
+                 * the issue date.
+                 */
+                start?: D_2331411247Fb4Fdd46Dd | null;
+                /**
+                 * Non-negative period weights aligned 1-to-1 with active coupon
+                 * boundaries in `(start, end]`. Must be non-empty with strictly
+                 * positive sum.
+                 */
+                weights: number[];
               };
             };
         [k: string]: unknown;
@@ -645,6 +763,35 @@ export type DAf0B56C7Ddbd670Dfe63 =
       price_trigger: D_2Bf34Fd81F4504C2B2B7;
     };
 /**
+ * Corporate ABL borrowing-base specification capping drawable availability on a
+ * [`RevolvingCredit`](super::RevolvingCredit).
+ */
+export type D_9B216Eb7De4D4Fb94476 =
+  | {
+      /**
+       * Ordered `(effective_date, borrowing_base_cap)` pairs with strictly
+       * increasing dates and non-negative amounts in the facility currency.
+       */
+      caps: [D_2331411247Fb4Fdd46Dd, DD5Bd42D8B6Ec6C31D7861][];
+      type: "schedule";
+    }
+  | {
+      /**
+       * Dated borrowing-base certificate updates, strictly increasing in date.
+       */
+      balance_updates?: DDe87C38A1B5E68995130[];
+      /**
+       * Opening collateral buckets and advance-rate rules.
+       */
+      categories: DBe9F1F7B9Fababb4C8A2[];
+      /**
+       * Opening availability/dilution reserves deducted from gross
+       * borrowing base.
+       */
+      reserves?: D_1Aaca92F004697A26F01[];
+      type: "collateral";
+    };
+/**
  * Upfront (arrangement or original-issue-discount) fee of a facility.
  *
  * Paid by the borrower to the lender on the issue date. Enters the
@@ -658,6 +805,12 @@ export type D_085E3Ec82Eb8695Eaf89 =
   | {
       fraction_of_commitment: number;
     };
+/**
+ * Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+ * cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+ * scheduled amortization installments.
+ */
+export type D_106B87D27F57608Fcf18 = "inverse_order" | "pro_rata" | "forward_order";
 /**
  * Original Issue Discount (OID) policy for term loan origination.
  *
@@ -760,6 +913,17 @@ export type D_8Ef975540682A003034E =
  */
 export type D_930Fc8236360A9964431 = "period_end";
 /**
+ * The facilities a prepayment may repay.
+ *
+ * Eligibility is elected, never implied: either every eligible facility of
+ * the structure (its term loans and revolvers), or the named ones.
+ */
+export type D_14E07E1641Eb164F0229 =
+  | "all_eligible"
+  | {
+      named: string[];
+    };
+/**
  * One elected deduction from, or credit to, the excess-cash-flow measure.
  */
 export type D_14123Cfe6730F5769328 =
@@ -778,12 +942,22 @@ export type D_14123Cfe6730F5769328 =
     }
   | {
       type: "paid_scheduled_principal";
+    }
+  | {
+      type: "paid_voluntary_prepayment";
     };
 /**
  * Payment priority levels in the waterfall.
  */
 export type D_75Eaaaa2F753Dbeee283 =
-  "fees" | "interest" | "amortization" | "mandatory_prepayment" | "voluntary_prepayment" | "sweep" | "equity";
+  | "fees"
+  | "interest"
+  | "amortization"
+  | "reserve"
+  | "mandatory_prepayment"
+  | "voluntary_prepayment"
+  | "sweep"
+  | "equity";
 /**
  * A forecast method with its typed parameters.
  *
@@ -1037,7 +1211,7 @@ export type D_1E3Bc69510D0B2864Dce =
  * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
  * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
  */
-export type D_3F29D0342Feb1Dd850D3 = DD5Bd42D8B6Ec6C31D78629 | number;
+export type D_3F29D0342Feb1Dd850D3 = DD5Bd42D8B6Ec6C31D78634 | number;
 
 /**
  * Versioned financial statement model specification.
@@ -1083,6 +1257,10 @@ export interface FinancialModelSpecWire {
  */
 export interface DA11E44827Cd25F39A3A2 {
   /**
+   * Optional closed-loop maintenance covenant package evaluated at period close
+   */
+  covenants?: D_5Dcb9C130Eaa8Cda841B | null;
+  /**
    * Debt instruments (bonds, loans, swaps)
    */
   debt_instruments?: D_880C3Cc8D0Fc2E09823E[];
@@ -1108,6 +1286,502 @@ export interface DA11E44827Cd25F39A3A2 {
    * Optional waterfall specification for dynamic cash flow allocation
    */
   waterfall?: D_7D9F94Bbd332B01035F6 | null;
+}
+/**
+ * Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).
+ *
+ * Each period is evaluated in two DAG-safe passes (pre-waterfall, waterfall,
+ * post-waterfall); after Pass 2 completes and all statement and `cs.*` metrics
+ * are final, the engine evaluates maintenance covenants at period close.
+ * Uncured breaches past their cure deadline apply their contractual
+ * consequences starting in the next period without creating
+ * any same-period circularity.
+ */
+export interface D_5Dcb9C130Eaa8Cda841B {
+  /**
+   * Explicit statement node bindings for every metric, denominator, and
+   * springing condition referenced by `specs`.
+   */
+  bindings: {
+    [k: string]: DBc1C416D370207D51D6E;
+  };
+  /**
+   * Eligible facilities (term loans and/or revolvers) that receive
+   * instrument-level consequences (`RateIncrease`, `DrawStop`,
+   * `AccelerateMaturity`, `Default`).
+   */
+  consequence_targets:
+    | "all_eligible"
+    | {
+        named: string[];
+      };
+  /**
+   * Whether uncured breaches automatically enforce their consequences on
+   * subsequent periods. Defaults to `true`.
+   */
+  enforce_consequences?: boolean;
+  /**
+   * Financial and operational covenant specifications tested each period.
+   */
+  specs: D_968287F3B98206575Bc9[];
+  /**
+   * Optional lender waivers and threshold amendments.
+   */
+  waivers?: D_288086997Eafebdf38Ea[];
+}
+/**
+ * Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
+ */
+export interface DBc1C416D370207D51D6E {
+  /**
+   * Exact statement node identifier, with no name fallback.
+   */
+  node: string;
+  /**
+   * Expected monetary or ratio units.
+   */
+  unit:
+    | {
+        kind: "ratio";
+      }
+    | {
+        /**
+         * Expected consistent ISO reporting currency.
+         */
+        currency:
+          | "AED"
+          | "AFN"
+          | "ALL"
+          | "AMD"
+          | "ANG"
+          | "AOA"
+          | "ARS"
+          | "AUD"
+          | "AWG"
+          | "AZN"
+          | "BAM"
+          | "BBD"
+          | "BDT"
+          | "BGN"
+          | "BHD"
+          | "BIF"
+          | "BMD"
+          | "BND"
+          | "BOB"
+          | "BRL"
+          | "BSD"
+          | "BTN"
+          | "BWP"
+          | "BYN"
+          | "BZD"
+          | "CAD"
+          | "CDF"
+          | "CHF"
+          | "CLF"
+          | "CLP"
+          | "CNY"
+          | "COP"
+          | "CRC"
+          | "CUC"
+          | "CUP"
+          | "CVE"
+          | "CZK"
+          | "DJF"
+          | "DKK"
+          | "DOP"
+          | "DZD"
+          | "EGP"
+          | "ERN"
+          | "ETB"
+          | "EUR"
+          | "FJD"
+          | "FKP"
+          | "GBP"
+          | "GEL"
+          | "GHS"
+          | "GIP"
+          | "GMD"
+          | "GNF"
+          | "GTQ"
+          | "GYD"
+          | "HKD"
+          | "HNL"
+          | "HRK"
+          | "HTG"
+          | "HUF"
+          | "IDR"
+          | "ILS"
+          | "INR"
+          | "IQD"
+          | "IRR"
+          | "ISK"
+          | "JMD"
+          | "JOD"
+          | "JPY"
+          | "KES"
+          | "KGS"
+          | "KHR"
+          | "KMF"
+          | "KPW"
+          | "KRW"
+          | "KWD"
+          | "KYD"
+          | "KZT"
+          | "LAK"
+          | "LBP"
+          | "LKR"
+          | "LRD"
+          | "LSL"
+          | "LYD"
+          | "MAD"
+          | "MDL"
+          | "MGA"
+          | "MKD"
+          | "MMK"
+          | "MNT"
+          | "MOP"
+          | "MRU"
+          | "MUR"
+          | "MVR"
+          | "MWK"
+          | "MXN"
+          | "MYR"
+          | "MZN"
+          | "NAD"
+          | "NGN"
+          | "NIO"
+          | "NOK"
+          | "NPR"
+          | "NZD"
+          | "OMR"
+          | "PAB"
+          | "PEN"
+          | "PGK"
+          | "PHP"
+          | "PKR"
+          | "PLN"
+          | "PYG"
+          | "QAR"
+          | "RON"
+          | "RSD"
+          | "RUB"
+          | "RWF"
+          | "SAR"
+          | "SBD"
+          | "SCR"
+          | "SDG"
+          | "SEK"
+          | "SGD"
+          | "SHP"
+          | "SLE"
+          | "SLL"
+          | "SOS"
+          | "SRD"
+          | "SSP"
+          | "STN"
+          | "SYP"
+          | "SZL"
+          | "THB"
+          | "TJS"
+          | "TMT"
+          | "TND"
+          | "TOP"
+          | "TRY"
+          | "TTD"
+          | "TWD"
+          | "TZS"
+          | "UAH"
+          | "UGX"
+          | "USD"
+          | "UYU"
+          | "UZS"
+          | "VED"
+          | "VES"
+          | "VND"
+          | "VUV"
+          | "WST"
+          | "XAF"
+          | "XCD"
+          | "XCG"
+          | "XOF"
+          | "XPF"
+          | "YER"
+          | "ZAR"
+          | "ZMW"
+          | "ZWG"
+          | "ZWL";
+        kind: "money";
+      };
+}
+/**
+ * Covenant evaluation specification.
+ */
+export interface D_968287F3B98206575Bc9 {
+  covenant: D_2E07E955E4A0B9F2Dffc;
+  /**
+   * Earnings denominator used to validate a leverage ratio. Required for net
+   * debt/EBITDA, where a negative ratio can mean net cash or negative earnings.
+   * Values must be finite and in the same reporting-period convention as the
+   * ratio. A non-positive denominator makes the test a breach with no headroom.
+   */
+  denominator_metric_id?: D_557De6D70142Abc041E8 | null;
+  /**
+   * Metric ID to use for evaluation (for financial covenants), conventionally
+   * a statements node ID such as `debt_to_ebitda`, `ebitda`,
+   * `interest_coverage`, or `dscr`.
+   */
+  metric_id?: D_557De6D70142Abc041E8 | null;
+  /**
+   * Time-varying threshold schedule that overrides the static threshold in
+   * [`CovenantType`] when present. Enables leverage step-down schedules.
+   */
+  threshold_schedule?: D_882952C5F1Ebf67Aa4F0 | null;
+}
+/**
+ * The covenant to evaluate
+ */
+export interface D_2E07E955E4A0B9F2Dffc {
+  /**
+   * Actions taken if covenant is breached
+   */
+  consequences: DDe83378E11511156843B[];
+  /**
+   * Type of covenant (leverage, coverage, etc.)
+   */
+  covenant_type:
+    | {
+        max_debt_to_ebitda: {
+          /**
+           * Maximum allowed ratio
+           */
+          threshold: number;
+        };
+      }
+    | {
+        min_interest_coverage: {
+          /**
+           * Minimum required ratio
+           */
+          threshold: number;
+        };
+      }
+    | {
+        min_fixed_charge_coverage: {
+          /**
+           * Minimum required coverage
+           */
+          threshold: number;
+        };
+      }
+    | {
+        max_total_leverage: {
+          /**
+           * Maximum allowed leverage
+           */
+          threshold: number;
+        };
+      }
+    | {
+        max_senior_leverage: {
+          /**
+           * Maximum allowed senior leverage
+           */
+          threshold: number;
+        };
+      }
+    | {
+        min_asset_coverage: {
+          /**
+           * Minimum required coverage
+           */
+          threshold: number;
+        };
+      }
+    | {
+        negative: {
+          /**
+           * Description of restriction
+           */
+          restriction: string;
+        };
+      }
+    | {
+        affirmative: {
+          /**
+           * Description of requirement
+           */
+          requirement: string;
+        };
+      }
+    | {
+        custom: {
+          /**
+           * Name of metric to test
+           */
+          metric: string;
+          /**
+           * Threshold test (min or max)
+           */
+          test:
+            | {
+                maximum: number;
+              }
+            | {
+                minimum: number;
+              };
+        };
+      }
+    | {
+        basket: {
+          /**
+           * Maximum allowed utilization of the basket
+           */
+          limit: number;
+          /**
+           * Basket identifier/metric name
+           */
+          name: string;
+        };
+      }
+    | {
+        min_dscr: {
+          /**
+           * Minimum required coverage
+           */
+          threshold: number;
+        };
+      }
+    | {
+        max_net_debt_to_ebitda: {
+          /**
+           * Maximum allowed ratio
+           */
+          threshold: number;
+        };
+      }
+    | {
+        max_capex: {
+          /**
+           * Maximum allowed capex amount
+           */
+          threshold: number;
+        };
+      }
+    | {
+        min_liquidity: {
+          /**
+           * Minimum required liquidity
+           */
+          threshold: number;
+        };
+      }
+    | {
+        max_ltv: {
+          /**
+           * Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+           */
+          threshold: number;
+        };
+      }
+    | {
+        min_debt_yield: {
+          /**
+           * Minimum required debt yield (decimal, e.g. `0.09` for 9%)
+           */
+          threshold: number;
+        };
+      };
+  /**
+   * Optional cure period in days before default
+   */
+  cure_period_days?: number | null;
+  /**
+   * Whether the covenant is currently active
+   */
+  is_active: boolean;
+  /**
+   * Required instance label disambiguating covenants of the same type.
+   *
+   * [`CovenantType::covenant_id`] is discriminant-only, so two covenants of
+   * the same type (e.g. a senior and a total leverage test, or two baskets)
+   * would collide in compliance reports and breach tracking without a
+   * distinct label. Waivers and breaches key off it.
+   */
+  label: string;
+  /**
+   * Whether the covenant is maintenance or incurrence.
+   */
+  scope: "maintenance" | "incurrence";
+  /**
+   * Optional activation condition for springing covenants.
+   */
+  springing_condition?: DAf4A6Add593F3B934829 | null;
+  test_frequency: DCc937Fbaa12E32D4187E;
+}
+/**
+ * Optional activation condition for springing covenants.
+ */
+export interface DAf4A6Add593F3B934829 {
+  /**
+   * Metric that controls activation (e.g., revolver utilization), named by
+   * its statements node ID.
+   */
+  metric_id: string;
+  /**
+   * Threshold test applied to the metric.
+   */
+  test:
+    | {
+        maximum: number;
+      }
+    | {
+        minimum: number;
+      };
+}
+/**
+ * How frequently the covenant is tested.
+ *
+ * Descriptive metadata only: the engine does **not** enforce this
+ * schedule. Callers control test dates by choosing when to invoke
+ * [`super::CovenantEngine::evaluate`].
+ */
+export interface DCc937Fbaa12E32D4187E {
+  /**
+   * Number of `unit` periods in the tenor. Must be at least 1; `0` is
+   * rejected because a zero-length period makes schedule generation loop.
+   */
+  count: number;
+  /**
+   * Calendar unit the count is expressed in, such as days, weeks, months,
+   * or years.
+   */
+  unit: "days" | "weeks" | "months" | "years";
+}
+/**
+ * A covenant waiver or amendment granted by lenders.
+ */
+export interface D_288086997Eafebdf38Ea {
+  /**
+   * Amended threshold (if this is an amendment rather than a full waiver).
+   */
+  amended_threshold?: number | null;
+  /**
+   * Stable instance identifier of the waived covenant
+   * (from [`Covenant::label`]).
+   */
+  covenant_id: string;
+  /**
+   * Free-text description of the waiver terms.
+   */
+  description: string;
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  effective_date: string;
+  /**
+   * End date of the waiver period (None = permanent amendment).
+   */
+  expiry_date?: D_2331411247Fb4Fdd46Dd | null;
 }
 /**
  * Debt instrument specification.
@@ -1245,6 +1919,65 @@ export interface D_0C72F5Cb09B10476Ecb7 {
                    * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
                    */
                   items: [D_2331411247Fb4Fdd46Dd, DD5Bd42D8B6Ec6C31D7861][];
+                };
+              }
+            | {
+                level_payment: {
+                  /**
+                   * Optional total amortization period count (must be at least the number
+                   * of active coupon boundaries; values greater than the active count
+                   * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+                   * Mutually exclusive with `final_notional`.
+                   */
+                  amortization_periods?: number | null;
+                  /**
+                   * Optional economic end of level-payment amortization (defaults to the
+                   * terminal coupon accrual boundary).
+                   */
+                  end?: D_2331411247Fb4Fdd46Dd | null;
+                  /**
+                   * Optional target remaining balloon principal at `end`. Mutually
+                   * exclusive with `amortization_periods`. Defaults to zero when neither
+                   * is set.
+                   */
+                  final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+                  /**
+                   * Policy for floating-rate resets and step-up coupon changes. Defaults
+                   * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+                   */
+                  reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+                  /**
+                   * Optional economic amortization start (interest-only grace period ends
+                   * on `start`; installments fall on coupon boundaries strictly after it).
+                   * Defaults to the issue date.
+                   */
+                  start?: D_2331411247Fb4Fdd46Dd | null;
+                };
+              }
+            | {
+                weighted_schedule: {
+                  /**
+                   * Optional economic end of weighted amortization (defaults to the
+                   * terminal coupon accrual boundary).
+                   */
+                  end?: D_2331411247Fb4Fdd46Dd | null;
+                  /**
+                   * Optional target remaining principal after the weighted schedule
+                   * completes. Defaults to zero.
+                   */
+                  final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+                  /**
+                   * Optional economic amortization start (grace/IO period ends on `start`;
+                   * weights apply to coupon boundaries strictly after it). Defaults to
+                   * the issue date.
+                   */
+                  start?: D_2331411247Fb4Fdd46Dd | null;
+                  /**
+                   * Non-negative period weights aligned 1-to-1 with active coupon
+                   * boundaries in `(start, end]`. Must be non-empty with strictly
+                   * positive sum.
+                   */
+                  weights: number[];
                 };
               };
           [k: string]: unknown;
@@ -1399,6 +2132,11 @@ export interface D_0C72F5Cb09B10476Ecb7 {
   return_floor?: DEfa7027Ce3055Caec205 | null;
   scenario_pricing_overrides?: DB559Ae4814037C7E11Ce;
   /**
+   * Calendar for counting the regular-way secondary-market settlement lag.
+   * When omitted, settlement uses the coupon schedule's calendar.
+   */
+  settlement_calendar_id?: D_557De6D70142Abc041E8 | null;
+  /**
    * Number of settlement days after trade date (e.g., 2 for T+2).
    */
   settlement_days?: number;
@@ -1474,9 +2212,7 @@ export interface DFb11B05Db6Ea44C39740 {
  */
 export interface D_7912F75930D3Ff1647D0 {
   /**
-   * Last date when the option can be exercised, inclusive.
-   *
-   * Use the same value as `start` for one-day/discrete exercise.
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
    */
   end: string;
   /**
@@ -1499,7 +2235,7 @@ export interface D_7912F75930D3Ff1647D0 {
    */
   price_pct_of_par: number;
   /**
-   * First date when the option can be exercised.
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
    */
   start: string;
 }
@@ -1518,7 +2254,44 @@ export interface D_7912F75930D3Ff1647D0 {
  */
 export interface D_97Dd811122Ea3D1453E9 {
   /**
-   * Reference curve identifier (e.g., "USD-TREASURY").
+   * A phantom-typed identifier that prevents mixing different kinds of IDs.
+   *
+   * This type wraps a string identifier with a phantom type parameter to ensure
+   * type safety at compile time. Different `Id<T>` types with different `T`
+   * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+   *
+   * # Type Parameters
+   *
+   * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+   *
+   * # Invariants
+   *
+   * - Storage uses `Arc<str>` for efficient cloning
+   * - The phantom marker has zero size and runtime cost
+   * - Two `Id<T>` values are equal if their string values are equal
+   * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::types::{CurveId, InstrumentId};
+   *
+   * // Create IDs with different type tags
+   * let curve = CurveId::from("USD-SOFR");
+   * let bond = InstrumentId::from("ISIN:US912828XG60");
+   *
+   * // Can compare IDs of the same type
+   * assert_eq!(curve, CurveId::from("USD-SOFR"));
+   * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+   *
+   * // Cannot compare IDs of different types (compile error):
+   * // let _ = curve == bond;  // Error: mismatched types
+   * ```
+   *
+   * # Thread Safety
+   *
+   * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+   * safely share and clone IDs with minimal synchronization overhead.
    */
   reference_curve_id: string;
   /**
@@ -1561,9 +2334,44 @@ export interface DCdca3F67B974113083De {
   business_day_convention:
     "unadjusted" | "following" | "modified_following" | "preceding" | "modified_preceding" | "nearest";
   /**
-   * Holiday calendar identifier used together with `business_day_convention`.
+   * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
-   * Use `"weekends_only"` when only Saturday/Sunday adjustment is needed.
+   * This type wraps a string identifier with a phantom type parameter to ensure
+   * type safety at compile time. Different `Id<T>` types with different `T`
+   * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+   *
+   * # Type Parameters
+   *
+   * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+   *
+   * # Invariants
+   *
+   * - Storage uses `Arc<str>` for efficient cloning
+   * - The phantom marker has zero size and runtime cost
+   * - Two `Id<T>` values are equal if their string values are equal
+   * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::types::{CurveId, InstrumentId};
+   *
+   * // Create IDs with different type tags
+   * let curve = CurveId::from("USD-SOFR");
+   * let bond = InstrumentId::from("ISIN:US912828XG60");
+   *
+   * // Can compare IDs of the same type
+   * assert_eq!(curve, CurveId::from("USD-SOFR"));
+   * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+   *
+   * // Cannot compare IDs of different types (compile error):
+   * // let _ = curve == bond;  // Error: mismatched types
+   * ```
+   *
+   * # Thread Safety
+   *
+   * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+   * safely share and clone IDs with minimal synchronization overhead.
    */
   calendar_id: string;
   /**
@@ -1616,7 +2424,7 @@ export interface DCdca3F67B974113083De {
    * endpoint remains supported.
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E;
+  frequency: DCc937Fbaa12E32D4187E1;
   /**
    * Payment lag in business days after the adjusted accrual end date.
    */
@@ -1645,7 +2453,7 @@ export interface DCdca3F67B974113083De {
 /**
  * Accrual and payment frequency used to generate the schedule boundaries.
  */
-export interface DCc937Fbaa12E32D4187E {
+export interface DCc937Fbaa12E32D4187E1 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -1693,9 +2501,44 @@ export interface D_210Ab4B44Ffb533F1266 {
   business_day_convention:
     "unadjusted" | "following" | "modified_following" | "preceding" | "modified_preceding" | "nearest";
   /**
-   * Holiday calendar identifier used together with `business_day_convention`.
+   * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
-   * Use `"weekends_only"` when only Saturday/Sunday adjustment is needed.
+   * This type wraps a string identifier with a phantom type parameter to ensure
+   * type safety at compile time. Different `Id<T>` types with different `T`
+   * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+   *
+   * # Type Parameters
+   *
+   * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+   *
+   * # Invariants
+   *
+   * - Storage uses `Arc<str>` for efficient cloning
+   * - The phantom marker has zero size and runtime cost
+   * - Two `Id<T>` values are equal if their string values are equal
+   * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::types::{CurveId, InstrumentId};
+   *
+   * // Create IDs with different type tags
+   * let curve = CurveId::from("USD-SOFR");
+   * let bond = InstrumentId::from("ISIN:US912828XG60");
+   *
+   * // Can compare IDs of the same type
+   * assert_eq!(curve, CurveId::from("USD-SOFR"));
+   * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+   *
+   * // Cannot compare IDs of different types (compile error):
+   * // let _ = curve == bond;  // Error: mismatched types
+   * ```
+   *
+   * # Thread Safety
+   *
+   * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+   * safely share and clone IDs with minimal synchronization overhead.
    */
   calendar_id: string;
   /**
@@ -1747,7 +2590,7 @@ export interface D_210Ab4B44Ffb533F1266 {
    * endpoint remains supported.
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E1;
+  frequency: DCc937Fbaa12E32D4187E2;
   /**
    * Payment lag in business days after the adjusted accrual end date.
    */
@@ -1773,7 +2616,7 @@ export interface D_210Ab4B44Ffb533F1266 {
 /**
  * Accrual and payment frequency used to generate the schedule boundaries.
  */
-export interface DCc937Fbaa12E32D4187E1 {
+export interface DCc937Fbaa12E32D4187E2 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -1938,7 +2781,7 @@ export interface D_7Af15F20A258D1Def9Dd {
    * and any tenor on the resolved curve. A custom index without a specified
    * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
-  index_tenor?: DCc937Fbaa12E32D4187E2 | null;
+  index_tenor?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Day-count basis for the overnight compounding denominator.
    *
@@ -1962,7 +2805,7 @@ export interface D_7Af15F20A258D1Def9Dd {
    * contractual accrual time; interim cumulative prefixes are not bounded.
    */
   overnight_index_constraints?: "daily" | "period";
-  reset_frequency: DCc937Fbaa12E32D4187E3;
+  reset_frequency: DCc937Fbaa12E32D4187E4;
   /**
    * Reset lag in business days (e.g., 2 for T-2 SOFR convention).
    */
@@ -2002,7 +2845,7 @@ export interface D_7Af15F20A258D1Def9Dd {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E2 {
+export interface DCc937Fbaa12E32D4187E3 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -2038,7 +2881,7 @@ export interface DCc937Fbaa12E32D4187E2 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E3 {
+export interface DCc937Fbaa12E32D4187E4 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -2397,7 +3240,7 @@ export interface D_78D4B16242Febe84F62B {
    * endpoint remains supported.
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E4;
+  frequency: DCc937Fbaa12E32D4187E5;
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -2465,7 +3308,7 @@ export interface D_78D4B16242Febe84F62B {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E4 {
+export interface DCc937Fbaa12E32D4187E5 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -3440,7 +4283,7 @@ export interface D_620Bc345692Daa9479B7 {
   /**
    * Optional coupon frequency, required for ACT/ACT ISMA.
    */
-  frequency?: DCc937Fbaa12E32D4187E2 | null;
+  frequency?: DCc937Fbaa12E32D4187E3 | null;
 }
 /**
  * Currency-tagged monetary amount with safe arithmetic.
@@ -4136,9 +4979,44 @@ export interface D_210Ab4B44Ffb533F12661 {
   business_day_convention:
     "unadjusted" | "following" | "modified_following" | "preceding" | "modified_preceding" | "nearest";
   /**
-   * Holiday calendar identifier used together with `business_day_convention`.
+   * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
-   * Use `"weekends_only"` when only Saturday/Sunday adjustment is needed.
+   * This type wraps a string identifier with a phantom type parameter to ensure
+   * type safety at compile time. Different `Id<T>` types with different `T`
+   * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+   *
+   * # Type Parameters
+   *
+   * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+   *
+   * # Invariants
+   *
+   * - Storage uses `Arc<str>` for efficient cloning
+   * - The phantom marker has zero size and runtime cost
+   * - Two `Id<T>` values are equal if their string values are equal
+   * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::types::{CurveId, InstrumentId};
+   *
+   * // Create IDs with different type tags
+   * let curve = CurveId::from("USD-SOFR");
+   * let bond = InstrumentId::from("ISIN:US912828XG60");
+   *
+   * // Can compare IDs of the same type
+   * assert_eq!(curve, CurveId::from("USD-SOFR"));
+   * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+   *
+   * // Cannot compare IDs of different types (compile error):
+   * // let _ = curve == bond;  // Error: mismatched types
+   * ```
+   *
+   * # Thread Safety
+   *
+   * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+   * safely share and clone IDs with minimal synchronization overhead.
    */
   calendar_id: string;
   /**
@@ -4190,7 +5068,7 @@ export interface D_210Ab4B44Ffb533F12661 {
    * endpoint remains supported.
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E1;
+  frequency: DCc937Fbaa12E32D4187E2;
   /**
    * Payment lag in business days after the adjusted accrual end date.
    */
@@ -4292,6 +5170,65 @@ export interface D_6602Ee07128Cdbd914Fe {
            * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
            */
           items: [D_2331411247Fb4Fdd46Dd, DD5Bd42D8B6Ec6C31D7861][];
+        };
+      }
+    | {
+        level_payment: {
+          /**
+           * Optional total amortization period count (must be at least the number
+           * of active coupon boundaries; values greater than the active count
+           * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+           * Mutually exclusive with `final_notional`.
+           */
+          amortization_periods?: number | null;
+          /**
+           * Optional economic end of level-payment amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Optional target remaining balloon principal at `end`. Mutually
+           * exclusive with `amortization_periods`. Defaults to zero when neither
+           * is set.
+           */
+          final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+          /**
+           * Policy for floating-rate resets and step-up coupon changes. Defaults
+           * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+           */
+          reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+          /**
+           * Optional economic amortization start (interest-only grace period ends
+           * on `start`; installments fall on coupon boundaries strictly after it).
+           * Defaults to the issue date.
+           */
+          start?: D_2331411247Fb4Fdd46Dd | null;
+        };
+      }
+    | {
+        weighted_schedule: {
+          /**
+           * Optional economic end of weighted amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Optional target remaining principal after the weighted schedule
+           * completes. Defaults to zero.
+           */
+          final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+          /**
+           * Optional economic amortization start (grace/IO period ends on `start`;
+           * weights apply to coupon boundaries strictly after it). Defaults to
+           * the issue date.
+           */
+          start?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Non-negative period weights aligned 1-to-1 with active coupon
+           * boundaries in `(start, end]`. Must be non-empty with strictly
+           * positive sum.
+           */
+          weights: number[];
         };
       };
   initial: DD5Bd42D8B6Ec6C31D7863;
@@ -5254,7 +6191,7 @@ export interface D_3883C45B3701884Ad50B {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E2 | null;
+  theta_period?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -5837,6 +6774,65 @@ export interface D_174Ce9631272C7D7F4F7 {
                    */
                   items: [D_2331411247Fb4Fdd46Dd, DD5Bd42D8B6Ec6C31D7861][];
                 };
+              }
+            | {
+                level_payment: {
+                  /**
+                   * Optional total amortization period count (must be at least the number
+                   * of active coupon boundaries; values greater than the active count
+                   * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+                   * Mutually exclusive with `final_notional`.
+                   */
+                  amortization_periods?: number | null;
+                  /**
+                   * Optional economic end of level-payment amortization (defaults to the
+                   * terminal coupon accrual boundary).
+                   */
+                  end?: D_2331411247Fb4Fdd46Dd | null;
+                  /**
+                   * Optional target remaining balloon principal at `end`. Mutually
+                   * exclusive with `amortization_periods`. Defaults to zero when neither
+                   * is set.
+                   */
+                  final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+                  /**
+                   * Policy for floating-rate resets and step-up coupon changes. Defaults
+                   * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+                   */
+                  reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+                  /**
+                   * Optional economic amortization start (interest-only grace period ends
+                   * on `start`; installments fall on coupon boundaries strictly after it).
+                   * Defaults to the issue date.
+                   */
+                  start?: D_2331411247Fb4Fdd46Dd | null;
+                };
+              }
+            | {
+                weighted_schedule: {
+                  /**
+                   * Optional economic end of weighted amortization (defaults to the
+                   * terminal coupon accrual boundary).
+                   */
+                  end?: D_2331411247Fb4Fdd46Dd | null;
+                  /**
+                   * Optional target remaining principal after the weighted schedule
+                   * completes. Defaults to zero.
+                   */
+                  final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+                  /**
+                   * Optional economic amortization start (grace/IO period ends on `start`;
+                   * weights apply to coupon boundaries strictly after it). Defaults to
+                   * the issue date.
+                   */
+                  start?: D_2331411247Fb4Fdd46Dd | null;
+                  /**
+                   * Non-negative period weights aligned 1-to-1 with active coupon
+                   * boundaries in `(start, end]`. Must be non-empty with strictly
+                   * positive sum.
+                   */
+                  weights: number[];
+                };
               };
           [k: string]: unknown;
         };
@@ -6225,7 +7221,7 @@ export interface D_3883C45B3701884Ad50B1 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E2 | null;
+  theta_period?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -6883,6 +7879,15 @@ export interface DB559Ae4814037C7E11Ce1 {
 export interface D_756Aabf913F51B821A96 {
   attributes: D_87642A02554Ab08B56E32;
   /**
+   * Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).
+   *
+   * When present, borrowing availability, draw checks, overadvance cure,
+   * `available_capacity`, and stochastic utilization caps use
+   * `effective_limit = min(commitment, borrowing_base)`. Contractual
+   * commitment and facility fees continue accruing on `commitment`.
+   */
+  borrowing_base?: D_9B216Eb7De4D4Fb94476 | null;
+  /**
    * Business-day convention applied to payment dates (interest, fees and
    * principal) and to the fixing-date roll. Accrual boundaries stay
    * unadjusted. Defaults to `ModifiedFollowing`.
@@ -6897,7 +7902,7 @@ export interface D_756Aabf913F51B821A96 {
    * date alone.
    */
   calendar_id?: D_557De6D70142Abc041E8 | null;
-  commitment: DD5Bd42D8B6Ec6C31D7868;
+  commitment: DD5Bd42D8B6Ec6C31D78610;
   /**
    * Scheduled commitment changes (amortizing commitments, availability
    * expiries, accordions), each in force from its date until the next.
@@ -7174,9 +8179,9 @@ export interface D_756Aabf913F51B821A96 {
     | {
         stochastic: DD3Bbe1A355Ec94307B4C;
       };
-  drawn: DD5Bd42D8B6Ec6C31D78611;
+  drawn: DD5Bd42D8B6Ec6C31D78613;
   fees: D_12Fd8E2C005F5987500B;
-  frequency: DCc937Fbaa12E32D4187E5;
+  frequency: DCc937Fbaa12E32D4187E6;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -7263,6 +8268,12 @@ export interface D_756Aabf913F51B821A96 {
    */
   oid_eir?: D_3B1170Fe3280Aa725Fb4 | null;
   /**
+   * Policy applied when a commitment step-down, borrowing-base contraction,
+   * or LC issuance causes `drawn + lc_outstanding > effective_limit`.
+   * Defaults to [`OveradvancePolicy::Error`].
+   */
+  overadvance_policy?: "error" | "auto_paydown";
+  /**
    * Business days between an accrual end and its payment date, on
    * `calendar_id`. `0` (the default) pays on the adjusted accrual end.
    */
@@ -7329,6 +8340,11 @@ export interface D_756Aabf913F51B821A96 {
    */
   stub?: "none" | "short_front" | "short_back" | "long_front" | "long_back";
   /**
+   * Optional term-out conversion turning the revolver into an amortizing
+   * term loan on `conversion_date`.
+   */
+  term_out?: DCea4Df9962874B1Ba3E4 | null;
+  /**
    * Annual basis of this loan's yield quotes (yield to maturity, call and
    * worst) and of its effective-interest-rate accretion, separate from the
    * coupon accrual `day_count` (resolution O11, record
@@ -7350,6 +8366,39 @@ export interface D_87642A02554Ab08B56E32 {
    * User-defined tags for categorization.
    */
   tags?: string[];
+}
+/**
+ * Dated borrowing-base certificate update revising collateral balances and/or
+ * availability reserves from `date` onward (piecewise constant).
+ */
+export interface DDe87C38A1B5E68995130 {
+  /**
+   * Updated eligible balances keyed by [`AblCollateralCategory::name`].
+   * Categories omitted from the map retain their prior balance.
+   */
+  category_balances?: {
+    [k: string]: DD5Bd42D8B6Ec6C31D7861;
+  };
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  date: string;
+  /**
+   * Optional replacement reserve schedule effective from `date` onward.
+   * `None` retains the previously active reserves.
+   */
+  reserves?: D_1Aaca92F004697A26F01[] | null;
+}
+/**
+ * Availability or dilution reserve deducted from the gross ABL borrowing base
+ * (for example landlord rent reserve, dilution reserve, or bank-product reserve).
+ */
+export interface D_1Aaca92F004697A26F01 {
+  amount: DD5Bd42D8B6Ec6C31D7868;
+  /**
+   * Human-readable reserve name (for example `"dilution_reserve"`).
+   */
+  name: string;
 }
 /**
  * Currency-tagged monetary amount with safe arithmetic.
@@ -7548,34 +8597,32 @@ export interface DD5Bd42D8B6Ec6C31D7868 {
     | "ZWL";
 }
 /**
- * A scheduled change of a facility's commitment.
- *
- * The commitment equals `amount` from `date` forward until the next step.
- * Steps down are amortizing commitments, availability expiries and voluntary
- * reductions; steps up are accordion exercises. Utilization is always drawn
- * balance over the commitment in force, so a stochastic revolving facility
- * books the implied principal change at the step.
- *
- * A delayed-draw term loan (`DdtlSpec::commitment_steps`) accepts only
- * non-increasing steps inside its availability window and no reduction fee
- * (`reduction_fee_bp` must be zero).
+ * One collateral bucket contributing to a corporate ABL borrowing base
+ * (for example eligible accounts receivable at an 85% advance rate or
+ * eligible inventory at a 50% advance rate with a sublimit).
  */
-export interface DCdcefb52Fec44Ed9Ad4D {
-  amount: DD5Bd42D8B6Ec6C31D7869;
+export interface DBe9F1F7B9Fababb4C8A2 {
   /**
-   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   * Advance rate applied to eligible collateral, as a decimal in `[0, 1]`
+   * (for example `0.85` for 85%).
    */
-  date: string;
+  advance_rate: number;
+  eligible_balance: DD5Bd42D8B6Ec6C31D7869;
   /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
+   * Optional maximum share of the gross borrowing base that this category
+   * may represent, as a decimal in `(0, 1]` (for example `0.35` caps
+   * inventory at 35% of gross borrowing base).
    */
-  reduction_fee_bp?: string;
+  max_concentration?: number | null;
+  /**
+   * Unique identifier for the collateral category (for example `"accounts_receivable"`).
+   */
+  name: string;
+  /**
+   * Optional dollar cap on this category's borrowing-base contribution, in
+   * the facility currency.
+   */
+  sublimit?: DD5Bd42D8B6Ec6C31D7861 | null;
 }
 /**
  * Currency-tagged monetary amount with safe arithmetic.
@@ -7774,10 +8821,432 @@ export interface DD5Bd42D8B6Ec6C31D7869 {
     | "ZWL";
 }
 /**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78610 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * A scheduled change of a facility's commitment.
+ *
+ * The commitment equals `amount` from `date` forward until the next step.
+ * Steps down are amortizing commitments, availability expiries and voluntary
+ * reductions; steps up are accordion exercises. Utilization is always drawn
+ * balance over the commitment in force, so a stochastic revolving facility
+ * books the implied principal change at the step.
+ *
+ * A delayed-draw term loan (`DdtlSpec::commitment_steps`) accepts only
+ * non-increasing steps inside its availability window and no reduction fee
+ * (`reduction_fee_bp` must be zero).
+ */
+export interface DCdcefb52Fec44Ed9Ad4D {
+  amount: DD5Bd42D8B6Ec6C31D78611;
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  date: string;
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  reduction_fee_bp?: string;
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78611 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
  * A single draw or repayment event.
  */
 export interface D_15F166119Ad533748A6A {
-  amount: DD5Bd42D8B6Ec6C31D78610;
+  amount: DD5Bd42D8B6Ec6C31D78612;
   /**
    * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
    */
@@ -7805,7 +9274,7 @@ export interface D_15F166119Ad533748A6A {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78610 {
+export interface DD5Bd42D8B6Ec6C31D78612 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -8203,7 +9672,7 @@ export interface D_0Db717D28554658Ae7C4 {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78611 {
+export interface DD5Bd42D8B6Ec6C31D78613 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -8498,7 +9967,7 @@ export interface D_8Dcf01A3Ad8Aa00F433B {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E5 {
+export interface DCc937Fbaa12E32D4187E6 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -8548,14 +10017,14 @@ export interface D_738Ce1C4A1De2Cbb6225 {
    * recovered at the facility recovery rate. Defaults to `0.0`.
    */
   leq?: number;
-  outstanding: DD5Bd42D8B6Ec6C31D78613;
-  sublimit: DD5Bd42D8B6Ec6C31D78614;
+  outstanding: DD5Bd42D8B6Ec6C31D78615;
+  sublimit: DD5Bd42D8B6Ec6C31D78616;
 }
 /**
  * Issuance or expiry of a letter of credit under a facility's LC sublimit.
  */
 export interface D_706Cd4B04E5E632E9D55 {
-  amount: DD5Bd42D8B6Ec6C31D78612;
+  amount: DD5Bd42D8B6Ec6C31D78614;
   /**
    * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
    */
@@ -8584,399 +10053,399 @@ export interface D_706Cd4B04E5E632E9D55 {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78612 {
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- *
- * # Examples
- * ```rust
- * use finstack_quant_core::money::Money;
- * use finstack_quant_core::currency::Currency;
- *
- * let notional = Money::from((1_000_000_i64, Currency::EUR));
- * assert_eq!(notional.currency(), Currency::EUR);
- * assert_eq!(notional.amount(), 1_000_000.0);
- * ```
- */
-export interface DD5Bd42D8B6Ec6C31D78613 {
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- *
- * # Examples
- * ```rust
- * use finstack_quant_core::money::Money;
- * use finstack_quant_core::currency::Currency;
- *
- * let notional = Money::from((1_000_000_i64, Currency::EUR));
- * assert_eq!(notional.currency(), Currency::EUR);
- * assert_eq!(notional.amount(), 1_000_000.0);
- * ```
- */
 export interface DD5Bd42D8B6Ec6C31D78614 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78615 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78616 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -9201,7 +10670,7 @@ export interface D_3883C45B3701884Ad50B2 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E2 | null;
+  theta_period?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -9459,7 +10928,7 @@ export interface D_7Af15F20A258D1Def9Dd1 {
    * and any tenor on the resolved curve. A custom index without a specified
    * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
-  index_tenor?: DCc937Fbaa12E32D4187E2 | null;
+  index_tenor?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Day-count basis for the overnight compounding denominator.
    *
@@ -9483,7 +10952,7 @@ export interface D_7Af15F20A258D1Def9Dd1 {
    * contractual accrual time; interim cumulative prefixes are not bounded.
    */
   overnight_index_constraints?: "daily" | "period";
-  reset_frequency: DCc937Fbaa12E32D4187E3;
+  reset_frequency: DCc937Fbaa12E32D4187E4;
   /**
    * Reset lag in business days (e.g., 2 for T-2 SOFR convention).
    */
@@ -9532,7 +11001,7 @@ export interface DB559Ae4814037C7E11Ce2 {
  * consent fees the borrower pays on a known date.
  */
 export interface DA34Dcb09Eabb2F8Fad88 {
-  amount: DD5Bd42D8B6Ec6C31D78615;
+  amount: DD5Bd42D8B6Ec6C31D78617;
   /**
    * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
    */
@@ -9556,7 +11025,7 @@ export interface DA34Dcb09Eabb2F8Fad88 {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78615 {
+export interface DD5Bd42D8B6Ec6C31D78617 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -9735,58 +11204,23 @@ export interface DD5Bd42D8B6Ec6C31D78615 {
     | "ZWL";
 }
 /**
- * Term loan instrument with covenant and DDTL support.
+ * Term-out conversion specification turning a revolving credit facility into
+ * an amortizing term loan on [`conversion_date`](Self::conversion_date).
  *
- * Represents a fully-validated institutional term loan with support for:
- * - Fixed or floating interest rates
- * - Delayed-draw term loan (DDTL) features
- * - Payment-in-kind (PIK) interest
- * - Flexible amortization schedules
- * - Covenant-driven events (margin step-ups, cash sweeps, PIK toggles)
- * - Original issue discount (OID) handling
- * - Borrower call schedules
- *
- * # Construction
- *
- * Build with [`TermLoan::builder()`]; `build()` validates the complete
- * contract (dates, currencies, DDTL draws against the commitment in force,
- * covenant and call schedules):
- *
- * ```
- * use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
- *
- * let loan = TermLoan::example()?;
- * loan.validate()?;
- * # Ok::<(), finstack_quant_core::Error>(())
- * ```
- *
- * # Cashflow Generation
- *
- * Uses the [`CashflowProvider`](finstack_quant_cashflows::CashflowProvider) trait:
- * - `dated_cashflows()` returns signed canonical schedule flows (coupons, amortization, redemptions)
- * - `cashflow_schedule()` returns the signed canonical schedule with `CFKind` metadata
- *
- * # Pricing
- *
- * Implements [`Instrument::value()`](finstack_quant_valuations_core::instruments::Instrument::value)
- * using deterministic cashflow discounting. PIK interest is capitalized and excluded from PV.
- *
- * # Invariants
- *
- * - `issue < maturity`
- * - `notional_limit.currency() == currency`
- * - All monetary amounts are in the same currency
- * - Amortization does not exceed outstanding principal
- *
- * # Thread Safety
- *
- * This type is `Send + Sync` as all fields are thread-safe.
+ * On `conversion_date`:
+ * - Revolving availability terminates (no further draws; undrawn commitment
+ *   and facility fees cease).
+ * - A one-off conversion fee (`term_out_fee_bp` × converted balance) is
+ *   emitted if positive.
+ * - `term_out_margin_step_bp` is added cumulatively to the coupon margin for
+ *   the post-conversion amortizing leg.
+ * - Remaining drawn balance amortizes from `conversion_date` to `maturity`
+ *   under [`amortization`](Self::amortization) through `CashFlowBuilder`.
  */
-export interface D_8Dd62D29564577Ef6F97 {
+export interface DCea4Df9962874B1Ba3E4 {
   /**
-   * Scheduled principal amortization (the shared cashflows
-   * `AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;
-   * `PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw.
+   * Amortization schedule applied to the converted balance over
+   * `[conversion_date, maturity]`.
    */
   amortization:
     | "none"
@@ -9838,6 +11272,256 @@ export interface D_8Dd62D29564577Ef6F97 {
            * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
            */
           items: [D_2331411247Fb4Fdd46Dd, DD5Bd42D8B6Ec6C31D7861][];
+        };
+      }
+    | {
+        level_payment: {
+          /**
+           * Optional total amortization period count (must be at least the number
+           * of active coupon boundaries; values greater than the active count
+           * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+           * Mutually exclusive with `final_notional`.
+           */
+          amortization_periods?: number | null;
+          /**
+           * Optional economic end of level-payment amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Optional target remaining balloon principal at `end`. Mutually
+           * exclusive with `amortization_periods`. Defaults to zero when neither
+           * is set.
+           */
+          final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+          /**
+           * Policy for floating-rate resets and step-up coupon changes. Defaults
+           * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+           */
+          reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+          /**
+           * Optional economic amortization start (interest-only grace period ends
+           * on `start`; installments fall on coupon boundaries strictly after it).
+           * Defaults to the issue date.
+           */
+          start?: D_2331411247Fb4Fdd46Dd | null;
+        };
+      }
+    | {
+        weighted_schedule: {
+          /**
+           * Optional economic end of weighted amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Optional target remaining principal after the weighted schedule
+           * completes. Defaults to zero.
+           */
+          final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+          /**
+           * Optional economic amortization start (grace/IO period ends on `start`;
+           * weights apply to coupon boundaries strictly after it). Defaults to
+           * the issue date.
+           */
+          start?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Non-negative period weights aligned 1-to-1 with active coupon
+           * boundaries in `(start, end]`. Must be non-empty with strictly
+           * positive sum.
+           */
+          weights: number[];
+        };
+      };
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  conversion_date: string;
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  term_out_fee_bp?: string;
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  term_out_margin_step_bp?: string;
+}
+/**
+ * Term loan instrument with covenant and DDTL support.
+ *
+ * Represents a fully-validated institutional term loan with support for:
+ * - Fixed or floating interest rates
+ * - Delayed-draw term loan (DDTL) features
+ * - Payment-in-kind (PIK) interest
+ * - Flexible amortization schedules
+ * - Covenant-driven events (margin step-ups, cash sweeps, PIK toggles)
+ * - Original issue discount (OID) handling
+ * - Borrower call schedules
+ *
+ * # Construction
+ *
+ * Build with [`TermLoan::builder()`]; `build()` validates the complete
+ * contract (dates, currencies, DDTL draws against the commitment in force,
+ * covenant and call schedules):
+ *
+ * ```
+ * use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
+ *
+ * let loan = TermLoan::example()?;
+ * loan.validate()?;
+ * # Ok::<(), finstack_quant_core::Error>(())
+ * ```
+ *
+ * # Cashflow Generation
+ *
+ * Uses the [`CashflowProvider`](finstack_quant_cashflows::CashflowProvider) trait:
+ * - `dated_cashflows()` returns signed canonical schedule flows (coupons, amortization, redemptions)
+ * - `cashflow_schedule()` returns the signed canonical schedule with `CFKind` metadata
+ *
+ * # Pricing
+ *
+ * Implements [`Instrument::value()`](finstack_quant_valuations_core::instruments::Instrument::value)
+ * using deterministic cashflow discounting. PIK interest is capitalized and excluded from PV.
+ *
+ * # Invariants
+ *
+ * - `issue < maturity`
+ * - `notional_limit.currency() == currency`
+ * - All monetary amounts are in the same currency
+ * - Amortization does not exceed outstanding principal
+ *
+ * # Thread Safety
+ *
+ * This type is `Send + Sync` as all fields are thread-safe.
+ */
+export interface D_8Dd62D29564577Ef6F97 {
+  /**
+   * Scheduled principal amortization (the shared cashflows
+   * `AmortizationSpec`). All variants are supported; original-balance rules
+   * (`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and
+   * `LinearBetween` / `LevelPayment` apply per funded draw.
+   */
+  amortization:
+    | "none"
+    | {
+        linear_to: {
+          final_notional: DD5Bd42D8B6Ec6C31D786;
+        };
+      }
+    | {
+        step_remaining: {
+          /**
+           * Ordered list of `(date, remaining_principal_after_date)`.
+           */
+          schedule: [D_2331411247Fb4Fdd46Dd, DD5Bd42D8B6Ec6C31D7861][];
+        };
+      }
+    | {
+        percent_of_original_per_period: {
+          /**
+           * Fraction of original notional paid per period (e.g., 0.05 = 5%).
+           */
+          pct: number;
+        };
+      }
+    | {
+        percent_of_remaining_per_period: {
+          /**
+           * Fraction of the outstanding principal paid per period (e.g.,
+           * 0.025 = 2.5%), in `[0, 1]`.
+           */
+          pct: number;
+        };
+      }
+    | {
+        linear_between: {
+          /**
+           * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+           */
+          end: string;
+          /**
+           * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+           */
+          start: string;
+        };
+      }
+    | {
+        custom_principal: {
+          /**
+           * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
+           */
+          items: [D_2331411247Fb4Fdd46Dd, DD5Bd42D8B6Ec6C31D7861][];
+        };
+      }
+    | {
+        level_payment: {
+          /**
+           * Optional total amortization period count (must be at least the number
+           * of active coupon boundaries; values greater than the active count
+           * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+           * Mutually exclusive with `final_notional`.
+           */
+          amortization_periods?: number | null;
+          /**
+           * Optional economic end of level-payment amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Optional target remaining balloon principal at `end`. Mutually
+           * exclusive with `amortization_periods`. Defaults to zero when neither
+           * is set.
+           */
+          final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+          /**
+           * Policy for floating-rate resets and step-up coupon changes. Defaults
+           * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+           */
+          reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+          /**
+           * Optional economic amortization start (interest-only grace period ends
+           * on `start`; installments fall on coupon boundaries strictly after it).
+           * Defaults to the issue date.
+           */
+          start?: D_2331411247Fb4Fdd46Dd | null;
+        };
+      }
+    | {
+        weighted_schedule: {
+          /**
+           * Optional economic end of weighted amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Optional target remaining principal after the weighted schedule
+           * completes. Defaults to zero.
+           */
+          final_notional?: DD5Bd42D8B6Ec6C31D7861 | null;
+          /**
+           * Optional economic amortization start (grace/IO period ends on `start`;
+           * weights apply to coupon boundaries strictly after it). Defaults to
+           * the issue date.
+           */
+          start?: D_2331411247Fb4Fdd46Dd | null;
+          /**
+           * Non-negative period weights aligned 1-to-1 with active coupon
+           * boundaries in `(start, end]`. Must be non-empty with strictly
+           * positive sum.
+           */
+          weights: number[];
         };
       };
   attributes: D_87642A02554Ab08B56E33;
@@ -10301,7 +11985,7 @@ export interface D_8Dd62D29564577Ef6F97 {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   discount_curve_id: string;
-  frequency: DCc937Fbaa12E32D4187E6;
+  frequency: DCc937Fbaa12E32D4187E7;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -10353,11 +12037,17 @@ export interface D_8Dd62D29564577Ef6F97 {
    */
   maturity: string;
   metric_pricing_overrides?: D_3883C45B3701884Ad50B3;
-  notional_limit: DD5Bd42D8B6Ec6C31D78619;
+  notional_limit: DD5Bd42D8B6Ec6C31D78622;
   /**
    * Optional EIR amortization settings for reporting schedules
    */
   oid_eir?: D_3B1170Fe3280Aa725Fb4 | null;
+  /**
+   * Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+   * cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+   * scheduled amortization installments.
+   */
+  prepayment_application_order?: "inverse_order" | "pro_rata" | "forward_order";
   /**
    * Quote compounding of the discount margin and z-spread (pricing,
    * quote inversion and CS01), stated independently of `frequency`
@@ -10531,6 +12221,17 @@ export interface DB3E76292F394D4D38A21 {
    * PIK toggle schedule
    */
   pik_toggles: D_4A1A06Fac651C71Ef236[];
+  /**
+   * Dated extraordinary proceeds events evaluated against `proceeds_rules`
+   * to emit mandatory `CFKind::PrePayment` sweeps.
+   */
+  proceeds_events?: D_36D8D8B64542Ae5E2039[];
+  /**
+   * Event-driven mandatory prepayment rules keyed by proceeds source
+   * (asset sales, debt/equity issuances, insurance/condemnation recoveries,
+   * extraordinary receipts). Each `ProceedsSource` may appear at most once.
+   */
+  proceeds_rules?: D_8Cf258E31D1491Ce7Ad7[];
 }
 /**
  * Cash sweep event (mandatory prepayment from excess cash flow).
@@ -10539,528 +12240,6 @@ export interface DB3E76292F394D4D38A21 {
  * excess cash flow, reducing outstanding principal.
  */
 export interface D_921D6786A1Addb2Dd23C {
-  amount: DD5Bd42D8B6Ec6C31D78616;
-  /**
-   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
-   */
-  date: string;
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- *
- * # Examples
- * ```rust
- * use finstack_quant_core::money::Money;
- * use finstack_quant_core::currency::Currency;
- *
- * let notional = Money::from((1_000_000_i64, Currency::EUR));
- * assert_eq!(notional.currency(), Currency::EUR);
- * assert_eq!(notional.amount(), 1_000_000.0);
- * ```
- */
-export interface DD5Bd42D8B6Ec6C31D78616 {
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
-}
-/**
- * Payment-in-kind (PIK) toggle event.
- *
- * Enables or disables PIK interest at a specified date. When enabled,
- * a portion of interest may be capitalized rather than paid in cash.
- */
-export interface D_4A1A06Fac651C71Ef236 {
-  /**
-   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
-   */
-  date: string;
-  /**
-   * True to enable PIK, false to disable
-   */
-  enable_pik: boolean;
-}
-/**
- * Delayed-draw term loan (DDTL) specification.
- *
- * Models a term loan with commitment period during which borrower may draw
- * down funds, subject to availability dates, step-downs, and fees.
- *
- * # Industry Practice
- *
- * DDTLs are common in:
- * - **Construction financing**: Funds released as construction milestones are met
- * - **Acquisition financing**: Delayed funding for earn-outs or contingent payments
- * - **Working capital facilities**: Drawn as needed within commitment period
- *
- * Typical features:
- * - Commitment period: 6-24 months
- * - Commitment fees: 25-50 bp on undrawn amounts
- * - Usage fees: 0-25 bp on drawn amounts
- * - Step-downs: Commitment reduces at milestones (e.g., construction completion)
- *
- * # Fee Conventions
- *
- * - **Commitment fee**: Paid on undrawn commitment (compensates lender for availability)
- * - **Usage fee**: Paid on drawn amounts (additive to interest margin)
- * - **OID**: May be withheld at each draw or tracked separately
- *
- * # Examples
- *
- * ```text
- * use finstack_quant_valuations_fixed_income::term_loan::spec::*;
- * use finstack_quant_core::money::Money;
- * use finstack_quant_core::currency::Currency;
- * use finstack_quant_core::dates::create_date;
- * use time::Month;
- *
- * # fn example() -> Result<(), Box<dyn std::error::Error>> {
- * let ddtl = DdtlSpec {
- *     commitment: Money::from((10_000_000_i64, Currency::USD)),
- *     availability_start: create_date(2025, Month::January, 1)?,
- *     availability_end: create_date(2026, Month::January, 1)?,
- *     draws: vec![],
- *     commitment_steps: vec![],
- *     usage_fee_bp: dec!(50),        // 50 bp usage fee
- *     commitment_fee_bp: dec!(25),   // 25 bp commitment fee
- *     fee_base: CommitmentFeeBase::Undrawn,
- *     oid_policy: None,
- * };
- * # Ok(())
- * # }
- * ```
- */
-export interface D_2477996Edc1959Af8D37 {
-  /**
-   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
-   */
-  availability_end: string;
-  /**
-   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
-   */
-  availability_start: string;
-  commitment: DD5Bd42D8B6Ec6C31D78617;
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  commitment_fee_bp: string;
-  /**
-   * Commitment steps, each effective from its date: strictly increasing
-   * dates inside the availability window, non-increasing `amount`s in the
-   * loan currency, and a zero `reduction_fee_bp` (term loans carry no
-   * reduction fee).
-   */
-  commitment_steps: DCdcefb52Fec44Ed9Ad4D[];
-  /**
-   * Scheduled or actual draw events
-   */
-  draws: D_15E0A0E0C92Dbbdf6D8D[];
-  /**
-   * Basis for commitment fee calculation
-   */
-  fee_base: "undrawn" | "commitment_minus_outstanding";
-  /**
-   * Original issue discount policy, if applicable
-   */
-  oid_policy?: D_369F1A09E65Be1364D06 | null;
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  usage_fee_bp: string;
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- *
- * # Examples
- * ```rust
- * use finstack_quant_core::money::Money;
- * use finstack_quant_core::currency::Currency;
- *
- * let notional = Money::from((1_000_000_i64, Currency::EUR));
- * assert_eq!(notional.currency(), Currency::EUR);
- * assert_eq!(notional.amount(), 1_000_000.0);
- * ```
- */
-export interface DD5Bd42D8B6Ec6C31D78617 {
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
-}
-/**
- * A scheduled draw `{date, amount}` on a committed facility.
- *
- * A delayed-draw term loan funds on `date` (inside its availability
- * window); an asset-backed facility funds on the first payment date on or
- * after `date`.
- */
-export interface D_15E0A0E0C92Dbbdf6D8D {
   amount: DD5Bd42D8B6Ec6C31D78618;
   /**
    * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
@@ -11264,6 +12443,785 @@ export interface DD5Bd42D8B6Ec6C31D78618 {
     | "ZWL";
 }
 /**
+ * Payment-in-kind (PIK) toggle event.
+ *
+ * Enables or disables PIK interest at a specified date. When enabled,
+ * a portion of interest may be capitalized rather than paid in cash.
+ */
+export interface D_4A1A06Fac651C71Ef236 {
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  date: string;
+  /**
+   * True to enable PIK, false to disable
+   */
+  enable_pik: boolean;
+}
+/**
+ * Dated realization of extraordinary proceeds subject to a
+ * [`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).
+ */
+export interface D_36D8D8B64542Ae5E2039 {
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  date: string;
+  net_proceeds: DD5Bd42D8B6Ec6C31D78619;
+  /**
+   * Optional portion reinvested within the rule's reinvestment window, in
+   * the loan currency (`0 <= reinvested_amount <= net_proceeds`).
+   */
+  reinvested_amount?: DD5Bd42D8B6Ec6C31D7861 | null;
+  /**
+   * Proceeds source category matching a configured [`ProceedsSweepRule`].
+   */
+  source:
+    "asset_disposal" | "equity_issuance" | "debt_issuance" | "insurance" | "condemnation" | "extraordinary_receipt";
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78619 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Contractual rule sizing and timing an event-driven mandatory prepayment
+ * sweep from extraordinary cash proceeds (asset sales, debt/equity issuance,
+ * insurance/condemnation recoveries, extraordinary receipts).
+ *
+ * Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
+ * When `de_minimis_threshold` is configured, only the net excess strictly
+ * above the basket is swept:
+ * `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+ */
+export interface D_8Cf258E31D1491Ce7Ad7 {
+  /**
+   * Optional prepayment application order override (`InverseOrder`,
+   * `ProRata`, or `ForwardOrder`) for this source; `None` inherits the
+   * loan's `prepayment_application_order`.
+   */
+  application_order?: D_106B87D27F57608Fcf18 | null;
+  /**
+   * Optional de-minimis threshold basket in the facility or waterfall
+   * currency; only eligible proceeds strictly exceeding this threshold are
+   * swept.
+   */
+  de_minimis_threshold?: DD5Bd42D8B6Ec6C31D7861 | null;
+  /**
+   * Optional reinvestment window in calendar days. When set, un-reinvested
+   * proceeds sweep on `event_date + reinvestment_window_days` (capped at
+   * effective maturity on a standalone loan).
+   */
+  reinvestment_window_days?: number | null;
+  /**
+   * Triggering proceeds source category (unique per rule list).
+   */
+  source:
+    "asset_disposal" | "equity_issuance" | "debt_issuance" | "insurance" | "condemnation" | "extraordinary_receipt";
+  /**
+   * Fraction of eligible excess net proceeds swept to mandatory prepayment,
+   * as a decimal in `[0, 1]` (for example `1.0` for 100%).
+   */
+  sweep_percentage: number;
+}
+/**
+ * Delayed-draw term loan (DDTL) specification.
+ *
+ * Models a term loan with commitment period during which borrower may draw
+ * down funds, subject to availability dates, step-downs, and fees.
+ *
+ * # Industry Practice
+ *
+ * DDTLs are common in:
+ * - **Construction financing**: Funds released as construction milestones are met
+ * - **Acquisition financing**: Delayed funding for earn-outs or contingent payments
+ * - **Working capital facilities**: Drawn as needed within commitment period
+ *
+ * Typical features:
+ * - Commitment period: 6-24 months
+ * - Commitment fees: 25-50 bp on undrawn amounts
+ * - Usage fees: 0-25 bp on drawn amounts
+ * - Step-downs: Commitment reduces at milestones (e.g., construction completion)
+ *
+ * # Fee Conventions
+ *
+ * - **Commitment fee**: Paid on undrawn commitment (compensates lender for availability)
+ * - **Usage fee**: Paid on drawn amounts (additive to interest margin)
+ * - **OID**: May be withheld at each draw or tracked separately
+ *
+ * # Examples
+ *
+ * ```text
+ * use finstack_quant_valuations_fixed_income::term_loan::spec::*;
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ * use finstack_quant_core::dates::create_date;
+ * use time::Month;
+ *
+ * # fn example() -> Result<(), Box<dyn std::error::Error>> {
+ * let ddtl = DdtlSpec {
+ *     commitment: Money::from((10_000_000_i64, Currency::USD)),
+ *     availability_start: create_date(2025, Month::January, 1)?,
+ *     availability_end: create_date(2026, Month::January, 1)?,
+ *     draws: vec![],
+ *     commitment_steps: vec![],
+ *     usage_fee_bp: dec!(50),        // 50 bp usage fee
+ *     commitment_fee_bp: dec!(25),   // 25 bp commitment fee
+ *     fee_base: CommitmentFeeBase::Undrawn,
+ *     oid_policy: None,
+ * };
+ * # Ok(())
+ * # }
+ * ```
+ */
+export interface D_2477996Edc1959Af8D37 {
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  availability_end: string;
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  availability_start: string;
+  commitment: DD5Bd42D8B6Ec6C31D78620;
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  commitment_fee_bp: string;
+  /**
+   * Commitment steps, each effective from its date: strictly increasing
+   * dates inside the availability window, non-increasing `amount`s in the
+   * loan currency, and a zero `reduction_fee_bp` (term loans carry no
+   * reduction fee).
+   */
+  commitment_steps: DCdcefb52Fec44Ed9Ad4D[];
+  /**
+   * Scheduled or actual draw events
+   */
+  draws: D_15E0A0E0C92Dbbdf6D8D[];
+  /**
+   * Basis for commitment fee calculation
+   */
+  fee_base: "undrawn" | "commitment_minus_outstanding";
+  /**
+   * Original issue discount policy, if applicable
+   */
+  oid_policy?: D_369F1A09E65Be1364D06 | null;
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  usage_fee_bp: string;
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78620 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * A scheduled draw `{date, amount}` on a committed facility.
+ *
+ * A delayed-draw term loan funds on `date` (inside its availability
+ * window); an asset-backed facility funds on the first payment date on or
+ * after `date`.
+ */
+export interface D_15E0A0E0C92Dbbdf6D8D {
+  amount: DD5Bd42D8B6Ec6C31D78621;
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  date: string;
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78621 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
  * A parsed tenor representing a time period.
  *
  * Tenors are commonly used in financial markets to specify maturities,
@@ -11287,7 +13245,7 @@ export interface DD5Bd42D8B6Ec6C31D78618 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E6 {
+export interface DCc937Fbaa12E32D4187E7 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -11330,7 +13288,7 @@ export interface D_3883C45B3701884Ad50B3 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E2 | null;
+  theta_period?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -11354,7 +13312,7 @@ export interface D_3883C45B3701884Ad50B3 {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78619 {
+export interface DD5Bd42D8B6Ec6C31D78622 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -11676,7 +13634,7 @@ export interface DB5Fbe42D95B9Dc65Bd05 {
    */
   margin_spec?: DCd57B00Ea344F9A6F7Fd | null;
   metric_pricing_overrides?: D_3883C45B3701884Ad50B4;
-  notional: DD5Bd42D8B6Ec6C31D78626;
+  notional: DD5Bd42D8B6Ec6C31D78629;
   scenario_pricing_overrides?: DB559Ae4814037C7E11Ce4;
   /**
    * Direction of the swap (Pay or Receive).
@@ -11969,7 +13927,7 @@ export interface DF6Da7F7Ae3129Fc74F07 {
    * End-of-month roll convention (default: false).
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E7;
+  frequency: DCc937Fbaa12E32D4187E8;
   /**
    * Payment lag in business days after period end (default: 0).
    */
@@ -12017,7 +13975,7 @@ export interface DF6Da7F7Ae3129Fc74F07 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E7 {
+export interface DCc937Fbaa12E32D4187E8 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -12410,7 +14368,7 @@ export interface D_450829Dac3A74A5C8761 {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   forward_curve_id: string;
-  frequency: DCc937Fbaa12E32D4187E8;
+  frequency: DCc937Fbaa12E32D4187E9;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -12503,7 +14461,7 @@ export interface D_450829Dac3A74A5C8761 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E8 {
+export interface DCc937Fbaa12E32D4187E9 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -12959,7 +14917,7 @@ export interface DD935E8Af56B4A92Db192 {
    * Standard is 10 days under BCBS-IOSCO. CCPs may use shorter periods.
    */
   mpor_days: number;
-  mta: DD5Bd42D8B6Ec6C31D78620;
+  mta: DD5Bd42D8B6Ec6C31D78623;
   /**
    * Whether IM must be held in a segregated account.
    *
@@ -12967,618 +14925,7 @@ export interface DD935E8Af56B4A92Db192 {
    * to protect it in case of the collecting party's insolvency.
    */
   segregated: boolean;
-  threshold: DD5Bd42D8B6Ec6C31D78621;
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- *
- * # Examples
- * ```rust
- * use finstack_quant_core::money::Money;
- * use finstack_quant_core::currency::Currency;
- *
- * let notional = Money::from((1_000_000_i64, Currency::EUR));
- * assert_eq!(notional.currency(), Currency::EUR);
- * assert_eq!(notional.amount(), 1_000_000.0);
- * ```
- */
-export interface DD5Bd42D8B6Ec6C31D78620 {
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- *
- * # Examples
- * ```rust
- * use finstack_quant_core::money::Money;
- * use finstack_quant_core::currency::Currency;
- *
- * let notional = Money::from((1_000_000_i64, Currency::EUR));
- * assert_eq!(notional.currency(), Currency::EUR);
- * assert_eq!(notional.amount(), 1_000_000.0);
- * ```
- */
-export interface DD5Bd42D8B6Ec6C31D78621 {
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
-}
-/**
- * Variation margin parameters.
- *
- * Governs daily mark-to-market collateral exchange.
- */
-export interface D_9B513F9D33905Fc46547 {
-  /**
-   * Margin call frequency.
-   *
-   * Under BCBS-IOSCO, daily margin exchange is required.
-   */
-  frequency: "daily" | "weekly" | "monthly" | "on_demand";
-  independent_amount: DD5Bd42D8B6Ec6C31D78622;
-  mta: DD5Bd42D8B6Ec6C31D78623;
-  rounding: DD5Bd42D8B6Ec6C31D78624;
-  /**
-   * Settlement lag in business days (T+n).
-   *
-   * Standard is T+1 for VM under 2016 VM CSA.
-   */
-  settlement_lag: number;
-  threshold: DD5Bd42D8B6Ec6C31D78625;
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- *
- * # Examples
- * ```rust
- * use finstack_quant_core::money::Money;
- * use finstack_quant_core::currency::Currency;
- *
- * let notional = Money::from((1_000_000_i64, Currency::EUR));
- * assert_eq!(notional.currency(), Currency::EUR);
- * assert_eq!(notional.amount(), 1_000_000.0);
- * ```
- */
-export interface DD5Bd42D8B6Ec6C31D78622 {
-  /**
-   * Exact decimal encoded only as a JSON string.
-   *
-   * Restoration routes through [`crate::decimal::parse_decimal`], the single
-   * exact text-admission rule: JSON numbers, malformed text and inexact values
-   * are rejected rather than rounded. Serialization writes canonical
-   * fixed-point text with trailing zeros removed and signed zero normalized
-   * (`"1.5"`, `"0"`), never scientific notation.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
+  threshold: DD5Bd42D8B6Ec6C31D78624;
 }
 /**
  * Currency-tagged monetary amount with safe arithmetic.
@@ -13973,6 +15320,29 @@ export interface DD5Bd42D8B6Ec6C31D78624 {
     | "ZWL";
 }
 /**
+ * Variation margin parameters.
+ *
+ * Governs daily mark-to-market collateral exchange.
+ */
+export interface D_9B513F9D33905Fc46547 {
+  /**
+   * Margin call frequency.
+   *
+   * Under BCBS-IOSCO, daily margin exchange is required.
+   */
+  frequency: "daily" | "weekly" | "monthly" | "on_demand";
+  independent_amount: DD5Bd42D8B6Ec6C31D78625;
+  mta: DD5Bd42D8B6Ec6C31D78626;
+  rounding: DD5Bd42D8B6Ec6C31D78627;
+  /**
+   * Settlement lag in business days (T+n).
+   *
+   * Standard is T+1 for VM under 2016 VM CSA.
+   */
+  settlement_lag: number;
+  threshold: DD5Bd42D8B6Ec6C31D78628;
+}
+/**
  * Currency-tagged monetary amount with safe arithmetic.
  *
  * Values retain decimal precision independently of ISO 4217 display precision.
@@ -13991,6 +15361,594 @@ export interface DD5Bd42D8B6Ec6C31D78624 {
  * ```
  */
 export interface DD5Bd42D8B6Ec6C31D78625 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78626 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78627 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78628 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -14192,7 +16150,7 @@ export interface D_3883C45B3701884Ad50B4 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E2 | null;
+  theta_period?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -14216,7 +16174,7 @@ export interface D_3883C45B3701884Ad50B4 {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78626 {
+export interface DD5Bd42D8B6Ec6C31D78629 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -14739,7 +16697,7 @@ export interface DB925Ced0Cbd67041A76F {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   forward_curve_id: string;
-  frequency: DCc937Fbaa12E32D4187E9;
+  frequency: DCc937Fbaa12E32D4187E10;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -14787,7 +16745,7 @@ export interface DB925Ced0Cbd67041A76F {
    */
   maturity: string;
   metric_pricing_overrides?: D_3883C45B3701884Ad50B5;
-  notional: DD5Bd42D8B6Ec6C31D78627;
+  notional: DD5Bd42D8B6Ec6C31D78630;
   /**
    * Optional compounded-overnight coupon terms.
    *
@@ -14952,7 +16910,7 @@ export interface D_87642A02554Ab08B56E35 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E9 {
+export interface DCc937Fbaa12E32D4187E10 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -14995,7 +16953,7 @@ export interface D_3883C45B3701884Ad50B5 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E2 | null;
+  theta_period?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -15019,7 +16977,7 @@ export interface D_3883C45B3701884Ad50B5 {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78627 {
+export interface DD5Bd42D8B6Ec6C31D78630 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -15386,7 +17344,7 @@ export interface DDcc2738B179Dc9Ea48C6 {
   id: string;
   instrument_pricing_overrides?: D_230003E250762A70Be536;
   metric_pricing_overrides?: D_3883C45B3701884Ad50B6;
-  notional: DD5Bd42D8B6Ec6C31D78628;
+  notional: DD5Bd42D8B6Ec6C31D78631;
   /**
    * Option type (payer or receiver swaption)
    */
@@ -15494,7 +17452,7 @@ export interface D_3883C45B3701884Ad50B6 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E2 | null;
+  theta_period?: DCc937Fbaa12E32D4187E3 | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -15518,7 +17476,7 @@ export interface D_3883C45B3701884Ad50B6 {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78628 {
+export interface DD5Bd42D8B6Ec6C31D78631 {
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -16020,7 +17978,7 @@ export interface DF6Da7F7Ae3129Fc74F071 {
    * End-of-month roll convention (default: false).
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E7;
+  frequency: DCc937Fbaa12E32D4187E8;
   /**
    * Payment lag in business days after period end (default: 0).
    */
@@ -16425,7 +18383,7 @@ export interface D_450829Dac3A74A5C87611 {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   forward_curve_id: string;
-  frequency: DCc937Fbaa12E32D4187E8;
+  frequency: DCc937Fbaa12E32D4187E9;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -16532,6 +18490,11 @@ export interface D_7D9F94Bbd332B01035F6 {
    */
   available_cash_node: string;
   /**
+   * Optional boolean gate controlling whether residual cash may be
+   * distributed to equity. Requires `Equity` in `priority_of_payments`.
+   */
+  distribution_gate?: D_2C3180F2D76B1C24C44C | null;
+  /**
    * Excess Cash Flow (ECF) sweep specification.
    * This specification and the `Sweep` payment priority must be supplied together.
    */
@@ -16543,6 +18506,13 @@ export interface D_7D9F94Bbd332B01035F6 {
    * `priority_of_payments`: neither is valid without the other.
    */
   mandatory_prepayment?: D_9Bd124F6Bce33F68Ae22 | null;
+  /**
+   * Optional minimum cash reserve held before prepayments, sweeps, and
+   * equity distributions: a node ID or inline formula in the waterfall
+   * currency. Must be finite and non-negative and may not depend on a
+   * same-period `cs` component.
+   */
+  minimum_cash_node?: string | null;
   /**
    * Payment classes for intra-category seniority (e.g. 1L then 2L).
    *
@@ -16561,12 +18531,54 @@ export interface D_7D9F94Bbd332B01035F6 {
    */
   priority_of_payments?: D_75Eaaaa2F753Dbeee283[];
   /**
+   * Event-driven mandatory proceeds sweeps (asset sales, debt/equity
+   * issuance, insurance/condemnation recoveries, extraordinary receipts)
+   * executed at [`PaymentPriority::MandatoryPrepayment`] alongside (or
+   * instead of) [`mandatory_prepayment`](Self::mandatory_prepayment).
+   */
+  proceeds_sweeps?: D_913Da68842494E50E91E[];
+  /**
+   * Reserve accounts (e.g. DSRA, cash-trap accounts) funded, drawn, or
+   * released at the `Reserve` priority rung.
+   *
+   * Supplied together with `PaymentPriority::Reserve` in
+   * `priority_of_payments`: neither is valid without the other.
+   */
+  reserves?: D_94Bcf4B02Cbd91Ab8699[];
+  /**
+   * Optional dynamic revolving-credit liquidity plug that auto-draws to
+   * cover cash shortfalls / minimum-cash deficits and auto-repays drawn
+   * revolvers from excess cash above `minimum_cash_node`.
+   */
+  revolver_liquidity?: D_3052Df5B35858Ebfa2A0 | null;
+  /**
    * The at-par voluntary prepayment: its amount and eligible facilities.
    *
    * Supplied together with `VoluntaryPrepayment` in
    * `priority_of_payments`: neither is valid without the other.
    */
   voluntary_prepayment?: D_9Bd124F6Bce33F68Ae22 | null;
+}
+/**
+ * Conditional gate controlling whether residual cash may be distributed to equity.
+ *
+ * In each period with residual cash after the payment stack, `condition` is
+ * evaluated as a strict Boolean expression (truthiness is never inferred).
+ * When `true`, residual cash flows to `Equity`; when `false`, distributions
+ * are blocked and residual cash is either swept to `trap_sweep_facilities`
+ * (if set) or retained on the balance sheet in `retained_cash`.
+ */
+export interface D_2C3180F2D76B1C24C44C {
+  /**
+   * Strict Boolean DSL expression (e.g., `"lag(dscr, 1) >= 1.25"`).
+   * May not depend on a same-period `cs` component.
+   */
+  condition: string;
+  /**
+   * Optional facilities to sweep trapped cash into when the gate is closed.
+   * When `None`, trapped cash stays in `retained_cash`.
+   */
+  trap_sweep_facilities?: D_14E07E1641Eb164F0229 | null;
 }
 /**
  * Excess Cash Flow (ECF) sweep specification.
@@ -16603,7 +18615,10 @@ export interface D_7A9D5Ee9143003A0618A {
    */
   deductions?: D_14123Cfe6730F5769328[];
   /**
-   * The facilities the sweep may repay.
+   * The facilities a prepayment may repay.
+   *
+   * Eligibility is elected, never implied: either every eligible facility of
+   * the structure (its term loans and revolvers), or the named ones.
    */
   facilities:
     | "all_eligible"
@@ -16621,7 +18636,85 @@ export interface D_7A9D5Ee9143003A0618A {
    */
   payment_lag_days?: number | null;
   /**
+   * Optional metric-driven step-down schedule (for example 50% sweep
+   * stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
+   * matching tier's percentage overrides `sweep_percentage`; values above
+   * every tier keep `sweep_percentage`.
+   */
+  step_down?: DC47Aa30Fe0C67E4B6A78 | null;
+  /**
    * Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
+   */
+  sweep_percentage: number;
+}
+/**
+ * Metric-driven step-down schedule for an excess-cash-flow sweep.
+ *
+ * The step-down metric (either an explicit pre-waterfall `metric` expression
+ * or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
+ * period and compared against `tiers` in ascending `max_threshold` order. The
+ * first tier satisfying `metric <= tier.max_threshold` supplies the effective
+ * sweep percentage; values strictly above the highest tier use
+ * [`EcfSweepSpec::sweep_percentage`].
+ */
+export interface DC47Aa30Fe0C67E4B6A78 {
+  /**
+   * Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
+   * Must evaluate to a finite number and may not depend on a same-period `cs`
+   * component. Required unless `pre_sweep_leverage` is set; must be empty
+   * when `pre_sweep_leverage` is set.
+   */
+  metric?: string;
+  /**
+   * Built-in DAG-safe pre-sweep leverage metric evaluated inline at the
+   * `Sweep` rung. Mutually exclusive with `metric`.
+   */
+  pre_sweep_leverage?: DD0Ead8Ff993B772A7Daf | null;
+  /**
+   * Non-empty tiers ordered strictly ascending by `max_threshold`.
+   *
+   * @minItems 1
+   */
+  tiers: [DAca053Ab57285Ac1A9Ee, ...DAca053Ab57285Ac1A9Ee[]];
+}
+/**
+ * Built-in DAG-safe pre-sweep leverage ratio (`pre_sweep_debt / eval(denominator)`).
+ *
+ * Evaluated inline at the `Sweep` rung from each selected facility's remaining
+ * economic principal prior to the sweep divided by `denominator`, avoiding
+ * same-period circularity in the statement graph.
+ */
+export interface DD0Ead8Ff993B772A7Daf {
+  /**
+   * Node reference or formula for the denominator (for example `"ebitda"` or
+   * `"ltm_ebitda"`), in the waterfall currency. May not depend on a
+   * same-period `cs` component.
+   */
+  denominator: string;
+  /**
+   * The facilities a prepayment may repay.
+   *
+   * Eligibility is elected, never implied: either every eligible facility of
+   * the structure (its term loans and revolvers), or the named ones.
+   */
+  facilities:
+    | "all_eligible"
+    | {
+        named: string[];
+      };
+}
+/**
+ * One threshold rung of an excess-cash-flow step-down schedule.
+ */
+export interface DAca053Ab57285Ac1A9Ee {
+  /**
+   * Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
+   * leverage). Tiers must be strictly ascending.
+   */
+  max_threshold: number;
+  /**
+   * Fraction of positive ECF to sweep when this tier matches: a decimal
+   * in `[0, 1]` (`0.25` for 25%).
    */
   sweep_percentage: number;
 }
@@ -16637,7 +18730,10 @@ export interface D_9Bd124F6Bce33F68Ae22 {
    */
   amount: string;
   /**
-   * The facilities the prepayment may repay.
+   * The facilities a prepayment may repay.
+   *
+   * Eligibility is elected, never implied: either every eligible facility of
+   * the structure (its term loans and revolvers), or the named ones.
    */
   facilities:
     | "all_eligible"
@@ -16730,6 +18826,595 @@ export interface DB19F3A94967E48A6E9B7 {
    * (`"1.5"`, `"0"`), never scientific notation.
    */
   pik_fraction: string;
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  pik_margin_step_bp?: string;
+}
+/**
+ * Statement-level event-driven mandatory proceeds sweep specification.
+ *
+ * Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
+ * of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
+ * (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
+ * (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+ * When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
+ * dated obligations due `close + window_days`, paid in the period containing
+ * their due date with unpaid arrears carried forward.
+ */
+export interface D_913Da68842494E50E91E {
+  /**
+   * The facilities a prepayment may repay.
+   *
+   * Eligibility is elected, never implied: either every eligible facility of
+   * the structure (its term loans and revolvers), or the named ones.
+   */
+  facilities:
+    | "all_eligible"
+    | {
+        named: string[];
+      };
+  /**
+   * Pre-waterfall node or formula yielding non-negative net proceeds for
+   * the period in the waterfall currency (zero in periods with no event).
+   */
+  proceeds_expression: string;
+  /**
+   * Optional pre-waterfall node or formula yielding the reinvested portion
+   * of proceeds in the waterfall currency (`0 <= reinvested <= proceeds`).
+   */
+  reinvestment_expression?: string | null;
+  rule: D_8Cf258E31D1491Ce7Ad71;
+}
+/**
+ * Contractual rule sizing and timing an event-driven mandatory prepayment
+ * sweep from extraordinary cash proceeds (asset sales, debt/equity issuance,
+ * insurance/condemnation recoveries, extraordinary receipts).
+ *
+ * Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
+ * When `de_minimis_threshold` is configured, only the net excess strictly
+ * above the basket is swept:
+ * `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+ */
+export interface D_8Cf258E31D1491Ce7Ad71 {
+  /**
+   * Optional prepayment application order override (`InverseOrder`,
+   * `ProRata`, or `ForwardOrder`) for this source; `None` inherits the
+   * loan's `prepayment_application_order`.
+   */
+  application_order?: D_106B87D27F57608Fcf18 | null;
+  /**
+   * Optional de-minimis threshold basket in the facility or waterfall
+   * currency; only eligible proceeds strictly exceeding this threshold are
+   * swept.
+   */
+  de_minimis_threshold?: DD5Bd42D8B6Ec6C31D7861 | null;
+  /**
+   * Optional reinvestment window in calendar days. When set, un-reinvested
+   * proceeds sweep on `event_date + reinvestment_window_days` (capped at
+   * effective maturity on a standalone loan).
+   */
+  reinvestment_window_days?: number | null;
+  /**
+   * Triggering proceeds source category (unique per rule list).
+   */
+  source:
+    "asset_disposal" | "equity_issuance" | "debt_issuance" | "insurance" | "condemnation" | "extraordinary_receipt";
+  /**
+   * Fraction of eligible excess net proceeds swept to mandatory prepayment,
+   * as a decimal in `[0, 1]` (for example `1.0` for 100%).
+   */
+  sweep_percentage: number;
+}
+/**
+ * Multi-period waterfall reserve account (for example a DSRA or cash-trap account).
+ */
+export interface D_94Bcf4B02Cbd91Ab8699 {
+  /**
+   * Allow drawing this reserve to cover scheduled debt service (`Fees`,
+   * `Interest`, `Amortization`) before shortfalls or revolver draws occur.
+   * Defaults to `true`.
+   */
+  allow_debt_service_draw?: boolean;
+  /**
+   * Optional inline cash-trap trigger trapping excess cash into this account.
+   */
+  cash_trap?: D_88Efa82B98558E9Dd581 | null;
+  /**
+   * Unique non-empty reserve account identifier (for example `"dsra"`).
+   */
+  id: string;
+  opening_balance: DD5Bd42D8B6Ec6C31D78632;
+  /**
+   * Release balance above `target` back into waterfall cash when no cash
+   * trap is active. Defaults to `true`.
+   */
+  release_excess?: boolean;
+  /**
+   * Optional facilities to sweep trapped cash into instead of retaining it
+   * in the reserve balance.
+   */
+  sweep_trapped_to?: D_14E07E1641Eb164F0229 | null;
+  /**
+   * Target balance rule evaluated each period at the `Reserve` rung.
+   */
+  target:
+    | {
+        amount: DD5Bd42D8B6Ec6C31D78633;
+        type: "fixed";
+      }
+    | {
+        /**
+         * Node id or formula evaluating to a non-negative amount in waterfall currency.
+         */
+        expression: string;
+        type: "expression";
+      }
+    | {
+        /**
+         * Number of months of scheduled debt service to hold (e.g. `6` for a 6-month DSRA).
+         */
+        months: number;
+        type: "months_of_debt_service";
+      };
+}
+/**
+ * Cash-trap trigger attached to a waterfall reserve account.
+ */
+export interface D_88Efa82B98558E9Dd581 {
+  /**
+   * Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
+   * Defaults to `1.0`.
+   */
+  trap_percentage?: number;
+  /**
+   * Trigger condition that activates cash trapping.
+   */
+  trigger:
+    | {
+        /**
+         * Pre-waterfall CFADS/cash-measure node or formula in the waterfall currency.
+         */
+        cash_measure: string;
+        /**
+         * Minimum DSCR required to keep distributions open (positive finite turns).
+         */
+        threshold: number;
+        type: "min_paid_dscr";
+      }
+    | {
+        /**
+         * Strict Boolean DSL expression (may not read same-period `cs.*`).
+         */
+        condition: string;
+        type: "expression";
+      };
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78632 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ *
+ * # Examples
+ * ```rust
+ * use finstack_quant_core::money::Money;
+ * use finstack_quant_core::currency::Currency;
+ *
+ * let notional = Money::from((1_000_000_i64, Currency::EUR));
+ * assert_eq!(notional.currency(), Currency::EUR);
+ * assert_eq!(notional.amount(), 1_000_000.0);
+ * ```
+ */
+export interface DD5Bd42D8B6Ec6C31D78633 {
+  /**
+   * Exact decimal encoded only as a JSON string.
+   *
+   * Restoration routes through [`crate::decimal::parse_decimal`], the single
+   * exact text-admission rule: JSON numbers, malformed text and inexact values
+   * are rejected rather than rounded. Serialization writes canonical
+   * fixed-point text with trailing zeros removed and signed zero normalized
+   * (`"1.5"`, `"0"`), never scientific notation.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Dynamic revolving-credit liquidity plug for the waterfall.
+ *
+ * In forecast periods, `auto_draw` draws listed revolvers (in order, up to
+ * each facility's period-close undrawn commitment) whenever pre-debt-service
+ * cash is below scheduled debt service plus `minimum_cash_node`. Excess cash
+ * above `minimum_cash_node` automatically repays drawn balances on listed
+ * revolvers ahead of other prepayments when `auto_repay` is enabled. Actual
+ * periods are never modified.
+ */
+export interface D_3052Df5B35858Ebfa2A0 {
+  /**
+   * Automatically draw available commitment to cover operating shortfalls,
+   * scheduled debt service, and `minimum_cash_node`. Defaults to `true`.
+   */
+  auto_draw?: boolean;
+  /**
+   * Automatically repay drawn balances on `facility_ids` from excess cash
+   * above `minimum_cash_node`. Defaults to `true`.
+   */
+  auto_repay?: boolean;
+  /**
+   * Non-empty, unique list of revolving-credit facility IDs in draw order.
+   *
+   * @minItems 1
+   */
+  facility_ids: [string, ...string[]];
 }
 /**
  * Specification for a single node (metric/line item) in the financial model.
@@ -17154,7 +19839,7 @@ export interface D_44123D832Feea816E1B8 {
  * assert_eq!(notional.amount(), 1_000_000.0);
  * ```
  */
-export interface DD5Bd42D8B6Ec6C31D78629 {
+export interface DD5Bd42D8B6Ec6C31D78634 {
   /**
    * Exact decimal encoded only as a JSON string.
    *

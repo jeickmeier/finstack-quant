@@ -387,6 +387,54 @@
             "min_liquidity"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)",
+          "properties": {
+            "max_ltv": {
+              "additionalProperties": false,
+              "properties": {
+                "threshold": {
+                  "description": "Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "threshold"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "max_ltv"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)",
+          "properties": {
+            "min_debt_yield": {
+              "additionalProperties": false,
+              "properties": {
+                "threshold": {
+                  "description": "Minimum required debt yield (decimal, e.g. `0.09` for 9%)",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "threshold"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "min_debt_yield"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -792,6 +840,40 @@
           },
           "required": [
             "accelerate_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "draw_stop",
+          "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
+          "properties": {
+            "cash_trap": {
+              "additionalProperties": false,
+              "properties": {
+                "reserve_id": {
+                  "description": "Optional reserve account id in a waterfall; falls back to retained cash when omitted.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "trap_percentage": {
+                  "default": 1,
+                  "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "cash_trap"
           ],
           "type": "object"
         }

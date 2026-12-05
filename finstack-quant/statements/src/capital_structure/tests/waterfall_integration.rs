@@ -129,6 +129,7 @@ fn test_ecf_sweep_basic() {
                 sweep_percentage: 0.5,
                 facilities: crate::capital_structure::FacilitySelection::AllEligible,
                 payment_lag_days: None,
+                step_down: None,
             }),
             priority_of_payments: vec![
                 finstack_quant_statements::capital_structure::PaymentPriority::Fees,

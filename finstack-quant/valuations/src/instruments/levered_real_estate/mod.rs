@@ -9,4 +9,7 @@ mod levered_pricer;
 /// Levered real estate metric calculators.
 pub(crate) mod metrics;
 
-pub use levered::{LeveredRealEstateEquity, LeveredRealEstateEquityBuilder, RealEstateFinancing};
+pub use levered::{
+    LeveredRealEstateEquity, LeveredRealEstateEquityBuilder, RealEstateDebtSculptParams,
+    RealEstateFinancing, sculpt_term_loan_from_real_estate,
+};

@@ -128,8 +128,16 @@ test('tornado rejects joint scenarios mislabeled as diagonal JSON', () => {
     JSON.stringify({
       mode: 'full_grid',
       parameters: [
-        { node_id: 'revenue', period_id: '2025Q1', base_value: 100, perturbations: [90, 110] },
-        { node_id: 'cost', period_id: '2025Q1', base_value: 20, perturbations: [10, 30] },
+        {
+          target: { kind: 'cell', node_id: 'revenue', period_id: '2025Q1' },
+          base_value: 100,
+          perturbations: [90, 110],
+        },
+        {
+          target: { kind: 'cell', node_id: 'cost', period_id: '2025Q1' },
+          base_value: 20,
+          perturbations: [10, 30],
+        },
       ],
       target_metrics: ['profit'],
     })

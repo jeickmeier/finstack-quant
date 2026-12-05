@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import datetime as dt
 from datetime import date
 from typing import Any, Literal
 
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, FutureBreach
 from finstack_quant.statements import FinancialModelSpec, StatementResult
@@ -691,5 +693,281 @@ def forecast_statement_covenants(
     >>> forecast = forecast_statement_covenants(engine, model, results, spec, config)
     >>> [breach.breach_date.isoformat() for breach in forecast.breaches]
     ['2025-06-30']
+    """
+    ...
+
+class CovenantCushionRow(_FactoryOnly):
+    """Per-period, per-covenant EBITDA cushion, equity cure, and debt paydown row.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import CovenantCushionRow
+    >>> payload = '{"period":"2025Q1","date":"2025-03-31","covenant_id":"max_lev","passed":true,"actual_value":3.0,"threshold":4.0,"ebitda_cushion_pct":0.25}'
+    >>> row = CovenantCushionRow.from_json(payload)
+    >>> (row.covenant_id, row.ebitda_cushion_pct)
+    ('max_lev', 0.25)
+    """
+
+    @property
+    def period(self) -> str:
+        """Return the assessment period identifier.
+
+        Returns
+        -------
+        str
+            Period label such as ``"2025Q1"``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def date(self) -> dt.date:
+        """Return the inclusive period-end observation date.
+
+        Returns
+        -------
+        date
+            Calendar closing date of the assessed period.
+
+        Raises
+        ------
+        ValueError
+            If the stored date is outside Python's calendar range.
+        """
+        ...
+
+    @property
+    def covenant_id(self) -> str:
+        """Return the covenant instance identifier.
+
+        Returns
+        -------
+        str
+            Identifier matching ``CovenantAssessment.covenant_id``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def passed(self) -> bool | None:
+        """Return whether the covenant passed, or ``None`` if unassessed/inactive.
+
+        Returns
+        -------
+        bool | None
+            Compliance verdict for the period.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def actual_value(self) -> float | None:
+        """Return the observed covenant metric value, or ``None`` if unassessed.
+
+        Returns
+        -------
+        float | None
+            Observed ratio or balance value.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def threshold(self) -> float | None:
+        """Return the effective covenant threshold after step-downs and waivers.
+
+        Returns
+        -------
+        float | None
+            Active threshold tested in the period, or ``None`` if unassessed.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def ebitda_cushion_pct(self) -> float | None:
+        """Return percentage EBITDA drop before breach as a decimal.
+
+        Returns
+        -------
+        float | None
+            ``1 - actual / threshold`` for max-leverage tests and
+            ``1 - threshold / actual`` for min-coverage/DSCR tests (negative
+            when in breach), or ``None`` if unavailable.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def denominator_cushion_amount(self) -> Money | None:
+        """Return signed monetary EBITDA cushion before breach in reporting currency.
+
+        Returns
+        -------
+        Money | None
+            Positive dollar headroom or negative deficit, or ``None`` without
+            bound component nodes.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def equity_cure_required(self) -> Money | None:
+        """Return non-negative EBITDA equity cure required to restore compliance.
+
+        Returns
+        -------
+        Money | None
+            Zero when passing, required monetary EBITDA addition when breaching,
+            or ``None`` without bound component nodes.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def debt_paydown_required(self) -> Money | None:
+        """Return non-negative debt paydown required to satisfy a max-leverage test.
+
+        Returns
+        -------
+        Money | None
+            Zero when passing, required monetary debt reduction when breaching,
+            or ``None`` for non-leverage covenants or unbound nodes.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this CovenantCushionRow to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CovenantCushionRow:
+        """Read a CovenantCushionRow from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON produced by :meth:`to_json`.
+
+        Returns
+        -------
+        CovenantCushionRow
+            Decoded cushion row.
+
+        Raises
+        ------
+        ValueError
+            If ``json`` is malformed or fails schema validation.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CovenantCushionRow
+        >>> CovenantCushionRow.from_json("{")
+        Traceback (most recent call last):
+        ValueError: ...
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+def compute_covenant_cushions(
+    assessment: StatementCovenantAssessment,
+    results: StatementResult,
+    bindings: Sequence[Mapping[str, Any]] | None = None,
+) -> list[CovenantCushionRow]:
+    """Compute per-period EBITDA percentage cushions, dollar cushions, equity cures, and debt paydowns.
+
+    Parameters
+    ----------
+    assessment : StatementCovenantAssessment
+        Assessed covenant report produced by :func:`assess_statement_covenants`.
+    results : StatementResult
+        Evaluated statement results holding monetary numerator/denominator nodes
+        referenced by ``bindings``.
+    bindings : Sequence[Mapping[str, Any]] | None, default None
+        Optional list of ``{"covenant_id": str, "numerator_node": str | None,
+        "denominator_node": str | None}`` bindings for dollar cushion and cure sizing.
+        Covenants without a binding still receive ``ebitda_cushion_pct`` when assessed.
+
+    Returns
+    -------
+    list[CovenantCushionRow]
+        One cushion row per ``(period, covenant)`` entry in ``assessment``.
+
+    Raises
+    ------
+    ValueError
+        If ``bindings`` has duplicate covenant IDs or mixed currencies in the same period.
+
+    Examples
+    --------
+    >>> from datetime import date
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import (
+    ...     StatementCovenantSpec,
+    ...     assess_statement_covenants,
+    ...     compute_covenant_cushions,
+    ... )
+    >>> b = ModelBuilder("borrower")
+    >>> _ = b.periods("2025Q1..Q1", None)
+    >>> _ = b.source_snapshot("snap")
+    >>> _ = b.value("lev", [("2025Q1", 3.0)])
+    >>> model = b.build()
+    >>> cutoff = date(2024, 12, 31)
+    >>> res = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
+    >>> engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
+    >>> spec = StatementCovenantSpec(
+    ...     scope="incurrence",
+    ...     covenant_ids=["max_total_leverage"],
+    ...     periods=["2025Q1"],
+    ...     observed_through=cutoff,
+    ...     bindings={"total_leverage": {"node": "lev", "unit": {"kind": "ratio"}}},
+    ... )
+    >>> rows = compute_covenant_cushions(assess_statement_covenants(engine, model, res, spec), res)
+    >>> rows[0].ebitda_cushion_pct
+    0.25
     """
     ...

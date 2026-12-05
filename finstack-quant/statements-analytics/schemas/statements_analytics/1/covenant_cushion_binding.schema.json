@@ -1,0 +1,31 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_cushion_binding.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.",
+  "properties": {
+    "covenant_id": {
+      "description": "Covenant instance identifier matching `CovenantAssessment::covenant_id`.",
+      "type": "string"
+    },
+    "denominator_node": {
+      "description": "Statement node holding the ratio denominator (e.g., LTM EBITDA for\nmax-leverage tests, or LTM cash interest / debt service for min-coverage tests).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "numerator_node": {
+      "description": "Statement node holding the ratio numerator (e.g., gross/net debt for\nmax-leverage tests, or LTM EBITDA for min-coverage/DSCR tests).",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "covenant_id"
+  ],
+  "title": "CovenantCushionBinding",
+  "type": "object"
+}

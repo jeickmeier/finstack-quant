@@ -350,3 +350,81 @@ fn window_fallback_to_base_specs_is_explicit() {
         .expect("outside all windows should fall back to base specs");
     assert!(reports.contains_key("max_debt_ebitda"));
 }
+
+#[test]
+fn ltv_debt_yield_and_consequence_tracking() {
+    let mut engine = CovenantEngine::default();
+    engine.add_spec(CovenantSpec::new(
+        Covenant::new(
+            CovenantType::MaxLtv { threshold: 0.65 },
+            Tenor::quarterly(),
+            "ltv_test",
+        )
+        .with_cure_period(Some(0))
+        .with_consequence(CovenantConsequence::DrawStop)
+        .with_consequence(CovenantConsequence::CashTrap {
+            reserve_id: Some("dsra".into()),
+            trap_percentage: 1.0,
+        }),
+    ));
+    engine.add_spec(CovenantSpec::new(
+        Covenant::new(
+            CovenantType::MinDebtYield { threshold: 0.09 },
+            Tenor::quarterly(),
+            "debt_yield_test",
+        )
+        .with_cure_period(Some(0)),
+    ));
+
+    let test_date = d(2025, 3, 31);
+    let reports = engine
+        .evaluate_and_track(
+            &HashMapMetricSource::from_pairs([("ltv", 0.72), ("debt_yield", 0.10)]),
+            test_date,
+            finstack_quant_covenants::CovenantScope::Maintenance,
+        )
+        .expect("ltv and debt yield evaluate");
+    assert!(!reports["ltv_test"].passed);
+    assert!(reports["debt_yield_test"].passed);
+    assert_eq!(engine.active_breaches().len(), 1);
+
+    // Out-of-order consequence recording is rejected; prefix order succeeds idempotently.
+    assert!(
+        engine
+            .record_applied_consequence(
+                "ltv_test",
+                test_date,
+                CovenantConsequence::CashTrap {
+                    reserve_id: Some("dsra".into()),
+                    trap_percentage: 1.0,
+                },
+            )
+            .is_err()
+    );
+    assert!(
+        engine
+            .record_applied_consequence("ltv_test", test_date, CovenantConsequence::DrawStop)
+            .expect("first consequence")
+    );
+    assert!(
+        !engine
+            .record_applied_consequence("ltv_test", test_date, CovenantConsequence::DrawStop)
+            .expect("idempotent repeat")
+    );
+    assert!(
+        engine
+            .record_applied_consequence(
+                "ltv_test",
+                test_date,
+                CovenantConsequence::CashTrap {
+                    reserve_id: Some("dsra".into()),
+                    trap_percentage: 1.0,
+                },
+            )
+            .expect("second consequence")
+    );
+    engine
+        .validate()
+        .expect("engine stays valid after recording");
+    assert_eq!(engine.active_breaches()[0].applied_consequences.len(), 2);
+}
