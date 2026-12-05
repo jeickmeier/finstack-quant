@@ -113,7 +113,7 @@
   "metadata": {
     "captured_by": "finstack-quant",
     "captured_on": "2026-12-05",
-    "description": "One-year ATM American equity put on the 1D Crank-Nicolson PDE against a converged reference.",
+    "description": "One-year ATM American equity put on the 1D PDE (BDF2 with an implicit penalty) against a converged reference.",
     "domain": "equity.equity_option",
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-05",
@@ -122,15 +122,15 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 QdFpAmericanEngine, high-precision scheme. Finstack grid refinement (200 space points and 100 time steps): 701.335375409514 on the production grid, 701.5877643929814 with every dimension doubled.",
+    "source_detail": "QuantLib 1.43 QdFpAmericanEngine, high-precision scheme. Finstack grid refinement (200 space points and 100 time steps): 701.831864616771 on the production grid, 701.810272168939 with every dimension doubled.",
     "valuation_date": "2026-04-30"
   },
   "model": "pde_crank_nicolson_1d",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "npv": {
-      "abs": 0.5047779669348529,
-      "tolerance_reason": "Twice the change in Finstack's own price when every grid dimension is doubled. The American penalty scheme converges at first order, so this equals the production-grid error estimate."
+      "abs": 0.043184895663898715,
+      "tolerance_reason": "Twice the change in Finstack's own price when every grid dimension is doubled; a second-order scheme's production-grid error is about 4/3 of that change."
     }
   }
 }

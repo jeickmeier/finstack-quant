@@ -1,15 +1,17 @@
 //! Top-level 1D PDE solver with builder pattern.
 //!
-//! Combines a [`Grid1D`], a [`ThetaStepper`], and an optional [`PenaltyExercise`]
+//! Combines a [`Grid1D`], a [`ThetaStepper`], and an optional [`EarlyExercise`]
 //! to solve a backward PDE from terminal condition to `t = 0`. Returns a
 //! [`PdeSolution`] with the solution values, interpolation, and finite-difference
 //! Greeks (delta, gamma) read directly from the grid.
 
 use super::boundary::BoundaryCondition;
-use super::exercise::{ExerciseType, PenaltyExercise};
+use super::exercise::{EarlyExercise, ExerciseType};
 use super::grid::{Grid1D, find_nearest};
+use super::operator::TridiagOperator;
 use super::problem::PdeProblem1D;
 use super::stepper::ThetaStepper;
+use super::stepper::{sqrt_graded_time_levels, theta_step};
 use finstack_quant_core::{Error, Result};
 
 /// Builder for constructing a [`Solver1D`] with a fluent API.
@@ -33,7 +35,7 @@ pub struct Solver1DBuilder {
     /// Time stepper.
     stepper: Option<ThetaStepper>,
     /// Optional early exercise constraint.
-    exercise: Option<PenaltyExercise>,
+    exercise: Option<EarlyExercise>,
 }
 
 impl Solver1DBuilder {
@@ -63,8 +65,18 @@ impl Solver1DBuilder {
 
     /// Add American early exercise constraint with the given payoff values
     /// at interior grid nodes.
+    ///
+    /// An American solve marches variable-step BDF2 with the exercise penalty
+    /// inside every implicit solve, on time levels equally spaced in the
+    /// square root of time to maturity; it is second order in time. It takes
+    /// only the step count from the configured stepper, not its theta.
+    ///
+    /// # Arguments
+    ///
+    /// * `payoff_values` - Exercise value at each interior grid node, in the
+    ///   solution's units; length must equal the grid's interior node count.
     pub fn american(mut self, payoff_values: Vec<f64>) -> Self {
-        self.exercise = Some(PenaltyExercise::american(payoff_values));
+        self.exercise = Some(EarlyExercise::american(payoff_values));
         self
     }
 
@@ -76,7 +88,7 @@ impl Solver1DBuilder {
     /// * `exercise_times` - Finite year fractions in `[0, maturity]` that must
     ///   coincide with the configured solver's time levels.
     pub fn bermudan(mut self, payoff_values: Vec<f64>, exercise_times: Vec<f64>) -> Self {
-        self.exercise = Some(PenaltyExercise::bermudan(payoff_values, exercise_times));
+        self.exercise = Some(EarlyExercise::bermudan(payoff_values, exercise_times));
         self
     }
 
@@ -109,7 +121,7 @@ pub struct Solver1D {
     /// Time-stepping scheme.
     stepper: ThetaStepper,
     /// Optional American/Bermudan exercise.
-    exercise: Option<PenaltyExercise>,
+    exercise: Option<EarlyExercise>,
 }
 
 impl Solver1D {
@@ -156,7 +168,18 @@ impl Solver1D {
             ));
         }
 
-        let levels = self.stepper.time_levels(maturity);
+        // American exercise grades the steps toward expiry, where the exercise
+        // boundary moves fastest; every other solve keeps equal steps, which
+        // Bermudan dates must align with.
+        let levels = if self
+            .exercise
+            .as_ref()
+            .is_some_and(EarlyExercise::is_american)
+        {
+            sqrt_graded_time_levels(maturity, n_steps)
+        } else {
+            self.stepper.time_levels(maturity)
+        };
         for &t in &levels {
             for (edge, bc) in [
                 ("lower", problem.lower_boundary(t)),
@@ -176,7 +199,7 @@ impl Solver1D {
             .map(|&x| problem.terminal_condition(x))
             .collect();
 
-        if let Some(PenaltyExercise {
+        if let Some(EarlyExercise {
             exercise_type: ExerciseType::Bermudan { exercise_times },
             ..
         }) = &self.exercise
@@ -195,40 +218,10 @@ impl Solver1D {
             }
         }
 
-        let mut exercise_boundary: Vec<(f64, f64)> = Vec::new();
-        let mut cached_op = problem
-            .is_time_homogeneous()
-            .then(|| super::operator::TridiagOperator::assemble(problem, &self.grid, levels[0]));
-
-        for i in 0..n_steps {
-            let t_from = levels[i];
-            let t_to = levels[i + 1];
-            let dt = t_from - t_to;
-
-            self.stepper.step_with_cached_op(
-                problem,
-                &self.grid,
-                &mut u,
-                (t_from, t_to),
-                i,
-                cached_op.as_mut(),
-            )?;
-
-            // Apply the obstacle on eligible time levels. American exercise
-            // is approximated by exercising at every time level; the penalty
-            // projection does not replace a time-grid convergence check or
-            // the smoothing of a kink introduced by exercise.
-            let Some(ref exercise) = self.exercise else {
-                continue;
-            };
-            if !exercise.is_exercise_time(t_to) {
-                continue;
-            }
-            for boundary_idx in exercise.apply(&mut u, dt)? {
-                let grid_idx = boundary_idx + 1; // interior index → grid index
-                exercise_boundary.push((t_to, self.grid.points()[grid_idx]));
-            }
-        }
+        let exercise_boundary = match self.exercise.as_ref().filter(|e| e.is_american()) {
+            Some(exercise) => self.march_american(problem, exercise, &levels, &mut u)?,
+            None => self.march_theta(problem, &levels, &mut u)?,
+        };
 
         let mut values = Vec::with_capacity(self.grid.n());
         let bc_lower = problem.lower_boundary(0.0);
@@ -251,6 +244,121 @@ impl Solver1D {
             exercise_boundary: exercise_boundary_out,
             n_time_steps: n_steps,
         })
+    }
+
+    /// March with the configured theta stepper, projecting onto the payoff on
+    /// each Bermudan exercise date. Returns the recorded exercise boundary.
+    fn march_theta(
+        &self,
+        problem: &dyn PdeProblem1D,
+        levels: &[f64],
+        u: &mut [f64],
+    ) -> Result<Vec<(f64, f64)>> {
+        let mut exercise_boundary = Vec::new();
+        let mut cached_op = problem
+            .is_time_homogeneous()
+            .then(|| TridiagOperator::assemble(problem, &self.grid, levels[0]));
+        for (i, pair) in levels.windows(2).enumerate() {
+            let (t_from, t_to) = (pair[0], pair[1]);
+            theta_step(
+                problem,
+                &self.grid,
+                u,
+                (t_from, t_to),
+                self.stepper.theta_at(i),
+                cached_op.as_mut(),
+            )?;
+            let Some(exercise) = &self.exercise else {
+                continue;
+            };
+            if !exercise.is_exercise_time(t_to) {
+                continue;
+            }
+            exercise.project(u)?;
+            self.record_boundary(exercise, u, t_to, &mut exercise_boundary);
+        }
+        Ok(exercise_boundary)
+    }
+
+    /// March an American solve: variable-step BDF2 with the exercise penalty
+    /// inside every implicit solve, started by one implicit Euler step.
+    ///
+    /// Crank-Nicolson does not damp the kink the exercise constraint leaves at
+    /// the moving boundary, so once the step outgrows the grid spacing it
+    /// oscillates; BDF2 is L-stable and second order. In time to maturity
+    /// `tau`, with steps `k_n` and `w = k_n / k_(n-1)`, each step solves
+    ///
+    /// ```text
+    /// c0 u_(n+1) - (1+w) u_n + w^2/(1+w) u_(n-1) = k_n (A u_(n+1) + f),  c0 = (1+2w)/(1+w)
+    /// ```
+    ///
+    /// divided through by `c0`, so it is the implicit solve with weight
+    /// `k_n / c0`. The stepper's theta is not used.
+    fn march_american(
+        &self,
+        problem: &dyn PdeProblem1D,
+        exercise: &EarlyExercise,
+        levels: &[f64],
+        u: &mut [f64],
+    ) -> Result<Vec<(f64, f64)>> {
+        let mut exercise_boundary = Vec::new();
+        let homogeneous = problem.is_time_homogeneous();
+        let mut cached_op =
+            homogeneous.then(|| TridiagOperator::assemble(problem, &self.grid, levels[0]));
+        let mut previous: Option<(Vec<f64>, f64)> = None;
+        for pair in levels.windows(2) {
+            let (t_from, t_to) = (pair[0], pair[1]);
+            let step = t_from - t_to;
+            if !step.is_finite() || step <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "invalid time step: dt = {step:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
+                )));
+            }
+            let (mut rhs, alpha) = match &previous {
+                None => (u.to_vec(), step),
+                Some((older, previous_step)) => {
+                    let w = step / previous_step;
+                    let c0 = (1.0 + 2.0 * w) / (1.0 + w);
+                    let older_weight = w * w / (1.0 + w);
+                    let rhs = u
+                        .iter()
+                        .zip(older)
+                        .map(|(&now, &before)| ((1.0 + w) * now - older_weight * before) / c0)
+                        .collect();
+                    (rhs, step / c0)
+                }
+            };
+            let assembled;
+            let op = match cached_op.as_mut() {
+                Some(op) => {
+                    op.set_boundary_rhs(problem.lower_boundary(t_to), problem.upper_boundary(t_to));
+                    &*op
+                }
+                None => {
+                    assembled = TridiagOperator::assemble(problem, &self.grid, t_to);
+                    &assembled
+                }
+            };
+            op.add_implicit_corrections(alpha, &mut rhs);
+            let current = u.to_vec();
+            exercise.penalized_solve(op, alpha, &rhs, u)?;
+            previous = Some((current, step));
+            self.record_boundary(exercise, u, t_to, &mut exercise_boundary);
+        }
+        Ok(exercise_boundary)
+    }
+
+    fn record_boundary(
+        &self,
+        exercise: &EarlyExercise,
+        u: &[f64],
+        t: f64,
+        boundary: &mut Vec<(f64, f64)>,
+    ) {
+        for boundary_idx in exercise.boundaries(u) {
+            let grid_idx = boundary_idx + 1; // interior index → grid index
+            boundary.push((t, self.grid.points()[grid_idx]));
+        }
     }
 }
 
@@ -413,64 +521,35 @@ mod tests {
     use super::super::problem::PdeProblem1D;
     use super::*;
 
-    /// Exact bit patterns of Black-Scholes solves, captured before the
-    /// `TimeStepper` trait was replaced by the concrete `ThetaStepper`.
+    /// Exact bit patterns of European Black-Scholes solves, captured before
+    /// the `TimeStepper` trait was replaced by the concrete `ThetaStepper`.
     /// macOS and the Linux libm on GitHub Actions each have one pattern.
+    /// Early exercise left the pin when American solves moved to BDF2 with an
+    /// implicit penalty; `american_put_converges_at_second_order` checks them
+    /// against a converged reference instead.
     #[rustfmt::skip]
     const STEPPER_PIN: &[u64] = &[
         0x3ff6366c68d18b32, 0x40214f8aac72c01d, 0x403b59e51713de88, 0x404c81aa0e56efa0,
-        0x3ff6366f1556e028, 0x40214fa8dbb0a15c, 0x403b5bf7d6418dd5, 0x404c823a31f89cb0,
-        0x3ff6366d12f7ffe7, 0x40214f9972ef007b, 0x403b5b603e8ff424, 0x404c81fa2b19c320,
         0x3ff6368a75152363, 0x40214f6d22c78c23, 0x403b59e36da8294e, 0x404c81a4a17ba778,
-        0x3ff6368d22dba06c, 0x40214f8b55d0ae2c, 0x403b5bf63db00f76, 0x404c8234d0cb9e58,
-        0x3ff6368b1f42efad, 0x40214f7be9b9e6ed, 0x403b5b5e9bb86aa0, 0x404c81f4c07de2a0,
         0x3ff6364e6aeb48be, 0x40214fa833a2fb3e, 0x403b59e6c14e546a, 0x404c81af7aea61f0,
-        0x3ff6365116c65734, 0x40214fc660174bbe, 0x403b5bf97076b039, 0x404c823f94de56b0,
-        0x3ff6364f150a6482, 0x40214fb6f9a90c28, 0x403b5b61e234bd5a, 0x404c81ff956d6490,
         0x3ff63c7044a0ef64, 0x402149d7a22afdd8, 0x403b599778831b07, 0x404c809eec0d86f8,
-        0x3ff63c73f0094c87, 0x402149f948faa70b, 0x403b5bb742f18dc0, 0x404c8139f71860b0,
-        0x3ff63c715795d72e, 0x402149e8bb0a0c25, 0x403b5b1d28c32978, 0x404c80f748c58040,
         0x4032dfb90db5bc62, 0x401aed9809ee3a5c, 0x3ff2a510a996730b, 0xc0442c8c73d28360,
-        0x40343105d7893098, 0x401be0a04bd2cb48, 0x3ff2ff4c007a405e, 0xc0453807dd345d94,
-        0x4033f41cd2146235, 0x401b9b46f3427601, 0x3ff2cdda3bb2d57e, 0xc04509bbd0756e78,
         0x4032dfbc0823a8f8, 0x401aed60e80f2e7f, 0x3ff2a5038ed17b84, 0xc0442c922a2b58e0,
-        0x403430f88ae94d5a, 0x401bdfd6ac8ec238, 0x3ff2fe72a529521a, 0xc04537f36c1d9dd8,
-        0x4033f415a0742b14, 0x401b9af42ea3fc40, 0x3ff2cdbefd8c7062, 0xc04509aec57431e4,
         0x4032dfb6142da772, 0x401aedcf26d76b42, 0x3ff2a51dd148423a, 0xc0442c86bdc1835c,
-        0x403431190b0fcdc3, 0x401be1ceee9ee55c, 0x3ff300f285c43873, 0xc0453818151fac34,
-        0x4033f424012d3a6b, 0x401b9b999dbd2ff2, 0x3ff2cdf576dd1ec8, 0xc04509c8d2c67d94,
         0x4032e04f34f7e9a7, 0x401ae2f32d9ff928, 0x3ff2a2cb7e7d85fb, 0xc0442da5a7216e60,
-        0x40342ee4a22395ec, 0x401bd14bfc1c2b36, 0x3ff2facd60064bea, 0xc04535972bf2c624,
-        0x4033f35f86b6e3f4, 0x401b8e845050e90d, 0x3ff2cbefeac01da1, 0xc0450809593226e8,
     ];
 
     /// Linux libm (GitHub Actions) twin of `STEPPER_PIN`.
     #[rustfmt::skip]
     const LINUX_STEPPER_PIN: &[u64] = &[
         0x3ff6366c68d18b48, 0x40214f8aac72c029, 0x403b59e51713de90, 0x404c81aa0e56efc8,
-        0x3ff6366f1556e042, 0x40214fa8dbb0a16a, 0x403b5bf7d6418de2, 0x404c823a31f89cd0,
-        0x3ff6366d12f7fffc, 0x40214f9972ef008a, 0x403b5b603e8ff42c, 0x404c81fa2b19c340,
         0x3ff6368a75152376, 0x40214f6d22c78c2d, 0x403b59e36da82955, 0x404c81a4a17ba7a0,
-        0x3ff6368d22dba085, 0x40214f8b55d0ae3d, 0x403b5bf63db00f7e, 0x404c8234d0cb9e88,
-        0x3ff6368b1f42efc7, 0x40214f7be9b9e6fb, 0x403b5b5e9bb86aa9, 0x404c81f4c07de2c8,
         0x3ff6364e6aeb48d6, 0x40214fa833a2fb48, 0x403b59e6c14e5470, 0x404c81af7aea6200,
-        0x3ff6365116c6574a, 0x40214fc660174bca, 0x403b5bf97076b044, 0x404c823f94de56d8,
-        0x3ff6364f150a649a, 0x40214fb6f9a90c32, 0x403b5b61e234bd64, 0x404c81ff956d64b8,
         0x3ff63c7044a0ef75, 0x402149d7a22afdd6, 0x403b599778831b14, 0x404c809eec0d8718,
-        0x3ff63c73f0094c99, 0x402149f948faa706, 0x403b5bb742f18dc6, 0x404c8139f71860c0,
-        0x3ff63c715795d73e, 0x402149e8bb0a0c1f, 0x403b5b1d28c32980, 0x404c80f748c58060,
         0x4032dfb90db5bc8c, 0x401aed9809ee3a7e, 0x3ff2a510a9967317, 0xc0442c8c73d28374,
-        0x40343105d78930a1, 0x401be0a04bd2cb57, 0x3ff2ff4c007a406a, 0xc0453807dd345d8c,
-        0x4033f41cd2146244, 0x401b9b46f3427610, 0x3ff2cdda3bb2d586, 0xc04509bbd0756e80,
         0x4032dfbc0823a91f, 0x401aed60e80f2ea6, 0x3ff2a5038ed17b91, 0xc0442c922a2b58f8,
-        0x403430f88ae94d63, 0x401bdfd6ac8ec24b, 0x3ff2fe72a5295224, 0xc04537f36c1d9dd0,
-        0x4033f415a0742b28, 0x401b9af42ea3fc58, 0x3ff2cdbefd8c706b, 0xc04509aec57431ec,
         0x4032dfb6142da79b, 0x401aedcf26d76b66, 0x3ff2a51dd1484248, 0xc0442c86bdc1837c,
-        0x403431190b0fcdc8, 0x401be1ceee9ee56c, 0x3ff300f285c43882, 0xc0453818151fac18,
-        0x4033f424012d3a7c, 0x401b9b999dbd3005, 0x3ff2cdf576dd1ed8, 0xc04509c8d2c67d98,
         0x4032e04f34f7e9de, 0x401ae2f32d9ff954, 0x3ff2a2cb7e7d8604, 0xc0442da5a7216e88,
-        0x40342ee4a22395f5, 0x401bd14bfc1c2b3f, 0x3ff2facd60064be6, 0xc04535972bf2c628,
-        0x4033f35f86b6e40b, 0x401b8e845050e920, 0x3ff2cbefeac01da6, 0xc0450809593226e8,
     ];
 
     fn stepper_pin_values() -> Vec<u64> {
@@ -489,34 +568,23 @@ mod tests {
                 strike: 100.0,
                 is_call,
             };
-            let payoff: Vec<f64> = grid.points()[1..grid.n() - 1]
-                .iter()
-                .map(|&x| pde.terminal_condition(x))
-                .collect();
             for scheme in 0..4 {
-                for exercise in 0..3 {
-                    let builder = Solver1D::builder().grid(grid.clone());
-                    let builder = match scheme {
-                        0 => builder.rannacher(2, n_time),
-                        1 => builder.rannacher(4, n_time),
-                        2 => builder.crank_nicolson(n_time),
-                        _ => builder.implicit(n_time),
-                    };
-                    let builder = match exercise {
-                        0 => builder,
-                        1 => builder.american(payoff.clone()),
-                        _ => builder.bermudan(payoff.clone(), vec![0.25, 0.5, 0.75]),
-                    };
-                    let solution = builder
-                        .build()
-                        .expect("solver")
-                        .solve(&pde, maturity)
-                        .expect("solve");
-                    for spot in [80.0_f64, 100.0, 125.0] {
-                        out.push(solution.interpolate(spot.ln()).to_bits());
-                    }
-                    out.push(solution.delta(100.0_f64.ln()).to_bits());
+                let builder = Solver1D::builder().grid(grid.clone());
+                let builder = match scheme {
+                    0 => builder.rannacher(2, n_time),
+                    1 => builder.rannacher(4, n_time),
+                    2 => builder.crank_nicolson(n_time),
+                    _ => builder.implicit(n_time),
+                };
+                let solution = builder
+                    .build()
+                    .expect("solver")
+                    .solve(&pde, maturity)
+                    .expect("solve");
+                for spot in [80.0_f64, 100.0, 125.0] {
+                    out.push(solution.interpolate(spot.ln()).to_bits());
                 }
+                out.push(solution.delta(100.0_f64.ln()).to_bits());
             }
         }
         out
@@ -741,23 +809,20 @@ mod tests {
     }
 
     /// W-08: American put with Rannacher + penalty — pricing must agree closely
-    /// with fully-implicit solver, confirming the heavy-penalty damping
-    /// (`λ = 1e8/dt`) is the accepted mitigation for post-exercise kinks.
+    /// with the fully-implicit solver.
     ///
     /// Background: `ThetaStepper::rannacher` uses implicit steps at the start then
-    /// Crank-Nicolson.  After each step the penalty exercise constraint
-    /// hard-clamps `u = payoff` at violated nodes (`λ·dt = 1e8`), so the
-    /// kink re-introduced by the constraint is already frozen at the payoff
-    /// level before the next CN step.  On a well-resolved grid both schemes
-    /// produce the same price; any residual differences are below the spatial
-    /// discretisation error.  This test asserts that:
+    /// Crank-Nicolson, and the American penalty sits inside every implicit
+    /// solve, so the constraint holds at each new time level.  On a
+    /// well-resolved grid both schemes produce the same price; any residual
+    /// differences are below the discretisation error.  This test asserts that:
     ///   1. Both Rannacher and Implicit produce a finite, positive price.
     ///   2. The prices agree to within 0.5% (spatial discretisation dominates).
     ///   3. The Rannacher price is within 1% of the analytical American put
     ///      lower bound (intrinsic value = max(K-S, 0)).
     ///
     /// These conditions would be violated if CN oscillations materially
-    /// corrupted the price; if they pass, the heavy-λ mitigation is sufficient.
+    /// corrupted the price.
     #[test]
     fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error() {
         use super::super::bridge::BlackScholesPde;
@@ -1167,5 +1232,75 @@ mod tests {
         for (a, b) in cached.values.iter().zip(uncached.values.iter()) {
             assert!((a - b).abs() < 1e-14, "cached {a} != uncached {b}");
         }
+    }
+
+    /// One-year ATM American put (S = K = 100, r = 4%, q = 2%, sigma = 20%) on
+    /// the equity pricer's strike-concentrated grid.
+    fn atm_american_put(space: usize, steps: usize) -> f64 {
+        use super::super::bridge::BlackScholesPde;
+        let (strike, sigma, rate, dividend, maturity) = (100.0_f64, 0.2_f64, 0.04, 0.02, 1.0_f64);
+        let spread = 5.0 * sigma * maturity.sqrt() + ((rate - dividend) * maturity).abs();
+        let ln_k = strike.ln();
+        let grid = Grid1D::sinh_concentrated(ln_k - spread, ln_k + spread, space, ln_k, 0.1)
+            .expect("valid grid");
+        let payoff: Vec<f64> = grid.points()[1..grid.n() - 1]
+            .iter()
+            .map(|&x| (strike - x.exp()).max(0.0))
+            .collect();
+        let pde = BlackScholesPde {
+            sigma,
+            rate,
+            dividend,
+            strike,
+            is_call: false,
+        };
+        Solver1D::builder()
+            .grid(grid)
+            .rannacher(4, steps)
+            .american(payoff)
+            .build()
+            .expect("valid American solver")
+            .solve(&pde, maturity)
+            .expect("American solve")
+            .interpolate(ln_k)
+    }
+
+    /// QuantLib 1.43 `QdFpAmericanEngine`, high-precision scheme, for
+    /// [`atm_american_put`]'s contract.
+    const ATM_AMERICAN_PUT_REFERENCE: f64 = 7.018037180517479;
+
+    /// The American march is second order: refining space and time together
+    /// cuts the error by about four. Projecting onto the payoff after each
+    /// Crank-Nicolson step instead was first order (error 4.7e-3 at 200 by
+    /// 100, halving per refinement).
+    #[test]
+    fn american_put_converges_at_second_order() {
+        let errors: Vec<f64> = [(100, 50), (200, 100), (400, 200)]
+            .iter()
+            .map(|&(space, steps)| {
+                (atm_american_put(space, steps) - ATM_AMERICAN_PUT_REFERENCE).abs()
+            })
+            .collect();
+        assert!(
+            errors[1] < 5e-4,
+            "production-grid error {} too large",
+            errors[1]
+        );
+        for pair in errors.windows(2) {
+            let ratio = pair[0] / pair[1];
+            assert!(
+                ratio > 3.2,
+                "error ratio {ratio} per refinement is below second order ({errors:?})"
+            );
+        }
+    }
+
+    /// A fine grid under coarse steps must still let nodes leave the exercise
+    /// region as the boundary moves. A fixed 1e10 penalty hid the residual's
+    /// sign there and priced this put at 4.0 against 7.018.
+    #[test]
+    fn american_put_is_robust_to_fine_space_and_coarse_time() {
+        let error = (atm_american_put(3200, 100) - ATM_AMERICAN_PUT_REFERENCE).abs();
+        assert!(error < 5e-4, "fine-space coarse-time error {error}");
     }
 }

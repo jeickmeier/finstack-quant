@@ -1,35 +1,64 @@
-//! Penalty method for American and Bermudan early exercise.
+//! Early-exercise constraints for the 1D PDE solver.
 //!
-//! After each time step, the penalty method enforces `u >= payoff` by adding
-//! a large penalty term to the main diagonal at nodes where the constraint
-//! is violated. This is simpler than PSOR and works naturally with all theta
-//! schemes without inner iteration tuning.
+//! American exercise is enforced inside every implicit solve by the penalty
+//! method of Forsyth and Vetzal (2002, "Quadratic convergence for valuing
+//! American options using a penalty method", SIAM J. Sci. Comput. 23(6)).
+//! Each step solves
+//!
+//! ```text
+//! (I - alpha*A + P) u = rhs + P * payoff,   P = diag(alpha / tol where u < payoff)
+//! ```
+//!
+//! and repeats with the penalty set taken from the new solution until that set
+//! stops changing, so the constraint holds at the new time level of the
+//! implicit step. Projecting the unconstrained solution onto the payoff after
+//! each step instead (an explicit operator split) is only first order in time.
+//!
+//! Bermudan exercise is a maximum against the payoff on each exercise date,
+//! which is the contract itself rather than an approximation of it.
 
+use super::operator::TridiagOperator;
 use finstack_quant_core::{Error, Result};
 
-/// Early exercise constraint enforced via the penalty method.
-///
-/// At exercise-eligible time steps, nodes where `u_i < payoff_i` get a large
-/// penalty `lambda` added to the diagonal, driving the solution toward the
-/// intrinsic value. One penalty iteration usually suffices; the solver optionally
-/// does 2–3 for convergence assurance.
+/// Penalty per unit of implicit weight, Forsyth and Vetzal's `1/tol`: a node
+/// below the payoff gets `alpha / PENALTY_TOLERANCE` on its diagonal. The
+/// residual of a step grows with `alpha`, so the constraint error it leaves
+/// (residual over penalty, about rate x strike x tolerance) does not depend
+/// on the step, and the residual's sign, which decides when a node leaves the
+/// exercise region, stays well clear of rounding. A fixed penalty large
+/// enough to clamp exactly hides that sign: nodes then never leave the
+/// exercise region as the boundary moves.
+const PENALTY_TOLERANCE: f64 = 1e-8;
+
+/// Iteration cap for the penalized solve; the exercise set usually settles in
+/// two or three solves (Forsyth and Vetzal report finite termination).
+const MAX_PENALTY_ITERATIONS: usize = 50;
+
+/// Largest change between successive penalized solves, relative to
+/// `max(1, |u|)`, that counts as settled. A node sitting on the payoff to
+/// within the penalty residual can flip in and out of the penalized set
+/// without moving the solution; this stops the iteration there, as Forsyth
+/// and Vetzal's change test does.
+const PENALTY_CHANGE_TOLERANCE: f64 = 1e-11;
+
+/// Band above the payoff, relative to `max(1, |payoff|)`, within which a
+/// penalized node stays penalized, so a node sitting on the free boundary to
+/// within rounding does not toggle.
+const PENALTY_TIE: f64 = 1e-12;
+
+/// Early-exercise constraint for the 1D solver.
 #[derive(Debug, Clone)]
-pub struct PenaltyExercise {
-    /// Penalty scaling factor (default `1e8`). The effective penalty per step
-    /// is `penalty_factor / dt`.
-    pub penalty_factor: f64,
+pub(crate) struct EarlyExercise {
     /// Intrinsic payoff value at each interior grid node.
-    pub payoff_values: Vec<f64>,
-    /// Exercise schedule (American = every step, Bermudan = specific times).
-    pub exercise_type: ExerciseType,
-    /// Number of penalty iterations per step (default 1; 2–3 for convergence assurance).
-    pub iterations: usize,
+    payoff_values: Vec<f64>,
+    /// Exercise schedule (American = every time level, Bermudan = listed times).
+    pub(crate) exercise_type: ExerciseType,
 }
 
 /// Exercise schedule type.
 #[derive(Debug, Clone)]
-pub enum ExerciseType {
-    /// Exercisable at every time step.
+pub(crate) enum ExerciseType {
+    /// Exercisable at every time level, enforced inside each implicit solve.
     American,
     /// Exercisable only at specified times (must align with time grid).
     Bermudan {
@@ -38,18 +67,16 @@ pub enum ExerciseType {
     },
 }
 
-impl PenaltyExercise {
+impl EarlyExercise {
     /// Create an American exercise constraint.
     ///
     /// # Arguments
     ///
     /// * `payoff_values` — intrinsic value at each interior grid node
-    pub fn american(payoff_values: Vec<f64>) -> Self {
+    pub(crate) fn american(payoff_values: Vec<f64>) -> Self {
         Self {
-            penalty_factor: 1e8,
             payoff_values,
             exercise_type: ExerciseType::American,
-            iterations: 1,
         }
     }
 
@@ -59,17 +86,20 @@ impl PenaltyExercise {
     ///
     /// * `payoff_values` — intrinsic value at each interior grid node
     /// * `exercise_times` — times at which exercise is allowed
-    pub fn bermudan(payoff_values: Vec<f64>, exercise_times: Vec<f64>) -> Self {
+    pub(crate) fn bermudan(payoff_values: Vec<f64>, exercise_times: Vec<f64>) -> Self {
         Self {
-            penalty_factor: 1e8,
             payoff_values,
             exercise_type: ExerciseType::Bermudan { exercise_times },
-            iterations: 1,
         }
     }
 
-    /// Check whether exercise is allowed at time `t`.
-    pub fn is_exercise_time(&self, t: f64) -> bool {
+    /// Whether exercise is enforced inside every implicit solve.
+    pub(crate) fn is_american(&self) -> bool {
+        matches!(self.exercise_type, ExerciseType::American)
+    }
+
+    /// Check whether a Bermudan exercise date falls on time `t`.
+    pub(crate) fn is_exercise_time(&self, t: f64) -> bool {
         match &self.exercise_type {
             ExerciseType::American => true,
             ExerciseType::Bermudan { exercise_times } => {
@@ -78,8 +108,8 @@ impl PenaltyExercise {
         }
     }
 
-    /// Check the obstacle shape and penalty settings before any state is changed.
-    pub(super) fn validate(&self, interior_nodes: usize) -> Result<()> {
+    /// Check the obstacle shape before any state is changed.
+    pub(crate) fn validate(&self, interior_nodes: usize) -> Result<()> {
         if self.payoff_values.len() != interior_nodes {
             return Err(Error::Validation(format!(
                 "exercise payoff length {} does not match {interior_nodes} interior nodes",
@@ -95,263 +125,201 @@ impl PenaltyExercise {
                 "non-finite exercise payoff at interior node {index}"
             )));
         }
-        if !self.penalty_factor.is_finite() || self.penalty_factor <= 0.0 || self.iterations == 0 {
-            return Err(Error::Validation(
-                "exercise requires a positive finite penalty factor and at least one iteration"
-                    .into(),
-            ));
-        }
         Ok(())
     }
 
-    /// Apply the penalty method to enforce the exercise constraint.
-    ///
-    /// After the linear solve, nodes where `u_i < payoff_i` are pushed
-    /// toward the intrinsic value. Modifies `u` in place.
-    ///
-    /// Returns every transition between the binding obstacle and strictly
-    /// better continuation. Each index identifies the higher-coordinate node
-    /// of the adjacent pair straddling a transition. This handles exercise on
-    /// either side and payoffs with multiple exercise regions; an entirely
-    /// exercised or entirely continuing grid has no interior boundary.
-    ///
-    /// # Arguments
-    ///
-    /// * `u` - Finite continuation values at every interior spatial node,
-    ///   overwritten by the penalized exercise values.
-    /// * `dt` - Positive finite time-step width in model years.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] for a length mismatch, non-finite payoff or
-    /// continuation value, invalid penalty settings, or invalid `dt`. All
-    /// validation occurs before modifying `u`.
-    pub fn apply(&self, u: &mut [f64], dt: f64) -> Result<Vec<usize>> {
+    /// Exercise on a Bermudan date: replace each value by the larger of it and
+    /// the payoff.
+    pub(crate) fn project(&self, u: &mut [f64]) -> Result<()> {
         self.validate(u.len())?;
-        if !dt.is_finite() || dt <= 0.0 {
-            return Err(Error::Validation(format!(
-                "exercise time step must be positive and finite, got {dt}"
-            )));
-        }
         if let Some(index) = u.iter().position(|value| !value.is_finite()) {
             return Err(Error::Validation(format!(
                 "non-finite exercise continuation at interior node {index}"
             )));
         }
+        for (value, &payoff) in u.iter_mut().zip(&self.payoff_values) {
+            *value = value.max(payoff);
+        }
+        Ok(())
+    }
 
-        // The convex pull cannot change which side of the obstacle a node
-        // occupies. Determine transitions before rounding can collapse a
-        // penalized value exactly onto its payoff.
-        let boundaries = (1..u.len())
+    /// Every transition between exercise (`u <= payoff`) and continuation
+    /// (`u > payoff`). Each index is the higher-coordinate node of the adjacent
+    /// pair straddling a transition; a grid entirely in one region has none.
+    pub(crate) fn boundaries(&self, u: &[f64]) -> Vec<usize> {
+        (1..u.len())
             .filter(|&i| (u[i - 1] > self.payoff_values[i - 1]) != (u[i] > self.payoff_values[i]))
+            .collect()
+    }
+
+    /// Solve one implicit step under the American constraint.
+    ///
+    /// Solves `(I - alpha*A + P) u = rhs + P*payoff`, with `P` the penalty on
+    /// the nodes below the payoff, and repeats from the new solution until
+    /// the penalized set is unchanged or the solution stops moving.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` - Operator at the new time level.
+    /// * `alpha` - Implicit weight `theta * dt`.
+    /// * `rhs` - Right-hand side of the unconstrained implicit system.
+    /// * `u` - Values at the previous time level on entry, which seed the
+    ///   penalized set; the constrained solution on return.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] for a length mismatch or non-finite
+    /// values, and [`Error::Internal`] for a degenerate pivot or a penalized
+    /// set that does not settle within the iteration cap.
+    pub(crate) fn penalized_solve(
+        &self,
+        op: &TridiagOperator,
+        alpha: f64,
+        rhs: &[f64],
+        u: &mut [f64],
+    ) -> Result<()> {
+        self.validate(u.len())?;
+        if let Some(index) = u.iter().position(|value| !value.is_finite()) {
+            return Err(Error::Validation(format!(
+                "non-finite exercise continuation at interior node {index}"
+            )));
+        }
+        let n = u.len();
+        let mut active: Vec<bool> = u
+            .iter()
+            .zip(&self.payoff_values)
+            .map(|(&value, &payoff)| value < payoff)
             .collect();
-
-        // lambda*dt is exactly the configured factor; forming lambda first
-        // can overflow on short intervals even though the update is finite.
-        let continuation_weight = 1.0 / (1.0 + self.penalty_factor);
-        let payoff_weight = self.penalty_factor / (1.0 + self.penalty_factor);
-
-        // Run all penalty iterations first — no boundary tracking here.
-        for _ in 0..self.iterations {
-            for (&payoff, u_val) in self.payoff_values.iter().zip(u.iter_mut()) {
-                if *u_val < payoff {
-                    *u_val = continuation_weight * *u_val + payoff_weight * payoff;
-                }
+        let mut shift = vec![0.0; n];
+        let mut penalized_rhs = vec![0.0; n];
+        let mut scratch = vec![0.0; n];
+        let mut previous = vec![0.0; n];
+        let penalty = alpha / PENALTY_TOLERANCE;
+        for iteration in 0..MAX_PENALTY_ITERATIONS {
+            for i in 0..n {
+                shift[i] = if active[i] { penalty } else { 0.0 };
+                penalized_rhs[i] = rhs[i] + shift[i] * self.payoff_values[i];
+            }
+            previous.copy_from_slice(u);
+            op.solve_thomas_shifted_into(alpha, &shift, &penalized_rhs, u, &mut scratch)?;
+            let mut same_set = true;
+            let mut change: f64 = 0.0;
+            for i in 0..n {
+                // A penalized node lands on the payoff to within the penalty
+                // residual, so it stays penalized until it rises clear of it.
+                let tie = PENALTY_TIE * self.payoff_values[i].abs().max(1.0);
+                let below = u[i] < self.payoff_values[i]
+                    || (active[i] && u[i] <= self.payoff_values[i] + tie);
+                same_set &= below == active[i];
+                active[i] = below;
+                change = change.max((u[i] - previous[i]).abs() / u[i].abs().max(1.0));
+            }
+            // The first solve starts from the previous time level, so only a
+            // repeat solve can show the change test is met.
+            if same_set || (iteration > 0 && change <= PENALTY_CHANGE_TOLERANCE) {
+                return Ok(());
             }
         }
-
-        Ok(boundaries)
+        Err(Error::Internal(format!(
+            "American exercise penalty set did not settle within {MAX_PENALTY_ITERATIONS} solves"
+        )))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn american_penalty_enforces_floor() {
-        let payoff = vec![5.0, 3.0, 1.0, 0.0, 0.0];
-        let exercise = PenaltyExercise::american(payoff.clone());
-
-        let mut u = vec![4.0, 2.0, 0.5, 1.0, 2.0];
-        exercise.apply(&mut u, 0.01).expect("valid exercise values");
-
-        for (i, (&u_val, &p_val)) in u.iter().zip(payoff.iter()).enumerate() {
-            if p_val > 0.0 {
-                assert!(
-                    u_val >= p_val - 0.01,
-                    "u[{i}]={u_val} should be near payoff={p_val}"
-                );
-            }
-        }
-    }
+    use crate::pde::{BlackScholesPde, Grid1D};
 
     #[test]
     fn bermudan_respects_schedule() {
-        let payoff = vec![1.0, 1.0, 1.0];
-        let exercise = PenaltyExercise::bermudan(payoff, vec![0.5, 1.0]);
+        let exercise = EarlyExercise::bermudan(vec![1.0, 1.0, 1.0], vec![0.5, 1.0]);
         assert!(exercise.is_exercise_time(0.5));
         assert!(exercise.is_exercise_time(1.0));
         assert!(!exercise.is_exercise_time(0.75));
     }
 
-    /// [P6-3] The early-exercise boundary index must be recorded from the
-    /// **converged** post-projection solution and must NOT depend on the
-    /// number of penalty iterations.
-    ///
-    /// Failure mode being guarded: the old `apply` recorded `boundary_idx`
-    /// inside the iteration loop via `else if boundary_idx.is_none()`. Once
-    /// set on the first iteration the value was frozen — never refreshed
-    /// against the converged `u`. For `iterations >= 2` the boundary the
-    /// caller receives is then a snapshot of an *un-converged* intermediate
-    /// state rather than of the solution that `apply` actually returns.
-    ///
-    /// This test runs the same American put projection with 1, 2 and 3
-    /// penalty iterations and asserts:
-    ///   1. The boundary index is identical for every iteration count.
-    ///   2. The boundary is consistent with the *returned* `u`: at the
-    ///      boundary node the constraint is slack (`u > payoff` strictly),
-    ///      and the node immediately to its left is in the exercise region
-    ///      (`u <= payoff` — the penalty clamps it to at most intrinsic, and
-    ///      for `iterations >= 2` it converges to exactly `payoff`).
     #[test]
-    fn exercise_boundary_is_converged_and_iteration_count_invariant() {
-        // American put: intrinsic decreasing in the (spot) index.
-        let payoff = vec![5.0, 4.0, 3.0, 2.0, 1.0, 0.0];
-        // Raw continuation values: nodes 0,1,2 below intrinsic (exercise
-        // region), nodes 3,4,5 above intrinsic (continuation region). The
-        // converged early-exercise boundary is therefore index 3.
-        let u_raw = vec![4.0, 3.5, 2.5, 2.5, 1.5, 0.5];
-        let expected_boundary = 3_usize;
-        let dt = 0.01_f64;
-
-        let mut boundaries = Vec::new();
-        for iterations in [1_usize, 2, 3] {
-            let exercise = PenaltyExercise {
-                penalty_factor: 1e8,
-                payoff_values: payoff.clone(),
-                exercise_type: ExerciseType::American,
-                iterations,
-            };
-            let mut u = u_raw.clone();
-            let boundary = exercise.apply(&mut u, dt).expect("valid exercise values");
-            boundaries.push((iterations, boundary, u));
-        }
-
-        // (1) Iteration-count invariance + correct converged boundary.
-        for (iterations, boundary, _) in &boundaries {
-            assert_eq!(
-                boundary.as_slice(),
-                &[expected_boundary],
-                "with {iterations} penalty iteration(s) the early-exercise boundary must be \
-                 the converged leftmost continuation node ({expected_boundary}), got {boundary:?}"
-            );
-        }
-
-        // (2) The boundary must be consistent with the RETURNED u for every
-        // iteration count: strictly slack at the boundary node, binding
-        // (clamped to at most intrinsic) just left of it.
-        for (iterations, boundary, u) in &boundaries {
-            let b = boundary[0];
-            assert!(
-                u[b] > payoff[b],
-                "[{iterations} iters] returned u[{b}]={} must be > payoff[{b}]={} \
-                 (boundary node is strictly in the continuation region)",
-                u[b],
-                payoff[b],
-            );
-            assert!(
-                b > 0 && u[b - 1] <= payoff[b - 1],
-                "[{iterations} iters] returned u[{}]={} must be <= payoff[{}]={} \
-                 (node left of the boundary is in the exercise region — the penalty \
-                 clamps it to at most intrinsic)",
-                b - 1,
-                u[b - 1],
-                b - 1,
-                payoff[b - 1],
-            );
-        }
-    }
-
-    /// A homogeneous exercise/continuation region has no interior transition.
-    #[test]
-    fn exercise_boundary_handles_all_continuation_and_all_exercise() {
-        let payoff = vec![3.0, 2.0, 1.0];
-
-        // All continuation: every u strictly above intrinsic.
-        let all_cont = PenaltyExercise {
-            penalty_factor: 1e8,
-            payoff_values: payoff.clone(),
-            exercise_type: ExerciseType::American,
-            iterations: 3,
-        };
-        let mut u = vec![10.0, 9.0, 8.0];
-        assert_eq!(
-            all_cont.apply(&mut u, 0.01).expect("valid inputs"),
-            Vec::<usize>::new(),
-            "an all-continuation grid has no exercise boundary"
-        );
-
-        // All exercise: every u below intrinsic → no continuation node.
-        let all_ex = PenaltyExercise {
-            penalty_factor: 1e8,
-            payoff_values: payoff,
-            exercise_type: ExerciseType::American,
-            iterations: 3,
-        };
-        let mut u = vec![0.1, 0.1, 0.1];
-        assert_eq!(
-            all_ex.apply(&mut u, 0.01).expect("valid inputs"),
-            Vec::<usize>::new(),
-            "an all-exercise grid has no interior exercise boundary"
-        );
+    fn bermudan_projection_takes_the_larger_value() {
+        let exercise = EarlyExercise::bermudan(vec![5.0, 3.0, 1.0, 0.0], vec![1.0]);
+        let mut u = vec![4.0, 3.5, 0.5, 1.0];
+        exercise.project(&mut u).expect("valid values");
+        assert_eq!(u, vec![5.0, 3.5, 1.0, 1.0]);
     }
 
     #[test]
-    fn exercise_boundaries_cover_calls_and_multiple_regions() {
-        let call = PenaltyExercise::american(vec![0.0, 0.0, 1.0, 2.0]);
-        let mut values = vec![0.2, 0.5, 0.9, 1.8];
-        assert_eq!(
-            call.apply(&mut values, 0.1).expect("call exercise"),
-            vec![2]
-        );
+    fn exercise_boundaries_cover_puts_calls_and_multiple_regions() {
+        let put = EarlyExercise::american(vec![5.0, 4.0, 3.0, 2.0, 1.0, 0.0]);
+        assert_eq!(put.boundaries(&[5.0, 4.0, 3.0, 2.5, 1.5, 0.5]), vec![3]);
 
-        let multiple = PenaltyExercise::american(vec![2.0; 5]);
-        let mut values = vec![1.0, 3.0, 4.0, 1.0, 0.0];
-        assert_eq!(
-            multiple.apply(&mut values, 0.1).expect("multiple regions"),
-            vec![1, 3]
-        );
+        let call = EarlyExercise::american(vec![0.0, 0.0, 1.0, 2.0]);
+        assert_eq!(call.boundaries(&[0.2, 0.5, 0.9, 1.8]), vec![2]);
+
+        let multiple = EarlyExercise::american(vec![2.0; 5]);
+        assert_eq!(multiple.boundaries(&[1.0, 3.0, 4.0, 1.0, 0.0]), vec![1, 3]);
+
+        let payoff = EarlyExercise::american(vec![3.0, 2.0, 1.0]);
+        assert!(payoff.boundaries(&[10.0, 9.0, 8.0]).is_empty());
+        assert!(payoff.boundaries(&[0.1, 0.1, 0.1]).is_empty());
     }
 
     #[test]
     fn exercise_rejects_malformed_inputs_before_mutation() {
-        let exercise = PenaltyExercise::american(vec![1.0, 2.0]);
+        let exercise = EarlyExercise::bermudan(vec![1.0, 2.0], vec![1.0]);
         let mut values = vec![0.0];
         assert!(matches!(
-            exercise.apply(&mut values, 0.1),
+            exercise.project(&mut values),
             Err(Error::Validation(ref msg)) if msg.contains("payoff length 2") && msg.contains("1 interior")
         ));
         assert_eq!(values, vec![0.0]);
 
-        let invalid = PenaltyExercise::american(vec![f64::NAN]);
+        let invalid = EarlyExercise::bermudan(vec![f64::NAN], vec![1.0]);
         assert!(matches!(
-            invalid.apply(&mut values, 0.1),
+            invalid.project(&mut values),
             Err(Error::Validation(ref msg)) if msg.contains("non-finite exercise payoff at interior node 0")
         ));
         assert_eq!(values, vec![0.0]);
+    }
 
-        let exercise = PenaltyExercise::american(vec![1.0]);
-        for dt in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert!(matches!(
-                exercise.apply(&mut values, dt),
-                Err(Error::Validation(ref msg)) if msg.contains("exercise time step")
-            ));
-            assert_eq!(values, vec![0.0]);
-        }
+    /// The penalized solve holds every node at or above the payoff up to the
+    /// penalty residual, leaves continuation nodes on the unconstrained
+    /// system, and settles.
+    #[test]
+    fn penalized_solve_enforces_the_payoff_floor() {
+        let strike = 100.0_f64;
+        let pde = BlackScholesPde {
+            sigma: 0.2,
+            rate: 0.04,
+            dividend: 0.0,
+            strike,
+            is_call: false,
+        };
+        let grid = Grid1D::uniform(strike.ln() - 1.0, strike.ln() + 1.0, 41).expect("grid");
+        let payoff: Vec<f64> = grid.points()[1..grid.n() - 1]
+            .iter()
+            .map(|&x| (strike - x.exp()).max(0.0))
+            .collect();
+        let op = TridiagOperator::assemble(&pde, &grid, 0.5);
+        let exercise = EarlyExercise::american(payoff.clone());
+
+        let alpha = 0.25;
+        let mut rhs = op.apply_explicit(0.0, &payoff);
+        op.add_implicit_corrections(alpha, &mut rhs);
+        let mut u = payoff.clone();
         exercise
-            .apply(&mut values, f64::MIN_POSITIVE)
-            .expect("finite update on short interval");
-        assert!(values[0].is_finite() && values[0] > 0.999);
+            .penalized_solve(&op, alpha, &rhs, &mut u)
+            .expect("penalized solve settles");
+        for (i, (&value, &floor)) in u.iter().zip(&payoff).enumerate() {
+            assert!(
+                value >= floor - 1e-6,
+                "u[{i}] = {value} fell below the payoff {floor}"
+            );
+        }
+        assert!(
+            u.iter()
+                .zip(&payoff)
+                .any(|(&value, &floor)| value > floor + 1e-3),
+            "deep out-of-the-money nodes keep continuation value"
+        );
     }
 }

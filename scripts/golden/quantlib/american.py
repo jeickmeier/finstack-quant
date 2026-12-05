@@ -14,18 +14,14 @@ away from the limit. The converged value from QuantLib's high-precision
 ``QdFpAmericanEngine`` is recorded in ``source_detail`` to show the lattice
 error.
 
-The 1D Crank-Nicolson PDE fixture compares with that converged value. Its
-tolerance follows the rule of ``pde.py``: twice the change in Finstack's own
-price when every grid dimension is doubled, recorded in ``PDE_REFINEMENT``
-from the two Finstack prices alone. Unlike the European fixtures, the American
-penalty scheme converges at first order here: on 2026-12-05 the error fell
-from 0.468 to 0.216 (a ratio of 2.2) when the grid doubled. For a first-order
-scheme the production-grid error is about twice the change, so the tolerance
-equals the error estimate and carries no margin beyond it. QuantLib's own
-``FdBlackScholesVanillaEngine`` on the same 100 by 200 grid is first order as
-well (errors 0.313 then 0.149 on doubling), so first-order convergence is the
-nature of the early-exercise constraint on a fixed grid, not a Finstack-only
-defect; Finstack's error is about 1.5 times QuantLib's.
+The 1D PDE fixture compares with that converged value. Its tolerance follows
+the rule of ``pde.py``: twice the change in Finstack's own price when every
+grid dimension is doubled, recorded in ``PDE_REFINEMENT`` from the two Finstack
+prices alone. American solves march BDF2 with the exercise penalty inside each
+implicit solve on square-root-graded time levels, which is second order: on
+2026-12-05 the production-grid error was 0.028 against a predicted 4/3 of the
+0.022 change. The former scheme, Crank-Nicolson with the payoff projected
+after each step, was first order and 0.468 off.
 """
 
 from __future__ import annotations
@@ -55,7 +51,11 @@ QUANTITY = 100.0
 TREE_STEPS = 201
 
 # (grid, price on the production grid, price with every grid dimension doubled).
-PDE_REFINEMENT: tuple[str, float, float] = ("200 space points and 100 time steps", 701.335375409514, 701.5877643929814)
+PDE_REFINEMENT: tuple[str, float, float] = (
+    "200 space points and 100 time steps",
+    701.831864616771,
+    701.810272168939,
+)
 
 
 def _price(engine: Callable[[Any], Any], option_type: int, spot: float, rate: float, q: float, vol: float) -> float:
@@ -218,14 +218,14 @@ def build_american_equity_call_dividend() -> dict[str, Any]:
 
 
 def build_american_equity_put_pde() -> dict[str, Any]:
-    """Build the one-year ATM American equity put priced by the 1D Crank-Nicolson PDE."""
+    """Build the one-year ATM American equity put priced by the 1D PDE."""
     rate, q = 0.04, 0.02
     grid, production, doubled = PDE_REFINEMENT
     converged = _price(_converged, ql.Option.Put, SPOT, rate, q, VOLATILITY) * QUANTITY
     return _fixture(
         product="american_equity_put_pde",
         name="spx_american_atm_put_1y_pde_quantlib",
-        description="One-year ATM American equity put on the 1D Crank-Nicolson PDE against a converged reference.",
+        description="One-year ATM American equity put on the 1D PDE (BDF2 with an implicit penalty) against a converged reference.",
         model="pde_crank_nicolson_1d",
         option_type="put",
         rate=rate,
@@ -239,8 +239,8 @@ def build_american_equity_put_pde() -> dict[str, Any]:
             "npv": {
                 "abs": 2.0 * abs(production - doubled),
                 "tolerance_reason": (
-                    "Twice the change in Finstack's own price when every grid dimension is doubled. The American "
-                    "penalty scheme converges at first order, so this equals the production-grid error estimate."
+                    "Twice the change in Finstack's own price when every grid dimension is doubled; a "
+                    "second-order scheme's production-grid error is about 4/3 of that change."
                 ),
             }
         },

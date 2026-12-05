@@ -5,7 +5,7 @@
 //! PdeProblem1D (coefficients + boundary conditions + domain)
 //!   → TridiagOperator (discretizes PDE on a Grid1D)
 //!     → ThetaStepper (theta scheme: explicit/implicit/CN/Rannacher)
-//!       → PenaltyExercise (American/Bermudan constraint)
+//!       → EarlyExercise (American penalty inside each solve / Bermudan max)
 //!         → PdeSolution (values + interpolation + Greeks)
 //! ```
 //!

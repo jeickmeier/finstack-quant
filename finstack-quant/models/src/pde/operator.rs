@@ -325,6 +325,43 @@ impl TridiagOperator {
         out: &mut [f64],
         scratch: &mut [f64],
     ) -> Result<()> {
+        self.solve_shifted_into(alpha, None, rhs, out, scratch)
+    }
+
+    /// Solve `(I - alpha * A + diag(shift)) * x_new = rhs` with the Thomas
+    /// algorithm, writing the result into `out`.
+    ///
+    /// The non-negative diagonal `shift` carries an early-exercise penalty:
+    /// adding it keeps `(I - alpha*A)` diagonally dominant. Returns
+    /// [`Error::Internal`] on a degenerate pivot.
+    ///
+    /// # Arguments
+    ///
+    /// * `alpha` — scalar multiplier (typically `theta * dt`)
+    /// * `shift` — non-negative addition to each main-diagonal entry (length `n`)
+    /// * `rhs` — right-hand side vector (length `n`)
+    /// * `out` — solution buffer (length `n`), overwritten
+    /// * `scratch` — work buffer (length `n`), overwritten
+    pub(crate) fn solve_thomas_shifted_into(
+        &self,
+        alpha: f64,
+        shift: &[f64],
+        rhs: &[f64],
+        out: &mut [f64],
+        scratch: &mut [f64],
+    ) -> Result<()> {
+        debug_assert_eq!(shift.len(), self.n);
+        self.solve_shifted_into(alpha, Some(shift), rhs, out, scratch)
+    }
+
+    fn solve_shifted_into(
+        &self,
+        alpha: f64,
+        shift: Option<&[f64]>,
+        rhs: &[f64],
+        out: &mut [f64],
+        scratch: &mut [f64],
+    ) -> Result<()> {
         debug_assert_eq!(rhs.len(), self.n);
         debug_assert_eq!(out.len(), self.n);
         debug_assert_eq!(scratch.len(), self.n);
@@ -335,10 +372,11 @@ impl TridiagOperator {
 
         let n = self.n;
         let d = scratch;
+        let shift_at = |i: usize| shift.map_or(0.0, |values| values[i]);
 
         // Row 0 of `(I - alpha*A)`: diagonal, super-diagonal and right-hand side.
         let mut upper0 = -alpha * self.upper.first().copied().unwrap_or(0.0);
-        d[0] = 1.0 - alpha * self.main[0];
+        d[0] = 1.0 - alpha * self.main[0] + shift_at(0);
         out[0] = rhs[0];
         if self.lower_edge_upper2 != 0.0 {
             // A one-sided edge row also couples to x[2]. Subtract the multiple
@@ -346,7 +384,7 @@ impl TridiagOperator {
             check_pivot(self.upper[1], self.lower_edge_upper2, 0.0, 1, n)?;
             let factor = self.lower_edge_upper2 / self.upper[1];
             d[0] += factor * alpha * self.lower[1];
-            upper0 -= factor * (1.0 - alpha * self.main[1]);
+            upper0 -= factor * (1.0 - alpha * self.main[1] + shift_at(1));
             out[0] -= factor * rhs[1];
         }
         check_pivot(d[0], 1.0, alpha * self.main[0], 0, n)?;
@@ -359,7 +397,7 @@ impl TridiagOperator {
                 -alpha * self.upper[i - 1]
             };
             let w = a_i / d[i - 1];
-            let diag = 1.0 - alpha * self.main[i];
+            let diag = 1.0 - alpha * self.main[i] + shift_at(i);
             let off = w * c_prev;
             d[i] = diag - off;
             check_pivot(d[i], diag, off, i, n)?;

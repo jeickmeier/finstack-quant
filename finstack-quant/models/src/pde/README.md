@@ -1,7 +1,7 @@
 # models::pde
 
 Finite-difference PDE engines: a 1D convection-diffusion-reaction solver with
-theta / Rannacher time stepping and a penalty method for early exercise, and a
+theta / Rannacher time stepping and an implicit penalty method for early exercise, and a
 2D tensor-product solver using the Modified Craig-Sneyd ADI scheme with an
 explicit cross-derivative term.
 
@@ -46,7 +46,7 @@ pricers supply instrument terms and market data.
 | [`operator2d.rs`](operator2d.rs) | `Operators2D` (per-line directional tridiagonals + cross-derivative coefficients), the monotone upwind switch, `apply_cross_derivative` |
 | [`stepper.rs`](stepper.rs) | `ThetaStepper` (theta scheme with optional Rannacher start-up), the CFL bound, `StepperError` |
 | [`adi.rs`](adi.rs) | `McsStepper` (Modified Craig-Sneyd), `AdiWorkBuffers`, `fill_boundaries` |
-| [`exercise.rs`](exercise.rs) | `PenaltyExercise`, `ExerciseType::{American, Bermudan}` |
+| [`exercise.rs`](exercise.rs) | `EarlyExercise`, `ExerciseType::{American, Bermudan}` |
 | [`solver.rs`](solver.rs) | `Solver1D`, `Solver1DBuilder`, `PdeSolution`, `PdeSolverError` |
 | [`solver2d.rs`](solver2d.rs) | `Solver2D`, `PdeSolution2D`, `PdeSolver2DError` |
 | [`bridge.rs`](bridge.rs) | `BlackScholesPde` in log-spot coordinates |
@@ -55,7 +55,7 @@ pricers supply instrument terms and market data.
 Pipelines, as in the module doc:
 
 ```text
-PdeProblem1D → TridiagOperator → ThetaStepper → PenaltyExercise → PdeSolution
+PdeProblem1D → TridiagOperator → ThetaStepper → EarlyExercise → PdeSolution
 PdeProblem2D → Operators2D     → McsStepper             → PdeSolution2D
 ```
 
@@ -71,7 +71,7 @@ re-exported at the `pde` root:
 `ThetaStepper`.
 
 The operators (`TridiagOperator`, `Operators2D`, `apply_cross_derivative`), the
-exercise constraint (`PenaltyExercise`, `ExerciseType`), work buffers, interval
+exercise constraint (`EarlyExercise`, `ExerciseType`), work buffers, interval
 searches, and test-only steppers are internal; early exercise is configured
 through `Solver1DBuilder::american` / `bermudan`.
 
@@ -228,34 +228,44 @@ boundary modification on a near-degenerate row.
 
 ### Early exercise
 
-`PenaltyExercise` enforces `u ≥ payoff` after each step rather than via PSOR, so
-it composes with any theta scheme without inner-iteration tuning. At a violated
-node
+`EarlyExercise` enforces American exercise inside every implicit solve with
+the penalty method of Forsyth and Vetzal (2002). Each step solves
 
 ```text
-u ← (u + λ·dt·payoff) / (1 + λ·dt),    λ = penalty_factor / dt
+(I − θ·dt·A + P)·u = rhs + P·payoff,    P = diag(1e10 where u < payoff)
 ```
 
-With the default `penalty_factor = 1e8`, `λ·dt = 1e8 ≫ 1` and the update is
-effectively a hard clamp to the payoff. American exercise is approximated by
-exercise at every time level; projection does not replace time-grid convergence
-or eliminate a newly introduced exercise kink.
+and repeats with `P` taken from the new solution until the penalized set stops
+changing or the solution stops moving (usually two or three Thomas solves;
+fifty without settling is an `Error::Internal`). The penalty is
+`alpha / 1e-8` (Forsyth and Vetzal's `1/tol` per unit of implicit weight): the
+constraint error it leaves, about rate × strike × 1e-8, does not depend on the
+step, and the residual's sign, which lets a node leave the exercise region as
+the boundary moves, stays clear of rounding. A fixed penalty large enough to
+clamp exactly (1e10) hid that sign on fine grids under coarse steps and priced
+an ATM put at 4.0 against 7.018.
 
-`apply` returns `Result<Vec<usize>, ExerciseError>` containing every transition
-between a binding obstacle and strictly better continuation. Each index is the
+An American solve marches its own scheme: variable-step BDF2, started by one
+implicit Euler step, on time levels equally spaced in the square root of time
+to maturity. Only the stepper's step count is used. Crank-Nicolson does not
+damp the kink the constraint leaves at the moving boundary, and the boundary
+moves like the square root of time to maturity near expiry, so equal steps
+under-resolve it. On a one-year ATM American put the error falls by about four
+per refinement of space and time together (2.8e-4 per unit at 200 points and
+100 steps). Projecting the unconstrained Crank-Nicolson solution onto the
+payoff after each step, the former scheme, was first order: 4.7e-3 at the same
+grid, halving with each doubling.
+
+Bermudan exercise takes `max(u, payoff)` on each exercise date, which is the
+contract rather than an approximation of it.
+
+`boundaries` returns every transition between exercise (`u ≤ payoff`) and
+continuation (`u > payoff`) in the solution at a time level. Each index is the
 higher-coordinate node of the adjacent pair crossing a boundary. This handles
 calls, puts, and multiple exercise regions; an entirely continuing or exercised
-grid has no interior transition. The classification uses the unconstrained
-continuation values so rounding during repeated penalty updates cannot change
-it. Payoff dimensions, finite values, penalty settings and the step width are
-validated before mutation. The solver builder also rejects malformed payoff
+grid has no interior transition. Payoff dimensions and finite values are
+validated before mutation, and the solver builder rejects malformed payoff
 vectors before pricing starts.
-
-`iterations` defaults to 1 and both builder methods (`american`, `bermudan`)
-hard-code it; `PenaltyExercise` is internal, so it cannot be raised through
-the public API. The doc comment on the struct describing the solver
-as "optionally doing 2–3" overstates what `Solver1D` actually does — it calls
-`apply` exactly once per exercise-eligible step.
 
 Bermudan exercise times are matched against the step's `t_to` with a `1e-10`
 absolute tolerance, so they must land on the time grid. `Solver1D` generates a
@@ -431,7 +441,7 @@ For reference when reading a PDE price, the defaults the three pricers use:
 
 | Pricer | Grid | Steps | Notes |
 |--------|------|-------|-------|
-| Equity option 1D | 200 sinh points, centered on `ln K`, intensity 0.1, domain `[min(ln S, ln K) − 5σ√t, max(ln S, ln K) + 5σ√t]` | 100, Rannacher(4) | Rannacher on both European and American; American adds `PenaltyExercise`; Bermudan is rejected |
+| Equity option 1D | 200 sinh points, centered on `ln K`, intensity 0.1, domain `[min(ln S, ln K) − 5σ√t, max(ln S, ln K) + 5σ√t]` | 100, Rannacher(4) | Rannacher for European; American marches BDF2 on square-root-graded levels with the implicit `EarlyExercise` penalty; Bermudan is rejected |
 | Equity option 2D Heston | 200 x-points (sinh on `ln S`, intensity 0.1) × 80 v-points (sinh on `theta_v`, intensity 0.15) | 100, MCS + implicit damping(2) | European only; future discrete dividends rejected |
 | Barrier option 1D | 200 sinh points, centered on `ln K`, intensity 0.1, domain truncated so the barrier lands on the edge node | 100, Rannacher(2) | Knock-out via `Dirichlet(0)` at the barrier; knock-in as `Vanilla − KO` on a vanilla grid that *extends* the KO grid, so shared nodes cancel discretization error rather than summing two independent grid errors |
 
