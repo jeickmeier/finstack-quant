@@ -3,7 +3,7 @@
 Capacity is an explicit teaching assumption, especially for OTC instruments.
 It is never inferred from outstanding notional or represented as market data.
 
->>> liquidity_panel().loc["USD-CORP", "quantity"]
+>>> float(liquidity_panel().loc["USD-CORP", "quantity"])
 1.0
 """
 

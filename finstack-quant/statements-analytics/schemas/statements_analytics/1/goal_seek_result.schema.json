@@ -995,7 +995,7 @@
       "type": "integer"
     },
     "market_hash": {
-      "description": "Fingerprint of the held market used for all evaluation calls.",
+      "description": "Fingerprint of the market snapshot at the verified solution.",
       "type": "string"
     },
     "model": {
@@ -1023,7 +1023,7 @@
     },
     "solved_value": {
       "$ref": "#/$defs/AmountOrScalar",
-      "description": "Exact reported driver in its original scalar or monetary type."
+      "description": "Exact reported driver in its native units (node units for `Cell` and\n`Absolute`/`Additive` paths; scalar percentage for `MultiplicativePct`;\nscalar basis points for `CurveParallelBp`)."
     },
     "target_tolerance": {
       "$ref": "#/$defs/AmountOrScalar",

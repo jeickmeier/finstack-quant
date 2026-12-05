@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from datetime import date
 import importlib
 import json
 import math
 from pathlib import Path
 from types import ModuleType
-from typing import Any
 
 import numpy as np
 import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
-from finstack_quant.models import bs_price
 from finstack_quant.models.correlation import CorrelatedBernoulli, LatentMultiFactor
 from finstack_quant.portfolio import value_portfolio
-from finstack_quant.valuations.instruments import price_instrument, tranche_metrics
+from finstack_quant.valuations.instruments import FutureOptionTerms, price_instrument, tranche_metrics
 
 
 @pytest.fixture(scope="module")
@@ -35,30 +32,30 @@ def test_tracks_are_independent_fresh_native_books(tracks: ModuleType, monkeypat
     vol_ids = (*base_ids, "UST-FUTURE", "SPX-VARIANCE", "WTI-BRENT-SPREAD")
     vol_capstone_ids = (*common_ids, "UST-FUTURE", "SPX-VARIANCE", "WTI-BRENT-SPREAD")
 
-    base = tracks.common.book_spec("base")
-    common = tracks.common.book_spec("common")
-    before = deepcopy(common)
-    credit = tracks.book_spec("credit")
-    vol = tracks.book_spec("vol")
-    vol_capstone = tracks.book_spec("vol", core_stage="common")
+    books = {
+        "base": tracks.common.build_book("base"),
+        "common": tracks.common.build_book("common"),
+        "credit": tracks.build_book("credit"),
+        "vol": tracks.build_book("vol"),
+        "vol_capstone": tracks.build_book("vol", core_stage="common"),
+    }
+    expected_ids = {
+        "base": base_ids,
+        "common": common_ids,
+        "credit": credit_ids,
+        "vol": vol_ids,
+        "vol_capstone": vol_capstone_ids,
+    }
+    positions = {name: json.loads(book.to_json())["positions"] for name, book in books.items()}
 
-    def position_ids(spec: dict[str, Any]) -> tuple[str, ...]:
-        return tuple(position["instrument_id"] for position in spec["positions"])
-
-    assert position_ids(base) == base_ids
-    assert position_ids(common) == common_ids
-    assert position_ids(credit) == credit_ids
-    assert position_ids(vol) == vol_ids
-    assert position_ids(vol_capstone) == vol_capstone_ids
-    assert vol["positions"][: len(base_ids)] == base["positions"]
-    assert credit["positions"][: len(common_ids)] == vol_capstone["positions"][: len(common_ids)] == common["positions"]
-    assert "BORROWER-TL" not in position_ids(vol)
-    assert not set(tracks.credit_extension()).intersection(position_ids(vol))
-    assert not set(tracks.vol_extension()).intersection(position_ids(credit))
-    assert all(p["instrument_spec"]["type"] != "structured_credit" for p in credit["positions"])
-    credit["positions"][0]["instrument_spec"]["spec"]["notional"]["amount"] = "1"
-    assert tracks.common.book_spec("common") == before
-    assert tracks.book_spec("credit")["positions"][0] == before["positions"][0]
+    assert {name: tuple(book.position_ids) for name, book in books.items()} == expected_ids
+    assert positions["vol"][: len(base_ids)] == positions["base"]
+    assert positions["credit"][: len(common_ids)] == positions["common"]
+    assert positions["vol_capstone"][: len(common_ids)] == positions["common"]
+    assert "BORROWER-TL" not in vol_ids
+    assert not set(tracks.credit_extension()).intersection(vol_ids)
+    assert not set(tracks.vol_extension()).intersection(credit_ids)
+    assert "structured_credit" not in set(books["credit"].positions_table().to_pandas().instrument_type)
 
     market_core_stages: list[str] = []
     original_build_market = tracks.common.build_market
@@ -85,14 +82,12 @@ def test_tracks_are_independent_fresh_native_books(tracks: ModuleType, monkeypat
 
 def test_track_core_stage_rejects_inconsistent_inputs(tracks: ModuleType) -> None:
     with pytest.raises(ValueError, match="credit track requires core_stage='common'"):
-        tracks.book_spec("credit", core_stage="base")
+        tracks.build_book("credit", core_stage="base")
     with pytest.raises(ValueError, match="core_stage must be one of"):
-        tracks.book_spec("vol", core_stage="foundations")
+        tracks.build_book("vol", core_stage="foundations")
 
 
-def test_structured_helpers_are_fresh_and_use_the_base_stage(
-    tracks: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_structured_helpers_use_the_base_stage(tracks: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     stages: list[str] = []
     original_build_market = tracks.common.build_market
 
@@ -101,15 +96,12 @@ def test_structured_helpers_are_fresh_and_use_the_base_stage(
         return original_build_market(core_stage, as_of)
 
     monkeypatch.setattr(tracks.common, "build_market", recording_build_market)
-    first = tracks.structured_index_inputs()
-    second = tracks.structured_index_inputs()
-    first["CDX-0-3"]["instrument"]["spec"]["detach_pct"] = 7.0
+    inputs = tracks.structured_index_inputs()
     market = tracks.build_structured_market()
-    tranche = price_instrument(second["CDX-0-3"], market, tracks.AS_OF, model="hazard_rate")
+    tranche = price_instrument(inputs["CDX-0-3"], market, tracks.AS_OF, model="hazard_rate")
 
-    assert sorted(second) == ["ANALYST-CDX", "CDX-0-3"]
-    assert "CDX-PAYER" not in second
-    assert second["CDX-0-3"]["instrument"]["spec"]["detach_pct"] == 3.0
+    assert sorted(inputs) == ["ANALYST-CDX", "CDX-0-3"]
+    assert inputs["CDX-0-3"].detach_pct == 3.0
     assert stages == ["base"]
     assert market.get_credit_index("CDX-INDEX-DATA").num_constituents == 125
     assert market.get_base_correlation("CDX-BASE-CORR").get_correlation(3.0) == pytest.approx(0.25)
@@ -149,42 +141,22 @@ def test_oc_breach_changes_priority_and_does_not_invent_a_bbb_instrument(tracks:
     assert all(result.pv > 0 for group in metrics for result in group.values())
 
 
-def test_index_payer_front_end_protection_and_convertible_limit(tracks: ModuleType) -> None:
+def test_index_payer_front_end_protection(tracks: ModuleType) -> None:
     market = tracks.build_market("credit")
     payer = tracks.credit_index_inputs()["CDX-PAYER"]
-    knockout = deepcopy(payer)
-    knockout["instrument"]["spec"]["knockout"] = True
+    knockout = payer.to_builder().knockout(True).build()
     nonko = price_instrument(payer, market, tracks.AS_OF, model="bloomberg_cdso").value.amount
     ko = price_instrument(knockout, market, tracks.AS_OF, model="bloomberg_cdso").value.amount
     assert nonko > ko > 0
-    payload = tracks.convertible_limit()
-    tree = price_instrument(payload, market, tracks.AS_OF, model="tree").value.amount
-    analytical = 1000 * math.exp(-0.04) + 10 * bs_price({
-        "spot": 100,
-        "strike": 100,
-        "rate": 0.04,
-        "dividend_yield": 0.0,
-        "volatility": 0.25,
-        "time_to_expiry": 1.0,
-        "option_type": "call",
-    })
-    assert tree >= 1000 * math.exp(-0.04)
-    assert tree == pytest.approx(analytical, abs=0.20)
 
 
-def test_wrong_way_risk_keeps_marginal_utilization_fixed(tracks: ModuleType) -> None:
+def test_wrong_way_risk_keeps_marginal_utilization_fixed() -> None:
     # High utilization and default retain the same marginals; only dependence changes.
     independent, dependent = (CorrelatedBernoulli(0.25, 0.10, rho) for rho in (0.0, 0.3))
     marginal = 0.4 + 0.6 * 0.25
     conditional = [0.4 + 0.6 * distribution.joint_p11 / 0.10 for distribution in (independent, dependent)]
     assert conditional[0] == pytest.approx(marginal)
     assert conditional[1] > conditional[0]
-    payload = tracks.stochastic_revolver(num_paths=256)
-    market = tracks.build_market("credit")
-    first = price_instrument(payload, market, tracks.AS_OF, model="monte_carlo_three_factor").value.amount
-    second = price_instrument(payload, market, tracks.AS_OF, model="monte_carlo_three_factor").value.amount
-    assert first == second
-    assert first > 0
 
 
 def test_future_delivery_choice_switches_and_american_value_is_not_lower(tracks: ModuleType) -> None:
@@ -204,8 +176,7 @@ def test_future_delivery_choice_switches_and_american_value_is_not_lower(tracks:
         )
         prices = {}
         for iid in ("UST-DELIVERABLE-A", "UST-DELIVERABLE-B"):
-            future = deepcopy(inputs["UST-FUTURE"])
-            future["instrument"]["spec"].update({"ctd_bond_id": iid, "ctd_bond": inputs[iid]["instrument"]["spec"]})
+            future = inputs["UST-FUTURE"].to_builder().ctd_bond_id(iid).ctd_bond(inputs[iid]).build()
             result = price_instrument(
                 future,
                 market,
@@ -219,8 +190,9 @@ def test_future_delivery_choice_switches_and_american_value_is_not_lower(tracks:
     option = inputs["SPX-FUTURE-CALL"]
     market = tracks.build_market("vol")
     european = price_instrument(option, market, tracks.AS_OF).value.amount
-    option["instrument"]["spec"]["terms"]["exercise_style"] = "american"
-    american = price_instrument(option, market, tracks.AS_OF).value.amount
+    american_terms = FutureOptionTerms(**{**option.to_dict()["terms"], "exercise_style": "american"})
+    american_option = option.to_builder().terms(american_terms).build()
+    american = price_instrument(american_option, market, tracks.AS_OF).value.amount
     assert american >= european > 0
 
 

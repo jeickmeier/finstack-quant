@@ -73,6 +73,7 @@
       }
     ],
     "imports": [
+      "_shared.analyst_book.build_market",
       "_shared.analyst_tracks",
       "finstack_quant.cashflows.builder.AmortizationSpec",
       "finstack_quant.cashflows.builder.CashFlowSchedule",
@@ -193,6 +194,7 @@
       }
     ],
     "imports": [
+      "_shared.analyst_book.build_market",
       "_shared.analyst_tracks",
       "finstack_quant.core.market_data.ForwardCurve",
       "finstack_quant.models.correlation.CorrelatedBernoulli",
@@ -487,6 +489,7 @@
     "lesson_id": "C5",
     "notebook": "02_pricing/instruments/convertible_bonds.ipynb",
     "cell_ids": [
+      "convertible-market",
       "convertible-setup",
       "convertible-regime-proof",
       "convertible-floor-proof",
@@ -500,6 +503,11 @@
       "c5-exercise-antidilution"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/convertible_bonds.ipynb",
+        "cell_id": "convertible-market",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/convertible_bonds.ipynb",
         "cell_id": "convertible-setup",
@@ -557,9 +565,16 @@
       }
     ],
     "imports": [
+      "_shared.analyst_book.build_market",
+      "_shared.analyst_book.ois_quotes",
+      "finstack_quant.calibration.CalibrationEnvelope",
+      "finstack_quant.calibration.CalibrationPlan",
+      "finstack_quant.calibration.CalibrationStep",
+      "finstack_quant.calibration.CdsQuote",
+      "finstack_quant.calibration.DiscountCurveParams",
+      "finstack_quant.calibration.HazardCurveParams",
+      "finstack_quant.calibration.calibrate",
       "_shared.analyst_tracks",
-      "_shared.instrument_fixtures.fixed_bond",
-      "_shared.instrument_fixtures.instrument_envelope",
       "finstack_quant.core.market_data.DiscountCurve",
       "finstack_quant.core.money.Money",
       "finstack_quant.models.bs_price",
@@ -691,8 +706,6 @@
     ],
     "imports": [
       "_shared.analyst_tracks",
-      "_shared.instrument_fixtures.instrument_envelope",
-      "_shared.instrument_fixtures.ir_future",
       "finstack_quant.core.dates.next_imm",
       "finstack_quant.core.market_data.DiscountCurve",
       "finstack_quant.core.market_data.VolSurface",
@@ -813,7 +826,6 @@
     ],
     "imports": [
       "_shared.analyst_tracks",
-      "_shared.instrument_fixtures.instrument_envelope",
       "finstack_quant.core.market_data.ScalarTimeSeries",
       "finstack_quant.core.market_data.VolSurface",
       "finstack_quant.core.math.stats",
@@ -939,7 +951,6 @@
     ],
     "imports": [
       "_shared.analyst_tracks",
-      "_shared.instrument_fixtures.instrument_envelope",
       "finstack_quant.core.market_data.PriceCurve",
       "finstack_quant.core.market_data.VolSurface",
       "finstack_quant.models.correlation.LatentMultiFactor",
@@ -992,8 +1003,11 @@
       "credit-stress-repricing",
       "credit-historical-replay",
       "credit-track-diagnostics",
+      "credit-one-period-trace",
+      "credit-revolver-draws",
+      "credit-convertible-regimes",
       "credit-margin-vm-schedule",
-      "credit-margin-simm-source-reuse",
+      "credit-margin-simm",
       "credit-borrower-credit-proof",
       "credit-quarterly-covenants",
       "credit-physical-ecl",
@@ -1001,6 +1015,14 @@
       "credit-attribution-linking-proof",
       "credit-reporting-proof",
       "credit-reference-snapshot",
+      "credit-gate-1-identity",
+      "credit-gate-2-pricing",
+      "credit-gate-3-risk",
+      "credit-gate-4-stress",
+      "credit-gate-5-margin",
+      "credit-gate-6-borrower",
+      "credit-gate-7-attribution",
+      "credit-gate-8-report",
       "vol-imports",
       "vol-market-setup",
       "vol-pricing-reconciliation",
@@ -1015,7 +1037,7 @@
       "vol-option-strip-pnl",
       "vol-ctd-basis",
       "vol-margin-vm-schedule",
-      "vol-margin-simm-source-reuse",
+      "vol-margin-simm",
       "vol-borrower-credit-proof",
       "vol-quarterly-covenants",
       "vol-physical-ecl",
@@ -1024,6 +1046,14 @@
       "vol-attribution-linking-proof",
       "vol-reporting-proof",
       "vol-reference-snapshot",
+      "vol-gate-1-identity",
+      "vol-gate-2-pricing",
+      "vol-gate-3-risk",
+      "vol-gate-4-stress",
+      "vol-gate-5-margin",
+      "vol-gate-6-borrower",
+      "vol-gate-7-attribution",
+      "vol-gate-8-report",
       "credit-acceptance",
       "vol-acceptance"
     ],
@@ -1090,12 +1120,27 @@
       },
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-one-period-trace",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-revolver-draws",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-convertible-regimes",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-margin-vm-schedule",
         "role": "build"
       },
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
-        "cell_id": "credit-margin-simm-source-reuse",
+        "cell_id": "credit-margin-simm",
         "role": "build"
       },
       {
@@ -1131,6 +1176,46 @@
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-reference-snapshot",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-1-identity",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-2-pricing",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-3-risk",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-4-stress",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-5-margin",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-6-borrower",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-7-attribution",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-8-report",
         "role": "build"
       },
       {
@@ -1205,7 +1290,7 @@
       },
       {
         "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
-        "cell_id": "vol-margin-simm-source-reuse",
+        "cell_id": "vol-margin-simm",
         "role": "build"
       },
       {
@@ -1249,6 +1334,46 @@
         "role": "build"
       },
       {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-1-identity",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-2-pricing",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-3-risk",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-4-stress",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-5-margin",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-6-borrower",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-7-attribution",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-8-report",
+        "role": "build"
+      },
+      {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-acceptance",
         "role": "exercise"
@@ -1259,28 +1384,23 @@
         "role": "exercise"
       }
     ],
-    "notebook_dependencies": [
-      "07_advanced_quant/margin_collateral_and_xva.ipynb"
-    ],
     "imports": [
       "_shared.analyst_history.history_events",
       "_shared.analyst_history.history_market",
       "_shared.analyst_history.history_quotes",
-      "_shared.analyst_history.performance_history",
       "_shared.analyst_tracks",
-      "_shared.borrower_model.PERIODS",
       "_shared.borrower_model.borrower_data",
       "_shared.borrower_model.borrower_model",
-      "_shared.instrument_fixtures.instrument_envelope",
-      "finstack_quant.analytics.Performance",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.currency.Currency",
       "finstack_quant.core.market_data.DiscountCurve",
       "finstack_quant.core.market_data.FxMatrix",
       "finstack_quant.core.market_data.MarketContext",
-      "finstack_quant.core.market_data.PriceCurve",
       "finstack_quant.core.market_data.ScalarTimeSeries",
       "finstack_quant.core.market_data.VolSurface",
+      "finstack_quant.core.math.stats.expected_shortfall",
+      "finstack_quant.core.math.stats.ols",
+      "finstack_quant.core.math.stats.quantile",
       "finstack_quant.covenants.Covenant",
       "finstack_quant.covenants.CovenantEngine",
       "finstack_quant.covenants.CovenantSpec",
@@ -1307,6 +1427,7 @@
       "finstack_quant.statements_analytics.StagingConfig",
       "finstack_quant.statements_analytics.classify_stage",
       "finstack_quant.statements_analytics.compute_ecl",
+      "finstack_quant.valuations.calculate_simm",
       "finstack_quant.valuations.instruments.instrument_cashflows",
       "finstack_quant.valuations.instruments.price_instrument",
       "finstack_quant.valuations.instruments.tranche_breakeven_cdr",
@@ -1340,9 +1461,8 @@
       "vega"
     ],
     "returned_types": [
-      "finstack_quant.analytics.MultiFactorResult",
-      "finstack_quant.analytics.Performance",
       "finstack_quant.core.market_data.FxRateResult",
+      "finstack_quant.core.math.stats.OlsResult",
       "finstack_quant.covenants.CovenantReport",
       "finstack_quant.margin.ImResult",
       "finstack_quant.margin.VmResult",
@@ -1363,7 +1483,7 @@
       "The three consecutive weekly periods run 2025-01-15 through 2025-02-05 without external flows or trades. This independent short model-mark history complements Part III\u2019s separate three-quarter proof of external-flow handling.",
       "Dated FX is applied on every valuation date. The variance swap receives observed closes through that date. UST futures mark-to-VM-cash transfer plus a zero-valued reset contract preserves wealth; variance-swap theta remains explicitly unavailable.",
       "Stress calls are PV-only. Hazard curves used under simultaneous rate/spread shocks are recalibrated with the shocked discount quotes; quote replay metadata is preserved.",
-      "The actual common IRS defines the bilateral netting set for VM and schedule IM. Exact tagged native SIMM cells are loaded from the declared margin notebook dependency in validated order, and the one-factor hand calculation is reconciled. These margins do not describe CCP requirements or cash-security margin.",
+      "The actual common IRS defines the bilateral netting set for VM, schedule IM and SIMM. SIMM is calculate_simm on that swap and the capstone market, an instrument-derived estimate the result flags as an approximation; the one-bucket hand reconciliation is lesson 3.6's. These margins do not describe CCP requirements or cash-security margin.",
       "Brinson-Fachler period effects and Carino linked effects reconcile to actual dated sleeve and combined wealth changes against the disclosed constant-cash 4% annual simple-return comparator.",
       "All expected_exceptions arrays are empty where no intentional negative test is part of this principal proof; unsupported API paths are described rather than executed as if supported.",
       "Actual IRS residual maturity comes from the shared contract end date. Both actual exposures are below the USD500k CSA MTA; zero VM transfer is verified.",

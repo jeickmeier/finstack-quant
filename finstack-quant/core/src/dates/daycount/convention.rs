@@ -426,7 +426,8 @@ impl DayCount {
     ///   `start > end` (inverted date range)
     /// - [`InputError::MissingCalendarForBus252`](crate::InputError::MissingCalendarForBus252):
     ///   Using `Bus252` without a calendar in `ctx`
-    /// - Validation error when using `Bus252` with a zero basis
+    /// - Validation error when using `Bus252` with a zero basis or when the
+    ///   calendar cannot classify a counted date (the start date for an empty interval)
     /// - [`InputError::MissingFrequencyForActActIsma`](crate::InputError::MissingFrequencyForActActIsma):
     ///   Using `ActActIsma` without a frequency in `ctx`
     /// - [`InputError::MissingCouponPeriodForActActIsma`](crate::InputError::MissingCouponPeriodForActActIsma):

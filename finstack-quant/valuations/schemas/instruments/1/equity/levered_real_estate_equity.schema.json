@@ -1,5 +1,99 @@
 {
   "$defs": {
+    "AblBalanceUpdate": {
+      "additionalProperties": false,
+      "description": "Dated borrowing-base certificate update revising collateral balances and/or\navailability reserves from `date` onward (piecewise constant).",
+      "properties": {
+        "category_balances": {
+          "additionalProperties": {
+            "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+          },
+          "description": "Updated eligible balances keyed by [`AblCollateralCategory::name`].\nCategories omitted from the map retain their prior balance.",
+          "type": "object"
+        },
+        "date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Effective date of the borrowing-base certificate (strictly after\n`issue_date` and on or before `maturity`)."
+        },
+        "reserves": {
+          "description": "Optional replacement reserve schedule effective from `date` onward.\n`None` retains the previously active reserves.",
+          "items": {
+            "$ref": "#/$defs/AblReserve"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "date"
+      ],
+      "type": "object"
+    },
+    "AblCollateralCategory": {
+      "additionalProperties": false,
+      "description": "One collateral bucket contributing to a corporate ABL borrowing base\n(for example eligible accounts receivable at an 85% advance rate or\neligible inventory at a 50% advance rate with a sublimit).",
+      "properties": {
+        "advance_rate": {
+          "description": "Advance rate applied to eligible collateral, as a decimal in `[0, 1]`\n(for example `0.85` for 85%).",
+          "format": "double",
+          "type": "number"
+        },
+        "eligible_balance": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Opening eligible collateral balance in force from `issue_date`, in the\nfacility currency (non-negative)."
+        },
+        "max_concentration": {
+          "description": "Optional maximum share of the gross borrowing base that this category\nmay represent, as a decimal in `(0, 1]` (for example `0.35` caps\ninventory at 35% of gross borrowing base).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Unique identifier for the collateral category (for example `\"accounts_receivable\"`).",
+          "type": "string"
+        },
+        "sublimit": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional dollar cap on this category's borrowing-base contribution, in\nthe facility currency."
+        }
+      },
+      "required": [
+        "name",
+        "eligible_balance",
+        "advance_rate"
+      ],
+      "type": "object"
+    },
+    "AblReserve": {
+      "additionalProperties": false,
+      "description": "Availability or dilution reserve deducted from the gross ABL borrowing base\n(for example landlord rent reserve, dilution reserve, or bank-product reserve).",
+      "properties": {
+        "amount": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Reserve amount deducted from gross borrowing base, in the facility\ncurrency (non-negative)."
+        },
+        "name": {
+          "description": "Human-readable reserve name (for example `\"dilution_reserve\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "amount"
+      ],
+      "type": "object"
+    },
     "AccrualMethod": {
       "description": "Generic accrual method usable across instruments.\n\nThis mirrors the semantics of bond accrual methods but is defined at the\ncashflow layer so it can be reused by any instrument that exposes a\n`CashFlowSchedule`.",
       "oneOf": [
@@ -16,7 +110,7 @@
       ]
     },
     "AmortizationSpec": {
-      "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds) and cashflow legs for consistent behavior.",
+      "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior.",
       "oneOf": [
         {
           "const": "none",
@@ -191,6 +285,129 @@
           },
           "required": [
             "custom_principal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`).",
+          "properties": {
+            "level_payment": {
+              "additionalProperties": false,
+              "properties": {
+                "amortization_periods": {
+                  "description": "Optional total amortization period count (must be at least the number\nof active coupon boundaries; values greater than the active count\nleave a natural balloon redeemed as `CFKind::Notional` at maturity).\nMutually exclusive with `final_notional`.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "end": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic end of level-payment amortization (defaults to the\nterminal coupon accrual boundary)."
+                },
+                "final_notional": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional target remaining balloon principal at `end`. Mutually\nexclusive with `amortization_periods`. Defaults to zero when neither\nis set."
+                },
+                "reset_policy": {
+                  "$ref": "#/$defs/LevelPaymentResetPolicy",
+                  "default": "reamortize_on_reset",
+                  "description": "Policy for floating-rate resets and step-up coupon changes. Defaults\nto [`LevelPaymentResetPolicy::ReamortizeOnReset`]."
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic amortization start (interest-only grace period ends\non `start`; installments fall on coupon boundaries strictly after it).\nDefaults to the issue date."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "level_payment"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Period-weighted scheduled amortization across active coupon accrual\nboundaries in `(start, end]`.\n\nNon-negative weights are aligned 1-to-1 with the active coupon boundaries\nand normalized by their sum to distribute `(funded_principal - final_notional)`.\nSupports seasonal, step-up, step-down, and deferred weighted profiles.",
+          "properties": {
+            "weighted_schedule": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic end of weighted amortization (defaults to the\nterminal coupon accrual boundary)."
+                },
+                "final_notional": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional target remaining principal after the weighted schedule\ncompletes. Defaults to zero."
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic amortization start (grace/IO period ends on `start`;\nweights apply to coupon boundaries strictly after it). Defaults to\nthe issue date."
+                },
+                "weights": {
+                  "description": "Non-negative period weights aligned 1-to-1 with active coupon\nboundaries in `(start, end]`. Must be non-empty with strictly\npositive sum.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "weights"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "weighted_schedule"
           ],
           "type": "object"
         }
@@ -423,6 +640,17 @@
         "scenario_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
           "description": "Scenario-only pricing adjustments."
+        },
+        "settlement_calendar_id": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Calendar for counting the regular-way secondary-market settlement lag.\nWhen omitted, settlement uses the coupon schedule's calendar."
         },
         "settlement_days": {
           "default": 0,
@@ -1379,6 +1607,79 @@
           "const": "simple",
           "description": "Simple interest (no compounding): r = (1/DF - 1) / t\n\nUsed for money market instruments with maturity < 1 year, including:\n- Interbank deposits\n- T-bills and commercial paper\n- SOFR, SONIA, €STR fixings\n\nTypically paired with ACT/360 (USD, EUR) or ACT/365F (GBP) day counts.",
           "type": "string"
+        }
+      ]
+    },
+    "CorporateBorrowingBaseSpec": {
+      "description": "Corporate ABL borrowing-base specification capping drawable availability on a\n[`RevolvingCredit`](super::RevolvingCredit).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Piecewise-constant dated borrowing-base cap schedule `(date, cap)`.\n\nBefore the first scheduled date no borrowing-base cap applies; on and\nafter each date the corresponding cap remains in force until the next\nentry.",
+          "properties": {
+            "caps": {
+              "description": "Ordered `(effective_date, borrowing_base_cap)` pairs with strictly\nincreasing dates and non-negative amounts in the facility currency.",
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                  },
+                  {
+                    "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "schedule",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "caps"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Collateral-bucket borrowing base with per-category advance rates,\ndollar sublimits, concentration caps, availability reserves, and dated\nborrowing-base certificate updates.",
+          "properties": {
+            "balance_updates": {
+              "description": "Dated borrowing-base certificate updates, strictly increasing in date.",
+              "items": {
+                "$ref": "#/$defs/AblBalanceUpdate"
+              },
+              "type": "array"
+            },
+            "categories": {
+              "description": "Opening collateral buckets and advance-rate rules.",
+              "items": {
+                "$ref": "#/$defs/AblCollateralCategory"
+              },
+              "type": "array"
+            },
+            "reserves": {
+              "description": "Opening availability/dilution reserves deducted from gross\nborrowing base.",
+              "items": {
+                "$ref": "#/$defs/AblReserve"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "collateral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "categories"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2462,6 +2763,26 @@
       ],
       "type": "object"
     },
+    "LevelPaymentResetPolicy": {
+      "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps).",
+      "oneOf": [
+        {
+          "const": "reamortize_on_reset",
+          "description": "Re-solve the level payment from the live outstanding balance over the\nremaining amortization periods whenever the coupon rate changes\n(standard ARM / floating-rate commercial mortgage convention).",
+          "type": "string"
+        },
+        {
+          "const": "fixed_payment_cap_zero",
+          "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap scheduled principal at zero\n(cash interest is still paid in full, leaving a larger residual balloon).",
+          "type": "string"
+        },
+        {
+          "const": "fixed_payment_negative_amort",
+          "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap cash interest paid at the fixed\npayment and capitalize the unpaid interest shortfall into principal as\n`CFKind::Pik` (negative amortization).",
+          "type": "string"
+        }
+      ]
+    },
     "LeverageHazardMap": {
       "description": "Map from leverage to hazard rate.",
       "oneOf": [
@@ -3184,6 +3505,21 @@
       ],
       "type": "object"
     },
+    "OveradvancePolicy": {
+      "description": "Policy applied when a commitment step-down, borrowing-base contraction, or\nletter-of-credit issuance causes `drawn + lc_outstanding` to exceed the\nfacility's effective limit `min(commitment, borrowing_base)`.",
+      "oneOf": [
+        {
+          "const": "error",
+          "description": "Reject any commitment step-down or borrowing-base contraction that\nleaves `drawn + lc_outstanding > effective_limit`.",
+          "type": "string"
+        },
+        {
+          "const": "auto_paydown",
+          "description": "Automatically emit a mandatory `CFKind::PrePayment` on the overadvance\ndate equal to `drawn + lc_outstanding - effective_limit` to restore\ncompliance. Still returns an error if `lc_outstanding` alone exceeds\n`effective_limit`.",
+          "type": "string"
+        }
+      ]
+    },
     "OvernightIndexConstraintApplication": {
       "description": "Where overnight index floors/caps are applied for daily-compounded rates.",
       "oneOf": [
@@ -3310,6 +3646,147 @@
       "required": [
         "date",
         "enable_pik"
+      ],
+      "type": "object"
+    },
+    "PrepaymentApplicationOrder": {
+      "description": "Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as\ncash sweeps, proceeds sweeps, or external waterfall postings) reduce future\nscheduled amortization installments.",
+      "oneOf": [
+        {
+          "const": "inverse_order",
+          "description": "Credit prepayments against the maturity balloon and latest scheduled\ninstallments first, leaving near-term scheduled installments unchanged\nuntil the remaining balance is exhausted (standard institutional term\nloan mandatory-sweep convention).",
+          "type": "string"
+        },
+        {
+          "const": "pro_rata",
+          "description": "Scale all remaining scheduled amortization installments proportionally\nby `(balance_before - prepayment) / balance_before`.",
+          "type": "string"
+        },
+        {
+          "const": "forward_order",
+          "description": "Credit prepayments against the earliest upcoming scheduled installments\nin chronological order (standard LSTA voluntary-prepayment / direct\norder of maturity convention).",
+          "type": "string"
+        }
+      ]
+    },
+    "ProceedsEvent": {
+      "additionalProperties": false,
+      "description": "Dated realization of extraordinary proceeds subject to a\n[`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).",
+      "properties": {
+        "date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Economic date on which net cash proceeds were received."
+        },
+        "net_proceeds": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Net cash proceeds received after expenses and taxes, in the loan\ncurrency (non-negative)."
+        },
+        "reinvested_amount": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional portion reinvested within the rule's reinvestment window, in\nthe loan currency (`0 <= reinvested_amount <= net_proceeds`)."
+        },
+        "source": {
+          "$ref": "#/$defs/ProceedsSource",
+          "description": "Proceeds source category matching a configured [`ProceedsSweepRule`]."
+        }
+      },
+      "required": [
+        "date",
+        "source",
+        "net_proceeds"
+      ],
+      "type": "object"
+    },
+    "ProceedsSource": {
+      "description": "Event-driven mandatory prepayment proceeds source category.",
+      "oneOf": [
+        {
+          "const": "asset_disposal",
+          "description": "Net cash proceeds from non-ordinary-course asset sales or disposals.",
+          "type": "string"
+        },
+        {
+          "const": "equity_issuance",
+          "description": "Net cash proceeds from equity issuances (IPO, follow-on, sponsor equity cure).",
+          "type": "string"
+        },
+        {
+          "const": "debt_issuance",
+          "description": "Net cash proceeds from non-permitted or refinancing debt issuances.",
+          "type": "string"
+        },
+        {
+          "const": "insurance",
+          "description": "Casualty or property insurance recoveries not reinvested in replacement assets.",
+          "type": "string"
+        },
+        {
+          "const": "condemnation",
+          "description": "Condemnation or eminent-domain compensation awards.",
+          "type": "string"
+        },
+        {
+          "const": "extraordinary_receipt",
+          "description": "Other contractual extraordinary non-recurring cash receipts.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProceedsSweepRule": {
+      "additionalProperties": false,
+      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_percentage`.",
+      "properties": {
+        "application_order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentApplicationOrder"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional prepayment application order override (`InverseOrder`,\n`ProRata`, or `ForwardOrder`) for this source; `None` inherits the\nloan's `prepayment_application_order`."
+        },
+        "de_minimis_threshold": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional de-minimis threshold basket in the facility or waterfall\ncurrency; only eligible proceeds strictly exceeding this threshold are\nswept."
+        },
+        "reinvestment_window_days": {
+          "description": "Optional reinvestment window in calendar days. When set, un-reinvested\nproceeds sweep on `event_date + reinvestment_window_days` (capped at\neffective maturity on a standalone loan).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/ProceedsSource",
+          "description": "Triggering proceeds source category (unique per rule list)."
+        },
+        "sweep_percentage": {
+          "description": "Fraction of eligible excess net proceeds swept to mandatory prepayment,\nas a decimal in `[0, 1]` (for example `1.0` for 100%).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source",
+        "sweep_percentage"
       ],
       "type": "object"
     },
@@ -4045,6 +4522,35 @@
       ],
       "type": "object"
     },
+    "RevolverTermOutSpec": {
+      "additionalProperties": false,
+      "description": "Term-out conversion specification turning a revolving credit facility into\nan amortizing term loan on [`conversion_date`](Self::conversion_date).\n\nOn `conversion_date`:\n- Revolving availability terminates (no further draws; undrawn commitment\n  and facility fees cease).\n- A one-off conversion fee (`term_out_fee_bp` × converted balance) is\n  emitted if positive.\n- `term_out_margin_step_bp` is added cumulatively to the coupon margin for\n  the post-conversion amortizing leg.\n- Remaining drawn balance amortizes from `conversion_date` to `maturity`\n  under [`amortization`](Self::amortization) through `CashFlowBuilder`.",
+      "properties": {
+        "amortization": {
+          "$ref": "#/$defs/AmortizationSpec",
+          "description": "Amortization schedule applied to the converted balance over\n`[conversion_date, maturity]`."
+        },
+        "conversion_date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Date the revolving period ends and the drawn balance converts to an\namortizing term loan (strictly inside `(issue_date, maturity)`)."
+        },
+        "term_out_fee_bp": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+          "default": "0",
+          "description": "One-off term-out conversion fee in basis points of the converted drawn\nbalance (non-negative; `50` = 0.50%). Defaults to zero."
+        },
+        "term_out_margin_step_bp": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+          "default": "0",
+          "description": "Cumulative margin step in basis points applied from `conversion_date`\nonward (`100` = +1.00%). Defaults to zero."
+        }
+      },
+      "required": [
+        "conversion_date",
+        "amortization"
+      ],
+      "type": "object"
+    },
     "RevolvingCredit": {
       "additionalProperties": false,
       "description": "Revolving credit facility instrument.\n\nModels a credit facility with draws/repayments, interest payments on drawn\namounts, and fees (commitment, usage, facility, upfront). Supports both\ndeterministic schedules and stochastic utilization via Monte Carlo.\n\nSee unit tests and `examples/` for usage.",
@@ -4052,6 +4558,17 @@
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
           "description": "Attributes for scenario selection and tagging"
+        },
+        "borrowing_base": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CorporateBorrowingBaseSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).\n\nWhen present, borrowing availability, draw checks, overadvance cure,\n`available_capacity`, and stochastic utilization caps use\n`effective_limit = min(commitment, borrowing_base)`. Contractual\ncommitment and facility fees continue accruing on `commitment`."
         },
         "business_day_convention": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json",
@@ -4176,6 +4693,10 @@
           "default": null,
           "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`oid_eir_amortization` metrics. `None` (the default) reports with fees\nincluded, the same as `Some(OidEirSpec::default())`."
         },
+        "overadvance_policy": {
+          "$ref": "#/$defs/OveradvancePolicy",
+          "description": "Policy applied when a commitment step-down, borrowing-base contraction,\nor LC issuance causes `drawn + lc_outstanding > effective_limit`.\nDefaults to [`OveradvancePolicy::Error`]."
+        },
         "payment_lag_days": {
           "default": 0,
           "description": "Business days between an accrual end and its payment date, on\n`calendar_id`. `0` (the default) pays on the adjusted accrual end.",
@@ -4219,6 +4740,17 @@
           "$ref": "#/$defs/StubKind",
           "default": "short_front",
           "description": "Stub rule for schedule generation when dates don't align with frequency.\n\nDetermines how to handle partial periods at the start or end of the schedule:\n- `ShortFront`: Short stub at the beginning (most common for RCFs)\n- `ShortBack`: Short stub at the end\n- `LongFront`: Long stub at the beginning\n- `LongBack`: Long stub at the end\n- `None`: No stub allowed (dates must align exactly)\n\nDefaults to `ShortFront` for maximum flexibility with unaligned dates."
+        },
+        "term_out": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RevolverTermOutSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional term-out conversion turning the revolver into an amortizing\nterm loan on `conversion_date`."
         },
         "yield_basis": {
           "$ref": "#/$defs/YieldBasis",
@@ -4496,7 +5028,7 @@
       "properties": {
         "amortization": {
           "$ref": "#/$defs/AmortizationSpec",
-          "description": "Scheduled principal amortization (the shared cashflows\n`AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;\n`PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw."
+          "description": "Scheduled principal amortization (the shared cashflows\n`AmortizationSpec`). All variants are supported; original-balance rules\n(`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and\n`LinearBetween` / `LevelPayment` apply per funded draw."
         },
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
@@ -4618,6 +5150,10 @@
           ],
           "description": "Optional EIR amortization settings for reporting schedules"
         },
+        "prepayment_application_order": {
+          "$ref": "#/$defs/PrepaymentApplicationOrder",
+          "description": "Policy controlling how unscheduled prepayments (cash sweeps, proceeds\nsweeps, or external waterfall postings) reduce future scheduled\namortization installments. Defaults to\n[`PrepaymentApplicationOrder::InverseOrder`]."
+        },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
           "description": "Quote compounding of the discount margin and z-spread (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default."
@@ -4704,6 +5240,20 @@
           "description": "PIK toggle schedule",
           "items": {
             "$ref": "#/$defs/PikToggle"
+          },
+          "type": "array"
+        },
+        "proceeds_events": {
+          "description": "Dated extraordinary proceeds events evaluated against `proceeds_rules`\nto emit mandatory `CFKind::PrePayment` sweeps.",
+          "items": {
+            "$ref": "#/$defs/ProceedsEvent"
+          },
+          "type": "array"
+        },
+        "proceeds_rules": {
+          "description": "Event-driven mandatory prepayment rules keyed by proceeds source\n(asset sales, debt/equity issuances, insurance/condemnation recoveries,\nextraordinary receipts). Each `ProceedsSource` may appear at most once.",
+          "items": {
+            "$ref": "#/$defs/ProceedsSweepRule"
           },
           "type": "array"
         }

@@ -16,16 +16,27 @@ use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "run_sensitivity")]
 #[pyfunction]
+#[pyo3(signature = (model, config, market=None, as_of=None, observation_cutoff=None))]
 pub(super) fn run_sensitivity(
     py: Python<'_>,
     model: PyRef<'_, PyFinancialModelSpec>,
     config: PyRef<'_, PySensitivityConfig>,
+    market: Option<PyRef<'_, PyMarketContext>>,
+    as_of: Option<&Bound<'_, PyAny>>,
+    observation_cutoff: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PySensitivityResult> {
+    let as_of = crate::bindings::date_utils::opt_py_to_date(as_of)?;
+    let cutoff = observation_cutoff
+        .map(crate::bindings::statements::evaluator::extract_observation_cutoff)
+        .transpose()?;
     let model = &model.inner;
     let config = &config.inner;
+    let market = market.as_ref().map(|market| &market.inner);
     py.detach(move || {
-        let inner = finstack_quant_statements_analytics::analysis::run_sensitivity(model, config)
-            .map_err(statements_to_py)?;
+        let inner = finstack_quant_statements_analytics::analysis::run_sensitivity(
+            model, config, market, as_of, cutoff,
+        )
+        .map_err(statements_to_py)?;
         Ok(PySensitivityResult { inner })
     })
 }

@@ -98,8 +98,7 @@ const SENSITIVITY_CONFIG_JSON = JSON.stringify({
   mode: 'diagonal',
   parameters: [
     {
-      node_id: 'revenue',
-      period_id: '2025Q1',
+      target: { kind: 'cell', node_id: 'revenue', period_id: '2025Q1' },
       base_value: 100000.0,
       perturbations: [90000.0, 100000.0, 110000.0],
     },

@@ -477,6 +477,21 @@ class TermLoan(_FactoryOnly):
         """
         ...
     @property
+    def prepayment_application_order(self) -> str:
+        """
+        How unscheduled prepayments reduce future scheduled amortization installments.
+
+        Returns
+        -------
+        str
+            ``"inverse_order"`` (default), ``"pro_rata"``, or ``"forward_order"``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
     def coupon_type(self) -> str:
         """
         Coupon type (serde string).
@@ -1056,7 +1071,7 @@ class TermLoanBuilder(_FactoryOnly):
         Parameters
         ----------
         value : dict[str, object] | str
-            Rust ``AmortizationSpec`` in serde form (a ``dict``), e.g. ``"none"``, ``{"percent_of_remaining_per_period": {"pct": 0.025}}`` (declining balance), ``{"percent_of_original_per_period": {"pct": 0.01}}``, ``{"linear_between": {"start": "2025-01-01", "end": "2029-01-01"}}`` or ``{"custom_principal": {"items": [...]}}``; ``linear_to`` and ``step_remaining`` are rejected at ``build()``.
+            Rust ``AmortizationSpec`` in serde form (a ``dict`` or ``AmortizationSpec``), e.g. ``"none"``, ``{"linear_to": {"final_notional": ...}}``, ``{"step_remaining": {"schedule": [...]}}``, ``{"percent_of_remaining_per_period": {"pct": 0.025}}``, ``{"percent_of_original_per_period": {"pct": 0.01}}``, ``{"linear_between": {"start": "2025-01-01", "end": "2029-01-01"}}``, ``{"custom_principal": {"items": [...]}}``, ``{"level_payment": {...}}`` or ``{"weighted_schedule": {"weights": [...]}}``.
 
         Returns
         -------
@@ -1067,6 +1082,28 @@ class TermLoanBuilder(_FactoryOnly):
         ------
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``AmortizationSpec``.
+        """
+        ...
+    def prepayment_application_order(self, value: str) -> TermLoanBuilder:
+        """
+        Set how unscheduled prepayments reduce future scheduled amortization installments.
+
+        Parameters
+        ----------
+        value : str
+            ``"inverse_order"`` (default, reduces balloon and tail installments first),
+            ``"pro_rata"`` (scales remaining installments proportionally), or
+            ``"forward_order"`` (credits earliest upcoming scheduled installments first).
+
+        Returns
+        -------
+        TermLoanBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
         """
         ...
     def coupon_type(self, value: str) -> TermLoanBuilder:

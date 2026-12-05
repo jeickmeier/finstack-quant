@@ -334,9 +334,13 @@ def test_lbo_tables_and_nested_inputs_preserve_exact_wire_evidence() -> None:
         "amount": str(result.funding.required_sponsor_cash.amount_decimal),
         "currency": "USD",
         "multiple": None,
+        "rate": None,
     }
     assert rows["funding_gap"]["amount"] is None
     assert rows["funded_moic"]["multiple"] is None
     assert rows["sized_moic"]["multiple"] == 2.125
+    assert rows["funded_irr"]["rate"] is None
+    assert rows["sized_irr"]["rate"] is not None
+    assert rows["sized_irr"]["rate"] == pytest.approx(result.exit.sized_irr)
     restored = pickle.loads(pickle.dumps(result.funding))  # noqa: S301 - own serialized result
     assert restored.to_json() == result.funding.to_json()

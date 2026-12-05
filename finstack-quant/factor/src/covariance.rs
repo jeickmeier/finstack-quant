@@ -6,6 +6,7 @@
 
 use super::FactorId;
 use finstack_quant_core::FxHashMap;
+use finstack_quant_core::math::linalg::validate_covariance_matrix;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// User-supplied factor covariance matrix with row-major storage.
@@ -52,7 +53,7 @@ impl FactorCovarianceMatrix {
     /// Validation checks:
     /// - `data.len() == n * n`
     /// - factor identifiers are unique
-    /// - the matrix is symmetric within a small floating-point tolerance
+    /// - the matrix is exactly symmetric
     /// - the matrix is positive semi-definite according to a Cholesky-style test,
     ///   which also rejects every non-finite entry
     ///
@@ -73,9 +74,8 @@ impl FactorCovarianceMatrix {
     /// # Errors
     ///
     /// Returns an error if the data is not square for the supplied identifiers,
-    /// an identifier is duplicated, the matrix is asymmetric beyond the
-    /// scale-relative tolerance, or the Cholesky-style test finds it not
-    /// positive semidefinite.
+    /// an identifier is duplicated, the matrix is asymmetric or nonfinite, or
+    /// its positive-variance block fails the PSD check in correlation units.
     pub fn new(factor_ids: Vec<FactorId>, data: Vec<f64>) -> finstack_quant_core::Result<Self> {
         let n = factor_ids.len();
         if n.checked_mul(n) != Some(data.len()) {
@@ -83,7 +83,7 @@ impl FactorCovarianceMatrix {
         }
 
         let index = Self::build_index(&factor_ids)?;
-        validate_covariance(&data, n)?;
+        validate_covariance_matrix(&data, n)?;
 
         let stdevs = (0..n)
             .map(|i| {
@@ -197,7 +197,19 @@ impl FactorCovarianceMatrix {
         if stdev_i <= 0.0 || stdev_j <= 0.0 {
             return 0.0;
         }
-        self.data[i * self.n + j] / (stdev_i * stdev_j)
+        let cov = self.data[i * self.n + j];
+        if self.variance_at(i).to_bits() == self.variance_at(j).to_bits() {
+            return cov / self.variance_at(i);
+        }
+        let scale = stdev_i * stdev_j;
+        let rho = if scale.is_normal() {
+            cov / scale
+        } else {
+            (cov / stdev_i.min(stdev_j)) / stdev_i.max(stdev_j)
+        };
+        // The constructor verified the covariance. Rounded standard deviations
+        // can put its normalized value one ulp beyond an exact endpoint.
+        rho.clamp(-1.0, 1.0)
     }
 
     /// Return the variance for a factor, or `0.0` if the factor is unknown.
@@ -314,45 +326,6 @@ impl<'de> Deserialize<'de> for FactorCovarianceMatrix {
     }
 }
 
-/// Validate a raw position covariance using the shared core PSD factorization.
-///
-/// # Arguments
-///
-/// * `data` - Finite symmetric covariance entries in row-major order.
-/// * `n` - Number of position axes; storage must contain exactly `n * n` entries.
-///
-/// # Errors
-///
-/// Returns a validation error for a malformed, asymmetric or indefinite matrix.
-pub(crate) fn validate_covariance(data: &[f64], n: usize) -> finstack_quant_core::Result<()> {
-    if n.checked_mul(n) != Some(data.len()) {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Covariance storage length {} does not match matrix dimension {n}x{n}",
-            data.len()
-        )));
-    }
-    let scale = (0..n)
-        .map(|i| data[i * n + i].abs())
-        .fold(0.0_f64, f64::max);
-    let tolerance = finstack_quant_core::math::linalg::SYMMETRY_TOLERANCE * scale;
-    for i in 0..n {
-        for j in (i + 1)..n {
-            if (data[i * n + j] - data[j * n + i]).abs() > tolerance {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Covariance matrix must be symmetric at ({i}, {j})"
-                )));
-            }
-        }
-    }
-    finstack_quant_core::math::linalg::cholesky_correlation(data, n)
-        .map(|_| ())
-        .map_err(|error| {
-            finstack_quant_core::Error::Validation(format!(
-                "Covariance matrix is not positive semi-definite: {error}"
-            ))
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,25 +340,25 @@ mod tests {
                 [1e4, 0.1, 0.1, 1e-6],
             ] {
                 let data: Vec<f64> = base.iter().map(|v| v * scale).collect();
-                assert!(validate_covariance(&data, 2).is_ok());
+                assert!(validate_covariance_matrix(&data, 2).is_ok());
             }
             let indefinite: Vec<f64> = [1.0, 3.0, 3.0, 1.0].iter().map(|v| v * scale).collect();
-            assert!(validate_covariance(&indefinite, 2).is_err());
+            assert!(validate_covariance_matrix(&indefinite, 2).is_err());
         }
     }
 
     #[test]
     fn covariance_validation_rejects_invalid_storage_and_non_finite_entries() {
-        assert!(validate_covariance(&[1.0, 0.0, 1.0], 2).is_err());
-        assert!(validate_covariance(&[1.0, f64::NAN, 0.0, 1.0], 2).is_err());
-        assert!(validate_covariance(&[f64::INFINITY], 1).is_err());
-        assert!(validate_covariance(&[], usize::MAX).is_err());
+        assert!(validate_covariance_matrix(&[1.0, 0.0, 1.0], 2).is_err());
+        assert!(validate_covariance_matrix(&[1.0, f64::NAN, 0.0, 1.0], 2).is_err());
+        assert!(validate_covariance_matrix(&[f64::INFINITY], 1).is_err());
+        assert!(validate_covariance_matrix(&[], usize::MAX).is_err());
     }
 
     #[test]
-    fn covariance_symmetry_check_is_relative() {
-        assert!(validate_covariance(&[1e8, 2e8, 2e8 + 1e-4, 4e8], 2).is_ok());
-        assert!(validate_covariance(&[1e-8, 2e-8, 2e-8 + 1e-9, 4e-8], 2).is_err());
+    fn covariance_symmetry_check_is_exact() {
+        assert!(validate_covariance_matrix(&[1e8, 2e8, 2e8 + 1e-4, 4e8], 2).is_err());
+        assert!(validate_covariance_matrix(&[1e-8, 2e-8, 2e-8 + 1e-9, 4e-8], 2).is_err());
     }
 
     fn two_factor_ids() -> Vec<FactorId> {
@@ -487,6 +460,18 @@ mod tests {
         let correlation = covariance.correlation(&FactorId::new("Rates"), &FactorId::new("Credit"));
         assert!((correlation - (1.0 / 6.0)).abs() < 1e-10);
         assert!((covariance.correlation_at(0, 1) - (1.0 / 6.0)).abs() < 1e-10);
+    }
+
+    #[test]
+    fn exact_cauchy_boundary_reports_unit_correlation() -> finstack_quant_core::Result<()> {
+        for sign in [-1.0, 1.0] {
+            let ids = two_factor_ids();
+            let cross = sign * 36.0;
+            let covariance =
+                FactorCovarianceMatrix::new(ids.clone(), vec![18.0, cross, cross, 72.0])?;
+            assert_eq!(covariance.correlation(&ids[0], &ids[1]), sign);
+        }
+        Ok(())
     }
 
     #[test]

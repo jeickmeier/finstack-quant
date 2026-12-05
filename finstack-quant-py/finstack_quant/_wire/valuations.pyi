@@ -3470,6 +3470,14 @@ class IssuePricePctOfPar(TypedDict):
 
     pct_of_par: float
 
+LevelPaymentResetPolicy: TypeAlias = Literal[
+    "reamortize_on_reset", "fixed_payment_cap_zero", "fixed_payment_negative_amort"
+]
+"""
+Policy controlling how [`AmortizationSpec::LevelPayment`] responds to
+coupon rate changes (floating-rate resets or step-up coupon steps).
+"""
+
 class PowerLaw(TypedDict):
     exponent: float
     """
@@ -4583,6 +4591,13 @@ OptionType: TypeAlias = Literal["call", "put"]
 Option payoff direction used by analytical and numerical model engines.
 """
 
+OveradvancePolicy: TypeAlias = Literal["error", "auto_paydown"]
+"""
+Policy applied when a commitment step-down, borrowing-base contraction, or
+letter-of-credit issuance causes `drawn + lc_outstanding` to exceed the
+facility's effective limit `min(commitment, borrowing_base)`.
+"""
+
 OvernightIndexConstraintApplication: TypeAlias = _host_OvernightIndexConstraintApplication | Literal["daily", "period"]
 """
 Where overnight index floors/caps are applied for daily-compounded rates.
@@ -5174,6 +5189,13 @@ This type is used by serde field adapters so runtime deserialization and
 generated schemas enforce the same positive-number contract.
 """
 
+PrepaymentApplicationOrder: TypeAlias = Literal["inverse_order", "pro_rata", "forward_order"]
+"""
+Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+scheduled amortization installments.
+"""
+
 class PrepaymentPenaltyLockout(TypedDict):
     """
     No voluntary prepayment on or before `through` (`None` locks the
@@ -5350,6 +5372,58 @@ class PrimitiveExposure(TypedDict):
     value: Money
     """
     Reporting-currency signed value for this path.
+    """
+
+ProceedsSource: TypeAlias = Literal[
+    "asset_disposal",
+    "equity_issuance",
+    "debt_issuance",
+    "insurance",
+    "condemnation",
+    "extraordinary_receipt",
+]
+"""
+Event-driven mandatory prepayment proceeds source category.
+"""
+
+class ProceedsSweepRule(TypedDict):
+    """
+    Contractual rule sizing and timing an event-driven mandatory prepayment
+    sweep from extraordinary cash proceeds (asset sales, debt/equity issuance,
+    insurance/condemnation recoveries, extraordinary receipts).
+
+    Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
+    When `de_minimis_threshold` is configured, only the net excess strictly
+    above the basket is swept:
+    `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+    """
+
+    application_order: NotRequired[PrepaymentApplicationOrder | None]
+    """
+    Optional prepayment application order override (`InverseOrder`,
+    `ProRata`, or `ForwardOrder`) for this source; `None` inherits the
+    loan's `prepayment_application_order`.
+    """
+    de_minimis_threshold: NotRequired[Money | None]
+    """
+    Optional de-minimis threshold basket in the facility or waterfall
+    currency; only eligible proceeds strictly exceeding this threshold are
+    swept.
+    """
+    reinvestment_window_days: NotRequired[int | None]
+    """
+    Optional reinvestment window in calendar days. When set, un-reinvested
+    proceeds sweep on `event_date + reinvestment_window_days` (capped at
+    effective maturity on a standalone loan).
+    """
+    source: ProceedsSource
+    """
+    Triggering proceeds source category (unique per rule list).
+    """
+    sweep_percentage: float
+    """
+    Fraction of eligible excess net proceeds swept to mandatory prepayment,
+    as a decimal in `[0, 1]` (for example `1.0` for 100%).
     """
 
 class ProcessParams(TypedDict):
@@ -8015,6 +8089,55 @@ the supported bases because each is exactly days over a constant, which
 makes the conversion from the canonical ACT/365F rate exact.
 """
 
+class AblCollateralCategory(TypedDict):
+    """
+    One collateral bucket contributing to a corporate ABL borrowing base
+    (for example eligible accounts receivable at an 85% advance rate or
+    eligible inventory at a 50% advance rate with a sublimit).
+    """
+
+    advance_rate: float
+    """
+    Advance rate applied to eligible collateral, as a decimal in `[0, 1]`
+    (for example `0.85` for 85%).
+    """
+    eligible_balance: Money
+    """
+    Opening eligible collateral balance in force from `issue_date`, in the
+    facility currency (non-negative).
+    """
+    max_concentration: NotRequired[float | None]
+    """
+    Optional maximum share of the gross borrowing base that this category
+    may represent, as a decimal in `(0, 1]` (for example `0.35` caps
+    inventory at 35% of gross borrowing base).
+    """
+    name: str
+    """
+    Unique identifier for the collateral category (for example `"accounts_receivable"`).
+    """
+    sublimit: NotRequired[Money | None]
+    """
+    Optional dollar cap on this category's borrowing-base contribution, in
+    the facility currency.
+    """
+
+class AblReserve(TypedDict):
+    """
+    Availability or dilution reserve deducted from the gross ABL borrowing base
+    (for example landlord rent reserve, dilution reserve, or bank-product reserve).
+    """
+
+    amount: Money
+    """
+    Reserve amount deducted from gross borrowing base, in the facility
+    currency (non-negative).
+    """
+    name: str
+    """
+    Human-readable reserve name (for example `"dilution_reserve"`).
+    """
+
 class AdvanceRateDict(TypedDict):
     """
     Advance rate applied to one collateral class.
@@ -8129,6 +8252,89 @@ class AmortizationSpecCustomPrincipal(TypedDict):
 
     custom_principal: CustomPrincipal
 
+class LevelPayment(TypedDict):
+    amortization_periods: NotRequired[int | None]
+    """
+    Optional total amortization period count (must be at least the number
+    of active coupon boundaries; values greater than the active count
+    leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+    Mutually exclusive with `final_notional`.
+    """
+    end: NotRequired[DateWire | None]
+    """
+    Optional economic end of level-payment amortization (defaults to the
+    terminal coupon accrual boundary).
+    """
+    final_notional: NotRequired[Money | None]
+    """
+    Optional target remaining balloon principal at `end`. Mutually
+    exclusive with `amortization_periods`. Defaults to zero when neither
+    is set.
+    """
+    reset_policy: NotRequired[LevelPaymentResetPolicy]
+    """
+    Policy for floating-rate resets and step-up coupon changes. Defaults
+    to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+    """
+    start: NotRequired[DateWire | None]
+    """
+    Optional economic amortization start (interest-only grace period ends
+    on `start`; installments fall on coupon boundaries strictly after it).
+    Defaults to the issue date.
+    """
+
+class AmortizationSpecLevelPayment(TypedDict):
+    """
+    Annuity / level total debt service (principal plus cash interest) over
+    active coupon accrual boundaries in `(start, end]`.
+
+    Computes the periodic level payment using exact period accrual discount
+    factors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day
+    counts (`Act/360`, `Act/365F`) and stub periods without residual drift.
+    Supports an optional interest-only grace period via `start`, an explicit
+    balloon target via `final_notional`, or an amortization horizon longer
+    than loan maturity via `amortization_periods` (mutually exclusive with
+    `final_notional`).
+    """
+
+    level_payment: LevelPayment
+
+class WeightedSchedule(TypedDict):
+    end: NotRequired[DateWire | None]
+    """
+    Optional economic end of weighted amortization (defaults to the
+    terminal coupon accrual boundary).
+    """
+    final_notional: NotRequired[Money | None]
+    """
+    Optional target remaining principal after the weighted schedule
+    completes. Defaults to zero.
+    """
+    start: NotRequired[DateWire | None]
+    """
+    Optional economic amortization start (grace/IO period ends on `start`;
+    weights apply to coupon boundaries strictly after it). Defaults to
+    the issue date.
+    """
+    weights: list[float]
+    """
+    Non-negative period weights aligned 1-to-1 with active coupon
+    boundaries in `(start, end]`. Must be non-empty with strictly
+    positive sum.
+    """
+
+class AmortizationSpecWeightedSchedule(TypedDict):
+    """
+    Period-weighted scheduled amortization across active coupon accrual
+    boundaries in `(start, end]`.
+
+    Non-negative weights are aligned 1-to-1 with the active coupon boundaries
+    and normalized by their sum to distribute `(funded_principal - final_notional)`.
+    Supports seasonal, step-up, step-down, and deferred weighted profiles.
+    """
+
+    weighted_schedule: WeightedSchedule
+
 AmortizationSpec: TypeAlias = (
     _host_AmortizationSpec
     | Literal["none"]
@@ -8138,12 +8344,14 @@ AmortizationSpec: TypeAlias = (
     | AmortizationSpecPercentOfRemainingPerPeriod
     | AmortizationSpecLinearBetween
     | AmortizationSpecCustomPrincipal
+    | AmortizationSpecLevelPayment
+    | AmortizationSpecWeightedSchedule
 )
 """
 Amortization specification for principal over time.
 
 Describes how principal amortizes or is exchanged during the life of the contract.
-Used by instruments (e.g., bonds) and cashflow legs for consistent behavior.
+Used by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior.
 """
 
 class BasketExpenseAccrued(TypedDict):
@@ -8305,6 +8513,11 @@ class BondSettlementConvention(TypedDict):
     ex_coupon_days: NotRequired[int]
     """
     Number of ex-coupon days before coupon date.
+    """
+    settlement_calendar_id: NotRequired[Id | None]
+    """
+    Calendar for counting the regular-way secondary-market settlement lag.
+    When omitted, settlement uses the coupon schedule's calendar.
     """
     settlement_days: NotRequired[int]
     """
@@ -8730,7 +8943,7 @@ Wire format: externally tagged JSON — `{"spread": "0.0325"}` or
 
 class CdsTradeParams(TypedDict):
     """
-    Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS index trade.
+    Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade.
     """
 
     credit_curve_id: Id
@@ -9362,6 +9575,22 @@ class ConvertibleSpotLadderDict(TypedDict):
     """
     One row per share price, in ascending order.
     """
+
+class CorporateBorrowingBaseSpecSchedule(TypedDict):
+    """
+    Piecewise-constant dated borrowing-base cap schedule `(date, cap)`.
+
+    Before the first scheduled date no borrowing-base cap applies; on and
+    after each date the corresponding cap remains in force until the next
+    entry.
+    """
+
+    caps: list[tuple[DateWire, Money] | list[DateWire | Money]]
+    """
+    Ordered `(effective_date, borrowing_base_cap)` pairs with strictly
+    increasing dates and non-negative amounts in the facility currency.
+    """
+    type: Literal["schedule"]
 
 class Split(TypedDict):
     cash_fraction: DecimalWire
@@ -11656,6 +11885,31 @@ class PoolReportDict(TypedDict):
     `clo_warf` metric, which must return a number, reports `0.0` there.
     """
 
+class ProceedsEvent(TypedDict):
+    """
+    Dated realization of extraordinary proceeds subject to a
+    [`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).
+    """
+
+    date: DateWire
+    """
+    Economic date on which net cash proceeds were received.
+    """
+    net_proceeds: Money
+    """
+    Net cash proceeds received after expenses and taxes, in the loan
+    currency (non-negative).
+    """
+    reinvested_amount: NotRequired[Money | None]
+    """
+    Optional portion reinvested within the rule's reinvestment window, in
+    the loan currency (`0 <= reinvested_amount <= net_proceeds`).
+    """
+    source: ProceedsSource
+    """
+    Proceeds source category matching a configured [`ProceedsSweepRule`].
+    """
+
 class Recipient(TypedDict):
     """
     Individual payment recipient within a tier
@@ -11845,6 +12099,43 @@ class ReturnFloorSpec(TypedDict):
     window: NotRequired[ProtectionWindow]
     """
     Protection window. Default: [`ProtectionWindow::Full`].
+    """
+
+class RevolverTermOutSpec(TypedDict):
+    """
+    Term-out conversion specification turning a revolving credit facility into
+    an amortizing term loan on [`conversion_date`](Self::conversion_date).
+
+    On `conversion_date`:
+    - Revolving availability terminates (no further draws; undrawn commitment
+      and facility fees cease).
+    - A one-off conversion fee (`term_out_fee_bp` × converted balance) is
+      emitted if positive.
+    - `term_out_margin_step_bp` is added cumulatively to the coupon margin for
+      the post-conversion amortizing leg.
+    - Remaining drawn balance amortizes from `conversion_date` to `maturity`
+      under [`amortization`](Self::amortization) through `CashFlowBuilder`.
+    """
+
+    amortization: AmortizationSpec
+    """
+    Amortization schedule applied to the converted balance over
+    `[conversion_date, maturity]`.
+    """
+    conversion_date: DateWire
+    """
+    Date the revolving period ends and the drawn balance converts to an
+    amortizing term loan (strictly inside `(issue_date, maturity)`).
+    """
+    term_out_fee_bp: NotRequired[DecimalWire]
+    """
+    One-off term-out conversion fee in basis points of the converted drawn
+    balance (non-negative; `50` = 0.50%). Defaults to zero.
+    """
+    term_out_margin_step_bp: NotRequired[DecimalWire]
+    """
+    Cumulative margin step in basis points applied from `conversion_date`
+    onward (`100` = +1.00%). Defaults to zero.
     """
 
 class RevolvingCreditFees(TypedDict):
@@ -12086,6 +12377,17 @@ class TermLoanCovenantEvents(TypedDict):
     pik_toggles: list[PikToggle]
     """
     PIK toggle schedule
+    """
+    proceeds_events: NotRequired[list[ProceedsEvent]]
+    """
+    Dated extraordinary proceeds events evaluated against `proceeds_rules`
+    to emit mandatory `CFKind::PrePayment` sweeps.
+    """
+    proceeds_rules: NotRequired[list[ProceedsSweepRule]]
+    """
+    Event-driven mandatory prepayment rules keyed by proceeds source
+    (asset sales, debt/equity issuances, insurance/condemnation recoveries,
+    extraordinary receipts). Each `ProceedsSource` may appear at most once.
     """
 
 class TranchePricingResult(TypedDict):
@@ -12403,6 +12705,28 @@ class XccyConventionsDict(TypedDict):
     Standard T+N spot settlement lag in business days.
     """
 
+class AblBalanceUpdate(TypedDict):
+    """
+    Dated borrowing-base certificate update revising collateral balances and/or
+    availability reserves from `date` onward (piecewise constant).
+    """
+
+    category_balances: NotRequired[dict[str, Money]]
+    """
+    Updated eligible balances keyed by [`AblCollateralCategory::name`].
+    Categories omitted from the map retain their prior balance.
+    """
+    date: DateWire
+    """
+    Effective date of the borrowing-base certificate (strictly after
+    `issue_date` and on or before `maturity`).
+    """
+    reserves: NotRequired[list[AblReserve] | None]
+    """
+    Optional replacement reserve schedule effective from `date` onward.
+    `None` retains the previously active reserves.
+    """
+
 class BondBreakevenRowDict(TypedDict):
     """
     One carry horizon with its sensitivity and solved signed shift.
@@ -12701,6 +13025,34 @@ class CompositeHistoryRow(TypedDict):
     """
     Composite value before any close-of-period rebalance, in reporting currency.
     """
+
+class CorporateBorrowingBaseSpecCollateral(TypedDict):
+    """
+    Collateral-bucket borrowing base with per-category advance rates,
+    dollar sublimits, concentration caps, availability reserves, and dated
+    borrowing-base certificate updates.
+    """
+
+    balance_updates: NotRequired[list[AblBalanceUpdate]]
+    """
+    Dated borrowing-base certificate updates, strictly increasing in date.
+    """
+    categories: list[AblCollateralCategory]
+    """
+    Opening collateral buckets and advance-rate rules.
+    """
+    reserves: NotRequired[list[AblReserve]]
+    """
+    Opening availability/dilution reserves deducted from gross
+    borrowing base.
+    """
+    type: Literal["collateral"]
+
+CorporateBorrowingBaseSpec: TypeAlias = CorporateBorrowingBaseSpecSchedule | CorporateBorrowingBaseSpecCollateral
+"""
+Corporate ABL borrowing-base specification capping drawable availability on a
+[`RevolvingCredit`](super::RevolvingCredit).
+"""
 
 class CoverageRulesDict(TypedDict):
     """
@@ -14879,6 +15231,15 @@ class RevolvingCreditDict(TypedDict):
     """
     Attributes for scenario selection and tagging
     """
+    borrowing_base: NotRequired[CorporateBorrowingBaseSpec | None]
+    """
+    Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).
+
+    When present, borrowing availability, draw checks, overadvance cure,
+    `available_capacity`, and stochastic utilization caps use
+    `effective_limit = min(commitment, borrowing_base)`. Contractual
+    commitment and facility fees continue accruing on `commitment`.
+    """
     business_day_convention: NotRequired[BusinessDayConvention]
     """
     Business-day convention applied to payment dates (interest, fees and
@@ -15001,6 +15362,12 @@ class RevolvingCreditDict(TypedDict):
     `oid_eir_amortization` metrics. `None` (the default) reports with fees
     included, the same as `Some(OidEirSpec::default())`.
     """
+    overadvance_policy: NotRequired[OveradvancePolicy]
+    """
+    Policy applied when a commitment step-down, borrowing-base contraction,
+    or LC issuance causes `drawn + lc_outstanding > effective_limit`.
+    Defaults to [`OveradvancePolicy::Error`].
+    """
     payment_lag_days: NotRequired[int]
     """
     Business days between an accrual end and its payment date, on
@@ -15053,6 +15420,11 @@ class RevolvingCreditDict(TypedDict):
     - `None`: No stub allowed (dates must align exactly)
 
     Defaults to `ShortFront` for maximum flexibility with unaligned dates.
+    """
+    term_out: NotRequired[RevolverTermOutSpec | None]
+    """
+    Optional term-out conversion turning the revolver into an amortizing
+    term loan on `conversion_date`.
     """
     yield_basis: YieldBasis
     """
@@ -15694,8 +16066,9 @@ class TermLoanDict(TypedDict):
     amortization: AmortizationSpec
     """
     Scheduled principal amortization (the shared cashflows
-    `AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;
-    `PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw.
+    `AmortizationSpec`). All variants are supported; original-balance rules
+    (`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and
+    `LinearBetween` / `LevelPayment` apply per funded draw.
     """
     attributes: Attributes
     """
@@ -15772,6 +16145,13 @@ class TermLoanDict(TypedDict):
     oid_eir: NotRequired[OidEirSpec | None]
     """
     Optional EIR amortization settings for reporting schedules
+    """
+    prepayment_application_order: NotRequired[PrepaymentApplicationOrder]
+    """
+    Policy controlling how unscheduled prepayments (cash sweeps, proceeds
+    sweeps, or external waterfall postings) reduce future scheduled
+    amortization installments. Defaults to
+    [`PrepaymentApplicationOrder::InverseOrder`].
     """
     quote_compounding: Compounding
     """
@@ -19064,7 +19444,8 @@ class CreditDefaultSwapDict(TypedDict):
     The pricing engine implements the **ISDA CDS Standard Model (2009)**:
     - Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)
     - ACT/360 day count
-    - Modified Following business day convention
+    - Business-day rule and payment calendar from the region's record in the
+      CDS convention registry (North America: Following on `usny`)
     - Accrual-on-default included in premium leg
     - Settlement: T+3 (North America), T+1 (Europe post-2009)
 
@@ -19792,7 +20173,7 @@ class EquityOptionDict(TypedDict):
     """
     vol_surface_id: Id
     """
-    Equity volatility surface ID
+    Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date.
     """
 
 class EquityTotalReturnFutureDict(TypedDict):
@@ -23322,6 +23703,11 @@ class BondDict(TypedDict):
     """
     Scenario-only pricing adjustments.
     """
+    settlement_calendar_id: NotRequired[Id | None]
+    """
+    Calendar for counting the regular-way secondary-market settlement lag.
+    When omitted, settlement uses the coupon schedule's calendar.
+    """
     settlement_days: NotRequired[int]
     """
     Number of settlement days after trade date (e.g., 2 for T+2).
@@ -25055,6 +25441,9 @@ XccySwap: TypeAlias = _host_XccySwap | XccySwapDict
 YoYInflationSwap: TypeAlias = _host_YoYInflationSwap | YoYInflationSwapDict
 
 __all__ = [
+    "AblBalanceUpdate",
+    "AblCollateralCategory",
+    "AblReserve",
     "AccrualMethod",
     "AdvanceRate",
     "AdvancingPolicy",
@@ -25205,6 +25594,7 @@ __all__ = [
     "ConvertibleSpotLadder",
     "ConvertibleSpotRow",
     "CopulaSpec",
+    "CorporateBorrowingBaseSpec",
     "CorrelationStructure",
     "CorrelationWire",
     "CouponType",
@@ -25356,6 +25746,7 @@ __all__ = [
     "IssuePrice",
     "LcEvent",
     "LetterOfCreditSpec",
+    "LevelPaymentResetPolicy",
     "LeverageHazardMap",
     "LeveredRealEstateEquity",
     "LiquidationSpec",
@@ -25423,6 +25814,7 @@ __all__ = [
     "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
+    "OveradvancePolicy",
     "OvernightCouponConvention",
     "OvernightIndexConstraintApplication",
     "OvernightSpreadCompounding",
@@ -25458,12 +25850,16 @@ __all__ = [
     "Position",
     "PositiveF64Wire",
     "PremiumLegSpec",
+    "PrepaymentApplicationOrder",
     "PrepaymentPenalty",
     "PriceExtras",
     "PriceTrigger",
     "PrimitiveAggregate",
     "PrimitiveExposure",
     "PrivateMarketsFund",
+    "ProceedsEvent",
+    "ProceedsSource",
+    "ProceedsSweepRule",
     "ProcessParams",
     "ProjectedFixing",
     "ProtectionLegSpec",
@@ -25504,6 +25900,7 @@ __all__ = [
     "ResultsMeta",
     "ReturnFloorKind",
     "ReturnFloorSpec",
+    "RevolverTermOutSpec",
     "RevolvingCredit",
     "RevolvingCreditFees",
     "RiskFactorShift",

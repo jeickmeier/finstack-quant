@@ -10,7 +10,7 @@ use crate::monte_carlo::results::{MoneyEstimate, MonteCarloResult};
 use crate::monte_carlo::traits::{Discretization, Payoff, RandomStream, StochasticProcess};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::linalg::{CorrelationFactor, cholesky_correlation};
+use finstack_quant_core::math::linalg::{CorrelationFactor, factor_correlation_matrix};
 use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats};
 use finstack_quant_core::money::Money;
 
@@ -74,10 +74,8 @@ where
         return Ok(None);
     };
     let n = process.num_factors();
-    let factor = cholesky_correlation(&matrix, n).map_err(|e| {
-        finstack_quant_core::Error::Validation(format!(
-            "failed to Cholesky-factor process correlation matrix: {e}"
-        ))
+    let factor = factor_correlation_matrix(&matrix, n).map_err(|e| {
+        finstack_quant_core::Error::Validation(format!("invalid process correlation matrix: {e}"))
     })?;
     Ok(Some(factor))
 }

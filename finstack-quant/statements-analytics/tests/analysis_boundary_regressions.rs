@@ -50,13 +50,13 @@ fn monetary_goal_seek_preserves_round_trip_and_currency() {
     let solved = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "profit".into(),
                 period,
             },
             target_value: AmountOrScalar::Amount(Money::new(60.0, Currency::USD).unwrap()),
             target_tolerance: AmountOrScalar::Amount(Money::new(0.000001, Currency::USD).unwrap()),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "revenue".into(),
                 period,
             },
@@ -130,8 +130,9 @@ fn trailing_year_requires_consecutive_calendar_periods() {
     results
         .set_scalar("total_debt", "2025Q4".parse().unwrap(), 800.0)
         .expect("finite");
+    let cfg = finstack_quant_statements_analytics::analysis::CreditAssessmentConfig::standard();
     assert!(
-        credit_assessment(&results, "2025Q4".parse().unwrap())
+        credit_assessment(&results, "2025Q4".parse().unwrap(), &cfg)
             .unwrap()
             .leverage_ratio
             .is_none()
@@ -142,7 +143,7 @@ fn trailing_year_requires_consecutive_calendar_periods() {
             .expect("finite");
     }
     assert_eq!(
-        credit_assessment(&results, "2025Q4".parse().unwrap())
+        credit_assessment(&results, "2025Q4".parse().unwrap(), &cfg)
             .unwrap()
             .leverage_ratio,
         Some(2.0)
@@ -337,14 +338,15 @@ fn credit_assessment_rejects_a_period_outside_the_results() {
         model_builder.build().unwrap()
     };
     let results = Evaluator::new().evaluate(&model).unwrap();
-    assert!(credit_assessment(&results, PeriodId::quarter(2025, 4).unwrap()).is_ok());
+    let cfg = finstack_quant_statements_analytics::analysis::CreditAssessmentConfig::standard();
+    assert!(credit_assessment(&results, PeriodId::quarter(2025, 4).unwrap(), &cfg).is_ok());
     // A period past the model and an annual id on a quarterly model are both
     // unknown: neither may come back as an all-null or truncated assessment.
     for period in [
         PeriodId::quarter(2030, 1).unwrap(),
         PeriodId::annual(2025).expect("valid annual period"),
     ] {
-        let error = credit_assessment(&results, period).unwrap_err();
+        let error = credit_assessment(&results, period, &cfg).unwrap_err();
         assert!(
             error
                 .to_string()

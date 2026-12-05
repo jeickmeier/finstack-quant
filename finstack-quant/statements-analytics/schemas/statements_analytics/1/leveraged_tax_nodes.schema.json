@@ -1,0 +1,77 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leveraged_tax_nodes.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Generated node identifiers for a leveraged cash-tax schedule.",
+  "properties": {
+    "cash_taxes": {
+      "description": "Cash income taxes payable (`taxable_income * statutory_tax_rate`).",
+      "type": "string"
+    },
+    "deductible_interest": {
+      "description": "Total interest deducted for tax purposes in the period.",
+      "type": "string"
+    },
+    "disallowed_interest_added": {
+      "description": "Current-period interest expense disallowed above the §163(j) cap.",
+      "type": "string"
+    },
+    "disallowed_interest_beg": {
+      "description": "Beginning disallowed-interest carryforward balance.",
+      "type": "string"
+    },
+    "disallowed_interest_end": {
+      "description": "Ending disallowed-interest carryforward balance (`beg + added - utilized`).",
+      "type": "string"
+    },
+    "disallowed_interest_utilized": {
+      "description": "Prior disallowed-interest carryforward utilized against excess cap headroom.",
+      "type": "string"
+    },
+    "ebt_before_nol": {
+      "description": "Pre-NOL tax-basis earnings before taxes (`ebit - deductible_interest`).",
+      "type": "string"
+    },
+    "interest_deduction_cap": {
+      "description": "Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).",
+      "type": "string"
+    },
+    "nol_beg": {
+      "description": "Beginning NOL carryforward balance.",
+      "type": "string"
+    },
+    "nol_end": {
+      "description": "Ending NOL carryforward balance (`beg + generated - utilized`).",
+      "type": "string"
+    },
+    "nol_generated": {
+      "description": "New NOL generated when `ebt_before_nol < 0` (positive balance addition).",
+      "type": "string"
+    },
+    "nol_utilized": {
+      "description": "NOL carryforward utilized against positive `ebt_before_nol`, capped by\n`nol_utilization_cap_pct`.",
+      "type": "string"
+    },
+    "taxable_income": {
+      "description": "Final positive taxable income after NOL utilization.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "interest_deduction_cap",
+    "disallowed_interest_beg",
+    "disallowed_interest_added",
+    "disallowed_interest_utilized",
+    "disallowed_interest_end",
+    "deductible_interest",
+    "ebt_before_nol",
+    "nol_beg",
+    "nol_generated",
+    "nol_utilized",
+    "nol_end",
+    "taxable_income",
+    "cash_taxes"
+  ],
+  "title": "LeveragedTaxNodes",
+  "type": "object"
+}

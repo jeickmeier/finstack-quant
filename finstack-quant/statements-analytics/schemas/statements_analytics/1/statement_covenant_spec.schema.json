@@ -2,7 +2,7 @@
   "$defs": {
     "CovenantObservationBinding": {
       "additionalProperties": false,
-      "description": "Bind one contractual metric, denominator or springing trigger to a named node.",
+      "description": "Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.",
       "properties": {
         "node": {
           "description": "Exact statement node identifier, with no name fallback.",
@@ -35,11 +35,11 @@
       ]
     },
     "CovenantStatementUnit": {
-      "description": "Comparable units of the elected statement observation.",
+      "description": "Comparable units of an elected statement observation bound to a covenant metric.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Scalar ratio in turns, such as 4.2 for 4.2x.",
+          "description": "Scalar ratio in turns or decimal fraction (for example `4.2` for 4.2x\nleverage or `0.65` for 65% LTV).",
           "properties": {
             "kind": {
               "const": "ratio",

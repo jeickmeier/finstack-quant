@@ -1,0 +1,138 @@
+{
+  "namespace": "fin",
+  "schema_version": 1,
+  "metrics": [
+    {
+      "id": "net_debt",
+      "name": "Net Debt",
+      "formula": "total_debt - cash",
+      "description": "Period-end gross interest-bearing debt minus unrestricted cash and cash equivalents, in one reporting scope and currency. Negative values indicate a net cash position.",
+      "category": "credit",
+      "unit_type": "currency",
+      "rollup": "period_end",
+      "requires": ["total_debt", "cash"],
+      "tags": ["credit", "leverage", "balance_sheet"]
+    },
+    {
+      "id": "net_debt_to_ebitda",
+      "name": "Net Debt to EBITDA",
+      "formula": "ratio(net_debt, ttm(ebitda))",
+      "description": "Period-end net debt (`fin.net_debt`) over trailing-twelve-month EBITDA (`fin.ebitda`). Negative values indicate net cash over positive EBITDA. The trailing window must be complete. Unavailable when an input is missing or the denominator is zero or negative.",
+      "category": "credit",
+      "unit_type": "ratio",
+      "rollup": "formula",
+      "requires": ["net_debt", "ebitda"],
+      "tags": ["credit", "leverage"]
+    },
+    {
+      "id": "cash_interest_coverage",
+      "name": "Cash Interest Coverage",
+      "formula": "ratio(ttm(ebitda), ttm(cash_interest))",
+      "description": "Trailing-twelve-month EBITDA (`fin.ebitda`) over trailing-twelve-month cash interest (`cash_interest`, excluding PIK accrual). With a capital structure, wire `cash_interest = cs.interest_expense_cash.total`. Both trailing windows must be complete. Unavailable when an input is missing or cash interest is zero or negative.",
+      "category": "credit",
+      "unit_type": "ratio",
+      "rollup": "formula",
+      "requires": ["ebitda", "cash_interest"],
+      "tags": ["credit", "coverage"]
+    },
+    {
+      "id": "ebitda_less_capex_coverage",
+      "name": "(EBITDA - CapEx) Interest Coverage",
+      "formula": "ratio(ttm(ebitda - capex), ttm(cash_interest))",
+      "description": "Trailing-twelve-month EBITDA less capital expenditures (`capex`, positive cash outflow) over trailing-twelve-month cash interest (`cash_interest`). Both trailing windows must be complete. Unavailable when an input is missing or cash interest is zero or negative.",
+      "category": "credit",
+      "unit_type": "ratio",
+      "rollup": "formula",
+      "requires": ["ebitda", "capex", "cash_interest"],
+      "tags": ["credit", "coverage", "cash_flow"]
+    },
+    {
+      "id": "fixed_charge_coverage",
+      "name": "Fixed Charge Coverage Ratio (FCCR)",
+      "formula": "ratio(ttm(ebitda - capex - cash_taxes), ttm(scheduled_cash_interest_due + scheduled_principal_due))",
+      "description": "Trailing-twelve-month EBITDA less capital expenditures (`capex`, positive) and cash income taxes (`cash_taxes`, positive) over trailing-twelve-month scheduled cash debt service (`scheduled_cash_interest_due + scheduled_principal_due`). Both trailing windows must be complete. Unavailable when an input is missing or scheduled debt service is zero or negative.",
+      "category": "credit",
+      "unit_type": "ratio",
+      "rollup": "formula",
+      "requires": ["ebitda", "capex", "cash_taxes", "scheduled_cash_interest_due", "scheduled_principal_due"],
+      "tags": ["credit", "coverage", "covenant"]
+    },
+    {
+      "id": "fcf_to_debt",
+      "name": "FCF to Debt",
+      "formula": "ratio(ttm(free_cash_flow), total_debt)",
+      "description": "Trailing-twelve-month free cash flow (`free_cash_flow`) over period-end gross interest-bearing debt (`total_debt`). Standard rating-agency cash-flow-to-leverage metric. Unavailable when an input is missing, the trailing window is incomplete, or gross debt is zero or negative.",
+      "category": "credit",
+      "unit_type": "ratio",
+      "rollup": "formula",
+      "requires": ["free_cash_flow", "total_debt"],
+      "tags": ["credit", "cash_flow", "leverage"]
+    },
+    {
+      "id": "ffo_to_debt",
+      "name": "FFO to Debt",
+      "formula": "ratio(ttm(funds_from_operations), total_debt)",
+      "description": "Trailing-twelve-month funds from operations (`funds_from_operations`, operating cash flow before working-capital changes) over period-end gross interest-bearing debt (`total_debt`). Standard S&P/Moody's cash-flow leverage metric. Unavailable when an input is missing, the trailing window is incomplete, or gross debt is zero or negative.",
+      "category": "credit",
+      "unit_type": "ratio",
+      "rollup": "formula",
+      "requires": ["funds_from_operations", "total_debt"],
+      "tags": ["credit", "cash_flow", "leverage"]
+    },
+    {
+      "id": "fcf_conversion",
+      "name": "FCF Conversion",
+      "formula": "ratio(ttm(free_cash_flow), ttm(ebitda))",
+      "description": "Trailing-twelve-month free cash flow (`free_cash_flow`) as a fraction of trailing-twelve-month EBITDA (`fin.ebitda`). Both trailing windows must be complete. Unavailable when an input is missing or EBITDA is zero or negative.",
+      "category": "credit",
+      "unit_type": "percentage",
+      "rollup": "formula",
+      "requires": ["free_cash_flow", "ebitda"],
+      "tags": ["credit", "cash_flow", "quality"]
+    },
+    {
+      "id": "dso",
+      "name": "Days Sales Outstanding (DSO)",
+      "formula": "ratio(accounts_receivable, ttm(revenue)) * 365.0",
+      "description": "Period-end accounts receivable (`accounts_receivable`) divided by trailing-twelve-month revenue (`revenue`), multiplied by 365 days. Unavailable when an input is missing, the trailing window is incomplete, or revenue is zero or negative.",
+      "category": "working_capital",
+      "unit_type": "time_period",
+      "rollup": "formula",
+      "requires": ["accounts_receivable", "revenue"],
+      "tags": ["credit", "working_capital", "efficiency"]
+    },
+    {
+      "id": "dio",
+      "name": "Days Inventory Outstanding (DIO)",
+      "formula": "ratio(inventory, ttm(cogs)) * 365.0",
+      "description": "Period-end inventory (`inventory`) divided by trailing-twelve-month cost of goods sold (`cogs`), multiplied by 365 days. Unavailable when an input is missing, the trailing window is incomplete, or COGS is zero or negative.",
+      "category": "working_capital",
+      "unit_type": "time_period",
+      "rollup": "formula",
+      "requires": ["inventory", "cogs"],
+      "tags": ["credit", "working_capital", "efficiency"]
+    },
+    {
+      "id": "dpo",
+      "name": "Days Payable Outstanding (DPO)",
+      "formula": "ratio(accounts_payable, ttm(cogs)) * 365.0",
+      "description": "Period-end accounts payable (`accounts_payable`) divided by trailing-twelve-month cost of goods sold (`cogs`), multiplied by 365 days. Unavailable when an input is missing, the trailing window is incomplete, or COGS is zero or negative.",
+      "category": "working_capital",
+      "unit_type": "time_period",
+      "rollup": "formula",
+      "requires": ["accounts_payable", "cogs"],
+      "tags": ["credit", "working_capital", "efficiency"]
+    },
+    {
+      "id": "cash_conversion_cycle",
+      "name": "Cash Conversion Cycle (CCC)",
+      "formula": "dso + dio - dpo",
+      "description": "Days sales outstanding (`fin.dso`) plus days inventory outstanding (`fin.dio`) minus days payable outstanding (`fin.dpo`), in days.",
+      "category": "working_capital",
+      "unit_type": "time_period",
+      "rollup": "formula",
+      "requires": ["dso", "dio", "dpo"],
+      "tags": ["credit", "working_capital", "efficiency"]
+    }
+  ]
+}

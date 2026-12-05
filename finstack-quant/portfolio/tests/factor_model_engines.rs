@@ -2,6 +2,7 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{DayCount, VolatilityClock};
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -377,6 +378,11 @@ fn equity_vol_market(as_of: Date) -> Result<MarketContext> {
     let strikes = [80.0, 90.0, 100.0, 110.0, 120.0];
     let expiries = [0.25, 0.5, 1.0, 2.0];
     let mut surface = VolSurface::builder("EQUITY-VOL")
+        .expiry_clock(VolatilityClock::new(
+            as_of,
+            DayCount::Act365F,
+            Default::default(),
+        )?)
         .expiries(&expiries)
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)

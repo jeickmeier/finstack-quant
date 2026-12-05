@@ -20,7 +20,9 @@ fn cdx_ig_46_npv_on_supplied_curve() {
         .value(&market, date!(2026 - 05 - 07))
         .expect("price option")
         .amount();
-    assert!((pv - 118_354.377_111_254_22).abs() < 1e-4, "CDSO NPV {pv}");
+    // Re-pinned 2026-12-04 from 118,354.377111254 when the North American CDS
+    // convention record moved its calendar from `nyse` to `usny`.
+    assert!((pv - 118_354.485_646_884_63).abs() < 1e-4, "CDSO NPV {pv}");
 }
 
 #[test]

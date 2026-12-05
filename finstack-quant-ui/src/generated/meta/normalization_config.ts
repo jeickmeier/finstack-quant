@@ -1160,6 +1160,35 @@ export default [
     "const": "reference"
   },
   {
+    "path": "#/$defs/d_b25550b7cde2d5188e5f",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/AdjustmentBasketCap",
+    "description": "Shared aggregate cap across a group of adjustments."
+  },
+  {
+    "path": "#/$defs/d_b25550b7cde2d5188e5f/properties/cap",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/AdjustmentBasketCap/properties/cap",
+    "description": "Aggregate limit on the summed magnitudes of member adjustments.",
+    "ref": "#/$defs/AdjustmentCap",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/AdjustmentCap"
+  },
+  {
+    "path": "#/$defs/d_b25550b7cde2d5188e5f/properties/id",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/AdjustmentBasketCap/properties/id",
+    "description": "Unique identifier for the shared basket."
+  },
+  {
+    "path": "#/$defs/d_b25550b7cde2d5188e5f/properties/name",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/AdjustmentBasketCap/properties/name",
+    "description": "Human-readable label shown in the normalization bridge."
+  },
+  {
+    "path": "#/$defs/d_b25550b7cde2d5188e5f/properties/selector",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/AdjustmentBasketCap/properties/selector",
+    "description": "Which adjustments share this basket's cap headroom.",
+    "ref": "#/$defs/BasketSelector",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector"
+  },
+  {
     "path": "#/$defs/d_b9875cc1f097d9f62ef9",
     "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/CapBaseMode",
     "description": "How a self-referential cap base (where `base_node == target_node`) is\nresolved each period."
@@ -1214,6 +1243,49 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/Currency"
   },
   {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector",
+    "description": "Selects which adjustments share an aggregate cap basket."
+  },
+  {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector/oneOf/0",
+    "description": "Explicit adjustment IDs sharing this basket (non-empty, unique)."
+  },
+  {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c/oneOf/0/properties/ids",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector/oneOf/0/properties/ids",
+    "description": "Identifiers matching [`Adjustment::id`]."
+  },
+  {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c/oneOf/0/properties/ids/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector/oneOf/0/properties/ids/items"
+  },
+  {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c/oneOf/0/properties/type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector/oneOf/0/properties/type",
+    "const": "adjustment_ids"
+  },
+  {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector/oneOf/1",
+    "description": "Every adjustment whose [`Adjustment::category`] matches one of these\nlabels (non-empty, unique)."
+  },
+  {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c/oneOf/1/properties/categories",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector/oneOf/1/properties/categories",
+    "description": "Category labels matched against [`Adjustment::category`]."
+  },
+  {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c/oneOf/1/properties/categories/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector/oneOf/1/properties/categories/items"
+  },
+  {
+    "path": "#/$defs/d_f9e6f454c9e9ae6e2b7c/oneOf/1/properties/type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/BasketSelector/oneOf/1/properties/type",
+    "const": "categories"
+  },
+  {
     "path": "#/properties/adjustments",
     "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/properties/adjustments",
     "description": "Adjustments, applied in this order"
@@ -1223,6 +1295,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/properties/adjustments/items",
     "ref": "#/$defs/Adjustment",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/Adjustment"
+  },
+  {
+    "path": "#/properties/basket_caps",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/properties/basket_caps",
+    "description": "Optional shared aggregate cap baskets constraining groups of adjustments\n(for example a combined 25% of EBITDA basket for synergies and\nrestructuring). Each adjustment may belong to at most one basket, and\nbasket headroom is consumed in adjustment declaration order after any\nper-adjustment cap."
+  },
+  {
+    "path": "#/properties/basket_caps/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/properties/basket_caps/items",
+    "ref": "#/$defs/AdjustmentBasketCap",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json#/$defs/AdjustmentBasketCap"
   },
   {
     "path": "#/properties/output_node",

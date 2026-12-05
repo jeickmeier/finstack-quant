@@ -294,10 +294,18 @@ export function createStatementsService(
         native.statements_analytics.goalSeek(
           request.modelJson,
           {
-            target: { node: request.targetNode, period: request.targetPeriod },
+            target: {
+              kind: "cell",
+              node: request.targetNode,
+              period: request.targetPeriod,
+            },
             target_value: toAmount(request.targetValue),
             target_tolerance: toAmount(request.targetTolerance),
-            driver: { node: request.driverNode, period: request.driverPeriod },
+            driver: {
+              kind: "cell",
+              node: request.driverNode,
+              period: request.driverPeriod,
+            },
             driver_tolerance: request.driverTolerance,
             max_iterations: request.maxIterations,
             as_of: request.asOf,

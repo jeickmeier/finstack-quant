@@ -1,0 +1,66 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_breach_result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Overall and per-period breach probabilities, breached path counts, and undefined-base counts from Monte Carlo evaluation.",
+  "examples": [
+    {
+      "breached_paths": 120,
+      "by_period": {
+        "2025Q1": 0.05,
+        "2025Q2": 0.12
+      },
+      "metric": "leverage",
+      "n_paths": 1000,
+      "overall_probability": 0.12,
+      "undefined_base_paths": 8
+    }
+  ],
+  "properties": {
+    "breached_paths": {
+      "description": "Number of distinct paths that breached in at least one forecast period.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "by_period": {
+      "additionalProperties": {
+        "format": "double",
+        "type": "number"
+      },
+      "description": "Per-forecast-period breach probability in timeline order.",
+      "type": "object"
+    },
+    "metric": {
+      "description": "Simulated metric / node identifier tested.",
+      "type": "string"
+    },
+    "n_paths": {
+      "description": "Total number of simulated paths.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "overall_probability": {
+      "description": "Fraction of simulated paths breaching in at least one forecast period.",
+      "format": "double",
+      "type": "number"
+    },
+    "undefined_base_paths": {
+      "description": "Number of distinct paths that produced an `UndefinedBase` observation in\nat least one forecast period.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "metric",
+    "overall_probability",
+    "by_period",
+    "breached_paths",
+    "undefined_base_paths",
+    "n_paths"
+  ],
+  "title": "MonteCarloBreachResult",
+  "type": "object"
+}

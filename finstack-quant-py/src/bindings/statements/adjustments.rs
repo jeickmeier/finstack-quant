@@ -1,12 +1,12 @@
 //! Python wrappers for EBITDA normalization and adjustments.
 
 use super::evaluator::PyStatementResult;
-use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use finstack_quant_statements::adjustments::{
-    Adjustment, AdjustmentCap, AdjustmentValue, AppliedAdjustment, NormalizationConfig,
-    NormalizationResult,
+    Adjustment, AdjustmentBasketCap, AdjustmentCap, AdjustmentValue, AppliedAdjustment,
+    NormalizationConfig, NormalizationResult,
 };
 use pyo3::prelude::*;
 
@@ -165,7 +165,21 @@ py_getters!(PyNormalizationResult("NormalizationResult", module = "finstack_quan
         .collect();
     final_value -> Option<f64> = s.inner.final_value.map(|amount| amount.value());
     unavailable -> Option<&'static str> = s.inner.unavailable.map(|reason| reason.as_str());
+    total_raw_adjustments -> Option<f64> = s.inner.total_raw_adjustments.map(|amount| amount.value());
+    total_applied_adjustments -> Option<f64> = s.inner.total_applied_adjustments.map(|amount| amount.value());
+    total_cap_haircut -> Option<f64> = s.inner.total_cap_haircut.map(|amount| amount.value());
+    addbacks_pct_of_adjusted -> Option<f64> = s.inner.addbacks_pct_of_adjusted;
 });
+
+serde_getters!(
+    PyNormalizationResult(
+        "NormalizationResult",
+        module = "finstack_quant.statements._adjustments"
+    ) | s
+        | {
+            baskets = &s.inner.baskets;
+        }
+);
 
 serde_repr!(PyNormalizationResult, "NormalizationResult");
 
@@ -214,6 +228,26 @@ impl PyNormalizationConfig {
         Ok(slf)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.add_basket_cap")]
+    #[pyo3(text_signature = "($self, basket_cap)")]
+    fn add_basket_cap<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        basket_cap: &Bound<'_, PyAny>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let basket: AdjustmentBasketCap = crate::bindings::json_bridge::py_to_serde(
+            basket_cap.py(),
+            basket_cap,
+            "adjustment basket cap",
+        )?;
+        let next = slf
+            .inner
+            .clone()
+            .add_basket_cap(basket)
+            .map_err(statements_to_py)?;
+        slf.inner = next;
+        Ok(slf)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.validate")]
     #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
@@ -233,6 +267,16 @@ py_getters!(PyNormalizationConfig("NormalizationConfig", module = "finstack_quan
         .collect();
     adjustment_count -> usize = s.inner.adjustment_count();
 });
+
+serde_getters!(
+    PyNormalizationConfig(
+        "NormalizationConfig",
+        module = "finstack_quant.statements._adjustments"
+    ) | s
+        | {
+            basket_caps = &s.inner.basket_caps;
+        }
+);
 
 serde_repr!(PyNormalizationConfig, "NormalizationConfig");
 

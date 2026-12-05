@@ -324,6 +324,37 @@ impl RevolvingCredit {
             }
         }
 
+        // Validate optional corporate ABL borrowing base and term-out terms.
+        if let Some(borrowing_base) = &self.borrowing_base {
+            borrowing_base.validate(self.commitment.currency(), self.issue_date, self.maturity)?;
+        }
+        if let Some(term_out) = &self.term_out {
+            term_out.validate(self.commitment, self.issue_date, self.maturity)?;
+            validation::require_with(
+                matches!(self.draw_repay_spec, DrawRepaySpec::Deterministic(_)),
+                || {
+                    format!(
+                        "RevolvingCredit {}: term_out requires DrawRepaySpec::Deterministic",
+                        self.id
+                    )
+                },
+            )?;
+        }
+
+        // Opening drawn + LC must fit inside the effective limit in force at origination.
+        let opening_limit = self.effective_limit_at(self.issue_date);
+        let opening_lc = self.lc_outstanding_at(self.issue_date);
+        validation::require_with(
+            self.drawn.amount() + opening_lc.amount() <= opening_limit.amount() + 1e-9,
+            || {
+                format!(
+                    "RevolvingCredit drawn ({}) plus lc.outstanding ({}) exceeds effective limit \
+                     ({}) in force at issue_date ({})",
+                    self.drawn, opening_lc, opening_limit, self.issue_date
+                )
+            },
+        )?;
+
         validate_step_dates(
             self.margin_steps.iter().map(|step| step.date),
             "margin_steps",
@@ -467,10 +498,9 @@ impl RevolvingCredit {
 
         match &self.draw_repay_spec {
             DrawRepaySpec::Deterministic(events) => {
-                let mut events = events.iter().collect::<Vec<_>>();
-                events.sort_by_key(|event| event.date);
-                let mut balance = self.drawn.amount();
-                for event in &events {
+                let mut sorted_events = events.iter().collect::<Vec<_>>();
+                sorted_events.sort_by_key(|event| event.date);
+                for event in &sorted_events {
                     validation::require_with(
                         event.date > self.issue_date && event.date <= self.maturity,
                         || {
@@ -481,6 +511,16 @@ impl RevolvingCredit {
                             )
                         },
                     )?;
+                    if event.is_draw
+                        && let Some(term_out) = &self.term_out
+                    {
+                        validation::require_with(event.date <= term_out.conversion_date, || {
+                            format!(
+                                "RevolvingCredit draw on {} is after term_out.conversion_date {}",
+                                event.date, term_out.conversion_date
+                            )
+                        })?;
+                    }
                     validation::validate_money_gt(
                         event.amount,
                         0.0,
@@ -491,40 +531,22 @@ impl RevolvingCredit {
                         self.commitment.currency(),
                         "RevolvingCredit draw/repay amount currency",
                     )?;
-                    if event.is_draw {
-                        balance += event.amount.amount();
-                        let commitment = self.commitment_at(event.date);
-                        validation::require_with(balance <= commitment.amount(), || {
-                            format!(
-                                "RevolvingCredit draw on {} would increase balance to {}, \
-                                 above commitment {}",
-                                event.date, balance, commitment
-                            )
-                        })?;
-                    } else {
-                        validation::require_with(event.amount.amount() <= balance, || {
-                            format!(
-                                "RevolvingCredit repayment on {} of {} exceeds current balance {}",
-                                event.date, event.amount, balance
-                            )
-                        })?;
-                        balance -= event.amount.amount();
-                    }
                 }
-                // A step down must not leave the balance above the new
-                // commitment: the analyst dates the repayment.
-                for step in &self.commitment_steps {
-                    let balance_at_step = self
-                        .drawn_balance_at(events.iter().copied(), self.issue_date, step.date)?
-                        .amount();
-                    validation::require_with(balance_at_step <= step.amount.amount(), || {
-                        format!(
-                            "RevolvingCredit commitment step on {} to {} is below the drawn \
-                             balance {} on that date; schedule a repayment on or before it",
-                            step.date, step.amount, balance_at_step
-                        )
-                    })?;
-                }
+                let revolving_end = self
+                    .term_out
+                    .as_ref()
+                    .map_or(self.maturity, |t| t.conversion_date);
+                // Replay draws, repayments, commitment steps, borrowing-base
+                // changes, and LC events through the revolving period. Under
+                // OveradvancePolicy::Error this rejects any commitment step-down
+                // or borrowing-base contraction below drawn + LC; under
+                // AutoPaydown it emits mandatory cures while still rejecting
+                // invalid draws, over-repayments, and LC overadvances.
+                let _ = self.replay_deterministic_trajectory(
+                    sorted_events.iter().copied(),
+                    self.issue_date,
+                    revolving_end,
+                )?;
             }
             DrawRepaySpec::Stochastic(spec) => {
                 let run = super::types::RevolvingCreditMcRun::resolve(

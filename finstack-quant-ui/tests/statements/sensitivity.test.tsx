@@ -86,8 +86,11 @@ function fixtureRequest(): RunSensitivityRequest {
     config: {
       mode: run.mode as Config["mode"],
       parameters: run.parameters.map((parameter) => ({
-        node_id: parameter.nodeId,
-        period_id: parameter.periodId,
+        target: {
+          kind: "cell",
+          node_id: parameter.nodeId,
+          period_id: parameter.periodId,
+        },
         base_value: evaluatedNumber(
           result,
           parameter.nodeId,
@@ -167,7 +170,15 @@ it(
         }),
       ).rejects.toThrow(/unknown variant/);
       await expect(
-        fails(withParameter(request, { node_id: "missing" })),
+        fails(
+          withParameter(request, {
+            target: {
+              kind: "cell",
+              node_id: "missing",
+              period_id: run.parameters[0]!.periodId,
+            },
+          }),
+        ),
       ).rejects.toMatchObject({ name: "FinstackError" });
     } finally {
       query.clear();
@@ -238,8 +249,7 @@ it("submits the run with each base value read from the evaluated cell, and a cle
   expect(parameters[0]!.pct_range).toEqual([-5, Number.NaN]);
   // A new row starts empty: no node, period or move is defaulted.
   expect(parameters[2]).toEqual({
-    node_id: "",
-    period_id: "",
+    target: { kind: "cell", node_id: "", period_id: "" },
     base_value: Number.NaN,
     pct_range: [Number.NaN],
   });
@@ -263,8 +273,7 @@ it("starts empty without defaults", () => {
       mode: "",
       parameters: [
         {
-          node_id: "",
-          period_id: "",
+          target: { kind: "cell", node_id: "", period_id: "" },
           base_value: Number.NaN,
           pct_range: [Number.NaN],
         },

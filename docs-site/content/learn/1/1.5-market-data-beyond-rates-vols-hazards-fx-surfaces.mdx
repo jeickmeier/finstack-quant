@@ -112,16 +112,16 @@ broken = check_surface_grid(
 fx_surface = FxDeltaVolSurface(
     "EURUSD-VOL",
     "EUR/USD",
-    [0.5, 1.0],
-    [0.10, 0.11],
-    [0.01, 0.012],
-    [0.003, 0.004],
+    expiries=[0.5, 1.0],
+    atm_vols=[0.10, 0.11],
+    rr_25d=[0.01, 0.012],
+    bf_25d=[0.003, 0.004],
     delta_convention="forward_unadjusted",
     atm_convention="delta_neutral_straddle",
     butterfly_convention="smile",
 )
 call_vol = 0.11 + 0.004 + 0.012 / 2
-strike = delta_to_strike(True, 0.25, 1.08, call_vol, 1.0)
+strike = delta_to_strike(is_call=True, delta_abs=0.25, forward=1.08, vol=call_vol, expiry=1.0)
 resolved = get_fx_delta_vol(fx_surface, 1.0, strike, 1.08)
 
 print({
@@ -185,9 +185,12 @@ def bootstrap_acme(recovery_rate: float) -> CalibrationResultEnvelope:
         )
         for tenor, spread_bp in CDS_SPREADS_BP.items()
     ]
-    discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
-    hazard_step = HazardCurveParams(
-        curve_id="ACME-HZD",
+    discount = DiscountCurveParams(
+        currency="USD",
+        base_date=AS_OF,
+        overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+    )
+    credit = HazardCurveParams(
         entity="ACME",
         currency="USD",
         base_date=AS_OF,
@@ -197,7 +200,7 @@ def bootstrap_acme(recovery_rate: float) -> CalibrationResultEnvelope:
     plan = CalibrationPlan(
         [
             CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes"),
-            CalibrationStep("ACME-HZD", hazard_step, quote_set="issuer_a_cds_quotes"),
+            CalibrationStep("ACME-HZD", credit, quote_set="issuer_a_cds_quotes"),
         ],
         quote_sets={
             "usd_rate_quotes": [quote.id for quote in OIS_QUOTES],
@@ -228,6 +231,7 @@ The table separates cumulative PD from conditional annual PD. The context uses i
 {/* notebook-block notebook="01_foundations/market_data/hazard_curves.ipynb" cell="survival-world-snapshot" role="build" */}
 ```python exec id=survival-world-snapshot role=build
 from _shared.analyst_book import build_market
+import pandas as pd
 
 from finstack_quant.core.market_data import VolSurface
 
@@ -257,7 +261,7 @@ rows = [
     for year in range(1, 6)
 ]
 
-print(rows)
+print(pd.DataFrame(rows).to_string(index=False))
 ```
 {/* /notebook-block */}
 

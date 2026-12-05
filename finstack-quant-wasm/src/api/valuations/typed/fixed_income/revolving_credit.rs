@@ -154,6 +154,15 @@ getters!(JsRevolvingCredit, "RevolvingCredit", |i| {
         /// Letter-of-credit sub-facility as its serde plain object (`sublimit`, `outstanding`, `events`, `fee_bp`, `fronting_fee_bp`, `leq`), or `null` without an LC sublimit.
         /// @returns The LC sub-facility, or `null`.
         lc as lc: "NonNullable<generated.valuations.RevolvingCredit['lc']> | null" => json(i.lc),
+        /// Optional corporate ABL borrowing-base specification (`schedule` or `collateral`), or `null` when unconstrained by a borrowing base.
+        /// @returns The borrowing-base specification, or `null`.
+        borrowing_base as borrowingBase: "NonNullable<generated.valuations.RevolvingCredit['borrowing_base']> | null" => json(i.borrowing_base),
+        /// Policy applied when a commitment step-down, borrowing-base contraction, or LC issuance exceeds the effective limit (`"error"` or `"auto_paydown"`).
+        /// @returns `"error"` or `"auto_paydown"`.
+        overadvance_policy as overadvancePolicy: "NonNullable<generated.valuations.RevolvingCredit['overadvance_policy']>" => json(i.overadvance_policy),
+        /// Optional term-out conversion specification turning the revolver into an amortizing term loan on `conversion_date`, or `null`.
+        /// @returns The term-out specification, or `null`.
+        term_out as termOut: "NonNullable<generated.valuations.RevolvingCredit['term_out']> | null" => json(i.term_out),
         /// Draw/repay specification as its serde plain object.
         /// @returns `{"deterministic": [...]}` or `{"stochastic": {...}}`.
         draw_repay_spec as drawRepaySpec: "generated.valuations.RevolvingCredit['draw_repay_spec']" => json(i.draw_repay_spec),
@@ -277,6 +286,21 @@ setters!(JsRevolvingCreditBuilder, "RevolvingCreditBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         lc as lc: "generated.valuations.RevolvingCredit['lc'] | null" => opt_wire via lc_opt,
+        /// Set (or clear) the corporate ABL borrowing-base cap specification.
+        /// @param value - `CorporateBorrowingBaseSpec` (`{ type: "schedule", caps: [...] }` or `{ type: "collateral", categories: [...], reserves?: [...], balance_updates?: [...] }`) as a plain object or JSON string, or `null` to remove the borrowing base.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        borrowing_base as borrowingBase: "generated.valuations.RevolvingCredit['borrowing_base'] | null" => opt_wire via borrowing_base_opt,
+        /// Set the policy applied when a commitment step-down, borrowing-base contraction, or LC issuance causes `drawn + lc > effective_limit`.
+        /// @param value - `"error"` (default; reject overadvances) or `"auto_paydown"` (emit a mandatory `PrePayment` cure flow on the overadvance date).
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it is not a supported policy or the builder was already consumed by `build()`.
+        overadvance_policy as overadvancePolicy: "NonNullable<generated.valuations.RevolvingCredit['overadvance_policy']>" => js_wire,
+        /// Set (or clear) the term-out conversion specification.
+        /// @param value - `RevolverTermOutSpec` (`{ conversion_date, amortization, term_out_fee_bp?, term_out_margin_step_bp? }`) as a plain object or JSON string, or `null` to remove term-out conversion.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        term_out as termOut: "generated.valuations.RevolvingCredit['term_out'] | null" => opt_wire via term_out_opt,
         /// Set the dated margin steps.
         /// @param value - Rows of `{"date": "YYYY-MM-DD", "delta_bp": string}` (a decimal string in basis points; a array of plain objects or a JSON string); each delta shifts the floating spread or the fixed rate from its date, cumulatively. Dates must be strictly increasing and strictly inside the facility life.
         /// @returns The builder, for chaining.

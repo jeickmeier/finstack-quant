@@ -158,19 +158,18 @@ class CalendarMetadata(_FactoryOnly):
         ...
 
     @property
-    def supported_years(self) -> Optional[tuple[Optional[int], Optional[int]]]:
-        """
-        Optional inclusive ``(from_year, to_year)`` bounds of declared calendar coverage.
+    def supported_periods(self) -> list[tuple[Optional[str], Optional[str]]]:
+        """Read the declared market coverage, including gaps between periods.
 
         Returns
         -------
-        tuple[int | None, int | None] | None
-            Inclusive year bounds when finite coverage is declared, or ``None``
-            when the calendar applies unbounded recurring rules.
+        list[tuple[str | None, str | None]]
+            Sorted inclusive (first date, last date) pairs in YYYY-MM-DD form.
+            A missing endpoint extends to the corresponding date domain limit.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
 
@@ -236,7 +235,7 @@ class HolidayCalendar:
         start : datetime.date | str
             First date included in the count.
         end : datetime.date | str
-            Exclusive boundary; ``end <= start`` gives ``0``.
+            Exclusive boundary. Equal covered dates count as zero.
 
         Returns
         -------
@@ -248,7 +247,7 @@ class HolidayCalendar:
         TypeError
             If either argument is not date-like.
         ValueError
-            If either argument is not a valid calendar date or ISO string.
+            If a date is invalid, the range is reversed, or a counted date is outside coverage.
 
         Examples
         --------
@@ -278,7 +277,7 @@ class HolidayCalendar:
             If *date* is not date-like (``datetime.date``, ``datetime.datetime``,
             or ``pandas.Timestamp``).
         ValueError
-            If the year/month/day attributes do not form a valid calendar date.
+            If the date is invalid or outside the calendar's supported periods.
         """
         ...
 
@@ -302,7 +301,24 @@ class HolidayCalendar:
             If *date* is not date-like (``datetime.date``, ``datetime.datetime``,
             or ``pandas.Timestamp``).
         ValueError
-            If the year/month/day attributes do not form a valid calendar date.
+            If the date is invalid or outside the calendar's supported periods.
+        """
+        ...
+
+    @property
+    def supported_periods(self) -> list[tuple[Optional[str], Optional[str]]]:
+        """Read the exact coverage of this calendar, including gaps between periods.
+
+        Returns
+        -------
+        list[tuple[str | None, str | None]]
+            Sorted inclusive (first date, last date) intervals. Bounds are ISO
+            dates in YYYY-MM-DD form. A missing bound extends to the date
+            domain limit. Joint calendars report the intersection of members.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 

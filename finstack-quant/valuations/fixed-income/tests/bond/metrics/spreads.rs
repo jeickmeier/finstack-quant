@@ -605,8 +605,7 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
     .unwrap();
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 3,
-        ex_coupon_days: 0,
-        ex_coupon_calendar_id: None,
+        ..Default::default()
     });
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
@@ -904,8 +903,7 @@ fn test_callable_bdt_oas_recovers_settlement_date_clean_price() {
     .unwrap();
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 3,
-        ex_coupon_days: 0,
-        ex_coupon_calendar_id: None,
+        ..Default::default()
     });
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
@@ -1239,8 +1237,7 @@ fn test_ytm_roundtrip_settlement_lag_two_days() {
     // 2 settlement days so that quote_date = as_of + 2 weekdays = 2025-01-01.
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 2,
-        ex_coupon_days: 0,
-        ex_coupon_calendar_id: None,
+        ..Default::default()
     });
 
     // Discount curve based at quote_date (standard for settlement-date pricing).
@@ -1673,8 +1670,7 @@ fn test_z_spread_on_curve_model_pv_is_zero_with_settlement_lag() {
     // T+2 settlement, no market quote: the metric target is the model PV.
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 2,
-        ex_coupon_days: 0,
-        ex_coupon_calendar_id: None,
+        ..Default::default()
     });
 
     let disc = DiscountCurve::builder("USD-OIS")

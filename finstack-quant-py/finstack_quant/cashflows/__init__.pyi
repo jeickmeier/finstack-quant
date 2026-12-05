@@ -26,12 +26,18 @@ from finstack_quant.cashflows import schema as schema
 from finstack_quant.cashflows._schedule_json import (
     build_cashflow_schedule as build_cashflow_schedule,
 )
+from finstack_quant.cashflows._sculpting import (
+    SculptedDebtResult as SculptedDebtResult,
+    sculpt_debt as sculpt_debt,
+)
 
 __all__ = [
+    "SculptedDebtResult",
     "accrual",
     "aggregation",
     "build_cashflow_schedule",
     "builder",
     "fixings",
     "schema",
+    "sculpt_debt",
 ]

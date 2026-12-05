@@ -2,21 +2,207 @@
 // JSON wire shape only; runtime constraints remain in the schema.
 
 /**
- * Structured credit assessment: leverage, interest coverage, and free cash flow at a `period` plus a per-period series for trend display.
+ * ISO 4217 currency enumeration
+ */
+export type D_9483C045Eb1378Ae2679 =
+  | "AED"
+  | "AFN"
+  | "ALL"
+  | "AMD"
+  | "ANG"
+  | "AOA"
+  | "ARS"
+  | "AUD"
+  | "AWG"
+  | "AZN"
+  | "BAM"
+  | "BBD"
+  | "BDT"
+  | "BGN"
+  | "BHD"
+  | "BIF"
+  | "BMD"
+  | "BND"
+  | "BOB"
+  | "BRL"
+  | "BSD"
+  | "BTN"
+  | "BWP"
+  | "BYN"
+  | "BZD"
+  | "CAD"
+  | "CDF"
+  | "CHF"
+  | "CLF"
+  | "CLP"
+  | "CNY"
+  | "COP"
+  | "CRC"
+  | "CUC"
+  | "CUP"
+  | "CVE"
+  | "CZK"
+  | "DJF"
+  | "DKK"
+  | "DOP"
+  | "DZD"
+  | "EGP"
+  | "ERN"
+  | "ETB"
+  | "EUR"
+  | "FJD"
+  | "FKP"
+  | "GBP"
+  | "GEL"
+  | "GHS"
+  | "GIP"
+  | "GMD"
+  | "GNF"
+  | "GTQ"
+  | "GYD"
+  | "HKD"
+  | "HNL"
+  | "HRK"
+  | "HTG"
+  | "HUF"
+  | "IDR"
+  | "ILS"
+  | "INR"
+  | "IQD"
+  | "IRR"
+  | "ISK"
+  | "JMD"
+  | "JOD"
+  | "JPY"
+  | "KES"
+  | "KGS"
+  | "KHR"
+  | "KMF"
+  | "KPW"
+  | "KRW"
+  | "KWD"
+  | "KYD"
+  | "KZT"
+  | "LAK"
+  | "LBP"
+  | "LKR"
+  | "LRD"
+  | "LSL"
+  | "LYD"
+  | "MAD"
+  | "MDL"
+  | "MGA"
+  | "MKD"
+  | "MMK"
+  | "MNT"
+  | "MOP"
+  | "MRU"
+  | "MUR"
+  | "MVR"
+  | "MWK"
+  | "MXN"
+  | "MYR"
+  | "MZN"
+  | "NAD"
+  | "NGN"
+  | "NIO"
+  | "NOK"
+  | "NPR"
+  | "NZD"
+  | "OMR"
+  | "PAB"
+  | "PEN"
+  | "PGK"
+  | "PHP"
+  | "PKR"
+  | "PLN"
+  | "PYG"
+  | "QAR"
+  | "RON"
+  | "RSD"
+  | "RUB"
+  | "RWF"
+  | "SAR"
+  | "SBD"
+  | "SCR"
+  | "SDG"
+  | "SEK"
+  | "SGD"
+  | "SHP"
+  | "SLE"
+  | "SLL"
+  | "SOS"
+  | "SRD"
+  | "SSP"
+  | "STN"
+  | "SYP"
+  | "SZL"
+  | "THB"
+  | "TJS"
+  | "TMT"
+  | "TND"
+  | "TOP"
+  | "TRY"
+  | "TTD"
+  | "TWD"
+  | "TZS"
+  | "UAH"
+  | "UGX"
+  | "USD"
+  | "UYU"
+  | "UZS"
+  | "VED"
+  | "VES"
+  | "VND"
+  | "VUV"
+  | "WST"
+  | "XAF"
+  | "XCD"
+  | "XCG"
+  | "XOF"
+  | "XPF"
+  | "YER"
+  | "ZAR"
+  | "ZMW"
+  | "ZWG"
+  | "ZWL";
+
+/**
+ * Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series.
  */
 export interface CreditAssessmentWire {
+  /**
+   * Cash interest coverage at `period`.
+   */
+  cash_interest_coverage?: number | null;
+  /**
+   * Reporting currency inferred from monetary nodes (`None` for scalar models).
+   */
+  currency?: D_9483C045Eb1378Ae2679 | null;
+  /**
+   * `(TTM EBITDA - TTM CapEx) / TTM interest` at `period`.
+   */
+  ebitda_less_capex_coverage?: number | null;
+  /**
+   * TTM free cash flow to gross debt at `period`.
+   */
+  fcf_to_debt?: number | null;
   /**
    * Free cash flow at `period`.
    */
   free_cash_flow?: number | null;
   /**
-   * Interest coverage at `period`.
+   * Total interest coverage at `period`.
    */
   interest_coverage?: number | null;
   /**
-   * Leverage ratio at `period`.
+   * Gross leverage ratio at `period`.
    */
   leverage_ratio?: number | null;
+  /**
+   * Net leverage ratio at `period`.
+   */
+  net_leverage?: number | null;
   /**
    * Assessment period rendered as a string (e.g. `"2025Q4"`).
    */
@@ -25,6 +211,10 @@ export interface CreditAssessmentWire {
    * Per-period series (ascending) for trend display.
    */
   series: D_3651Ba572E748Efd37C9[];
+  /**
+   * Total liquidity at `period`.
+   */
+  total_liquidity?: number | null;
   [k: string]: unknown;
 }
 /**
@@ -34,11 +224,24 @@ export interface CreditAssessmentWire {
  */
 export interface D_3651Ba572E748Efd37C9 {
   /**
+   * TTM EBITDA / TTM cash interest expense (excluding PIK).
+   */
+  cash_interest_coverage?: number | null;
+  /**
+   * `(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when
+   * configured or `interest_expense_node` otherwise.
+   */
+  ebitda_less_capex_coverage?: number | null;
+  /**
+   * TTM free cash flow / period-end gross debt.
+   */
+  fcf_to_debt?: number | null;
+  /**
    * Free cash flow at this period.
    */
   free_cash_flow?: number | null;
   /**
-   * TTM EBITDA / TTM interest expense.
+   * TTM EBITDA / TTM statement interest expense.
    */
   interest_coverage?: number | null;
   /**
@@ -46,8 +249,16 @@ export interface D_3651Ba572E748Efd37C9 {
    */
   leverage_ratio?: number | null;
   /**
+   * Net debt (`total_debt - cash`) / TTM EBITDA.
+   */
+  net_leverage?: number | null;
+  /**
    * Period identifier rendered as a string (e.g. `"2025Q4"`).
    */
   period: string;
+  /**
+   * Total liquidity (cash plus undrawn revolver availability) at this period.
+   */
+  total_liquidity?: number | null;
   [k: string]: unknown;
 }

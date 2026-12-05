@@ -32,6 +32,7 @@ from finstack_quant.valuations.instruments import (
     Bond,
     CdsIndex,
     CdsIndexParams,
+    CreditDefaultSwap,
     FxForward,
     FxOption,
     InterestRateSwap,
@@ -95,6 +96,9 @@ def _use(name: str, value: Any) -> None:
         return
     if name.startswith("CDS_INDEX_"):
         CdsIndex.from_preset(CdsIndexParams.cdx_na_ig(42, 1, 100.0), value)
+        return
+    if name.startswith("CDS_CONVENTION_"):
+        CreditDefaultSwap.from_convention("isda_na", 100.0, value)
         return
     builder = (
         Bond

@@ -838,13 +838,14 @@ pub(super) fn cds_tranche_params() -> Result<Vec<Value>> {
     )
 }
 
-/// T+1 settlement with no ex-coupon period, counted on the SIFMA calendar.
+/// U.S. Treasury T+1 secondary-market settlement with no ex-coupon period.
 pub(super) fn bond_settlement_convention() -> Result<Vec<Value>> {
     example(
         &crate::instruments::fixed_income::bond::BondSettlementConvention {
             settlement_days: 1,
+            settlement_calendar_id: Some("ficc_gsd".into()),
             ex_coupon_days: 0,
-            ex_coupon_calendar_id: Some(finstack_quant_core::types::CalendarId::new("sifma")),
+            ex_coupon_calendar_id: Some("usny".into()),
         },
     )
 }

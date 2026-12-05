@@ -1,6 +1,6 @@
 //! Domain accessors, `Instrument`, and `CashflowScheduleSource` implementations for [`RevolvingCredit`].
 
-use super::{DrawRepayEvent, DrawRepaySpec, RevolvingCredit};
+use super::{DrawRepayEvent, DrawRepaySpec, OveradvancePolicy, RevolvingCredit};
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -24,12 +24,92 @@ impl RevolvingCredit {
         crate::loan_terms::settlement_date(as_of, self.settlement_days, self.calendar_id.as_deref())
     }
 
+    /// Replay deterministic draw/repay events, commitment steps, borrowing-base
+    /// changes, and LC events from `anchor` through `date` (inclusive).
+    ///
+    /// Returns `(closing_balance, mandatory_cures)` where `mandatory_cures`
+    /// lists `(date, cure_amount)` mandatory prepayments emitted under
+    /// [`OveradvancePolicy::AutoPaydown`].
+    pub(crate) fn replay_deterministic_trajectory<'a>(
+        &self,
+        events: impl IntoIterator<Item = &'a DrawRepayEvent>,
+        anchor: Date,
+        up_to: Date,
+    ) -> finstack_quant_core::Result<(Money, Vec<(Date, Money)>)> {
+        let ccy = self.commitment.currency();
+        let events: Vec<&DrawRepayEvent> = events
+            .into_iter()
+            .filter(|e| e.date > anchor && e.date <= up_to)
+            .collect();
+
+        let mut dates: Vec<Date> = events
+            .iter()
+            .map(|e| e.date)
+            .chain(self.commitment_steps.iter().map(|step| step.date))
+            .chain(
+                self.borrowing_base
+                    .iter()
+                    .flat_map(|bb| bb.step_dates(self.issue_date)),
+            )
+            .chain(
+                self.lc
+                    .iter()
+                    .flat_map(|lc| lc.events.iter().map(|event| event.date)),
+            )
+            .filter(|&d| d > anchor && d <= up_to)
+            .collect();
+        dates.sort_unstable();
+        dates.dedup();
+
+        let mut balance = self.drawn;
+        let mut cures = Vec::new();
+        for d in dates {
+            let limit = self.effective_limit_at(d);
+            let lc = self.lc_outstanding_at(d);
+            for event in events.iter().copied().filter(|e| e.date == d) {
+                balance = super::super::schedule_projection::apply_draw_repay_event(
+                    balance, event, limit, lc,
+                )?;
+            }
+            if balance.amount() + lc.amount() > limit.amount() + 1e-9 {
+                if lc.amount() > limit.amount() + 1e-9 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "RevolvingCredit '{}': letters of credit {} exceed effective limit {} \
+                         on {d}; LC overadvance cannot be cured by cash paydown",
+                        self.id, lc, limit
+                    )));
+                }
+                match self.overadvance_policy {
+                    OveradvancePolicy::Error => {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "RevolvingCredit '{}': effective limit {} in force on {d} is below \
+                             the drawn balance {} plus letters of credit {}; schedule a repayment \
+                             on or before {d} or set overadvance_policy to auto_paydown",
+                            self.id, limit, balance, lc
+                        )));
+                    }
+                    OveradvancePolicy::AutoPaydown => {
+                        let excess = (balance.amount() + lc.amount() - limit.amount())
+                            .max(0.0)
+                            .min(balance.amount());
+                        if excess > 1e-9 {
+                            let cure = Money::new(excess, ccy)?;
+                            balance = balance.checked_sub(cure)?;
+                            cures.push((d, cure));
+                        }
+                    }
+                }
+            }
+        }
+        Ok((balance, cures))
+    }
+
     /// Drawn balance on `date` of a deterministic draw/repay schedule.
     ///
     /// Starts from `drawn`, the balance at `anchor`, and replays in
     /// order the `events` dated strictly after `anchor` and on or before
-    /// `date`. Each event is checked against the commitment in force on its
-    /// date and the running balance.
+    /// `date`, including any mandatory overadvance paydowns under
+    /// [`OveradvancePolicy::AutoPaydown`].
     ///
     /// # Arguments
     ///
@@ -40,27 +120,16 @@ impl RevolvingCredit {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when a draw would exceed the commitment in
-    /// force or a repayment exceeds the running balance.
+    /// Returns a validation error when a draw would exceed the effective limit
+    /// in force, a repayment exceeds the running balance, or an uncureable
+    /// overadvance occurs.
     pub(crate) fn drawn_balance_at<'a>(
         &self,
         events: impl IntoIterator<Item = &'a DrawRepayEvent>,
         anchor: Date,
         date: Date,
     ) -> finstack_quant_core::Result<Money> {
-        let mut balance = self.drawn;
-        for event in events {
-            if event.date > date {
-                break;
-            }
-            if event.date > anchor {
-                balance = super::super::schedule_projection::apply_draw_repay_event(
-                    balance,
-                    event,
-                    self.commitment_at(event.date),
-                )?;
-            }
-        }
+        let (balance, _) = self.replay_deterministic_trajectory(events, anchor, date)?;
         Ok(balance)
     }
 
@@ -72,6 +141,36 @@ impl RevolvingCredit {
     /// * `date` - Date the commitment is wanted for.
     pub fn commitment_at(&self, date: Date) -> Money {
         crate::loan_terms::commitment_in_force(&self.commitment_steps, self.commitment, date)
+    }
+
+    /// Corporate ABL borrowing-base cap in force on `date`, when a
+    /// [`borrowing_base`](Self::borrowing_base) is configured.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date on which to evaluate the borrowing base.
+    pub fn borrowing_base_at(&self, date: Date) -> Option<Money> {
+        self.borrowing_base
+            .as_ref()
+            .and_then(|bb| bb.borrowing_base_at(date, self.commitment.currency()))
+    }
+
+    /// Effective drawable ceiling in force on `date`:
+    /// `min(commitment_at(date), borrowing_base_at(date))`.
+    ///
+    /// Equals [`commitment_at`](Self::commitment_at) when no borrowing base
+    /// applies on `date`. Commitment and facility fees continue accruing on
+    /// contractual commitment per market ABL convention.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date on which to evaluate the effective borrowing limit.
+    pub fn effective_limit_at(&self, date: Date) -> Money {
+        let commit = self.commitment_at(date);
+        match self.borrowing_base_at(date) {
+            Some(bb) if bb.amount() < commit.amount() => bb,
+            _ => commit,
+        }
     }
 
     /// Drawn balance at the simulation anchor over the commitment in force on
@@ -104,13 +203,20 @@ impl RevolvingCredit {
             .sum()
     }
 
-    /// Every date on which a commitment, margin or fee step takes effect,
-    /// sorted and deduplicated. Both cashflow engines slice accrual on them.
+    /// Every date on which a commitment, borrowing-base, margin, fee, LC, or
+    /// term-out step takes effect, sorted and deduplicated. Both cashflow
+    /// engines slice accrual on them.
     pub fn step_dates(&self) -> Vec<Date> {
         let mut dates: Vec<Date> = self
             .commitment_steps
             .iter()
             .map(|step| step.date)
+            .chain(
+                self.borrowing_base
+                    .iter()
+                    .flat_map(|bb| bb.step_dates(self.issue_date)),
+            )
+            .chain(self.term_out.iter().map(|t| t.conversion_date))
             .chain(self.margin_steps.iter().map(|step| step.date))
             .chain(self.fees.steps.iter().map(|step| step.date))
             .chain(
@@ -392,20 +498,25 @@ impl finstack_quant_cashflows::CashflowScheduleSource for RevolvingCredit {
             );
         }
 
-        self.cashflow_schedule_with_postings(curves, as_of, &[])
+        self.cashflow_schedule_with_adjustments(
+            curves,
+            as_of,
+            &crate::loan_terms::LoanScheduleAdjustments::default(),
+        )
     }
 }
 
 impl RevolvingCredit {
-    /// Recompile the deterministic contractual schedule with principal
-    /// postings applied.
+    /// Recompile the deterministic contractual schedule with dynamic schedule
+    /// adjustments applied.
     ///
     /// The schedule is rebuilt from the facility's own terms: interest
-    /// accrues on the dated drawn balance, commitment and usage fees follow
-    /// the changed drawn and undrawn amounts, and the terminal repayment is
-    /// what remains drawn. The commitment is untouched, so a repaid amount
-    /// can be redrawn under the facility's own draw events. With no postings
-    /// this is the facility's ordinary deterministic schedule.
+    /// accrues on the dated drawn balance with any dynamic margin steps
+    /// applied, draw stops halt future contractual draws, commitment and usage
+    /// fees follow the changed drawn and undrawn amounts, and an accelerated
+    /// maturity truncates the schedule and redeems the drawn balance early.
+    /// With default adjustments this is the facility's ordinary deterministic
+    /// schedule.
     ///
     /// # Arguments
     ///
@@ -414,26 +525,31 @@ impl RevolvingCredit {
     /// * `as_of` - Valuation date. `drawn` is the balance at the later of
     ///   this date and the commitment date, and cashflows paid on or before
     ///   it are excluded.
-    /// * `postings` - Principal changes already settled outside the
-    ///   schedule, in the facility currency. Each takes effect at the start
-    ///   of its `effective_date`, which must be after the later of `as_of`
-    ///   and the commitment date, and appears as a zero-cash `PrePayment`
-    ///   row carrying the principal change.
+    /// * `adjustments` - Off-schedule principal postings, dynamic margin
+    ///   steps, draw-stop date, and accelerated maturity date. `elections`
+    ///   must be empty because revolvers do not carry PIK toggle terms.
     ///
     /// # Errors
     ///
-    /// Returns a validation error for a stochastic facility, a posting in
-    /// another currency, a posting effective on or before the balance
-    /// anchor, a repayment above the drawn balance or a capitalization above
-    /// the commitment in force, and propagates schedule errors.
-    pub fn cashflow_schedule_with_postings(
+    /// Returns a validation error for a stochastic facility, non-empty coupon
+    /// elections, a posting in another currency or on/before the balance
+    /// anchor, a repayment above the drawn balance, a draw/posting exceeding
+    /// available capacity (net of letters of credit), or an invalid
+    /// accelerated maturity, and propagates schedule errors.
+    pub fn cashflow_schedule_with_adjustments(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
-        postings: &[crate::loan_terms::PrincipalPosting],
+        adjustments: &crate::loan_terms::LoanScheduleAdjustments<'_>,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         use crate::revolving_credit::cashflow_engine::CashflowEngine;
-        let path_schedule = CashflowEngine::deterministic(self, market, as_of, postings)?;
+        if !adjustments.elections.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': coupon elections are unsupported on revolving credit facilities",
+                self.id
+            )));
+        }
+        let path_schedule = CashflowEngine::deterministic(self, market, as_of, adjustments)?;
         Ok(path_schedule.schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
         ))

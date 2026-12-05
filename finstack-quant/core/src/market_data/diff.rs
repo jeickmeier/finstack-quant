@@ -350,9 +350,10 @@ pub struct HazardDiffRow {
 /// - `market_t1` - Later market snapshot.
 ///
 /// # Errors
-/// Returns an error if either hazard curve is missing, `source_base_date()` or `day_count()`
-/// differs between snapshots, Bus/252 calendars differ, `times` is empty, contains non-finite, negative, duplicate, or
-/// unsorted times, or any evaluated hazard rate/diff is non-finite.
+/// Returns an error if a curve is missing or the source base dates, day counts,
+/// or Bus/252 calendars differ. Query times must be finite, non-negative and
+/// strictly increasing, with at least one entry. Evaluated intensities and
+/// their scaled differences must be finite.
 pub fn measure_hazard_intensity_diff(
     query: &HazardDiffQuery<'_>,
     market_t0: &MarketContext,
@@ -379,7 +380,6 @@ pub fn measure_hazard_intensity_diff(
             c1.day_count()
         )));
     }
-
     if c0.day_count() == DayCount::Bus252 && c0.calendar_id() != c1.calendar_id() {
         return Err(Error::Validation(format!(
             "hazard curves have incompatible Bus/252 calendars ({:?} vs {:?})",
@@ -930,6 +930,29 @@ mod tests {
         // Incompatible day count or unsorted times must error.
         let bad_order = HazardDiffQuery::new("ACME", &[5.0, 1.0], HazardDiffScale::Decimal);
         assert!(measure_hazard_intensity_diff(&bad_order, &m0, &m1).is_err());
+    }
+
+    #[test]
+    fn hazard_intensity_diff_rejects_mismatched_business_days_at_thanksgiving() {
+        let from_calendar = |calendar| {
+            let curve = HazardCurve::from_dates(
+                "ACME",
+                date!(2025 - 11 - 26),
+                &[(date!(2025 - 11 - 28), 0.01), (date!(2025 - 12 - 05), 0.03)],
+                DayCount::Bus252,
+                0.4,
+                Some(calendar),
+            )
+            .unwrap();
+            MarketContext::new().insert(curve).unwrap()
+        };
+        let new_york = from_calendar("usny");
+        let london = from_calendar("gblo");
+        let query = HazardDiffQuery::new("ACME", &[2.0 / 252.0], HazardDiffScale::IntensityBp);
+        let error = measure_hazard_intensity_diff(&query, &new_york, &london).unwrap_err();
+        assert!(error.to_string().contains("incompatible Bus/252 calendars"));
+        let unchanged = measure_hazard_intensity_diff(&query, &new_york, &new_york).unwrap();
+        assert_eq!(unchanged.rows()[0].diff, 0.0);
     }
 
     #[test]

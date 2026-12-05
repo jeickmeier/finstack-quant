@@ -1111,6 +1111,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
         market: &MarketContext,
         as_of: Date,
         rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
         // Direct dated pricing admits the cube against the opening valuation
         // before the theta calculator prepares this rolled copy. The held quote

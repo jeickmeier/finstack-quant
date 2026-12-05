@@ -111,6 +111,10 @@ fn seek_nearest<C: HolidayCalendar + ?Sized>(date: Date, cal: &C) -> crate::Resu
     }
 }
 
+/// Inclusive lower and upper bounds of one continuous calendar coverage period.
+/// An absent bound extends to the corresponding limit of the date domain.
+pub type CalendarPeriod = (Option<Date>, Option<Date>);
+
 /// Trait for market-specific holiday calendars.
 ///
 /// Implementors define market-specific holidays in [`is_holiday`](Self::is_holiday)
@@ -152,11 +156,10 @@ fn seek_nearest<C: HolidayCalendar + ?Sized>(date: Date, cal: &C) -> crate::Resu
 pub trait HolidayCalendar: Send + Sync {
     /// Returns `true` if `date` is a holiday according to this calendar.
     ///
-    /// Notes:
-    /// - Many built-in calendars also return `true` for weekends.
-    /// - Some calendars intentionally ignore weekends and will return `false`
-    ///   for Saturday/Sunday. This only affects `is_holiday`; use
-    ///   [`HolidayCalendar::is_business_day`] for business-day logic.
+    /// A weekend day can carry a holiday label when a rule or dated closure
+    /// applies. Calendars with `ignore_weekends` suppress labels on their
+    /// ordinary weekends. Use [`HolidayCalendar::is_business_day`] for
+    /// scheduling and settlement.
     ///
     /// # Errors
     ///
@@ -210,12 +213,10 @@ pub trait HolidayCalendar: Send + Sync {
         None
     }
 
-    /// Inclusive `(from_year, to_year)` coverage bounds of the calendar, or
-    /// `None` when unbounded or unspecified by a custom implementation.
-    #[inline]
-    fn supported_years(&self) -> Option<(Option<i32>, Option<i32>)> {
-        self.metadata()
-            .and_then(|metadata| metadata.supported_years)
+    /// Sorted inclusive coverage periods. All included dates must be covered
+    /// for a count to succeed. An unbounded period supplies no restriction.
+    fn supported_periods(&self) -> &[CalendarPeriod] {
+        &[(None, None)]
     }
 
     /// Canonical identifier that reconstructs this calendar through the
@@ -245,8 +246,8 @@ impl<T: HolidayCalendar + ?Sized> HolidayCalendar for &T {
         (**self).metadata()
     }
 
-    fn supported_years(&self) -> Option<(Option<i32>, Option<i32>)> {
-        (**self).supported_years()
+    fn supported_periods(&self) -> &[CalendarPeriod] {
+        (**self).supported_periods()
     }
 
     fn calendar_id(&self) -> Option<String> {
@@ -287,8 +288,8 @@ pub struct CalendarMetadata {
     pub name: &'static str,
     /// Whether weekends are ignored when classifying holidays.
     pub ignore_weekends: bool,
-    /// Optional inclusive `(from_year, to_year)` bounds of declared calendar coverage.
-    pub supported_years: Option<(Option<i32>, Option<i32>)>,
+    /// Sorted inclusive coverage periods. Gaps and dates outside the periods are unsupported.
+    pub supported_periods: &'static [CalendarPeriod],
 }
 
 /// Business day adjustment conventions per ISDA standards.
@@ -596,11 +597,9 @@ fn joint_calendar(id: &str) -> crate::Result<&'static dyn HolidayCalendar> {
     if let Some(existing) = interned.get(&key) {
         return Ok(*existing);
     }
-    let member_slice: &'static [&'static dyn HolidayCalendar] =
-        Box::leak(members.into_boxed_slice());
-    let composite: &'static super::composite::CompositeCalendar<'static> = Box::leak(Box::new(
-        super::composite::CompositeCalendar::try_new(member_slice)?,
-    ));
+    let composite = super::composite::CompositeCalendar::try_new(&members)?;
+    let composite: &'static super::composite::CompositeCalendar<'static> =
+        Box::leak(Box::new(composite));
     interned.insert(key, composite);
     Ok(composite)
 }

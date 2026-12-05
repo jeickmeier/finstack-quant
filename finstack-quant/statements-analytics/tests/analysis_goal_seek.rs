@@ -6,7 +6,7 @@ use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::{AmountOrScalar, ForecastSpec};
 use finstack_quant_statements_analytics::analysis::{
-    GoalSeekCell, GoalSeekSearch, GoalSeekSpec, goal_seek,
+    GoalSeekDriver, GoalSeekSearch, GoalSeekSpec, GoalSeekTarget, goal_seek,
 };
 use time::macros::date;
 
@@ -32,13 +32,13 @@ fn test_goal_seek_simple_linear() {
     let solved = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "net_income".into(),
                 period,
             },
             target_value: AmountOrScalar::Scalar(20_000.0),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "revenue".into(),
                 period,
             },
@@ -85,13 +85,13 @@ fn test_goal_seek_with_update() {
     let solved = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "gross_profit".into(),
                 period,
             },
             target_value: AmountOrScalar::Scalar(50_000.0),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "revenue".into(),
                 period,
             },
@@ -168,13 +168,13 @@ fn test_goal_seek_interest_coverage() {
     let solved = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "interest_coverage".into(),
                 period: q4,
             },
             target_value: AmountOrScalar::Scalar(2.0),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "revenue".into(),
                 period: q4,
             },
@@ -221,13 +221,13 @@ fn test_goal_seek_invalid_target_node() {
     let result = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "nonexistent".into(),
                 period,
             },
             target_value: AmountOrScalar::Scalar(1000.0),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "revenue".into(),
                 period,
             },
@@ -263,13 +263,13 @@ fn test_goal_seek_invalid_driver_node() {
     let result = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "revenue".into(),
                 period,
             },
             target_value: AmountOrScalar::Scalar(1000.0),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "nonexistent".into(),
                 period,
             },
@@ -308,13 +308,13 @@ fn test_goal_seek_with_explicit_bounds() {
     let solution = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "target".into(),
                 period,
             },
             target_value: AmountOrScalar::Scalar(0.75),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "driver".into(),
                 period,
             },
@@ -364,13 +364,13 @@ fn test_goal_seek_reports_residual_and_evaluations() {
     let solved = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "gross_profit".into(),
                 period,
             },
             target_value: AmountOrScalar::Scalar(target),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "revenue".into(),
                 period,
             },
@@ -432,13 +432,13 @@ fn test_goal_seek_result_wire_form() {
     let bare = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "profit".into(),
                 period,
             },
             target_value: AmountOrScalar::Scalar(60.0),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "revenue".into(),
                 period,
             },
@@ -462,13 +462,13 @@ fn test_goal_seek_result_wire_form() {
     let updated = goal_seek(
         &model,
         &GoalSeekSpec {
-            target: GoalSeekCell {
+            target: GoalSeekTarget::Cell {
                 node: "profit".into(),
                 period,
             },
             target_value: AmountOrScalar::Scalar(60.0),
             target_tolerance: AmountOrScalar::Scalar(1e-7),
-            driver: GoalSeekCell {
+            driver: GoalSeekDriver::Cell {
                 node: "revenue".into(),
                 period,
             },

@@ -16,7 +16,8 @@ export default [
           0.5,
           0.95
         ],
-        "seed": "42"
+        "seed": "42",
+        "undefined_base_as_tail": false
       }
     ],
     "title": "MonteCarloConfig"
@@ -62,5 +63,11 @@ export default [
     "path": "#/properties/seed",
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_config.schema.json#/properties/seed",
     "description": "Base random seed used to derive per-path streams: an exact unsigned\n64-bit integer, a canonical decimal string in JSON (`\"42\"`, never the\nnumber `42`) so every host carries it exactly."
+  },
+  {
+    "path": "#/properties/undefined_base_as_tail",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_config.schema.json#/properties/undefined_base_as_tail",
+    "default": false,
+    "description": "Treat `Unavailable(UndefinedBase)` samples (for example `debt_to_ebitda`\nwhen a severe recession path produces non-positive EBITDA) as distressed\ntail observations rather than marking the entire run incomplete.\n\nOther unavailability reasons (`MissingInput`, `Masked`, etc.) still\nproduce `MonteCarloIncomplete`. Defaults to `false`."
   }
 ];

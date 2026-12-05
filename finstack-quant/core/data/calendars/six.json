@@ -2,7 +2,7 @@
   "id": "six",
   "name": "SIX Swiss Exchange Holiday Calendar",
   "ignore_weekends": false,
-  "comment": "Same recurring Swiss set as chzh, plus Christmas Eve and New Year's Eve. SIX trading calendars 2025/2026 list both as full market closes (not early closes). Early-close days stay business days under the full-day model.",
+  "comment": "SIX Swiss cash-equity venue. Coverage begins at the integrated electronic Swiss equity market launch on 2 August 1996. Earlier regional exchanges are unqualified. Reconciled the XSWX session archive through 19 September 2019 and checked the remaining 2019 dates against the venue’s 2019 Trading Calendar and Exfeed Notice 14/2019. Subsequent years use Swiss Exchange trading schedules. https://www.six-group.com/dam/download/market-data/news/exfeed-messages/2019/exfeed-message-2019-14.pdf December 24/31 are full closures where published. Dates beyond published schedules project the recurring rules. https://www.six-group.com/dam/download/media/press-releases/2015/1208-e-20_years_electronic_trading.pdf and https://www.six-group.com/en/products-services/the-swiss-stock-exchange/trading/trading-provisions/trading-hours.html",
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "none" },
     { "type": "fixed", "name": "Berchtoldstag", "month": "january", "day": 2, "observed": "none" },
@@ -16,5 +16,8 @@
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "none" },
     { "type": "fixed", "name": "St. Stephen's Day", "month": "december", "day": 26, "observed": "none" },
     { "type": "fixed", "name": "New Year's Eve", "month": "december", "day": 31, "observed": "none" }
+  ],
+  "supported_periods": [
+    { "from": "1996-08-02" }
   ]
 }

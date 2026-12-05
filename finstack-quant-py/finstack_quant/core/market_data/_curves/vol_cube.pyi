@@ -204,6 +204,11 @@ class VolCube:
     >>> cube = VolCube("USD-SWPT", [1.0, 2.0], [5.0], [p, p], [0.03, 0.032])
     >>> (cube.grid_shape, cube.forward_at(1, 0), cube.params_at(0, 0).alpha)
     ((2, 1), 0.032, 0.02)
+    >>> import datetime
+    >>> from finstack_quant.core.dates import DayCount, VolatilityClock
+    >>> clock = VolatilityClock(datetime.date(2025, 1, 15), DayCount.ACT_365F)
+    >>> cube.with_expiry_clock(clock).expiry_clock.reference_date
+    datetime.date(2025, 1, 15)
 
     """
 
@@ -300,6 +305,41 @@ class VolCube:
         ------
         ValueError
             If the cube cannot be serialized.
+        """
+        ...
+
+    def with_expiry_clock(self, clock: VolatilityClock) -> VolCube:
+        """Attach the calibration clock that maps option expiry dates to the cube's expiry years.
+
+        Parameters
+        ----------
+        clock : VolatilityClock
+            Calibration reference date, day count and context for date-based expiry lookups.
+
+        Returns
+        -------
+        VolCube
+            A new cube with the supplied clock and the same SABR grid and interpolation mode.
+
+        Raises
+        ------
+        TypeError
+            If ``clock`` is not a VolatilityClock.
+        """
+        ...
+
+    @property
+    def expiry_clock(self) -> VolatilityClock | None:
+        """Read the calibration clock for date-based expiry lookups.
+
+        Returns
+        -------
+        VolatilityClock or None
+            The stored reference date, day count and context, or ``None`` for an unqualified numeric expiry grid.
+
+        Notes
+        -----
+        Reading the stored clock does not raise.
         """
         ...
 

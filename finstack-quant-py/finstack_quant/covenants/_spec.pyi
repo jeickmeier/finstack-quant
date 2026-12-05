@@ -377,6 +377,54 @@ class CovenantType(_FactoryOnly):
         """
 
     @staticmethod
+    def max_ltv(threshold: float) -> CovenantType:
+        """
+        Maximum loan-to-value (LTV) covenant.
+
+        Inputs are stored verbatim, so this constructor does not raise.
+
+        Parameters
+        ----------
+        threshold : float
+            Maximum allowed LTV as a decimal fraction (``0.65`` is 65%).
+
+        Returns
+        -------
+        CovenantType
+            Covenant type with ``covenant_id`` ``"max_ltv"``.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantType
+        >>> CovenantType.max_ltv(0.65).bound_kind
+        'at_most'
+        """
+
+    @staticmethod
+    def min_debt_yield(threshold: float) -> CovenantType:
+        """
+        Minimum debt yield (NOI / debt) covenant.
+
+        Inputs are stored verbatim, so this constructor does not raise.
+
+        Parameters
+        ----------
+        threshold : float
+            Minimum required debt yield as a decimal fraction (``0.09`` is 9%).
+
+        Returns
+        -------
+        CovenantType
+            Covenant type with ``covenant_id`` ``"min_debt_yield"``.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantType
+        >>> CovenantType.min_debt_yield(0.09).bound_kind
+        'at_least'
+        """
+
+    @staticmethod
     def from_json(json: str) -> CovenantType:
         """
         Deserialize from the externally-tagged JSON form.
@@ -641,6 +689,52 @@ class CovenantConsequence(_FactoryOnly):
         >>> from finstack_quant.covenants import CovenantConsequence
         >>> CovenantConsequence.accelerate_maturity("2027-12-31").kind
         'accelerate_maturity'
+        """
+
+    @staticmethod
+    def draw_stop() -> CovenantConsequence:
+        """
+        Halt new delayed-draw term loan or revolving credit drawings while uncured.
+
+        Inputs are stored verbatim, so this constructor does not raise.
+
+        Returns
+        -------
+        CovenantConsequence
+            Consequence with ``kind`` ``"draw_stop"``.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantConsequence
+        >>> CovenantConsequence.draw_stop().kind
+        'draw_stop'
+        """
+
+    @staticmethod
+    def cash_trap(*, reserve_id: str | None = None, trap_percentage: float = 1.0) -> CovenantConsequence:
+        """
+        Trap post-debt-service cash in a reserve account or retained cash.
+
+        Inputs are stored verbatim, so this constructor does not raise.
+
+        Parameters
+        ----------
+        reserve_id : str | None, default None
+            Optional waterfall reserve account identifier. When ``None``, trapped
+            cash stays in retained cash.
+        trap_percentage : float, default 1.0
+            Fraction of distributable cash to trap in ``(0, 1]`` (``1.0`` traps 100%).
+
+        Returns
+        -------
+        CovenantConsequence
+            Consequence with ``kind`` ``"cash_trap"``.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantConsequence
+        >>> CovenantConsequence.cash_trap(reserve_id="dsra", trap_percentage=1.0).kind
+        'cash_trap'
         """
 
     @staticmethod

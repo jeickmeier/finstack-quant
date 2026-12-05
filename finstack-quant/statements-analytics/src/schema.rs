@@ -61,7 +61,8 @@ use crate::{
     analysis::BridgeChart, analysis::CapexReconciliation, analysis::CapitalStructureSummary,
     analysis::CapitalStructureSummaryConfig, analysis::CeclConfig, analysis::CeclResult,
     analysis::CorporateAnalysis, analysis::CorporateAnalysisOptions, analysis::CorporateDcfRequest,
-    analysis::CoverageFloorCheck, analysis::CreditAssessment, analysis::CreditContextReport,
+    analysis::CovenantCushionBinding, analysis::CovenantCushionRow, analysis::CoverageFloorCheck,
+    analysis::CreditAssessment, analysis::CreditAssessmentConfig, analysis::CreditContextReport,
     analysis::CreditContextSpec, analysis::CreditScoringModel, analysis::DcfDistributionResult,
     analysis::DcfInputs, analysis::DcfOptions, analysis::DcfProjection,
     analysis::DcfSensitivityGridResult, analysis::DcfSensitivityGridSpec,
@@ -75,19 +76,22 @@ use crate::{
     analysis::LboExitBridge, analysis::LboFunding, analysis::LboFundingResult,
     analysis::LboRequest, analysis::LboResult, analysis::LeverageRangeCheck,
     analysis::LiquidityRunwayCheck, analysis::PeerFilter, analysis::PeerSet, analysis::PeerStats,
-    analysis::RatingPdMap, analysis::RecoveryEvidence, analysis::RegressionResult,
-    analysis::RelativeValueReport, analysis::RelativeValueReportConfig,
-    analysis::RelativeValueResult, analysis::ScenarioDiff, analysis::ScenarioResults,
-    analysis::ScenarioSet, analysis::ScoringDimension, analysis::SensitivityResult,
-    analysis::StageResult, analysis::StatementCovenantAssessment,
+    analysis::RatingPdMap, analysis::RecoveryEvidence, analysis::RecoveryWaterfallReport,
+    analysis::RecoveryWaterfallSpec, analysis::RegressionResult, analysis::RelativeValueReport,
+    analysis::RelativeValueReportConfig, analysis::RelativeValueResult, analysis::ScenarioDiff,
+    analysis::ScenarioResults, analysis::ScenarioSet, analysis::ScoringDimension,
+    analysis::SensitivityResult, analysis::StageResult, analysis::StatementCovenantAssessment,
     analysis::StatementCovenantForecast, analysis::StatementCovenantSpec,
     analysis::StatementScoringMapping, analysis::StatementValuationCut,
     analysis::TerminalFcffBasis, analysis::TornadoEntry, analysis::TrendCheck,
     analysis::VarianceConfig, analysis::WaccInputs, analysis::WeightedEclResult,
     analysis::WeightedImpairedEclResult, analysis::WorkingCapitalConsistency,
     extensions::CorkscrewConfig, extensions::CorkscrewReport, extensions::ScorecardConfig,
-    extensions::ScorecardReport, templates::real_estate::LeaseSpec,
+    extensions::ScorecardReport, templates::cash_tax::LeveragedTaxNodes,
+    templates::cash_tax::LeveragedTaxSpec, templates::real_estate::LeaseSpec,
     templates::real_estate::ManagementFeeSpec, templates::real_estate::PropertyTemplateNodes,
+    templates::working_capital::WorkingCapitalNodes,
+    templates::working_capital::WorkingCapitalSpec,
 };
 
 /// The crate's complete schema registry.
@@ -209,7 +213,15 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "statements_analytics",
         "statement_scoring_mapping",
         Input,
-        "Annual monetary statement sources for a canonical credit score."
+        "Monetary statement stock and LTM flow sources for a canonical credit score."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        CreditAssessmentConfig,
+        "statements_analytics",
+        "credit_assessment_config",
+        Input,
+        "Explicit statement node bindings for credit assessment ratios and liquidity."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -217,7 +229,7 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "statements_analytics",
         "credit_assessment",
         Component,
-        "Structured credit assessment: leverage, interest coverage, and free cash flow at a `period` plus a per-period series for trend display."
+        "Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -449,7 +461,7 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "statements_analytics",
         "goal_seek_spec",
         Input,
-        "Target node, period and value, driver node and period, model write-back flag and optional bracket of a `goal_seek` solve."
+        "Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -490,6 +502,38 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "statement_covenant_spec",
         Input,
         "Named covenants, result periods, publication cutoff and units."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        CovenantCushionBinding,
+        "statements_analytics",
+        "covenant_cushion_binding",
+        Input,
+        "Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        CovenantCushionRow,
+        "statements_analytics",
+        "covenant_cushion_row",
+        Output,
+        "Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        RecoveryWaterfallSpec,
+        "statements_analytics",
+        "recovery_waterfall_spec",
+        Input,
+        "Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        RecoveryWaterfallReport,
+        "statements_analytics",
+        "recovery_waterfall_report",
+        Output,
+        "Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -762,6 +806,38 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "working_capital_consistency",
         Component,
         "Verifies that the change in working capital on the cash flow statement equals the negative delta of net working capital on the balance sheet."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        WorkingCapitalSpec,
+        "statements_analytics",
+        "working_capital_spec",
+        Input,
+        "DSO, DIO, and DPO driver configuration for generating a working-capital and delta-NWC schedule."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        WorkingCapitalNodes,
+        "statements_analytics",
+        "working_capital_nodes",
+        Output,
+        "Generated node identifiers for a working-capital schedule."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        LeveragedTaxSpec,
+        "statements_analytics",
+        "leveraged_tax_spec",
+        Input,
+        "IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        LeveragedTaxNodes,
+        "statements_analytics",
+        "leveraged_tax_nodes",
+        Output,
+        "Generated node identifiers for a leveraged cash-tax schedule."
     )
     .with_packager(package_schema),
 ];

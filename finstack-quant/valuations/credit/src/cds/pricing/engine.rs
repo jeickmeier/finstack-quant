@@ -657,7 +657,7 @@ mod prepared_cds_tests {
     fn create_test_cds(
         valuation_convention: CdsValuationConvention,
     ) -> finstack_quant_core::Result<CreditDefaultSwap> {
-        let mut cds = CreditDefaultSwap::new_isda(
+        let mut cds = CreditDefaultSwap::from_convention(
             CdsConvention::IsdaNa,
             Decimal::new(10_000, 2),
             crate::cds::CdsTradeParams {
@@ -1048,7 +1048,7 @@ mod cds_review_regression_tests {
         end: Date,
         convention: CdsValuationConvention,
     ) -> finstack_quant_core::Result<CreditDefaultSwap> {
-        let mut cds = CreditDefaultSwap::new_isda(
+        let mut cds = CreditDefaultSwap::from_convention(
             CdsConvention::IsdaNa,
             Decimal::from(100),
             crate::cds::CdsTradeParams {

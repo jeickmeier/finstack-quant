@@ -43,10 +43,10 @@ def _statement_analytics() -> tuple[object, ...]:
     solve = sa.goal_seek(
         model,
         sa.GoalSeekSpec(
-            target={"node": "profit", "period": "2025Q1"},
+            target={"kind": "cell", "node": "profit", "period": "2025Q1"},
             target_value=60.0,
             target_tolerance=1e-7,
-            driver={"node": "revenue", "period": "2025Q1"},
+            driver={"kind": "cell", "node": "revenue", "period": "2025Q1"},
             driver_tolerance=1e-10,
             max_iterations=100,
             search={"kind": "bracket", "lower": 0.0, "upper": 200.0},
@@ -83,6 +83,14 @@ def _lbo_and_credit(inputs: dict[str, Any]) -> tuple[object, ...]:
     summary = sa.capital_structure_summary(
         results, capital_model, {"period": "2025Q4", "ebitda_node": "ebitda", "cash_node": "cash"}
     )
+    recovery = sa.recovery_waterfall(
+        results,
+        capital_model,
+        {
+            "summary_config": {"period": "2025Q4", "ebitda_node": "ebitda", "cash_node": "cash"},
+            "cases": [{"name": "base_2x", "valuation": {"kind": "ebitda_multiple", "multiple": 2.0}}],
+        },
+    )
     provenance = results.provenance
     if provenance is None:
         raise AssertionError("The credit context fixture requires point-in-time provenance")
@@ -104,7 +112,7 @@ def _lbo_and_credit(inputs: dict[str, Any]) -> tuple[object, ...]:
             ],
         ),
     )
-    return lbo, lbo.exit, lbo.funding, summary, context, context.rows[0]
+    return lbo, lbo.exit, lbo.funding, summary, recovery, context, context.rows[0]
 
 
 def _dcf() -> tuple[object, ...]:
@@ -159,7 +167,32 @@ def _covenants() -> tuple[object, ...]:
     engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
     config = CovenantForecastConfig(reference_date=cutoff).with_scope("incurrence")
     forecast = sa.forecast_statement_covenants(engine, model, results, spec, config)
-    return forecast, forecast.assessment
+    cushions = sa.compute_covenant_cushions(forecast.assessment, results)
+    return forecast, forecast.assessment, cushions[0]
+
+
+def _templates() -> tuple[object, ...]:
+    b = st.ModelBuilder("pickle-templates")
+    b.periods("2025..2025", None)
+    b.value("revenue", [("2025", 365.0)])
+    b.value("cogs", [("2025", 365.0)])
+    b.value("dso", [("2025", 40.0)])
+    b.value("dio", [("2025", 20.0)])
+    b.value("dpo", [("2025", 30.0)])
+    b.value("ebit", [("2025", 100.0)])
+    b.value("ebitda", [("2025", 100.0)])
+    b.value("interest_expense", [("2025", 50.0)])
+    wc = sa.add_working_capital_schedule(b)
+    tax = sa.add_leveraged_tax_schedule(
+        b,
+        {
+            "ebit_node": "ebit",
+            "interest_expense_node": "interest_expense",
+            "ati_node": "ebitda",
+            "statutory_tax_rate": 0.25,
+        },
+    )
+    return wc, tax
 
 
 def _credit_loss_and_comps() -> tuple[object, ...]:
@@ -186,4 +219,11 @@ def statement_pickle_values() -> tuple[object, ...]:
     """Build native statement analytics values using deterministic public workflows."""
     inputs_path = Path(__file__).parent / "fixtures" / "statements_parity_inputs.json"
     inputs = json.loads(inputs_path.read_text(encoding="utf-8"))
-    return (*_statement_analytics(), *_lbo_and_credit(inputs), *_dcf(), *_covenants(), *_credit_loss_and_comps())
+    return (
+        *_statement_analytics(),
+        *_lbo_and_credit(inputs),
+        *_dcf(),
+        *_covenants(),
+        *_templates(),
+        *_credit_loss_and_comps(),
+    )

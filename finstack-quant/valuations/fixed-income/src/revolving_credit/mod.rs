@@ -78,6 +78,10 @@ pub use constants::{
     INTERPOLATION_TOLERANCE, MAX_RECOVERY_RATE, MC_CLOCK_DAY_COUNT, MIN_CIR_SPREAD,
 };
 
+pub use types::borrowing_base::{
+    AblBalanceUpdate, AblCollateralCategory, AblReserve, CorporateBorrowingBaseSpec,
+    OveradvancePolicy, RevolverTermOutSpec,
+};
 pub use types::facility::{RevolvingCredit, RevolvingCreditBuilder};
 pub use types::fees::RevolvingCreditFees;
 pub use types::specs::{DrawRepayEvent, DrawRepaySpec, UtilizationProcess};

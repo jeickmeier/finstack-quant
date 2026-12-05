@@ -1,15 +1,11 @@
-"""Deterministic synthetic data generators for example notebooks."""
+"""The quarterly P&L statement model the borrower fixtures build on."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date
-import random
-from typing import Final, NamedTuple
+from typing import Final
 
-import pandas as pd
-
-from finstack_quant.statements import FinancialModelSpec, ModelBuilder
+from finstack_quant.statements import ModelBuilder
 
 DEMO_PL_PERIODS: Final = (
     "2024Q1",
@@ -24,108 +20,6 @@ DEMO_PL_PERIODS: Final = (
 DEMO_PL_REVENUE: Final = (100.0, 104.0, 108.0, 112.0, 116.0, 120.0, 124.0, 128.0)
 DEMO_PL_COGS: Final = (55.0, 57.0, 59.0, 61.0, 63.0, 65.0, 67.0, 69.0)
 DEMO_PL_OPEX: Final = (18.0, 18.0, 19.0, 19.0, 20.0, 20.0, 21.0, 21.0)
-
-WALK_START: Final = date(2024, 1, 1)
-
-
-class RandomWalkPanel(NamedTuple):
-    """A deterministic synthetic price/return panel.
-
-    Attributes:
-        dates: Business days, one per period.
-        prices: One price list per series, each of length ``n_periods``.
-        returns: One simple-return list per series, each of length ``n_periods - 1``.
-        names: Series names, aligned with ``prices`` and ``returns``.
-    """
-
-    dates: list[date]
-    prices: list[list[float]]
-    returns: list[list[float]]
-    names: list[str]
-
-
-def _per_series(value: float | Sequence[float], n_series: int, label: str) -> list[float]:
-    if isinstance(value, (int, float)):
-        return [float(value)] * n_series
-    values = [float(v) for v in value]
-    if len(values) != n_series:
-        msg = f"Expected {n_series} {label} values, got {len(values)}"
-        raise ValueError(msg)
-    return values
-
-
-def random_walk_panel(
-    n_periods: int,
-    n_series: int,
-    *,
-    seed: int,
-    start: float = 100.0,
-    drift: float | Sequence[float] = 0.0,
-    vol: float | Sequence[float] = 0.01,
-    names: Sequence[str] | None = None,
-) -> RandomWalkPanel:
-    """Generate a deterministic multiplicative random-walk price panel.
-
-    Each series evolves as ``p[t] = p[t-1] * (1 + drift + N(0, vol))`` on a
-    business-day axis starting at 2024-01-01. Series are generated one at a
-    time from a single :class:`random.Random` seeded with *seed*, so output is
-    reproducible for a given ``(seed, n_periods, n_series)``.
-
-    Args:
-        n_periods: Number of business days (and prices) per series.
-        n_series: Number of series to generate.
-        seed: Seed for the internal ``random.Random``.
-        start: Starting price, shared by every series.
-        drift: Per-period drift; a scalar applied to all series, or one value
-            per series.
-        vol: Per-period return standard deviation; scalar or one value per series.
-        names: Series names. Defaults to ``["S0", "S1", ...]``.
-
-    Returns:
-        Dates plus per-series prices, returns, and names.
-
-    Raises:
-        ValueError: If sizes are too small, or a per-series ``drift``/``vol``/
-            ``names`` sequence does not have ``n_series`` entries.
-
-    Examples:
-        >>> panel = random_walk_panel(5, 2, seed=42, names=["A", "B"])
-        >>> len(panel.dates), len(panel.prices[0]), len(panel.returns[0])
-        (5, 5, 4)
-    """
-    if n_periods < 2:
-        msg = f"n_periods must be at least 2, got {n_periods}"
-        raise ValueError(msg)
-    if n_series < 1:
-        msg = f"n_series must be at least 1, got {n_series}"
-        raise ValueError(msg)
-
-    drifts = _per_series(drift, n_series, "drift")
-    vols = _per_series(vol, n_series, "vol")
-    if names is None:
-        labels = [f"S{i}" for i in range(n_series)]
-    else:
-        labels = list(names)
-        if len(labels) != n_series:
-            msg = f"Expected {n_series} names, got {len(labels)}"
-            raise ValueError(msg)
-
-    dates = [ts.date() for ts in pd.bdate_range(WALK_START, periods=n_periods)]
-
-    rng = random.Random(seed)
-    prices: list[list[float]] = []
-    returns: list[list[float]] = []
-    for series_drift, series_vol in zip(drifts, vols, strict=True):
-        path = [start]
-        rets: list[float] = []
-        for _ in range(n_periods - 1):
-            step = series_drift + rng.gauss(0.0, series_vol)
-            rets.append(step)
-            path.append(path[-1] * (1.0 + step))
-        prices.append(path)
-        returns.append(rets)
-
-    return RandomWalkPanel(dates=dates, prices=prices, returns=returns, names=labels)
 
 
 def demo_pl_builder(
@@ -148,8 +42,8 @@ def demo_pl_builder(
     downstream DCF and tear-sheet helpers work. All derived lines are computed
     in-model via ``compute``; nothing is precomputed in Python.
 
-    Use this variant when the caller must extend the builder before building,
-    e.g. attaching a ``ForecastSpec``; otherwise prefer :func:`demo_pl_model`.
+    The caller extends the builder before it calls ``build``, as
+    ``_shared.borrower_model`` does.
 
     Args:
         model_id: Model identifier.
@@ -205,38 +99,3 @@ def demo_pl_builder(
     for line_id, formula in (computes or {}).items():
         builder.compute(line_id, formula)
     return builder
-
-
-def demo_pl_model(
-    model_id: str = "demo-pl",
-    *,
-    periods: Sequence[str] | None = None,
-    revenue: Sequence[float] | None = None,
-    cogs: Sequence[float] | None = None,
-    opex: Sequence[float] | None = None,
-    actual_through: str | None = None,
-    currency: str = "USD",
-    margins: bool = True,
-    values: Mapping[str, Sequence[float]] | None = None,
-    computes: Mapping[str, str] | None = None,
-) -> FinancialModelSpec:
-    """Build the shared quarterly P&L model spec.
-
-    Thin terminal wrapper over :func:`demo_pl_builder`; see it for parameter
-    documentation.
-
-    Returns:
-        The built statements model spec.
-    """
-    return demo_pl_builder(
-        model_id,
-        periods=periods,
-        revenue=revenue,
-        cogs=cogs,
-        opex=opex,
-        actual_through=actual_through,
-        currency=currency,
-        margins=margins,
-        values=values,
-        computes=computes,
-    ).build()

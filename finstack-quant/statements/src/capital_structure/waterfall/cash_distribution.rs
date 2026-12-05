@@ -23,6 +23,15 @@ pub(super) struct StagedInstrumentFlow {
     pub class_rank: u32,
     /// Scheduled principal claim, replaced by its paid amount at Amortization.
     pub scheduled_principal: Money,
+    /// Whether this instrument can receive at-par waterfall prepayments
+    /// (true for term loans without call schedules and revolvers; false for
+    /// bonds, convertibles, and hedges).
+    pub prepayment_eligible: bool,
+    /// Maximum additional dynamic revolver draw permitted at `period.end`,
+    /// or `None` when the instrument cannot be auto-drawn in this period.
+    pub revolver_draw_capacity: Option<Money>,
+    /// Whether this revolver can accept a period-end auto-repayment posting.
+    pub revolver_repay_eligible: bool,
 }
 
 /// Selects the principal component of a [`CashflowBreakdown`]
@@ -59,11 +68,13 @@ pub(super) fn apply_prepayment(
     };
     let mut unallocated = budget;
     let allocations = allocate_by_class(staged, &mut unallocated, |s| {
-        Ok(if facilities.includes(&s.instrument_id) {
-            s.principal.get_prepayment_capacity()
-        } else {
-            Money::from((0_i64, currency))
-        })
+        Ok(
+            if s.prepayment_eligible && facilities.includes(&s.instrument_id) {
+                s.principal.get_prepayment_capacity()
+            } else {
+                Money::from((0_i64, currency))
+            },
+        )
     })?;
     let paid = budget.checked_sub(unallocated)?;
     *remaining_cash = remaining_cash.checked_sub(paid)?;

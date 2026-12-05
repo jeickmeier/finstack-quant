@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
-      "bytes": 411646,
+      "bytes": 481061,
       "kind": "input",
       "path": "schemas/statements/1/financial_model_spec.schema.json",
       "summary": "Statement model graph: periods, nodes and the Value > Forecast > Formula precedence.",
@@ -64,8 +64,26 @@
       "type_name": "ModelEdit"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_breach_result.schema.json",
+      "bytes": 1911,
+      "kind": "output",
+      "path": "schemas/statements/1/monte_carlo_breach_result.schema.json",
+      "summary": "Overall and per-period breach probabilities, breached path counts, and undefined-base counts from Monte Carlo evaluation.",
+      "title": "MonteCarloBreachResult",
+      "type_name": "MonteCarloBreachResult"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_breach_spec.schema.json",
+      "bytes": 24087,
+      "kind": "input",
+      "path": "schemas/statements/1/monte_carlo_breach_spec.schema.json",
+      "summary": "Directional breach test (above or below threshold, optional step-downs and distressed-tail counting) over Monte Carlo paths.",
+      "title": "MonteCarloBreachSpec",
+      "type_name": "MonteCarloBreachSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_config.schema.json",
-      "bytes": 1905,
+      "bytes": 2393,
       "kind": "input",
       "path": "schemas/statements/1/monte_carlo_config.schema.json",
       "summary": "Path count, seed and reported percentiles of a Monte Carlo statement-model evaluation.",
@@ -74,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json",
-      "bytes": 53237,
+      "bytes": 55044,
       "kind": "output",
       "path": "schemas/statements/1/monte_carlo_results.schema.json",
       "summary": "Percentile summaries of a Monte Carlo statement-model evaluation.",
@@ -83,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json",
-      "bytes": 29517,
+      "bytes": 32271,
       "kind": "component",
       "path": "schemas/statements/1/normalization_config.schema.json",
       "summary": "Add-back and deduction catalog applied to a target metric such as EBITDA.",
@@ -92,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json",
-      "bytes": 29741,
+      "bytes": 33153,
       "kind": "output",
       "path": "schemas/statements/1/normalization_result.schema.json",
       "summary": "Per-period normalization outcome: base value, applied adjustments and final value.",
@@ -119,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
-      "bytes": 111562,
+      "bytes": 125834,
       "kind": "output",
       "path": "schemas/statements/1/statement_result.schema.json",
       "summary": "Evaluated node values per period, with policy stamps.",

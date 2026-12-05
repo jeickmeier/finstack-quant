@@ -14,6 +14,28 @@ use time::{Date, Duration, Month, Weekday};
 
 type Dates = SmallVec<[Date; 32]>;
 
+/// Whether a Saturday could host Tokyo banking or cash-equity business
+/// before both adopted the five-day week in February 1989. National holidays
+/// and the separate year-end closures still apply.
+pub(super) fn tokyo_saturday_is_session(id: &str, date: Date) -> bool {
+    if date.weekday() != Weekday::Saturday || !matches!(id, "jpto" | "jpx") {
+        return false;
+    }
+    // JPX, “Transition of Trading Hours”, §2. Banking holiday changes are
+    // recorded separately in the National Diet Library reference 1000046492.
+    let month = (date.year(), u8::from(date.month()));
+    let ordinal = (date.day() - 1) / 7 + 1;
+    if month >= (1989, 2) {
+        false
+    } else if month >= (1986, 8) {
+        !matches!(ordinal, 2 | 3)
+    } else if month >= (1983, 8) {
+        ordinal != 2
+    } else {
+        id != "jpx" || month < (1979, 10) || ordinal != 3
+    }
+}
+
 fn fixed(year: i32, month: Month, day: u8, dates: &mut Dates) {
     if let Ok(date) = Date::from_calendar_date(year, month, day) {
         dates.push(date);
@@ -34,19 +56,10 @@ fn sunday_substitute(date: Date) -> Date {
 
 fn push_hong_kong_historic(year: i32, dates: &mut Dates) {
     if year <= 1982 {
-        fixed(year, Month::April, 21, dates);
         if let Ok(july) = Date::from_calendar_date(year, Month::July, 1) {
             dates.push(sunday_substitute(july));
         }
         nth_monday(year, Month::August, 1, dates);
-    } else if year <= 1997 {
-        // LegCo 1983-11-09 p.202 announced 1984 June 16/18, one week later.
-        let week = if year == 1984 { 3 } else { 2 };
-        if let Some(birthday) =
-            algo::nth_weekday_of_month(year, Month::June, Weekday::Saturday, week)
-        {
-            dates.extend([birthday, birthday + Duration::days(2)]);
-        }
     }
     if year <= 1996
         && let Some(liberation) =
@@ -63,16 +76,6 @@ fn push_hong_kong_historic(year: i32, dates: &mut Dates) {
     }
     if year == 1997 {
         fixed(year, Month::July, 2, dates);
-    }
-    // One-off general holidays recorded in the 2015 LegCo holiday debate.
-    if year == 1981 {
-        fixed(year, Month::July, 29, dates);
-    }
-    if year == 1986 {
-        fixed(year, Month::October, 22, dates);
-    }
-    if year == 2015 {
-        fixed(year, Month::September, 3, dates);
     }
 }
 

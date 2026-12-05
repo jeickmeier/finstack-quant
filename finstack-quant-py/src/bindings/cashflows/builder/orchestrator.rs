@@ -66,6 +66,18 @@ impl PyCashFlowBuilder {
         slf
     }
 
+    #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.prepayment_application_order")]
+    #[pyo3(text_signature = "($self, order)")]
+    fn prepayment_application_order<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        order: &str,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let parsed: finstack_quant_cashflows::builder::PrepaymentApplicationOrder =
+            crate::bindings::extract::parse_label(order, "order")?;
+        let _ = slf.inner.prepayment_application_order(parsed);
+        Ok(slf)
+    }
+
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.add_principal_event")]
     #[pyo3(signature = (date, payment_date, delta, kind, cash=None))]
     fn add_principal_event<'py>(

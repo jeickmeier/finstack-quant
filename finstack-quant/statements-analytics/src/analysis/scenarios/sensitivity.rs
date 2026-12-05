@@ -1,59 +1,66 @@
 //! Sensitivity analysis engine.
 
 use super::types::{
-    ParameterSpec, SensitivityConfig, SensitivityMode, SensitivityResult, SensitivityScenario,
-    TornadoEntry,
+    ParameterSpec, PathShockMode, RateShockCurveKind, SensitivityConfig, SensitivityMode,
+    SensitivityResult, SensitivityScenario, SensitivityTarget, TornadoEntry,
 };
-use finstack_quant_core::dates::PeriodId;
-use finstack_quant_statements::evaluator::{Evaluator, StatementResult};
-use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, NodeValueType};
+use finstack_quant_core::dates::{Date, PeriodId};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::types::CurveId;
+use finstack_quant_statements::evaluator::{Evaluator, ObservationCutoff, StatementResult};
+use finstack_quant_statements::types::{
+    AmountOrScalar, FinancialModelSpec, NodeType, NodeValueType,
+};
 use finstack_quant_statements::{Error, Result};
 use indexmap::IndexMap;
 
-/// Run a sensitivity sweep over a statement model.
+/// Run a sensitivity sweep over a statement model, with optional market context
+/// for capital-structure pricing and parallel interest-rate curve shocks.
 ///
 /// # Shock semantics
 ///
-/// Each perturbation is written as an explicit value of its node in its one
-/// forecast period, so under the Value > Forecast > Formula precedence it
-/// replaces that single cell. It does not re-anchor the node's own forecast:
-/// later periods of a growth (`growth_pct`, `curve_pct`), seasonal or
-/// stochastic forecast keep the base, elapsed steps and draws they have
-/// without the shock, exactly as for any explicit forecast-period value.
-/// Formula nodes that read the shocked cell do move, in its period and in
-/// later periods that reach it through `lag`, `ttm`, `cumsum` and similar
-/// functions. To shock a whole forecast path, add one parameter per period
-/// or perturb the forecast assumptions in the model itself.
+/// Each parameter targets one of:
+/// - [`SensitivityTarget::Cell`]: point override of a single forecast cell
+///   under `Value > Forecast > Formula` precedence (does not re-anchor later
+///   periods of the node's own forecast, while downstream formulas move).
+/// - [`SensitivityTarget::ForecastPath`]: uniform shock applied across every
+///   forecast period (`!period.is_actual`) relative to the baseline evaluation
+///   (`Absolute`, `Additive`, or `MultiplicativePct`), upgrading `Calculated`
+///   nodes to `Mixed` on the trial clone so EBITDA, margin, or revenue paths
+///   can be stressed directly.
+/// - [`SensitivityTarget::CurveParallelBp`]: parallel shift in basis points on
+///   a forward or discount curve via [`MarketContext::bump`], requiring
+///   `market`, `as_of`, and `observation_cutoff`.
 ///
 /// # Parallelism
 ///
 /// On native targets, diagonal and tornado sensitivity run each
 /// `(parameter, perturbation)` pair concurrently via Rayon; WebAssembly
-/// builds (no Rayon thread pool) run the same pairs serially. Each pair
-/// holds its own cloned `FinancialModelSpec` and `Evaluator`. Results
-/// match the serial path bit-for-bit given the same seed and model, and
-/// so do errors: when several pairs fail, the error is the first failing
-/// pair's in `(parameter, perturbation)` order on every target.
+/// builds (no Rayon thread pool) run the same pairs serially. Results and
+/// first-failing-pair errors match bit-for-bit across native and wasm32.
 ///
 /// Full-grid mode is serial.
 ///
 /// # Errors
 ///
-/// Propagates invalid sensitivity configuration, parameter perturbation,
-/// model evaluation, and result-collection errors from the selected mode.
-/// Requests are limited to 128 distinct node/period parameters, 10,000
-/// scenarios, and 10 million model node/period cells across all evaluations
-/// (including the unperturbed baseline). Limits are checked before preparing
-/// or evaluating the model.
+/// Propagates invalid sensitivity configuration, partial `(market, as_of,
+/// observation_cutoff)` inputs, curve shocks without a market context,
+/// parameter perturbation errors, model evaluation errors, and resource-limit
+/// errors (128 parameters, 10,000 scenarios, 10 million node/period cells).
 ///
 /// # Arguments
 ///
 /// * `model` - Baseline statement model; sweeps vary forecast inputs on owned
 ///   copies and leave this model unchanged.
-/// * `config` - Sensitivity mode, the target metrics used to rank tornado
-///   impacts, and a non-empty parameter sweep with finite base values and
-///   absolute perturbation values. Each parameter must name a distinct
-///   node/forecast-period pair with at least one perturbation.
+/// * `config` - Sensitivity mode, target metrics for tornado ranking, and a
+///   non-empty parameter sweep with distinct targets and finite shock values.
+/// * `market` - Optional market context (curves, fixings, FX) for pricing
+///   capital-structure cashflows and applying `CurveParallelBp` shocks. Must be
+///   supplied together with `as_of` and `observation_cutoff`.
+/// * `as_of` - Optional pricing date shared across baseline and shocked runs.
+/// * `observation_cutoff` - Optional point-in-time publication cutoff shared
+///   across baseline and shocked runs.
 ///
 /// # Examples
 ///
@@ -87,21 +94,46 @@ use indexmap::IndexMap;
 /// )?);
 /// config.add_target_metric("gross_profit");
 ///
-/// let result = run_sensitivity(&model, &config)?;
+/// let result = run_sensitivity(&model, &config, None, None, None)?;
 /// assert_eq!(result.scenarios.len(), 3);
 /// # Ok(())
 /// # }
+/// ```
 pub fn run_sensitivity(
     model: &FinancialModelSpec,
     config: &SensitivityConfig,
+    market: Option<&MarketContext>,
+    as_of: Option<Date>,
+    observation_cutoff: Option<ObservationCutoff>,
 ) -> Result<SensitivityResult> {
-    SensitivityAnalyzer { model }.run(config)
+    let context = match (market, as_of, observation_cutoff) {
+        (None, None, None) => None,
+        (Some(market), Some(as_of), Some(cutoff)) => Some(MarketEvalContext {
+            market,
+            as_of,
+            cutoff,
+        }),
+        _ => {
+            return Err(Error::invalid_input(
+                "Sensitivity market, pricing date and observation cutoff must be supplied together",
+            ));
+        }
+    };
+    SensitivityAnalyzer { model, context }.run(config)
+}
+
+#[derive(Clone, Copy)]
+struct MarketEvalContext<'a> {
+    market: &'a MarketContext,
+    as_of: Date,
+    cutoff: ObservationCutoff,
 }
 
 /// Sweep state shared by the sensitivity modes: the baseline model every
-/// perturbation clones.
+/// perturbation clones plus optional shared market evaluation context.
 struct SensitivityAnalyzer<'a> {
     model: &'a FinancialModelSpec,
+    context: Option<MarketEvalContext<'a>>,
 }
 
 const MAX_PARAMETERS: usize = 128;
@@ -131,9 +163,17 @@ impl<'a> SensitivityAnalyzer<'a> {
         };
         let mut seen = std::collections::HashSet::new();
         for parameter in &config.parameters {
-            if !seen.insert((parameter.node_id.as_str(), parameter.period_id)) {
+            let key = parameter.parameter_key();
+            if !seen.insert(key) {
                 return Err(Error::invalid_input(
-                    "Sensitivity parameters must name distinct node/period pairs",
+                    "Sensitivity parameters must name distinct targets",
+                ));
+            }
+            if matches!(parameter.target, SensitivityTarget::CurveParallelBp { .. })
+                && self.context.is_none()
+            {
+                return Err(Error::invalid_input(
+                    "CurveParallelBp sensitivity requires market, as_of, and observation_cutoff",
                 ));
             }
             if !parameter.base_value.is_finite()
@@ -172,17 +212,37 @@ impl<'a> SensitivityAnalyzer<'a> {
         Ok(count)
     }
 
+    fn evaluate_trial(
+        &self,
+        evaluator: &mut Evaluator,
+        model: &FinancialModelSpec,
+        prepared: Option<&finstack_quant_statements::evaluator::PreparedEvaluation>,
+        bumps: &[MarketBump],
+    ) -> Result<StatementResult> {
+        match self.context {
+            Some(ctx) => {
+                if bumps.is_empty() {
+                    evaluator.evaluate_with_market(model, ctx.market, ctx.as_of, ctx.cutoff)
+                } else {
+                    let bumped = ctx
+                        .market
+                        .bump(bumps.iter().cloned())
+                        .map_err(|err| Error::eval(format!("Market bump failed: {err}")))?;
+                    evaluator.evaluate_with_market(model, &bumped, ctx.as_of, ctx.cutoff)
+                }
+            }
+            None => match prepared {
+                Some(plan) => evaluator.evaluate_prepared(model, plan),
+                None => {
+                    let local_plan = evaluator.prepare(model)?;
+                    evaluator.evaluate_prepared(model, &local_plan)
+                }
+            },
+        }
+    }
+
     /// Run diagonal sensitivity (one-at-a-time).
-    ///
-    /// Each `(parameter, perturbation)` pair runs with its own model and
-    /// evaluator clone, so there is no shared mutable state and no
-    /// apply/restore bookkeeping. On native targets the pairs run on the
-    /// Rayon pool; wasm32 runs them serially. Scenarios come back in
-    /// `(parameter, perturbation)` order, and when several pairs fail the error
-    /// is the first failing pair's on every target.
     fn run_diagonal(&self, config: &SensitivityConfig) -> Result<SensitivityResult> {
-        // Flatten (param, perturbation) into a work list so the map can
-        // dispatch uniformly and collect in original order.
         let work: Vec<(&ParameterSpec, f64)> = config
             .parameters
             .iter()
@@ -194,49 +254,31 @@ impl<'a> SensitivityAnalyzer<'a> {
             })
             .collect();
 
-        // Compile the model structure ONCE: `prepare` runs DAG construction, cycle
-        // detection, and formula compilation, all identical across perturbations
-        // (which change values, not topology). Workers clone the prepared evaluator
-        // — cheap, since the compiled-formula cache is `Arc`-shared — instead of each
-        // re-running `prepare`, and share the read-only evaluation plan.
         let mut base_evaluator = Evaluator::new();
         let prepared = base_evaluator.prepare(self.model)?;
-        let baseline = base_evaluator.evaluate_prepared(self.model, &prepared)?;
+        let baseline =
+            self.evaluate_trial(&mut base_evaluator, self.model, Some(&prepared), &[])?;
 
         let scenarios: Vec<SensitivityScenario> =
             finstack_quant_core::parallel::try_map_ordered(&work, |(param, perturbation)| {
-                // Each worker owns its own model and evaluator clone; the local
-                // model is dropped at the end of the closure.
                 let mut local_model = self.model.clone();
                 let mut local_evaluator = base_evaluator.clone();
+                let mut bumps = Vec::new();
 
-                self.apply_parameter_override(
+                let structural_change = self.apply_shock(
                     &mut local_model,
-                    &param.node_id,
-                    param.period_id,
+                    &baseline,
+                    &param.target,
                     *perturbation,
+                    &mut bumps,
                 )?;
 
-                // A shock on a cell with no stored observation adds an
-                // observation slot, which is a structural change: that
-                // scenario needs its own plan.
-                let has_slot = self
-                    .model
-                    .get_node(&param.node_id)
-                    .and_then(|node| node.values.as_ref())
-                    .is_some_and(|values| values.contains_key(&param.period_id));
-                let results = if has_slot {
-                    local_evaluator.evaluate_prepared(&local_model, &prepared)?
-                } else {
-                    let local_plan = local_evaluator.prepare(&local_model)?;
-                    local_evaluator.evaluate_prepared(&local_model, &local_plan)?
-                };
+                let reusable_plan = (!structural_change).then_some(&prepared);
+                let results =
+                    self.evaluate_trial(&mut local_evaluator, &local_model, reusable_plan, &bumps)?;
 
                 let mut parameter_values = IndexMap::new();
-                parameter_values.insert(
-                    scenario_parameter_key(&param.node_id, param.period_id),
-                    *perturbation,
-                );
+                parameter_values.insert(param.parameter_key(), *perturbation);
 
                 Ok::<_, Error>(SensitivityScenario {
                     parameter_values,
@@ -259,43 +301,42 @@ impl<'a> SensitivityAnalyzer<'a> {
     ) -> Result<SensitivityResult> {
         let mut evaluator = Evaluator::new();
         let prepared = evaluator.prepare(self.model)?;
-        let baseline = evaluator.evaluate_prepared(self.model, &prepared)?;
+        let baseline = self.evaluate_trial(&mut evaluator, self.model, Some(&prepared), &[])?;
 
-        let mut model_clone = self.model.clone();
-        // Every grid point sets the same cells, so one plan built once those
-        // observation slots exist serves the whole grid.
         let mut grid_plan = None;
         let mut scenarios = Vec::with_capacity(scenario_count);
         let mut indices = vec![0usize; config.parameters.len()];
         for _ in 0..scenario_count {
+            let mut local_model = self.model.clone();
+            let mut bumps = Vec::new();
             let mut parameter_values = IndexMap::new();
 
             for (param, &index) in config.parameters.iter().zip(&indices) {
                 let perturbation = param.perturbations[index];
-                self.apply_parameter_override(
-                    &mut model_clone,
-                    &param.node_id,
-                    param.period_id,
+                self.apply_shock(
+                    &mut local_model,
+                    &baseline,
+                    &param.target,
                     perturbation,
+                    &mut bumps,
                 )?;
-                parameter_values.insert(
-                    scenario_parameter_key(&param.node_id, param.period_id),
-                    perturbation,
-                );
+                parameter_values.insert(param.parameter_key(), perturbation);
             }
 
-            let plan = match &grid_plan {
-                Some(plan) => plan,
-                None => grid_plan.insert(evaluator.prepare(&model_clone)?),
+            let results = if self.context.is_some() {
+                self.evaluate_trial(&mut evaluator, &local_model, None, &bumps)?
+            } else {
+                let plan = match &grid_plan {
+                    Some(plan) => plan,
+                    None => grid_plan.insert(evaluator.prepare(&local_model)?),
+                };
+                evaluator.evaluate_prepared(&local_model, plan)?
             };
-            let results = evaluator.evaluate_prepared(&model_clone, plan)?;
 
             scenarios.push(SensitivityScenario {
                 parameter_values,
                 results,
             });
-            // Mixed-radix enumeration preserves the original Cartesian order
-            // while storing only one index per parameter.
             for (index, parameter) in indices.iter_mut().zip(&config.parameters).rev() {
                 *index += 1;
                 if *index < parameter.perturbations.len() {
@@ -336,21 +377,48 @@ impl<'a> SensitivityAnalyzer<'a> {
         Ok(result)
     }
 
-    fn apply_parameter_override(
+    /// Apply one shock to `model` or `bumps`. Returns `true` if `model` underwent
+    /// a structural change requiring a fresh [`PreparedEvaluation`].
+    fn apply_shock(
+        &self,
+        model: &mut FinancialModelSpec,
+        baseline: &StatementResult,
+        target: &SensitivityTarget,
+        shock: f64,
+        bumps: &mut Vec<MarketBump>,
+    ) -> Result<bool> {
+        match target {
+            SensitivityTarget::Cell { node_id, period_id } => {
+                let had_slot = self
+                    .model
+                    .get_node(node_id)
+                    .and_then(|node| node.values.as_ref())
+                    .is_some_and(|values| values.contains_key(period_id));
+                self.apply_cell_override(model, node_id, *period_id, shock)?;
+                Ok(!had_slot)
+            }
+            SensitivityTarget::ForecastPath { node_id, mode } => {
+                apply_forecast_path_shock(model, baseline, node_id, *mode, shock)?;
+                Ok(true)
+            }
+            SensitivityTarget::CurveParallelBp {
+                curve_id,
+                curve_kind,
+            } => {
+                bumps.push(rate_shock_to_bump(curve_id, *curve_kind, shock));
+                Ok(false)
+            }
+        }
+    }
+
+    fn apply_cell_override(
         &self,
         model: &mut FinancialModelSpec,
         node_id: &str,
         period_id: finstack_quant_core::dates::PeriodId,
         value: f64,
     ) -> Result<()> {
-        // Refuse to bump historical actuals: "what if revenue was 5%
-        // higher" is a forecast statement, not a rewrite of recorded
-        // history. This mirrors `scenario_set::apply_overrides`, which
-        // filters to `!p.is_actual` forecast periods, and prevents
-        // sensitivity analyses from silently corrupting reported data.
         let Some(period) = self.model.periods.iter().find(|p| p.id == period_id) else {
-            // A period outside the model grid would silently produce a
-            // no-op scenario (the inserted value is never evaluated).
             return Err(Error::invalid_input(format!(
                 "Cannot override parameter '{}': period '{}' is not part of the model's \
                  period grid",
@@ -391,11 +459,111 @@ impl<'a> SensitivityAnalyzer<'a> {
     }
 }
 
-fn scenario_parameter_key(
+/// Convert a parallel rate shift in bps into a [`MarketBump`].
+pub(crate) fn rate_shock_to_bump(
+    curve_id: &str,
+    curve_kind: RateShockCurveKind,
+    shift_bp: f64,
+) -> MarketBump {
+    let id = CurveId::new(curve_id);
+    let spec = BumpSpec::parallel_bp(shift_bp);
+    match curve_kind {
+        RateShockCurveKind::Forward => MarketBump::ForwardCurve { id, spec },
+        RateShockCurveKind::Discount => MarketBump::DiscountCurve { id, spec },
+    }
+}
+
+/// Apply a uniform forecast-path shock across all forecast periods of `node_id`
+/// relative to `baseline`, upgrading `Calculated` nodes to `Mixed` so formula
+/// nodes (such as EBITDA or margin) can be stressed cleanly without mutating
+/// actual periods.
+pub(crate) fn apply_forecast_path_shock(
+    model: &mut FinancialModelSpec,
+    baseline: &StatementResult,
     node_id: &str,
-    period_id: finstack_quant_core::dates::PeriodId,
-) -> String {
-    format!("{}@{}", node_id, period_id)
+    mode: PathShockMode,
+    shock: f64,
+) -> Result<()> {
+    if !shock.is_finite() {
+        return Err(Error::invalid_input(format!(
+            "Forecast-path shock for '{node_id}' must be finite, got {shock}"
+        )));
+    }
+    let forecast_periods: Vec<PeriodId> = model
+        .periods
+        .iter()
+        .filter(|p| !p.is_actual)
+        .map(|p| p.id)
+        .collect();
+    if forecast_periods.is_empty() {
+        return Err(Error::invalid_input(format!(
+            "Cannot apply forecast-path shock to '{node_id}': model has no forecast periods"
+        )));
+    }
+    let value_type = model
+        .nodes
+        .get(node_id)
+        .and_then(|n| n.value_type)
+        .or_else(|| baseline.node_value_types.get(node_id).copied())
+        .ok_or_else(|| {
+            if model.nodes.contains_key(node_id) {
+                Error::invalid_input(format!(
+                    "Cannot shock forecast path of '{node_id}' without a declared or inferred value_type"
+                ))
+            } else {
+                Error::invalid_input(format!("Node '{node_id}' not found"))
+            }
+        })?;
+
+    let mut shocked_values = Vec::with_capacity(forecast_periods.len());
+    for period_id in forecast_periods {
+        let level = match mode {
+            PathShockMode::Absolute => shock,
+            PathShockMode::Additive => {
+                let base = crate::cell_float(baseline, node_id, &period_id).ok_or_else(|| {
+                    Error::invalid_input(format!(
+                        "Forecast-path additive shock on '{node_id}' requires a baseline value \
+                         in forecast period {period_id}"
+                    ))
+                })?;
+                base + shock
+            }
+            PathShockMode::MultiplicativePct => {
+                let base = crate::cell_float(baseline, node_id, &period_id).ok_or_else(|| {
+                    Error::invalid_input(format!(
+                        "Forecast-path percentage shock on '{node_id}' requires a baseline value \
+                         in forecast period {period_id}"
+                    ))
+                })?;
+                base * (1.0 + shock / 100.0)
+            }
+        };
+        if !level.is_finite() {
+            return Err(Error::invalid_input(format!(
+                "Forecast-path shock on '{node_id}' produced non-finite value in period {period_id}"
+            )));
+        }
+        let typed = match value_type {
+            NodeValueType::Monetary { currency } => AmountOrScalar::amount(level, currency)?,
+            NodeValueType::Scalar => AmountOrScalar::scalar(level),
+        };
+        shocked_values.push((period_id, typed));
+    }
+
+    let node = model
+        .nodes
+        .get_mut(node_id)
+        .ok_or_else(|| Error::invalid_input(format!("Node '{node_id}' not found")))?;
+    let mut values = node.values.clone().unwrap_or_default();
+    for (period_id, typed) in shocked_values {
+        values.insert(period_id, typed);
+    }
+    node.values = Some(values);
+    node.value_type = Some(value_type);
+    if node.node_type == NodeType::Calculated {
+        node.node_type = NodeType::Mixed;
+    }
+    Ok(())
 }
 
 fn max_target_impact(
@@ -505,7 +673,7 @@ fn build_tornado_entry(
     period: PeriodId,
     base: f64,
 ) -> Result<Option<TornadoEntry>> {
-    let parameter_key = scenario_parameter_key(&param.node_id, param.period_id);
+    let parameter_key = param.parameter_key();
     let mut min_record: Option<(f64, f64)> = None;
     let mut max_record: Option<(f64, f64)> = None;
 
@@ -618,7 +786,8 @@ mod tests {
         );
         config.add_target_metric("gross_profit");
 
-        let result = run_sensitivity(&model, &config).expect("sensitivity analysis should succeed");
+        let result = run_sensitivity(&model, &config, None, None, None)
+            .expect("sensitivity analysis should succeed");
         assert_eq!(result.scenarios.len(), 3); // 3 perturbations
     }
 
@@ -652,7 +821,8 @@ mod tests {
         ));
         config.add_target_metric("gross_profit");
 
-        let result = run_sensitivity(&model, &config).expect("full grid should succeed");
+        let result =
+            run_sensitivity(&model, &config, None, None, None).expect("full grid should succeed");
         assert_eq!(result.scenarios.len(), 4);
         assert!(
             result
@@ -692,7 +862,8 @@ mod tests {
         ));
         config.add_target_metric("gross_profit");
 
-        let result = run_sensitivity(&model, &config).expect("tornado should succeed");
+        let result =
+            run_sensitivity(&model, &config, None, None, None).expect("tornado should succeed");
         assert_eq!(result.scenarios.len(), 4);
         assert_eq!(
             result.scenarios[0].parameter_values.keys().next(),
@@ -719,7 +890,7 @@ mod tests {
         config.add_parameter(ParameterSpec::new("revenue", period, 100.0, vec![90.0]));
         config.add_target_metric("missing");
         assert!(
-            run_sensitivity(&model, &config)
+            run_sensitivity(&model, &config, None, None, None)
                 .expect_err("missing target")
                 .to_string()
                 .contains("Missing tornado metric")
@@ -746,7 +917,7 @@ mod tests {
         ));
         config.add_target_metric("revenue");
         assert!(
-            run_sensitivity(&model, &config)
+            run_sensitivity(&model, &config, None, None, None)
                 .expect_err("overflowing impact")
                 .to_string()
                 .contains("impacts must be finite")
@@ -785,7 +956,8 @@ mod tests {
             vec![100_000.0, 120_000.0],
         ));
 
-        let result = run_sensitivity(&model, &config).expect("full grid should succeed");
+        let result =
+            run_sensitivity(&model, &config, None, None, None).expect("full grid should succeed");
         assert_eq!(result.scenarios.len(), 4);
         assert!(result.scenarios.iter().all(|scenario| {
             scenario.parameter_values.contains_key("revenue@2025Q1")
@@ -873,7 +1045,8 @@ mod tests {
             vec![90_000.0, 110_000.0],
         ));
 
-        let err = run_sensitivity(&model, &config).expect_err("period outside the grid must error");
+        let err = run_sensitivity(&model, &config, None, None, None)
+            .expect_err("period outside the grid must error");
         assert!(
             err.to_string().contains("not part of the model"),
             "unexpected error: {err}"
@@ -904,7 +1077,7 @@ mod tests {
         ));
         config.add_target_metric("gross_profit");
 
-        let result = run_sensitivity(&model, &config).expect("tornado run");
+        let result = run_sensitivity(&model, &config, None, None, None).expect("tornado run");
         assert!(
             result.baseline.is_some(),
             "tornado runs must carry the unperturbed baseline"
@@ -1006,7 +1179,7 @@ mod tests {
         ));
         config.add_target_metric("revenue");
 
-        let result = run_sensitivity(&model, &config).expect("sensitivity");
+        let result = run_sensitivity(&model, &config, None, None, None).expect("sensitivity");
         let shocked = result.scenarios[0]
             .results
             .get_money("revenue", &period)
@@ -1037,7 +1210,8 @@ mod tests {
             ));
         }
         for _ in 0..20 {
-            let err = run_sensitivity(&model, &config).expect_err("missing nodes must fail");
+            let err = run_sensitivity(&model, &config, None, None, None)
+                .expect_err("missing nodes must fail");
             assert!(
                 err.to_string().contains("'missing_0'"),
                 "expected the first missing node, got {err}"
@@ -1072,7 +1246,7 @@ mod tests {
                 vec![90.0, 110.0],
             ));
         }
-        let result = run_sensitivity(&model, &config).expect("sensitivity");
+        let result = run_sensitivity(&model, &config, None, None, None).expect("sensitivity");
         let entries = generate_tornado_entries(&result, "revenue", first)
             .expect("entries")
             .expect("one-at-a-time result");
@@ -1105,7 +1279,7 @@ mod tests {
                 vec![0.0, 1.0],
             ));
         }
-        let error = run_sensitivity(&model, &config).expect_err("oversized grid");
+        let error = run_sensitivity(&model, &config, None, None, None).expect_err("oversized grid");
         assert!(error.to_string().contains("10000 scenarios"), "{error}");
     }
 
@@ -1129,7 +1303,7 @@ mod tests {
                 vec![100.0; MAX_SCENARIOS + 1],
             ));
             assert!(
-                run_sensitivity(&model, &config)
+                run_sensitivity(&model, &config, None, None, None)
                     .expect_err("too many scenarios")
                     .to_string()
                     .contains("10000 scenarios")
@@ -1162,7 +1336,7 @@ mod tests {
             vec![1.0; MAX_SCENARIOS],
         ));
         assert!(
-            run_sensitivity(&model, &config)
+            run_sensitivity(&model, &config, None, None, None)
                 .expect_err("too many evaluation cells")
                 .to_string()
                 .contains("evaluation cells")
@@ -1182,10 +1356,10 @@ mod tests {
         };
         let mut config = SensitivityConfig::new(SensitivityMode::Diagonal);
         config.add_parameter(ParameterSpec::new("revenue", period, 100.0, vec![f64::NAN]));
-        assert!(run_sensitivity(&model, &config).is_err());
+        assert!(run_sensitivity(&model, &config, None, None, None).is_err());
         config.parameters[0].perturbations = vec![90.0];
         config.add_parameter(config.parameters[0].clone());
-        assert!(run_sensitivity(&model, &config).is_err());
+        assert!(run_sensitivity(&model, &config, None, None, None).is_err());
     }
 
     #[test]
@@ -1211,7 +1385,7 @@ mod tests {
             vec![90.0, 110.0],
         ));
         config.add_parameter(ParameterSpec::new("cost", period, 20.0, vec![10.0, 30.0]));
-        let mut result = run_sensitivity(&model, &config).expect("grid");
+        let mut result = run_sensitivity(&model, &config, None, None, None).expect("grid");
         assert_eq!(
             result
                 .baseline
@@ -1332,5 +1506,123 @@ mod tests {
                 .expect("no varied parameter")
                 .is_some_and(|entries| entries.is_empty())
         );
+    }
+
+    #[test]
+    fn forecast_path_and_curve_parallel_bp_work_in_diagonal_and_full_grid() {
+        use finstack_quant_core::dates::{DayCount, Tenor};
+        use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+        use finstack_quant_core::types::InstrumentId;
+        use finstack_quant_statements::types::FinancialStatementInstrument;
+        use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
+        use time::macros::date;
+
+        let base_date = date!(2024 - 12 - 15);
+        let q1 = PeriodId::quarter(2025, 1).unwrap();
+        let q2 = PeriodId::quarter(2025, 2).unwrap();
+        let q3 = PeriodId::quarter(2025, 3).unwrap();
+
+        let mut flt_bond = Bond::example().unwrap();
+        flt_bond.id = InstrumentId::new("FLT-FRN");
+        flt_bond.notional = Money::new(10_000_000.0, Currency::USD).unwrap();
+        flt_bond.issue_date = base_date;
+        flt_bond.maturity = date!(2027 - 12 - 15);
+        flt_bond.discount_curve_id = CurveId::new("USD-OIS");
+        flt_bond.cashflow_spec = CashflowSpec::floating(
+            "USD-SOFR-3M",
+            300.0,
+            Tenor::quarterly(),
+            DayCount::Act360,
+            Some(0),
+        )
+        .unwrap();
+
+        let ois = DiscountCurve::builder("USD-OIS")
+            .base_date(base_date)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+            .build()
+            .unwrap();
+        let sofr = ForwardCurve::flat("USD-SOFR-3M", base_date, 0.04, DayCount::Act360).unwrap();
+        let market = MarketContext::new()
+            .insert(ois)
+            .unwrap()
+            .insert(sofr)
+            .unwrap();
+
+        let mut b = ModelBuilder::new("credit-grid");
+        b.periods("2025Q1..Q3", Some("2025Q1")).unwrap();
+        b.value_money(
+            "revenue",
+            &[
+                (q1, Money::new(1_000_000.0, Currency::USD).unwrap()),
+                (q2, Money::new(1_000_000.0, Currency::USD).unwrap()),
+                (q3, Money::new(1_000_000.0, Currency::USD).unwrap()),
+            ],
+        );
+        // Calculated EBITDA node shocked via ForecastPath MultiplicativePct.
+        b.compute("ebitda", "revenue * 0.25").unwrap();
+        b.add_debt("FLT-FRN", FinancialStatementInstrument::Bond(flt_bond));
+        b.compute("interest", "cs.interest_expense_cash.FLT-FRN")
+            .unwrap();
+        b.compute("coverage", "ratio(ebitda, interest)").unwrap();
+        let model = b.build().unwrap();
+
+        // CurveParallelBp without market must fail cleanly.
+        let mut no_mkt_cfg = SensitivityConfig::new(SensitivityMode::Diagonal);
+        no_mkt_cfg.add_parameter(ParameterSpec::curve_parallel_bp(
+            "USD-SOFR-3M",
+            RateShockCurveKind::Forward,
+            vec![0.0, 200.0],
+        ));
+        assert!(run_sensitivity(&model, &no_mkt_cfg, None, None, None).is_err());
+
+        // 2D FullGrid: EBITDA forecast path (-20%, 0%) x SOFR (+0bp, +200bp).
+        let mut grid_cfg = SensitivityConfig::new(SensitivityMode::FullGrid);
+        grid_cfg.add_parameter(ParameterSpec::forecast_path(
+            "ebitda",
+            PathShockMode::MultiplicativePct,
+            vec![-20.0, 0.0],
+        ));
+        grid_cfg.add_parameter(ParameterSpec::curve_parallel_bp(
+            "USD-SOFR-3M",
+            RateShockCurveKind::Forward,
+            vec![0.0, 200.0],
+        ));
+        grid_cfg.add_target_metric("coverage");
+
+        let res = run_sensitivity(
+            &model,
+            &grid_cfg,
+            Some(&market),
+            Some(base_date),
+            Some(ObservationCutoff::FullSnapshot),
+        )
+        .expect("market-aware full grid");
+        assert_eq!(res.scenarios.len(), 4);
+
+        // Q1 is actual -> EBITDA stays 250k even in the -20% haircut scenario;
+        // Q2 & Q3 are forecast -> EBITDA drops to 200k.
+        let haircut_base_rate = &res.scenarios[0].results;
+        let haircut_high_rate = &res.scenarios[1].results;
+        let base_ebitda_base_rate = &res.scenarios[2].results;
+        let base_ebitda_high_rate = &res.scenarios[3].results;
+
+        assert_eq!(haircut_base_rate.get("ebitda", &q1), Some(250_000.0));
+        assert_eq!(haircut_base_rate.get("ebitda", &q2), Some(200_000.0));
+        assert_eq!(haircut_base_rate.get("ebitda", &q3), Some(200_000.0));
+
+        // +200bp SOFR shock strictly increases floating interest and reduces coverage.
+        let int_low = base_ebitda_base_rate.get("interest", &q2).unwrap();
+        let int_high = base_ebitda_high_rate.get("interest", &q2).unwrap();
+        assert!(
+            int_high > int_low,
+            "expected +200bp SOFR to raise floating interest: {int_high} vs {int_low}"
+        );
+        let cov_best = base_ebitda_base_rate.get("coverage", &q2).unwrap();
+        let cov_worst = haircut_high_rate.get("coverage", &q2).unwrap();
+        assert!(cov_worst < cov_best);
     }
 }

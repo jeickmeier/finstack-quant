@@ -2,7 +2,7 @@
   "id": "tsx",
   "name": "Toronto Stock Exchange (TSX) Holiday Calendar",
   "ignore_weekends": false,
-  "comment": "TSX trading calendar excludes Remembrance Day and National Day for Truth and Reconciliation. Victoria Day is Monday on or before May 24. Christmas and Boxing Day have distinct substitute dates. Family Day applies from 2008. Published annual fixture: 2026. <https://www.tsx.com/en/trading/calendars-and-trading-hours/calendar>",
+  "comment": "Toronto Stock Exchange cash equities. Checked archived XTSE sessions from January 1990 to October 2019 and TMX holiday schedules. The exchange traded part of September 11, 2001 and reopened on September 13. Family Day began in 2008. Pre-1990 sessions are unqualified. Dates beyond the published 2027 schedule project the recurring rules. https://www.tsx.com/en/trading/calendars-and-trading-hours/calendar and https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/tests/resources/xtse.csv",
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "next_monday" },
     { "type": "fixed", "name": "Canada Day", "month": "july", "day": 1, "observed": "next_monday" },
@@ -14,5 +14,12 @@
     { "type": "nth_weekday", "name": "Civic Holiday", "n": 1, "weekday": "monday", "month": "august" },
     { "type": "nth_weekday", "name": "Labour Day", "n": 1, "weekday": "monday", "month": "september" },
     { "type": "nth_weekday", "name": "Thanksgiving", "n": 2, "weekday": "monday", "month": "october" }
+  ],
+  "supported_periods": [
+    { "from": "1990-01-01" }
+  ],
+  "exceptions": [
+    { "date": "2001-09-11", "status": "open", "reason": "Toronto traded before closing early after the September 11 attacks", "source": "https://www.iosco.org/library/pubdocs/pdf/IOSCOPD135.pdf" },
+    { "date": "2001-09-12", "status": "closed", "reason": "Full trading closure after the September 11 attacks", "source": "https://www.bankofcanada.ca/2001/09/bank-canada-update-financial-markets/" }
   ]
 }

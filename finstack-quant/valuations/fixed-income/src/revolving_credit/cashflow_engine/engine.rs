@@ -133,9 +133,10 @@ pub struct CashflowEngine<'a> {
     /// When present and a reset date falls before `as_of`, the observed
     /// fixing is used instead of projecting from the forward curve.
     pub(super) fixing_series: Option<&'a ScalarTimeSeries>,
-    /// Principal changes already settled outside the schedule. They move the
-    /// drawn balance like draws and repayments but emit no cash.
-    pub(super) postings: &'a [crate::loan_terms::PrincipalPosting],
+    /// Dynamic schedule adjustments applied on top of contractual terms.
+    pub(super) adjustments: crate::loan_terms::LoanScheduleAdjustments<'a>,
+    /// Effective maturity date (contractual maturity or accelerated maturity).
+    pub(super) effective_maturity: Date,
 }
 
 impl<'a> CashflowEngine<'a> {
@@ -232,22 +233,54 @@ impl<'a> CashflowEngine<'a> {
             day_count,
             as_of,
             fixing_series,
-            postings: &[],
+            adjustments: crate::loan_terms::LoanScheduleAdjustments::default(),
+            effective_maturity: facility.maturity,
         })
     }
 
+    /// Cumulative margin delta (contractual + dynamic adjustments) in force on `date`.
+    pub(super) fn effective_margin_delta_bp_at(&self, date: Date) -> f64 {
+        use rust_decimal::prelude::ToPrimitive;
+        let dynamic: f64 = self
+            .adjustments
+            .margin_steps
+            .iter()
+            .filter(|step| step.date <= date)
+            .map(|step| step.delta_bp.to_f64().unwrap_or_default())
+            .sum();
+        self.facility.margin_delta_bp_at(date) + dynamic
+    }
+
     /// Deterministic schedule of `facility` on `market`, with the index's
-    /// historical fixings applied to resets before `as_of` and `postings`
-    /// applied to the drawn balance.
+    /// historical fixings applied to resets before `as_of` and `adjustments`
+    /// applied to balances, margins, draw stops, and maturity.
     pub(crate) fn deterministic(
         facility: &'a RevolvingCredit,
         market: &'a MarketContext,
         as_of: Date,
-        postings: &'a [crate::loan_terms::PrincipalPosting],
+        adjustments: &crate::loan_terms::LoanScheduleAdjustments<'a>,
     ) -> Result<PathAwareCashflowSchedule> {
         let fixings = super::super::schedule_projection::resolve_fixings(facility, market)?;
-        let mut engine = Self::new(facility, Some(market), as_of, fixings)?;
-        engine.postings = postings;
+        let effective_maturity = adjustments
+            .accelerated_maturity
+            .map_or(facility.maturity, |m| m.min(facility.maturity));
+        let payment_periods = super::super::schedule_projection::build_payment_periods_to(
+            facility,
+            effective_maturity,
+        )?;
+        let reset_dates =
+            super::super::schedule_projection::build_reset_dates_to(facility, effective_maturity)?;
+        let engine = Self {
+            facility,
+            market: Some(market),
+            payment_periods,
+            reset_dates,
+            day_count: facility.day_count,
+            as_of,
+            fixing_series: fixings,
+            adjustments: adjustments.clone(),
+            effective_maturity,
+        };
         engine.generate_deterministic()
     }
 
@@ -291,15 +324,15 @@ impl<'a> CashflowEngine<'a> {
         })
     }
 
-    /// The drawn balance at the anchor must fit the commitment in force there.
+    /// The drawn balance at the anchor must fit the effective limit in force there.
     pub(super) fn check_anchor_capacity(&self, anchor: Date) -> Result<()> {
-        let commitment = self.facility.commitment_at(anchor);
+        let limit = self.facility.effective_limit_at(anchor);
         let lc = self.facility.lc_outstanding_at(anchor);
-        if self.facility.drawn.amount() + lc.amount() > commitment.amount() + 1e-9 {
+        if self.facility.drawn.amount() + lc.amount() > limit.amount() + 1e-9 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "RevolvingCredit drawn {} plus letters of credit {} exceeds the \
-                 commitment {} in force on the simulation anchor {anchor}",
-                self.facility.drawn, lc, commitment
+                 effective limit {} in force on the simulation anchor {anchor}",
+                self.facility.drawn, lc, limit
             )));
         }
         if let Some(event) = self
@@ -329,13 +362,18 @@ impl<'a> CashflowEngine<'a> {
     }
 
     /// Append the commitment-reduction fees on step-downs and the scheduled
-    /// fixed fees (amendment, waiver, extension) dated after `as_of`.
+    /// fixed fees (amendment, waiver, extension) dated after `as_of` and on
+    /// or before `effective_maturity`.
     pub(super) fn push_scheduled_fees(&self, flows: &mut Vec<CashFlow>) -> Result<()> {
         for (date, fee) in self.facility.commitment_step_fees(self.as_of)? {
-            flows.push(CashFlowParams::new(date, None, fee, CFKind::Fee, 0.0, None).build()?);
+            if date <= self.effective_maturity {
+                flows.push(CashFlowParams::new(date, None, fee, CFKind::Fee, 0.0, None).build()?);
+            }
         }
         for (date, fee) in self.facility.scheduled_fees_after(self.as_of) {
-            flows.push(CashFlowParams::new(date, None, fee, CFKind::Fee, 0.0, None).build()?);
+            if date <= self.effective_maturity {
+                flows.push(CashFlowParams::new(date, None, fee, CFKind::Fee, 0.0, None).build()?);
+            }
         }
         Ok(())
     }

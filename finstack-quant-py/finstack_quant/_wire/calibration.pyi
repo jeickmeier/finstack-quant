@@ -6102,6 +6102,12 @@ class PriorMarketObjectVolSurface(TypedDict):
     """
     Optional calibration clock mapping calendar dates to source expiry year fractions.
     """
+    flat: NotRequired[bool]
+    """
+    Marks a flat surface: its one stored node (expiry 1, secondary
+    coordinate 1) is the volatility at every expiry and every strike or
+    tenor. Written only when true; a surface without it is an observed grid.
+    """
     id: str
     """
     Surface identifier.
@@ -6438,6 +6444,12 @@ class VolSurfaceDict(TypedDict):
     expiry_clock: NotRequired[VolatilityClock | None]
     """
     Optional calibration clock mapping calendar dates to source expiry year fractions.
+    """
+    flat: NotRequired[bool]
+    """
+    Marks a flat surface: its one stored node (expiry 1, secondary
+    coordinate 1) is the volatility at every expiry and every strike or
+    tenor. Written only when true; a surface without it is an observed grid.
     """
     id: str
     """

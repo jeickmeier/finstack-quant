@@ -4,6 +4,7 @@
 //! stochastic cashflow modeling. Supports standard fee structures (upfront,
 //! commitment, usage, and facility fees) and both fixed and floating rate bases.
 
+pub(crate) mod borrowing_base;
 pub(crate) mod facility;
 pub(crate) mod fees;
 mod instrument;
@@ -11,6 +12,9 @@ pub(crate) mod specs;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use borrowing_base::{
+    CorporateBorrowingBaseSpec, OveradvancePolicy, RevolverTermOutSpec,
+};
 pub(crate) use facility::RevolvingCredit;
 pub(crate) use fees::RevolvingCreditFees;
 pub(crate) use specs::{

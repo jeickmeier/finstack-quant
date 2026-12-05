@@ -473,6 +473,19 @@ impl PyModelBuilder {
         Ok(slf)
     }
 
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.covenants")]
+    #[pyo3(text_signature = "($self, covenants_spec)")]
+    fn covenants<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        py: Python<'py>,
+        covenants_spec: &Bound<'py, PyAny>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let spec: finstack_quant_statements::capital_structure::CapitalStructureCovenantsSpec =
+            crate::bindings::json_bridge::py_to_serde(py, covenants_spec, "covenants_spec")?;
+        slf.builder_mut()?.covenants(spec);
+        Ok(slf)
+    }
+
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.build")]
     #[pyo3(text_signature = "($self)")]
     fn build(&mut self) -> PyResult<PyFinancialModelSpec> {

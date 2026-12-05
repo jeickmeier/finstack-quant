@@ -287,6 +287,7 @@ impl Agreement {
                 sweep_percentage: 0.5,
                 facilities: FacilitySelection::AllEligible,
                 payment_lag_days: None,
+                step_down: None,
             }),
             pik_toggle: Some(PikToggleSpec {
                 liquidity_metric: "liquidity".into(),
@@ -296,6 +297,7 @@ impl Agreement {
                     pik_fraction: Decimal::new(5, 1),
                     min_coupon_periods: 1,
                     notice_days: 0,
+                    pik_margin_step_bp: Decimal::ZERO,
                 }],
             }),
             ..Default::default()

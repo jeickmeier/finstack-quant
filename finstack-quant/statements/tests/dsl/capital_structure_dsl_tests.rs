@@ -423,6 +423,10 @@ fn test_capital_structure_cashflows_accessors() {
         repayment_refunds: None,
         funding_proceeds: None,
         funding_principal: None,
+        commitment: None,
+        lc_outstanding: None,
+        undrawn_capacity: None,
+        revolver_draw: None,
     };
 
     let mut instrument_map = indexmap::IndexMap::new();

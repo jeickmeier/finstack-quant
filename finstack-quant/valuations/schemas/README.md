@@ -119,7 +119,7 @@ emitted by `gen_schemas` from the registry's own `example()` provider:
           "coupon_type": "cash",
           "frequency": { "count": 6, "unit": "months" },
           "day_count": "act_act_isma",
-          "calendar_id": "sifma",
+          "calendar_id": "usny",
           "rate": "0.0425",
           "business_day_convention": "following",
           "end_of_month": false,
@@ -131,8 +131,9 @@ emitted by `gen_schemas` from the registry's own `example()` provider:
       "credit_curve_id": null,
       "call_put": null,
       "settlement_days": 1,
+      "settlement_calendar_id": "ficc_gsd",
       "ex_coupon_days": 0,
-      "ex_coupon_calendar_id": "sifma",
+      "ex_coupon_calendar_id": "usny",
       "attributes": {}
     }
   }

@@ -12,12 +12,12 @@ use finstack_quant_covenants::{
 };
 use finstack_quant_statements::{
     builder::ModelBuilder,
+    capital_structure::{CovenantObservationBinding, CovenantStatementUnit},
     evaluator::{Evaluator, ObservationCutoff, StatementResult},
     types::FinancialModelSpec,
 };
 use finstack_quant_statements_analytics::analysis::{
-    CovenantObservationBinding, CovenantStatementUnit, StatementCovenantSpec,
-    assess_statement_covenants, forecast_statement_covenants,
+    StatementCovenantSpec, assess_statement_covenants, forecast_statement_covenants,
 };
 use time::macros::date;
 

@@ -176,6 +176,7 @@ test('bare string returns are named or allowlisted', () => {
     'compositeDefaultModel',
     'covenantTypeId',
     'nettingSetIdCounterpartyId',
+    'parameterSpecParameterKey',
     'scoringDimensionY',
   ]);
   const offenders = [...MEMBERS]

@@ -85,3 +85,61 @@ pub fn statement_covenant_forecast_table(
         from_js_json(&result, "result")?;
     crate::utils::to_js_table_numeric(&result.to_table().map_err(to_js_err)?)
 }
+
+/// Compute per-period EBITDA percentage cushions, dollar EBITDA cushions, equity cures, and debt paydowns.
+///
+/// Twin of Python `compute_covenant_cushions` (Rust `compute_covenant_cushions`).
+/// @param assessment - `StatementCovenantAssessment` returned by `assessStatementCovenants` (object or JSON).
+/// @param results - Evaluated `StatementResult` (object or JSON) holding any monetary numerator/denominator nodes referenced in `bindings`.
+/// @param bindings - Optional array of `CovenantCushionBinding` objects (`covenant_id`, optional `numerator_node`, optional `denominator_node`); omitted computes percentage cushions only.
+/// @returns Array of `CovenantCushionRow` objects in period and covenant order.
+/// @throws Error with kind `validation` if inputs are malformed, `bindings` duplicates a covenant ID, or bound nodes have mismatched currencies.
+#[wasm_bindgen(
+    js_name = computeCovenantCushions,
+    unchecked_return_type = "generated.statements_analytics.CovenantCushionRow[]"
+)]
+pub fn compute_covenant_cushions(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.StatementCovenantAssessment | string"
+    )]
+    assessment: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "StatementResult | string")] results: JsValue,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "generated.statements_analytics.CovenantCushionBinding[] | string | null"
+    )]
+    bindings: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let assessment: finstack_quant_statements_analytics::analysis::StatementCovenantAssessment =
+        from_js_json(&assessment, "assessment")?;
+    let results: finstack_quant_statements::evaluator::StatementResult =
+        from_js_json(&results, "results")?;
+    let bindings: Vec<finstack_quant_statements_analytics::analysis::CovenantCushionBinding> =
+        crate::utils::wire::js_opt_wire(bindings.as_ref(), "bindings")?.unwrap_or_default();
+    let rows = finstack_quant_statements_analytics::analysis::compute_covenant_cushions(
+        &assessment,
+        &results,
+        &bindings,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&rows)
+}
+
+/// Export covenant cushion rows using the Rust `CovenantCushionRow::to_table` contract.
+///
+/// @param rows - Array of `CovenantCushionRow` objects returned by `computeCovenantCushions` (or JSON).
+/// @returns `TableEnvelope` with period, date, covenant_id, passed, actual_value, threshold, ebitda_cushion_pct, dollar cushion, cure, paydown, and currency columns.
+/// @throws Error with kind `validation` if `rows` does not decode or table construction fails.
+#[wasm_bindgen(js_name = covenantCushionsTable, unchecked_return_type = "TableEnvelope")]
+pub fn covenant_cushions_table(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.CovenantCushionRow[] | string"
+    )]
+    rows: JsValue,
+) -> Result<JsValue, JsValue> {
+    let rows: Vec<finstack_quant_statements_analytics::analysis::CovenantCushionRow> =
+        from_js_json(&rows, "rows")?;
+    crate::utils::to_js_table_numeric(
+        &finstack_quant_statements_analytics::analysis::CovenantCushionRow::to_table(&rows)
+            .map_err(to_js_err)?,
+    )
+}

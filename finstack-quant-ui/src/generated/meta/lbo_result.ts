@@ -1231,9 +1231,15 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_result.schema.json#/$defs/Money"
   },
   {
+    "path": "#/$defs/d_a14f8298c0c4b21a1ec6/properties/funded_irr",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_result.schema.json#/$defs/LboExitBridge/properties/funded_irr",
+    "description": "Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the\ncommitment reconciles transaction uses (`funding_gap == 0`), or `None`\notherwise.",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_a14f8298c0c4b21a1ec6/properties/funded_moic",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_result.schema.json#/$defs/LboExitBridge/properties/funded_moic",
-    "description": "Proceeds over actual cash only when the commitment reconciles the uses.",
+    "description": "Proceeds (including any elected interim distributions) over actual cash\nonly when the commitment reconciles the uses.",
     "format": "double"
   },
   {
@@ -1251,9 +1257,15 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_result.schema.json#/$defs/Money"
   },
   {
+    "path": "#/$defs/d_a14f8298c0c4b21a1ec6/properties/sized_irr",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_result.schema.json#/$defs/LboExitBridge/properties/sized_irr",
+    "description": "Annualized ACT/365F sponsor XIRR on implied required sponsor cash\n(including dated interim distributions and exit proceeds), or `None` on\nnonpositive required cash, total wipeout with no inflows, or undated bridges.",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_a14f8298c0c4b21a1ec6/properties/sized_moic",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_result.schema.json#/$defs/LboExitBridge/properties/sized_moic",
-    "description": "Proceeds over implied required cash, when required cash is positive.",
+    "description": "Proceeds (including any elected interim distributions) over implied\nrequired cash, when required cash is positive.",
     "format": "double"
   },
   {

@@ -102,6 +102,36 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_105cd3ccbff15da6bdf7/oneOf/14",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantType/oneOf/14",
+    "description": "Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)"
+  },
+  {
+    "path": "#/$defs/d_105cd3ccbff15da6bdf7/oneOf/14/properties/max_ltv",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantType/oneOf/14/properties/max_ltv"
+  },
+  {
+    "path": "#/$defs/d_105cd3ccbff15da6bdf7/oneOf/14/properties/max_ltv/properties/threshold",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantType/oneOf/14/properties/max_ltv/properties/threshold",
+    "description": "Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_105cd3ccbff15da6bdf7/oneOf/15",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantType/oneOf/15",
+    "description": "Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)"
+  },
+  {
+    "path": "#/$defs/d_105cd3ccbff15da6bdf7/oneOf/15/properties/min_debt_yield",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantType/oneOf/15/properties/min_debt_yield"
+  },
+  {
+    "path": "#/$defs/d_105cd3ccbff15da6bdf7/oneOf/15/properties/min_debt_yield/properties/threshold",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantType/oneOf/15/properties/min_debt_yield/properties/threshold",
+    "description": "Minimum required debt yield (decimal, e.g. `0.09` for 9%)",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_105cd3ccbff15da6bdf7/oneOf/2",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantType/oneOf/2",
     "description": "Minimum fixed charge coverage ratio"
@@ -620,6 +650,33 @@ export default [
     "description": "New accelerated maturity date",
     "ref": "#/$defs/DateWire",
     "resolvedRef": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantConsequence/oneOf/6",
+    "const": "draw_stop",
+    "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured."
+  },
+  {
+    "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantConsequence/oneOf/7",
+    "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity."
+  },
+  {
+    "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/7/properties/cash_trap",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantConsequence/oneOf/7/properties/cash_trap"
+  },
+  {
+    "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/7/properties/cash_trap/properties/reserve_id",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantConsequence/oneOf/7/properties/cash_trap/properties/reserve_id",
+    "description": "Optional reserve account id in a waterfall; falls back to retained cash when omitted."
+  },
+  {
+    "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/7/properties/cash_trap/properties/trap_percentage",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantConsequence/oneOf/7/properties/cash_trap/properties/trap_percentage",
+    "default": 1,
+    "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_9ad028eee46397180b42",

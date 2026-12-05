@@ -3,8 +3,11 @@
     "mode": "full_grid",
     "parameters": [
       {
-        "node_id": "revenue",
-        "period_id": "2025Q2",
+        "target": {
+          "kind": "cell",
+          "node_id": "revenue",
+          "period_id": "2025Q2"
+        },
         "base_value": 110.0,
         "perturbations": [
           99.0,

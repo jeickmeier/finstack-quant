@@ -57,6 +57,16 @@ export type Decimal2 = string;
  */
 export type Date6 = string;
 /**
+ * ISO 8601 calendar date string.
+ */
+export type Date7 = string;
+/**
+ * Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+ * cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+ * scheduled amortization installments.
+ */
+export type D_8B67Ab5340Fdfc5E3E82 = "inverse_order" | "pro_rata" | "forward_order";
+/**
  * Currency for all cashflows
  */
 export type Currency =
@@ -242,11 +252,11 @@ export type DayCount =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date7 = string;
+export type Date8 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date8 = string;
+export type Date9 = string;
 /**
  * Commitment fee on the undrawn commitment, in basis points per annum
  * (non-negative; `50` = 0.50%).
@@ -255,7 +265,7 @@ export type Decimal3 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date9 = string;
+export type Date10 = string;
 /**
  * One-off reduction or cancellation fee, in basis points of the reduced
  * amount (not per annum), paid by the borrower on `date` when the
@@ -265,7 +275,7 @@ export type Decimal4 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date10 = string;
+export type Date11 = string;
 /**
  * Original Issue Discount (OID) policy for term loan origination.
  *
@@ -402,11 +412,11 @@ export type D_948Cdc4Db846A21357A4 = "hull_white" | "black_derman_toy" | "black_
 /**
  * ISO 8601 calendar date string.
  */
-export type Date11 = string;
+export type Date12 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date12 = string;
+export type Date13 = string;
 /**
  * Risk calculation basis for callable/putable bonds.
  *
@@ -767,8 +777,9 @@ export interface D_937C784C4C0Df9557E1F {
 export interface D_5F6Cd145395C86Ce73B6 {
   /**
    * Scheduled principal amortization (the shared cashflows
-   * `AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;
-   * `PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw.
+   * `AmortizationSpec`). All variants are supported; original-balance rules
+   * (`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and
+   * `LinearBetween` / `LevelPayment` apply per funded draw.
    */
   amortization:
     | "none"
@@ -815,6 +826,65 @@ export interface D_5F6Cd145395C86Ce73B6 {
            */
           items: [Date, Money1][];
         };
+      }
+    | {
+        level_payment: {
+          /**
+           * Optional total amortization period count (must be at least the number
+           * of active coupon boundaries; values greater than the active count
+           * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+           * Mutually exclusive with `final_notional`.
+           */
+          amortization_periods?: number | null;
+          /**
+           * Optional economic end of level-payment amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: Date | null;
+          /**
+           * Optional target remaining balloon principal at `end`. Mutually
+           * exclusive with `amortization_periods`. Defaults to zero when neither
+           * is set.
+           */
+          final_notional?: Money1 | null;
+          /**
+           * Policy for floating-rate resets and step-up coupon changes. Defaults
+           * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+           */
+          reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+          /**
+           * Optional economic amortization start (interest-only grace period ends
+           * on `start`; installments fall on coupon boundaries strictly after it).
+           * Defaults to the issue date.
+           */
+          start?: Date | null;
+        };
+      }
+    | {
+        weighted_schedule: {
+          /**
+           * Optional economic end of weighted amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: Date | null;
+          /**
+           * Optional target remaining principal after the weighted schedule
+           * completes. Defaults to zero.
+           */
+          final_notional?: Money1 | null;
+          /**
+           * Optional economic amortization start (grace/IO period ends on `start`;
+           * weights apply to coupon boundaries strictly after it). Defaults to
+           * the issue date.
+           */
+          start?: Date | null;
+          /**
+           * Non-negative period weights aligned 1-to-1 with active coupon
+           * boundaries in `(start, end]`. Must be non-empty with strictly
+           * positive sum.
+           */
+          weights: number[];
+        };
       };
   attributes: Attributes;
   business_day_convention?: BusinessDayConvention;
@@ -856,14 +926,20 @@ export interface D_5F6Cd145395C86Ce73B6 {
   frequency: Tenor;
   id: Id3;
   instrument_pricing_overrides?: InstrumentPricingOverrides;
-  issue_date: Date11;
-  maturity: Date12;
+  issue_date: Date12;
+  maturity: Date13;
   metric_pricing_overrides?: MetricPricingOverrides;
-  notional_limit: Money6;
+  notional_limit: Money7;
   /**
    * Optional EIR amortization settings for reporting schedules
    */
   oid_eir?: DE805C3231C7C576C5303 | null;
+  /**
+   * Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+   * cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+   * scheduled amortization installments.
+   */
+  prepayment_application_order?: "inverse_order" | "pro_rata" | "forward_order";
   /**
    * Quote compounding of the discount margin and z-spread (pricing,
    * quote inversion and CS01), stated independently of `frequency`
@@ -1408,6 +1484,17 @@ export interface D_3D04Dd3Ee2244B29C6F6 {
    * PIK toggle schedule
    */
   pik_toggles: D_6452Ed90Bbd41F2Ff746[];
+  /**
+   * Dated extraordinary proceeds events evaluated against `proceeds_rules`
+   * to emit mandatory `CFKind::PrePayment` sweeps.
+   */
+  proceeds_events?: DB4059688B7A80D0D5E7A[];
+  /**
+   * Event-driven mandatory prepayment rules keyed by proceeds source
+   * (asset sales, debt/equity issuances, insurance/condemnation recoveries,
+   * extraordinary receipts). Each `ProceedsSource` may appear at most once.
+   */
+  proceeds_rules?: D_408513Ed68Cfdda67Ead[];
 }
 /**
  * Cash sweep event (mandatory prepayment from excess cash flow).
@@ -1621,6 +1708,241 @@ export interface D_6452Ed90Bbd41F2Ff746 {
   enable_pik: boolean;
 }
 /**
+ * Dated realization of extraordinary proceeds subject to a
+ * [`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).
+ */
+export interface DB4059688B7A80D0D5E7A {
+  date: Date7;
+  net_proceeds: Money3;
+  /**
+   * Optional portion reinvested within the rule's reinvestment window, in
+   * the loan currency (`0 <= reinvested_amount <= net_proceeds`).
+   */
+  reinvested_amount?: Money1 | null;
+  /**
+   * Proceeds source category matching a configured [`ProceedsSweepRule`].
+   */
+  source:
+    "asset_disposal" | "equity_issuance" | "debt_issuance" | "insurance" | "condemnation" | "extraordinary_receipt";
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money3 {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Contractual rule sizing and timing an event-driven mandatory prepayment
+ * sweep from extraordinary cash proceeds (asset sales, debt/equity issuance,
+ * insurance/condemnation recoveries, extraordinary receipts).
+ *
+ * Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
+ * When `de_minimis_threshold` is configured, only the net excess strictly
+ * above the basket is swept:
+ * `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+ */
+export interface D_408513Ed68Cfdda67Ead {
+  /**
+   * Optional prepayment application order override (`InverseOrder`,
+   * `ProRata`, or `ForwardOrder`) for this source; `None` inherits the
+   * loan's `prepayment_application_order`.
+   */
+  application_order?: D_8B67Ab5340Fdfc5E3E82 | null;
+  /**
+   * Optional de-minimis threshold basket in the facility or waterfall
+   * currency; only eligible proceeds strictly exceeding this threshold are
+   * swept.
+   */
+  de_minimis_threshold?: Money1 | null;
+  /**
+   * Optional reinvestment window in calendar days. When set, un-reinvested
+   * proceeds sweep on `event_date + reinvestment_window_days` (capped at
+   * effective maturity on a standalone loan).
+   */
+  reinvestment_window_days?: number | null;
+  /**
+   * Triggering proceeds source category (unique per rule list).
+   */
+  source:
+    "asset_disposal" | "equity_issuance" | "debt_issuance" | "insurance" | "condemnation" | "extraordinary_receipt";
+  /**
+   * Fraction of eligible excess net proceeds swept to mandatory prepayment,
+   * as a decimal in `[0, 1]` (for example `1.0` for 100%).
+   */
+  sweep_percentage: number;
+}
+/**
  * Delayed-draw term loan (DDTL) specification.
  *
  * Models a term loan with commitment period during which borrower may draw
@@ -1671,9 +1993,9 @@ export interface D_6452Ed90Bbd41F2Ff746 {
  * ```
  */
 export interface D_9C32Ce6385C1F57509A4 {
-  availability_end: Date7;
-  availability_start: Date8;
-  commitment: Money3;
+  availability_end: Date8;
+  availability_start: Date9;
+  commitment: Money4;
   commitment_fee_bp: Decimal3;
   /**
    * Commitment steps, each effective from its date: strictly increasing
@@ -1699,7 +2021,7 @@ export interface D_9C32Ce6385C1F57509A4 {
 /**
  * Currency-tagged monetary amount.
  */
-export interface Money3 {
+export interface Money4 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with
@@ -1887,14 +2209,14 @@ export interface Money3 {
  * (`reduction_fee_bp` must be zero).
  */
 export interface DB7E04Bfd47E833688482 {
-  amount: Money4;
-  date: Date9;
+  amount: Money5;
+  date: Date10;
   reduction_fee_bp?: Decimal4;
 }
 /**
  * Currency-tagged monetary amount.
  */
-export interface Money4 {
+export interface Money5 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with
@@ -2076,13 +2398,13 @@ export interface Money4 {
  * after `date`.
  */
 export interface DFcbc2725E6418Df3F430 {
-  amount: Money5;
-  date: Date10;
+  amount: Money6;
+  date: Date11;
 }
 /**
  * Currency-tagged monetary amount.
  */
-export interface Money5 {
+export interface Money6 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with
@@ -2767,7 +3089,7 @@ export interface DE49387F97C0F9D510642 {
 /**
  * Currency-tagged monetary amount.
  */
-export interface Money6 {
+export interface Money7 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with

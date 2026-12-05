@@ -754,6 +754,7 @@ fn from_spec_roundtrip_preserves_complete_model_state() {
         reporting_currency: Some(Currency::USD),
         fx_policy: None,
         waterfall: None,
+        covenants: None,
     });
     let expected = serde_json::to_value(&spec).unwrap();
 

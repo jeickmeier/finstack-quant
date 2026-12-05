@@ -1,7 +1,7 @@
 //! Fixed public EquityOption fixture shared by CCM context-bump consumers.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount, VolatilityClock};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
@@ -94,7 +94,11 @@ pub fn market(unrelated_curves: usize) -> MarketContext {
             },
             None,
         )
-        .expect("valid CCM volatility surface"),
+        .expect("valid CCM volatility surface")
+        .with_expiry_clock(
+            VolatilityClock::new(as_of(), DayCount::Act365F, Default::default())
+                .expect("valid CCM equity volatility clock"),
+        ),
     );
     market.insert_price_mut(
         "SPX-SPOT",

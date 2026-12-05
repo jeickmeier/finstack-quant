@@ -1,5 +1,6 @@
 //! Covenant evaluation and breach forecasting over evaluated statement results.
 
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::covenants::{PyCovenantEngine, PyCovenantForecastConfig, PyFutureBreach};
 use crate::bindings::macros::{
@@ -9,6 +10,7 @@ use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::core_to_py;
+use finstack_quant_statements_analytics::analysis::{CovenantCushionBinding, CovenantCushionRow};
 use pyo3::prelude::*;
 
 #[pyclass(
@@ -218,12 +220,79 @@ fn forecast_statement_covenants(
     Ok(PyStatementCovenantForecast { inner })
 }
 
+#[pyclass(
+    name = "CovenantCushionRow",
+    module = "finstack_quant.statements_analytics",
+    frozen,
+    from_py_object
+)]
+#[doc = pydoc!("finstack_quant.statements_analytics._covenants", "CovenantCushionRow")]
+#[derive(Clone)]
+struct PyCovenantCushionRow {
+    inner: CovenantCushionRow,
+}
+
+serde_repr!(PyCovenantCushionRow, "CovenantCushionRow");
+wire_methods!(
+    PyCovenantCushionRow,
+    CovenantCushionRow,
+    "CovenantCushionRow",
+    module = "finstack_quant.statements_analytics._covenants"
+);
+
+py_getters!(PyCovenantCushionRow("CovenantCushionRow", module = "finstack_quant.statements_analytics._covenants") |s| {
+    period -> String = s.inner.period.to_string();
+    covenant_id -> &str = &s.inner.covenant_id;
+    passed -> Option<bool> = s.inner.passed;
+    actual_value -> Option<f64> = s.inner.actual_value;
+    threshold -> Option<f64> = s.inner.threshold;
+    ebitda_cushion_pct -> Option<f64> = s.inner.ebitda_cushion_pct;
+    denominator_cushion_amount -> Option<PyMoney> = s.inner.denominator_cushion_amount.map(PyMoney::from_inner);
+    equity_cure_required -> Option<PyMoney> = s.inner.equity_cure_required.map(PyMoney::from_inner);
+    debt_paydown_required -> Option<PyMoney> = s.inner.debt_paydown_required.map(PyMoney::from_inner);
+});
+
+py_py_getters!(PyCovenantCushionRow("CovenantCushionRow", module = "finstack_quant.statements_analytics._covenants") |s, py, 'py| {
+    date -> PyResult<Bound<'py, PyAny>> =
+        crate::bindings::date_utils::date_to_py(py, s.inner.date);
+});
+
+#[doc = pydoc!("finstack_quant.statements_analytics._covenants", "compute_covenant_cushions")]
+#[pyfunction]
+#[pyo3(signature = (assessment, results, bindings=None))]
+fn compute_covenant_cushions(
+    py: Python<'_>,
+    assessment: &PyStatementCovenantAssessment,
+    results: PyRef<'_, PyStatementResult>,
+    bindings: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Vec<PyCovenantCushionRow>> {
+    let bindings: Vec<CovenantCushionBinding> = match bindings {
+        Some(obj) => crate::bindings::json_bridge::py_to_serde(py, obj, "bindings")?,
+        None => Vec::new(),
+    };
+    let assessment = &assessment.inner;
+    let results = &results.inner;
+    let rows = py
+        .detach(|| {
+            finstack_quant_statements_analytics::analysis::compute_covenant_cushions(
+                assessment, results, &bindings,
+            )
+        })
+        .map_err(core_to_py)?;
+    Ok(rows
+        .into_iter()
+        .map(|inner| PyCovenantCushionRow { inner })
+        .collect())
+}
+
 /// Register the statement covenant functions.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyStatementCovenantSpec>()?;
     m.add_class::<PyStatementCovenantAssessment>()?;
     m.add_class::<PyStatementCovenantForecast>()?;
+    m.add_class::<PyCovenantCushionRow>()?;
     m.add_function(pyo3::wrap_pyfunction!(assess_statement_covenants, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(forecast_statement_covenants, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(compute_covenant_cushions, m)?)?;
     Ok(())
 }

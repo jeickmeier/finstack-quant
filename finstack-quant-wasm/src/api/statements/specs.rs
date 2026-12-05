@@ -140,6 +140,37 @@ pub fn normalization_config_add_adjustment(
     to_js_value(&config.add_adjustment(adjustment).map_err(to_js_err)?)
 }
 
+/// Copy of a normalization configuration with one more shared add-back basket cap.
+///
+/// Free-function twin of Python `NormalizationConfig.add_basket_cap` (Rust
+/// `NormalizationConfig::add_basket_cap`), rejecting duplicate basket IDs.
+/// @param config - `NormalizationConfig` (object or JSON).
+/// @param basketCap - `AdjustmentBasketCap` with `id`, `name`, `selector`, and `cap` (object or JSON).
+/// @returns New plain `NormalizationConfig` object including the basket cap.
+///
+/// # Errors
+///
+/// Throws with kind `validation` if an input is malformed or the basket identifier
+/// already exists in the configuration.
+#[wasm_bindgen(
+    js_name = normalizationConfigAddBasketCap,
+    unchecked_return_type = "generated.statements.NormalizationConfig"
+)]
+pub fn normalization_config_add_basket_cap(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.NormalizationConfig | string")]
+    config: JsValue,
+    #[wasm_bindgen(
+        js_name = "basketCap",
+        unchecked_param_type = "generated.statements.AdjustmentBasketCap | string"
+    )]
+    basket_cap: JsValue,
+) -> Result<JsValue, JsValue> {
+    let config: NormalizationConfig = from_js_json(&config, "config")?;
+    let basket_cap: finstack_quant_statements::adjustments::AdjustmentBasketCap =
+        from_js_json(&basket_cap, "basketCap")?;
+    to_js_value(&config.add_basket_cap(basket_cap).map_err(to_js_err)?)
+}
+
 /// Validate a `NormalizationConfig` and return its canonical JSON.
 ///
 /// JSON wire twin of Python `NormalizationConfig.from_json` followed by

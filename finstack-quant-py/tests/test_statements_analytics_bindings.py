@@ -49,10 +49,10 @@ class TestGoalSeek:
         outcome = goal_seek(
             _model(),
             GoalSeekSpec(
-                target={"node": "gross_profit", "period": "2024Q1"},
+                target={"kind": "cell", "node": "gross_profit", "period": "2024Q1"},
                 target_value=70_000.0,
                 target_tolerance=1e-7,
-                driver={"node": "revenue", "period": "2024Q1"},
+                driver={"kind": "cell", "node": "revenue", "period": "2024Q1"},
                 driver_tolerance=1e-10,
                 max_iterations=100,
                 search={"kind": "bracket", "lower": 0.0, "upper": 200_000.0},
@@ -68,10 +68,10 @@ class TestGoalSeek:
         outcome = goal_seek(
             _model(),
             GoalSeekSpec(
-                target={"node": "gross_profit", "period": "2024Q1"},
+                target={"kind": "cell", "node": "gross_profit", "period": "2024Q1"},
                 target_value=70_000.0,
                 target_tolerance=1e-7,
-                driver={"node": "revenue", "period": "2024Q1"},
+                driver={"kind": "cell", "node": "revenue", "period": "2024Q1"},
                 driver_tolerance=1e-10,
                 max_iterations=100,
                 search={"kind": "bracket", "lower": 0.0, "upper": 200_000.0},

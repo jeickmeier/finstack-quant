@@ -38,7 +38,7 @@ fn sensitivity_shock_is_a_point_override_of_one_forecast_cell() {
     let model = growth_model();
     let mut config = SensitivityConfig::new(SensitivityMode::Diagonal);
     config.add_parameter(ParameterSpec::new("revenue", quarter(2), 105.0, vec![50.0]));
-    let result = run_sensitivity(&model, &config).unwrap();
+    let result = run_sensitivity(&model, &config, None, None, None).unwrap();
     let baseline = result.baseline.as_ref().unwrap();
     let shocked = &result.scenarios[0].results;
 
@@ -66,7 +66,7 @@ fn tornado_reads_the_metric_at_the_requested_period() {
         vec![94.5, 115.5],
     ));
     config.add_target_metric("cumulative_revenue");
-    let result = run_sensitivity(&model, &config).unwrap();
+    let result = run_sensitivity(&model, &config, None, None, None).unwrap();
 
     let shocked = generate_tornado_entries(&result, "cumulative_revenue", quarter(4))
         .unwrap()

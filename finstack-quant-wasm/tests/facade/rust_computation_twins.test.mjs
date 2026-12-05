@@ -823,7 +823,11 @@ test('scenarioComparisonTable and percentage sensitivity parameters run the Rust
   const sensitivity = statements_analytics.runSensitivity(MODEL, {
     mode: 'diagonal',
     parameters: [
-      { node_id: 'revenue', period_id: '2025Q1', base_value: 100000, pct_range: [-10, 0, 10] },
+      {
+        target: { kind: 'cell', node_id: 'revenue', period_id: '2025Q1' },
+        base_value: 100000,
+        pct_range: [-10, 0, 10],
+      },
     ],
     target_metrics: ['revenue'],
   });
@@ -837,8 +841,7 @@ test('scenarioComparisonTable and percentage sensitivity parameters run the Rust
         mode: 'diagonal',
         parameters: [
           {
-            node_id: 'revenue',
-            period_id: '2025Q1',
+            target: { kind: 'cell', node_id: 'revenue', period_id: '2025Q1' },
             base_value: 100000,
             perturbations: [90000],
             pct_range: [-10],

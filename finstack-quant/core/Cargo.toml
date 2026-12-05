@@ -59,6 +59,7 @@ required-features = ["json-schema"]
 test = false
 
 [build-dependencies]
+time = { workspace = true, features = ["macros", "parsing"] }
 serde = { workspace = true, features = ["alloc"] }
 serde_json = { workspace = true }
 

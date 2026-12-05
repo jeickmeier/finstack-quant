@@ -31,6 +31,7 @@ chain(wasm.CashFlowBuilder, [
   'principal',
   'principalExchange',
   'amortization',
+  'prepaymentApplicationOrder',
   'addPrincipalEvent',
   'fixedCf',
   'floatingCf',
@@ -144,4 +145,19 @@ export const cashflows = {
   scheduleParamsUsdTreasury: wasm.scheduleParamsUsdTreasury,
   scheduleParamsValidate: wasm.scheduleParamsValidate,
   schema,
+  // wasm-bindgen cannot borrow the optional market: joins the None and Some(market) exports.
+  /**
+   * Size debt capacity and sculpt a principal repayment schedule to target DSCR coverage.
+   *
+   * @param request - `SculptingRequest` wire object or JSON specifying dates, CFADS, target DSCR, rate, schedule, and constraints.
+   * @param market - Optional `MarketContext` handle supplying forward curves, fixings, and optional LLCR discount curve.
+   * @returns `SculptedDebtResult` wire object with sized principal, binding constraint, amortization spec, schedule, and per-period DSCR diagnostics.
+   * @throws If `request` fails validation (kind `invalid_type` or `validation`) or a required curve is missing (kind `not_found`).
+   *
+   * @facadeType (request: generated.cashflows.SculptingRequest | string, market?: MarketContext | null) => generated.cashflows.SculptedDebtResult
+   */
+  sculptDebt: (request, market = undefined) =>
+    market === undefined || market === null
+      ? wasm.sculptDebt(request)
+      : wasm.sculptDebtWithMarket(request, market),
 };

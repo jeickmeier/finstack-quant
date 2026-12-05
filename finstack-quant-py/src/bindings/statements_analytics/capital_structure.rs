@@ -7,7 +7,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::extract::label;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
@@ -44,16 +44,27 @@ py_getters!(PyCapitalStructureTranche("CapitalStructureTranche", module = "finst
     id -> String = s.inner.id.clone();
     rank -> u32 = s.inner.rank;
     payment_class -> Option<String> = s.inner.payment_class.clone();
+    native_balance -> PyMoney = PyMoney::from_inner(s.inner.native_balance);
     balance -> PyMoney = PyMoney::from_inner(s.inner.balance);
     share_of_debt -> Option<f64> = s.inner.share_of_debt;
     cumulative_debt -> PyMoney = PyMoney::from_inner(s.inner.cumulative_debt);
     leverage -> Option<f64> = s.inner.leverage;
+    net_leverage -> Option<f64> = s.inner.net_leverage;
     interest_coverage -> Option<f64> = s.inner.interest_coverage;
+    cash_interest_coverage -> Option<f64> = s.inner.cash_interest_coverage;
     ltm_interest -> Option<PyMoney> = s.inner.ltm_interest.map(PyMoney::from_inner);
+    ltm_cash_interest -> Option<PyMoney> = s.inner.ltm_cash_interest.map(PyMoney::from_inner);
+    ltm_pik_interest -> Option<PyMoney> = s.inner.ltm_pik_interest.map(PyMoney::from_inner);
+    commitment -> Option<PyMoney> = s.inner.commitment.map(PyMoney::from_inner);
+    lc_outstanding -> Option<PyMoney> = s.inner.lc_outstanding.map(PyMoney::from_inner);
+    undrawn_capacity -> Option<PyMoney> = s.inner.undrawn_capacity.map(PyMoney::from_inner);
+    utilization -> Option<f64> = s.inner.utilization;
+    rate_kind -> PyResult<Option<String>> = s.inner.rate_kind.as_ref().map(label).transpose();
+    effective_rate -> Option<f64> = s.inner.effective_rate;
 });
 
 py_py_getters!(PyCapitalStructureTranche("CapitalStructureTranche", module = "finstack_quant.statements_analytics._capital_structure") |s, py, 'py| {
-    maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
+    maturity -> PyResult<Option<Bound<'py, PyAny>>> = s.inner.maturity.map(|d| date_to_py(py, d)).transpose();
 });
 
 serde_repr!(PyCapitalStructureTranche, "CapitalStructureTranche");
@@ -126,12 +137,21 @@ py_getters!(PyCapitalStructureSummary("CapitalStructureSummary", module = "finst
     total_debt -> PyMoney = PyMoney::from_inner(s.inner.total_debt);
     cash -> Option<PyMoney> = s.inner.cash.map(PyMoney::from_inner);
     net_debt -> Option<PyMoney> = s.inner.net_debt.map(PyMoney::from_inner);
+    total_commitment -> PyMoney = PyMoney::from_inner(s.inner.total_commitment);
+    total_undrawn_capacity -> PyMoney = PyMoney::from_inner(s.inner.total_undrawn_capacity);
+    total_liquidity -> Option<PyMoney> = s.inner.total_liquidity.map(PyMoney::from_inner);
     ltm_ebitda -> Option<PyMoney> = s.inner.ltm_ebitda.map(PyMoney::from_inner);
     ltm_periods_required -> u32 = s.inner.ltm_periods_required;
     ltm_periods_found -> u32 = s.inner.ltm_periods_found;
     total_leverage -> Option<f64> = s.inner.total_leverage;
     net_leverage -> Option<f64> = s.inner.net_leverage;
     total_coverage -> Option<f64> = s.inner.total_coverage;
+    total_cash_coverage -> Option<f64> = s.inner.total_cash_coverage;
+    ebitda_less_capex_coverage -> Option<f64> = s.inner.ebitda_less_capex_coverage;
+    weighted_average_maturity_years -> Option<f64> = s.inner.weighted_average_maturity_years;
+    weighted_average_cost_of_debt -> Option<f64> = s.inner.weighted_average_cost_of_debt;
+    near_term_maturities_12m -> PyMoney = PyMoney::from_inner(s.inner.near_term_maturities_12m);
+    near_term_maturities_24m -> PyMoney = PyMoney::from_inner(s.inner.near_term_maturities_24m);
     tranches -> Vec<PyCapitalStructureTranche> = s
         .inner
         .tranches
@@ -144,7 +164,24 @@ py_getters!(PyCapitalStructureSummary("CapitalStructureSummary", module = "finst
         .iter()
         .map(|inner| PyMaturityWallBucket { inner: inner.clone() })
         .collect();
+    scheduled_maturity_wall -> Vec<PyMaturityWallBucket> = s
+        .inner
+        .scheduled_maturity_wall
+        .iter()
+        .map(|inner| PyMaturityWallBucket { inner: inner.clone() })
+        .collect();
 });
+
+serde_getters!(
+    PyCapitalStructureSummary(
+        "CapitalStructureSummary",
+        module = "finstack_quant.statements_analytics._capital_structure"
+    ) | s
+        | {
+            rate_mix = &s.inner.rate_mix;
+            fx_conversions = &s.inner.fx_conversions;
+        }
+);
 
 #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "capital_structure_summary")]
 #[pyfunction]

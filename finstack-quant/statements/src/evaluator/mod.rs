@@ -57,8 +57,8 @@ pub use engine::prepared::PreparedEvaluation;
 pub use engine::runner::{Evaluator, ObservationCutoff};
 pub use formula::evaluate_formula;
 pub use monte_carlo::{
-    MAX_MONTE_CARLO_SAMPLES, MonteCarloConfig, MonteCarloContext, MonteCarloIncomplete,
-    MonteCarloResults, PercentileSeries,
+    BreachDirection, MAX_MONTE_CARLO_SAMPLES, MonteCarloBreachResult, MonteCarloBreachSpec,
+    MonteCarloConfig, MonteCarloContext, MonteCarloIncomplete, MonteCarloResults, PercentileSeries,
 };
 pub(crate) use period_history::PeriodHistory;
 pub use results::{

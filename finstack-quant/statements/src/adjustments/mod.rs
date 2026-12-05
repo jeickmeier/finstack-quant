@@ -23,6 +23,6 @@ mod types;
 
 pub use engine::{merge_into_results, normalize};
 pub use types::{
-    Adjustment, AdjustmentCap, AdjustmentValue, AppliedAdjustment, CapBaseMode,
-    NormalizationConfig, NormalizationResult,
+    Adjustment, AdjustmentBasketCap, AdjustmentCap, AdjustmentValue, AppliedAdjustment,
+    AppliedBasketCap, BasketSelector, CapBaseMode, NormalizationConfig, NormalizationResult,
 };

@@ -12,5 +12,14 @@
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "mon_if_sat_tue_if_sun" },
     { "type": "fixed", "name": "Boxing Day", "month": "december", "day": 26, "observed": "mon_if_sat_tue_if_sun" }
   ],
-  "notes": "ASX cash-market trading and CHESS settlement calendar. Early-close sessions remain business days. Annual published-date fixtures cover 2024, 2026 and 2027; recurring rules are not certification of all historical or future exchange notices. <https://www.asx.com.au/markets/market-resources/trading-hours-calendar/cash-market-trading-hours/trading-calendar>"
+  "notes": "ASX cash-market dates. Reviewed session records from 1990 and ASX trading notices and annual schedules. The pre-1994 local exchange and Australia Day regimes are unqualified. Independent full-session records cover 1994–2024, followed by the exchange annual calendar. Shortened cash sessions remain open. Beyond the latest published schedule, dates project the recurring rules. https://www.asx.com.au/markets/market-resources/trading-hours-calendar/cash-market-trading-hours/trading-calendar",
+  "supported_periods": [
+    { "from": "1994-01-01" }
+  ],
+  "exceptions": [
+    { "date": "1999-12-31", "status": "closed", "reason": "Year 2000 transition", "source": "https://asxonline.com/content/dam/asxonline/public/notices/SFE%20Bulletins/1998/sfe1998_331.pdf" },
+    { "date": "2010-04-26", "status": "closed", "reason": "ANZAC holiday", "source": "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/tests/resources/xasx.csv" },
+    { "date": "2011-04-26", "status": "closed", "reason": "Easter and ANZAC additional holiday", "source": "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/tests/resources/xasx.csv" },
+    { "date": "2022-09-22", "status": "closed", "reason": "National Day of Mourning for Queen Elizabeth II", "source": "https://asxonline.com/public/notices/2022/september/0984.22.09.html" }
+  ]
 }

@@ -1460,24 +1460,33 @@ def implied_vol_black(price: float, forward: float, strike: float, t: float, is_
 def get_surface_vol(surface: VolSurface, expiry: float, strike: float) -> float:
     """Evaluate a stored surface with checked grid bounds.
 
+    A grid answers only inside its stored axes. A flat surface
+    (``VolSurface.flat``) returns its level at any finite coordinate with a
+    positive expiry. The exception follows the surface's ``is_flat`` mark, not
+    its shape: a one-node grid is still refused away from its node.
+
     Parameters
     ----------
     surface : VolSurface
-        Data-only core surface artifact.
+        Data-only core surface artifact: a grid or a flat surface.
     expiry : float
-        Positive option expiry in years inside the grid.
+        Positive option expiry in years: inside the grid, or any positive
+        value on a flat surface.
     strike : float
-        Secondary-axis coordinate in stored units.
+        Secondary-axis coordinate in stored units (strike or tenor, as the
+        surface declares): inside the grid, or any finite value on a flat surface.
 
     Returns
     -------
     float
-        Interpolated annualized volatility as a decimal.
+        Interpolated annualized volatility as a decimal, or the level of a
+        flat surface.
 
     Raises
     ------
     ValueError
-        If a coordinate is non-finite or outside the checked grid.
+        If a coordinate is non-finite, lies outside the nodes of a grid, or is
+        a non-positive expiry on a flat surface.
 
     Examples
     --------

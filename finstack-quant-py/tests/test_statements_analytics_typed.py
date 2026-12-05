@@ -54,7 +54,7 @@ def test_typed_configs_round_trip_structured_fields() -> None:
         target_metrics=["profit"],
     )
     sensitivity_doc = json.loads(sensitivity.to_json())
-    assert sensitivity_doc["parameters"][0]["period_id"] == "2025Q2"
+    assert sensitivity_doc["parameters"][0]["target"]["period_id"] == "2025Q2"
     assert SensitivityConfig.from_json(sensitivity.to_json()).target_metrics == ["profit"]
 
     variance = VarianceConfig("base", "upside", ["profit"], ["2025Q1", "2025Q2"])
@@ -269,10 +269,10 @@ def test_monetary_goal_seek_round_trip_and_variance_currency_boundary() -> None:
     outcome = goal_seek(
         models[0],
         GoalSeekSpec(
-            target={"node": "profit", "period": "2025"},
+            target={"kind": "cell", "node": "profit", "period": "2025"},
             target_value=Money(60.0, "USD"),
             target_tolerance=Money(0.000001, "USD"),
-            driver={"node": "revenue", "period": "2025"},
+            driver={"kind": "cell", "node": "revenue", "period": "2025"},
             driver_tolerance=1e-10,
             max_iterations=100,
             search={"kind": "bracket", "lower": 1.0, "upper": 200.0},

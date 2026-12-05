@@ -405,6 +405,7 @@ fn prepared_plans_are_reused_only_for_payload_edits_in_existing_slots() {
         reporting_currency: Some(Currency::USD),
         fx_policy: None,
         waterfall: None,
+        covenants: None,
     });
     rejected(&mut evaluator, &capital, "a changed capital structure");
 

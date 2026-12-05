@@ -4,11 +4,13 @@
 //! (see `evaluator.rs`), mirroring Rust's `Evaluator::evaluate_monte_carlo`.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use finstack_quant_statements::evaluator::{
-    MonteCarloConfig as RustMonteCarloConfig, MonteCarloResults as RustMonteCarloResults,
+    MonteCarloBreachResult as RustMonteCarloBreachResult,
+    MonteCarloBreachSpec as RustMonteCarloBreachSpec, MonteCarloConfig as RustMonteCarloConfig,
+    MonteCarloResults as RustMonteCarloResults,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -36,19 +38,22 @@ wire_methods!(
 impl PyMonteCarloConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloConfig.__init__")]
     #[new]
-    #[pyo3(signature = (n_paths, seed, metrics, percentiles=None, include_path_data=false))]
+    #[pyo3(signature = (n_paths, seed, metrics, percentiles=None, include_path_data=false, undefined_base_as_tail=false))]
     fn new(
         n_paths: usize,
         seed: u64,
         metrics: Vec<String>,
         percentiles: Option<Vec<f64>>,
         include_path_data: bool,
+        undefined_base_as_tail: bool,
     ) -> Self {
         let mut inner = RustMonteCarloConfig::new(n_paths, seed, metrics);
         if let Some(percentiles) = percentiles {
             inner = inner.with_percentiles(percentiles);
         }
-        inner = inner.with_path_data(include_path_data);
+        inner = inner
+            .with_path_data(include_path_data)
+            .with_undefined_base_as_tail(undefined_base_as_tail);
         Self { inner }
     }
 }
@@ -58,10 +63,54 @@ py_getters!(PyMonteCarloConfig("MonteCarloConfig", module = "finstack_quant.stat
     seed -> u64 = s.inner.seed;
     percentiles -> Vec<f64> = s.inner.percentiles.clone();
     include_path_data -> bool = s.inner.include_path_data;
+    undefined_base_as_tail -> bool = s.inner.undefined_base_as_tail;
     metrics -> Vec<String> = s.inner.metrics.clone();
 });
 
 serde_repr!(PyMonteCarloConfig, "MonteCarloConfig", field_order);
+
+#[doc = pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloBreachResult")]
+#[pyclass(
+    name = "MonteCarloBreachResult",
+    module = "finstack_quant.statements",
+    from_py_object,
+    frozen
+)]
+#[derive(Clone)]
+pub(crate) struct PyMonteCarloBreachResult {
+    pub(crate) inner: RustMonteCarloBreachResult,
+}
+
+wire_methods!(
+    PyMonteCarloBreachResult,
+    RustMonteCarloBreachResult,
+    "MonteCarloBreachResult",
+    module = "finstack_quant.statements._monte_carlo"
+);
+
+py_getters!(PyMonteCarloBreachResult("MonteCarloBreachResult", module = "finstack_quant.statements._monte_carlo") |s| {
+    metric -> &str = &s.inner.metric;
+    overall_probability -> f64 = s.inner.overall_probability;
+    breached_paths -> usize = s.inner.breached_paths;
+    undefined_base_paths -> usize = s.inner.undefined_base_paths;
+    n_paths -> usize = s.inner.n_paths;
+});
+
+py_py_getters!(PyMonteCarloBreachResult("MonteCarloBreachResult", module = "finstack_quant.statements._monte_carlo") |s, py, 'py| {
+    by_period -> PyResult<Bound<'py, PyDict>> = {
+        let out = PyDict::new(py);
+        for (period, prob) in &s.inner.by_period {
+            out.set_item(period.to_string(), *prob)?;
+        }
+        Ok(out)
+    };
+});
+
+serde_repr!(
+    PyMonteCarloBreachResult,
+    "MonteCarloBreachResult",
+    field_order
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults")]
 #[pyclass(
@@ -111,6 +160,20 @@ impl PyMonteCarloResults {
         let threshold = super::extract_amount_or_scalar(threshold)?;
         self.inner
             .breach_probability(metric, threshold)
+            .map_err(statements_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.evaluate_breach")]
+    #[pyo3(text_signature = "($self, spec)")]
+    fn evaluate_breach(
+        &self,
+        spec: &Bound<'_, PyAny>,
+    ) -> PyResult<Option<PyMonteCarloBreachResult>> {
+        let spec: RustMonteCarloBreachSpec =
+            crate::bindings::json_bridge::py_to_serde(spec.py(), spec, "MonteCarloBreachSpec")?;
+        self.inner
+            .evaluate_breach(&spec)
+            .map(|opt| opt.map(|inner| PyMonteCarloBreachResult { inner }))
             .map_err(statements_to_py)
     }
 
@@ -173,6 +236,7 @@ impl PyMonteCarloResults {
 
 pub fn register(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyMonteCarloConfig>()?;
+    module.add_class::<PyMonteCarloBreachResult>()?;
     module.add_class::<PyMonteCarloResults>()?;
     Ok(())
 }

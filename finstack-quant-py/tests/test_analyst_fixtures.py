@@ -17,6 +17,7 @@ import pytest
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.portfolio import (
     Portfolio,
+    Position,
     aggregate_full_cashflows,
     aggregate_metrics,
     mwr_xirr,
@@ -39,18 +40,12 @@ def fixtures() -> SimpleNamespace:
 
 
 def test_cumulative_stages_preserve_previous_snapshots(fixtures: SimpleNamespace) -> None:
-    previous = {}
-    snapshots = []
+    previous: dict[str, str] = {}
     for stage, count in zip(fixtures.book.STAGES, (4, 5, 6, 7, 8), strict=True):
-        definitions = fixtures.book.instruments(stage)
-        assert len(fixtures.book.build_book(stage)) == count
+        definitions = {iid: contract.to_json() for iid, contract in fixtures.book.instruments(stage).items()}
+        assert len(fixtures.book.build_book(stage)) == len(definitions) == count
         assert all(definitions[key] == value for key, value in previous.items())
-        snapshots.append((definitions, json.dumps(definitions, sort_keys=True)))
         previous = definitions
-    mutated = fixtures.book.book_spec("common")
-    mutated["positions"][0]["instrument_spec"]["spec"]["notional"]["amount"] = "1"
-    for definitions, before in snapshots:
-        assert json.dumps(definitions, sort_keys=True) == before
     assert "BORROWER-TL" not in fixtures.book.instruments("base")
 
 
@@ -93,9 +88,14 @@ def test_calibration_replay_survives_market_serialization(fixtures: SimpleNamesp
     market = fixtures.book.build_market("base")
     before = market.to_json()
     restored = MarketContext.from_json(before)
-    spec = fixtures.book.book_spec("base")
-    spec["positions"] = [position for position in spec["positions"] if position["instrument_id"] == "ACME-CDS"]
-    cds = Portfolio.from_json(json.dumps(spec))
+    contract = fixtures.book.instruments("base")["ACME-CDS"]
+    cds = (
+        Portfolio
+        .builder("ANALYST-BASE", "USD", fixtures.book.AS_OF)
+        .entity("FUND")
+        .position(Position("ACME-CDS", contract, 1.0, entity_id="FUND"))
+        .build()
+    )
     first = value_portfolio(cds, market, strict_risk=True, metrics=["cs01", "bucketed_cs01"])
     second = value_portfolio(cds, restored, strict_risk=True, metrics=["cs01", "bucketed_cs01"])
     measures = json.loads(first.to_json())["position_values"]["ACME-CDS"]["valuation_result"]["measures"]
@@ -124,8 +124,8 @@ def test_dated_flow_history_drives_native_performance(fixtures: SimpleNamespace)
     events = fixtures.history.history_events()
     start_date, end_date = fixtures.history.HISTORY_DATES[0], fixtures.history.HISTORY_DATES[-1]
     initial_market = fixtures.history.history_market(start_date)
-    initial_spec = fixtures.history.history_spec(start_date)
-    initial_book = Portfolio.from_json(json.dumps(initial_spec))
+    initial_book = fixtures.history.history_spec(start_date)
+    initial_json = initial_book.to_json()
     initial_nav = value_portfolio(initial_book, initial_market, metrics=[]).total_value
     initial_cashflows = json.loads(aggregate_full_cashflows(initial_book, initial_market).to_json())["events"]
     payment_dates = {
@@ -145,9 +145,9 @@ def test_dated_flow_history_drives_native_performance(fixtures: SimpleNamespace)
     for when in timeline:
         market = fixtures.history.history_market(when)
         if when in payment_dates:
-            held = fixtures.history.history_spec(when - timedelta(days=1))
-            held["as_of"] = when.isoformat()
-            payments = json.loads(aggregate_full_cashflows(Portfolio.from_json(json.dumps(held)), market).to_json())
+            # A book cannot be re-dated: the previous day's holdings are built dated today.
+            held = fixtures.history.history_spec(when - timedelta(days=1), as_of=when)
+            payments = json.loads(aggregate_full_cashflows(held, market).to_json())
             for payment in payments["events"]:
                 if payment["date"] == when.isoformat():
                     amount = float(payment["amount"]["amount"])
@@ -155,16 +155,16 @@ def test_dated_flow_history_drives_native_performance(fixtures: SimpleNamespace)
                         amount *= fixtures.history.history_quotes(when)["eur_usd"]
                     cash += amount
                     settled_positions.add(payment["position_id"])
-        spec = fixtures.history.history_spec(when)
-        valuation = value_portfolio(Portfolio.from_json(json.dumps(spec)), market, metrics=[])
+        book = fixtures.history.history_spec(when)
+        valuation = value_portfolio(book, market, metrics=[])
         wire = json.loads(valuation.to_json())
         for event in (event for event in events if event["date"] == when.isoformat()):
             if event["type"] == "trade":
                 position = next(
-                    position for position in spec["positions"] if position["instrument_id"] == event["instrument_id"]
+                    position for position in book.positions if position.instrument_id == event["instrument_id"]
                 )
                 unit_value = float(wire["position_values"][event["instrument_id"]]["value_base"]["amount"])
-                unit_value /= position["quantity"]
+                unit_value /= position.quantity
                 trade_cost = event["quantity_change"] * unit_value
                 before_trade = valuation.total_value - trade_cost + cash
                 cash -= trade_cost
@@ -205,7 +205,7 @@ def test_dated_flow_history_drives_native_performance(fixtures: SimpleNamespace)
     assert all(math.isfinite(value) for value in returns + dietz_returns)
     assert {"USD-CORP", "EUR-GOVT", "USD-CASH", "EUR-CASH", "ACME-CDS", "USD-PAYER-IRS"} <= settled_positions
     assert cash > 0
-    assert fixtures.history.history_spec(start_date) == initial_spec
+    assert fixtures.history.history_spec(start_date).to_json() == initial_json
     # The May withdrawal followed by the August contribution adds two sign
     # changes. XIRR deliberately rejects this nonconventional flow history;
     # the flow-adjusted TWRR calculations above remain well-defined.
@@ -256,9 +256,9 @@ def test_borrower_vintages_exclude_future_actuals_and_preserve_loan_units(fixtur
     assert current_result.get("revenue", "2024Q4") == 24_000_000
     assert prior_result.get("revenue", "2024Q3") == current_result.get("revenue", "2024Q3")
     data = fixtures.borrower.borrower_data()
-    loan = fixtures.book.instruments("common")["BORROWER-TL"]["instrument"]["spec"]
-    assert data["loan"]["holding_notional"] == float(loan["notional_limit"]["amount"])
-    assert data["loan"]["spread_bp"] == float(loan["rate"]["floating"]["spread_bp"])
+    loan = fixtures.book.instruments("common")["BORROWER-TL"]
+    assert data["loan"]["holding_notional"] == loan.notional_limit.amount
+    assert data["loan"]["spread_bp"] == float(loan.rate["floating"]["spread_bp"])
     assert data["loan"]["holding_notional"] / data["loan"]["facility_notional"] == data["loan"]["holding_fraction"]
     assert data["credit"]["measure"] == "physical"
     assert data["credit"]["base"]["pd"] < data["credit"]["downside"]["pd"] < data["credit"]["severe"]["pd"]

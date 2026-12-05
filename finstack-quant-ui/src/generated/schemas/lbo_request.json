@@ -48,6 +48,17 @@
     "funding": {
       "$ref": "#/$defs/d_7a0d3eb83d7275960e9c",
       "description": "Date, actual closing uses and named admissible cash sources."
+    },
+    "include_waterfall_equity_distributions": {
+      "description": "When `true`, read dated interim sponsor equity distributions from the\nevaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).\nMutually exclusive with `interim_distributions_node`.",
+      "type": "boolean"
+    },
+    "interim_distributions_node": {
+      "description": "Optional statement node holding dated interim sponsor equity distributions\n(nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).\nMutually exclusive with `include_waterfall_equity_distributions`.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

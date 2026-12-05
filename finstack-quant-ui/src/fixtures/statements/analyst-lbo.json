@@ -72,7 +72,9 @@
       "currency": "USD"
     },
     "sized_moic": 1.1309070545377986,
-    "funded_moic": 1.1309070545377986
+    "funded_moic": 1.1309070545377986,
+    "sized_irr": 0.17736761216673977,
+    "funded_irr": 0.17736761216673977
   },
   "checks": null
 }

@@ -834,24 +834,97 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
-    "GoalSeekCell": {
-      "additionalProperties": false,
-      "description": "Explicit cell address for the goal-seek driver or target.",
-      "properties": {
-        "node": {
-          "description": "Exact node identifier in the prepared financial statement.",
+    "ExtremeKind": {
+      "description": "Direction of an extreme over a multi-period horizon target.",
+      "oneOf": [
+        {
+          "const": "min",
+          "description": "Minimum value across the target horizon (e.g., minimum liquidity or minimum DSCR).",
           "type": "string"
         },
-        "period": {
-          "$ref": "#/$defs/PeriodId",
-          "description": "Existing row of the statement forecast."
+        {
+          "const": "max",
+          "description": "Maximum value across the target horizon (e.g., peak leverage).",
+          "type": "string"
         }
-      },
-      "required": [
-        "node",
-        "period"
-      ],
-      "type": "object"
+      ]
+    },
+    "GoalSeekDriver": {
+      "description": "Editable driver solved by [`goal_seek`].",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Single explicit editable assumption cell in a forecast period.",
+          "properties": {
+            "kind": {
+              "const": "cell",
+              "type": "string"
+            },
+            "node": {
+              "description": "Exact node identifier in the prepared financial statement.",
+              "type": "string"
+            },
+            "period": {
+              "$ref": "#/$defs/PeriodId",
+              "description": "Existing forecast period identifier."
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "period"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Uniform shock applied across every forecast period of `node` relative\nto its baseline evaluated path (`Absolute`, `Additive`, or\n`MultiplicativePct` where `-15.0` = -15% haircut).",
+          "properties": {
+            "kind": {
+              "const": "forecast_path",
+              "type": "string"
+            },
+            "mode": {
+              "$ref": "#/$defs/PathShockMode",
+              "description": "Transformation applied to every forecast period's baseline value."
+            },
+            "node": {
+              "description": "Exact statement node identifier (explicit, forecast, or calculated).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Parallel interest-rate curve shift in basis points (`100.0` = +100 bp)\napplied to the supplied [`MarketContext`].",
+          "properties": {
+            "curve_id": {
+              "description": "Curve identifier in the supplied market context (e.g., `\"USD-SOFR-3M\"`).",
+              "type": "string"
+            },
+            "curve_kind": {
+              "$ref": "#/$defs/RateShockCurveKind",
+              "description": "Whether the curve is a forward or discount curve."
+            },
+            "kind": {
+              "const": "curve_parallel_bp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "curve_id",
+            "curve_kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "GoalSeekSearch": {
       "description": "Caller-elected policy for finding the root bracket in driver units.",
@@ -929,6 +1002,67 @@
         }
       ]
     },
+    "GoalSeekTarget": {
+      "description": "Target metric matched by [`goal_seek`].",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Single cell at `(node, period)`.",
+          "properties": {
+            "kind": {
+              "const": "cell",
+              "type": "string"
+            },
+            "node": {
+              "description": "Exact target node identifier.",
+              "type": "string"
+            },
+            "period": {
+              "$ref": "#/$defs/PeriodId",
+              "description": "Target period identifier."
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "period"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum or maximum of `node` across an explicit non-empty horizon of\nperiods (e.g., minimum cash or minimum DSCR across `2025Q2..2027Q4`).",
+          "properties": {
+            "extreme": {
+              "$ref": "#/$defs/ExtremeKind",
+              "description": "Whether to target the horizon minimum or maximum."
+            },
+            "kind": {
+              "const": "horizon_extreme",
+              "type": "string"
+            },
+            "node": {
+              "description": "Exact target node identifier.",
+              "type": "string"
+            },
+            "periods": {
+              "description": "Distinct model periods defining the monitoring horizon.",
+              "items": {
+                "$ref": "#/$defs/PeriodId"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "periods",
+            "extreme"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Money": {
       "additionalProperties": false,
       "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
@@ -948,26 +1082,61 @@
       ],
       "type": "object"
     },
+    "PathShockMode": {
+      "description": "How a forecast-path shock transforms each forecast period's baseline value.",
+      "oneOf": [
+        {
+          "const": "absolute",
+          "description": "Replace every forecast period with the shock value directly.",
+          "type": "string"
+        },
+        {
+          "const": "additive",
+          "description": "Add the shock value to every forecast period's baseline value (`base + shock`).",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative_pct",
+          "description": "Scale every forecast period's baseline value by percentage (`base * (1 + shock / 100)`).",
+          "type": "string"
+        }
+      ]
+    },
     "PeriodId": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
+    },
+    "RateShockCurveKind": {
+      "description": "Interest-rate curve family targeted by a parallel rate shock.",
+      "oneOf": [
+        {
+          "const": "forward",
+          "description": "Forward/projection rate curve (e.g., SOFR, EURIBOR).",
+          "type": "string"
+        },
+        {
+          "const": "discount",
+          "description": "Discounting curve (e.g., USD-OIS).",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/goal_seek_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Target node, period and value, driver node and period, model write-back flag and optional bracket of a `goal_seek` solve.",
+  "description": "Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.",
   "properties": {
     "as_of": {
       "$ref": "#/$defs/DateWire",
       "description": "Market pricing day for all trial and final statement evaluations."
     },
     "driver": {
-      "$ref": "#/$defs/GoalSeekCell",
-      "description": "Editable, selected explicit assumption in a forecast period."
+      "$ref": "#/$defs/GoalSeekDriver",
+      "description": "Driver varied by the solver (forecast cell, full forecast path, or\nparallel interest-rate curve shock in basis points)."
     },
     "driver_tolerance": {
-      "description": "Finite positive root tolerance in the driver cell's units.",
+      "description": "Finite positive root tolerance in the driver's units.",
       "format": "double",
       "type": "number"
     },
@@ -986,8 +1155,8 @@
       "description": "Selected range or bounded search in the driver dimension."
     },
     "target": {
-      "$ref": "#/$defs/GoalSeekCell",
-      "description": "Target cell in the same or a later forecast period."
+      "$ref": "#/$defs/GoalSeekTarget",
+      "description": "Target cell or horizon extreme (`Min` / `Max`) matched to `target_value`."
     },
     "target_tolerance": {
       "$ref": "#/$defs/AmountOrScalar",
@@ -995,7 +1164,7 @@
     },
     "target_value": {
       "$ref": "#/$defs/AmountOrScalar",
-      "description": "Desired amount or scalar, in the target cell's native units."
+      "description": "Desired amount or scalar, in the target's native units."
     },
     "update_model": {
       "description": "Return the validated trial model with the verified driver installed.",

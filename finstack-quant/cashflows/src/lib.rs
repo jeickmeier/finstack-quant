@@ -84,6 +84,9 @@ pub mod fixings;
 /// Composable cashflow builder.
 pub mod builder;
 
+/// DSCR / target-coverage debt sculpting solver.
+pub mod sculpting;
+
 mod traits;
 
 pub mod accrual;

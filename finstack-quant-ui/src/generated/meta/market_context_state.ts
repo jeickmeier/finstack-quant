@@ -1518,6 +1518,11 @@ export default [
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/VolSurface/properties/expiry_clock/anyOf/1"
   },
   {
+    "path": "#/$defs/d_9d04eee9f565b9c40882/properties/flat",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/VolSurface/properties/flat",
+    "description": "Marks a flat surface: its one stored node (expiry 1, secondary\ncoordinate 1) is the volatility at every expiry and every strike or\ntenor. Written only when true; a surface without it is an observed grid."
+  },
+  {
     "path": "#/$defs/d_9d04eee9f565b9c40882/properties/id",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/VolSurface/properties/id",
     "description": "Surface identifier."

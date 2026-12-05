@@ -84,6 +84,8 @@ py_getters!(PyTermLoan("TermLoan", module = "finstack_quant.valuations.instrumen
 
     coupon_type -> PyResult<String> = label(&s.inner.coupon_type);
 
+    prepayment_application_order -> PyResult<String> = label(&s.inner.prepayment_application_order);
+
     settlement_days -> u32 = s.inner.settlement_days;
 });
 
@@ -127,6 +129,10 @@ py_builder_setters!(PyTermLoanBuilder("TermLoanBuilder", module = "finstack_quan
         let spec: finstack_quant_cashflows::builder::AmortizationSpec =
             py_to_serde(py, value, "amortization")?;
     } => |b| b.amortization(spec);
+    prepayment_application_order(value: &str) {
+        let order: finstack_quant_cashflows::builder::PrepaymentApplicationOrder =
+            parse_label(value, "prepayment_application_order")?;
+    } => |b| b.prepayment_application_order(order);
     coupon_type(value: &str) {
         let coupon_type = parse_label(value, "coupon_type")?;
     } => |b| b.coupon_type(coupon_type);

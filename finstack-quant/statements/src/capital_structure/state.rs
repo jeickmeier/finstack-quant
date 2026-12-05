@@ -12,12 +12,28 @@ use crate::capital_structure::principal::{
 use crate::error::Result;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Period;
+use finstack_quant_core::dates::{Date, Period};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
-    CouponElection, PrincipalPosting,
+    CouponElection, MarginStep, PrincipalPosting, ProceedsSource,
 };
 use indexmap::IndexMap;
+use rust_decimal::Decimal;
+
+/// Period-level enforcement flags derived from uncured covenant breaches.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ActiveCovenantFlags {
+    /// Block equity distributions while an uncured breach with `BlockDistributions` is active.
+    pub(crate) block_distributions: bool,
+    /// Minimum ECF sweep percentage enforced by active `CashSweep` breach consequences.
+    pub(crate) covenant_sweep_floor: f64,
+    /// Halt dynamic revolver liquidity auto-draws while an uncured `DrawStop` or `Default` is active.
+    pub(crate) draw_stop_active: bool,
+    /// Active covenant cash-trap percentages keyed by optional target reserve id.
+    pub(crate) trapped_reserves: IndexMap<Option<String>, f64>,
+    /// Currently active covenant penalty margin (in basis points) applied per instrument id.
+    pub(crate) active_rate_penalties: IndexMap<String, Decimal>,
+}
 
 /// Capital structure state tracking for dynamic evaluation.
 ///
@@ -43,6 +59,10 @@ pub(crate) struct CapitalStructureState {
     /// date of each and what remains of it. An obligation whose due date has
     /// passed is arrears.
     pub(crate) sweep_obligations: Vec<(finstack_quant_core::dates::Date, Money)>,
+
+    /// Dated event-driven proceeds sweep obligations queued under a
+    /// reinvestment window, keyed by [`ProceedsSource`], oldest first.
+    pub(crate) proceeds_obligations: IndexMap<ProceedsSource, Vec<(Date, Money)>>,
 
     /// Unpaid interest/fee shortfall per instrument from the prior period's
     /// available-cash cap. Carried forward as a claim in the next period's
@@ -78,6 +98,24 @@ pub(crate) struct CapitalStructureState {
     /// Dated current-period claims, supplied by market-aware evaluation or
     /// explicitly by callers allocating schedules with separate cash dates.
     pub(crate) period_principal_flows: IndexMap<String, PeriodPrincipalFlows>,
+
+    /// Live reserve account balances carried across periods (keyed by `ReserveSpec::id`).
+    pub(crate) reserve_balances: IndexMap<String, Money>,
+
+    /// Dynamic margin steps applied per instrument (including negative cure step-downs).
+    pub(crate) margin_steps: IndexMap<String, Vec<MarginStep>>,
+
+    /// Active dynamic draw-stop date per instrument.
+    pub(crate) draw_stops: IndexMap<String, Date>,
+
+    /// Sticky accelerated maturity date per instrument.
+    pub(crate) accelerated_maturities: IndexMap<String, Date>,
+
+    /// Active waterfall/consequence enforcement flags from maintenance covenants.
+    pub(crate) active_covenant_flags: ActiveCovenantFlags,
+
+    /// Closed-loop maintenance covenant engine cloned atomically per path and period.
+    pub(crate) covenant_engine: Option<finstack_quant_covenants::CovenantEngine>,
 }
 
 impl CapitalStructureState {

@@ -122,7 +122,10 @@ long_back = (
 imm_roll, option_expiry = next_imm(date(2026, 1, 1)), third_friday(3, 2026)
 cds_dates = [next_cds_date(date(2026, month, 1)) for month in (1, 4, 7, 10)]
 
-print(fractions, short_front.dates, long_back.dates, cds_dates)
+print("Year fractions:", fractions)
+print("Short front stub:", short_front.dates)
+print("Long back stub:", long_back.dates)
+print("CDS rolls:", cds_dates)
 print("Month-end roll:", month_end, "| IMM roll:", imm_roll, "| third Friday:", option_expiry)
 ```
 {/* /notebook-block */}

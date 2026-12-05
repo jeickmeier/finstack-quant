@@ -348,8 +348,13 @@ test('correlation handles expose their accessors and reject bad input', () => {
     () => new correlation.LatentMultiFactor(2, [0.2], [1, 0.5, 0.5, 1]),
     kind('validation')
   );
-  assert.throws(() => correlation.choleskyCorrelation([1, 2, 2, 1], 2), kind('computation'));
-  assert.throws(() => correlation.choleskyCorrelation([1, 0.5, 0.4, 1], 2), kind('validation'));
+  assert.equal(correlation.choleskyCorrelation([10000, 0, 0, 1e-8], 2, 0)[3], 0.0001);
+  assert.equal(correlation.choleskyCorrelation([10000, 0, 0, 1e-8], 2, 1e-10)[3], 0);
+  assert.throws(() => correlation.choleskyCorrelation([1, 2, 2, 1], 2, 0.0), kind('computation'));
+  assert.throws(
+    () => correlation.choleskyCorrelation([1, 0.5, 0.4, 1], 2, 0.0),
+    kind('validation')
+  );
 
   const exposures = [
     { id: 'A', notional: 100, default_probability: 0.02, lgd: 0.6, factor_loadings: [0.4] },
@@ -419,6 +424,17 @@ test('factor handles and helpers follow the Rust accessors', () => {
   assert.equal(
     models.factor.factorVariance(covariance, firstFactor),
     models.factor.factorCovariance(covariance, firstFactor, firstFactor)
+  );
+  const mixed = { factor_ids: ['index', 'rate'], n: 2, data: [10000, 0.005, 0.005, 1e-8] };
+  assert.equal(models.factor.factorCorrelation(mixed, 'index', 'rate'), 0.5);
+  assert.throws(
+    () =>
+      models.factor.factorCorrelation(
+        { ...mixed, data: [10000, 0.02, 0.02, 1e-8] },
+        'index',
+        'rate'
+      ),
+    kind('validation')
   );
   assert.equal(models.factor.factorVariance(covariance, 'unknown'), 0);
   assert.equal(models.factor.factorCovarianceRows(covariance).length, model.nFactors);

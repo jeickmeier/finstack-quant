@@ -2,20 +2,17 @@
   "$defs": {
     "ParameterSpec": {
       "additionalProperties": false,
-      "description": "Parameter to vary in sensitivity analysis.\n\nThe wire form carries exactly one of `perturbations` (absolute values) or\n`pct_range` (percentage moves of `base_value`, converted on deserialization\nas by [`Self::with_percentages`]); it always serializes the absolute values.",
+      "description": "Parameter to vary in sensitivity analysis.\n\nThe wire form carries `target` plus exactly one of `perturbations` (direct\nshock values in the target's units) or `pct_range` (percentage moves of\n`base_value`, converted on deserialization as by [`Self::with_percentages`]);\nit always serializes `perturbations`.",
       "properties": {
         "base_value": {
-          "description": "Base value in the node's units; `pct_range` moves are applied to it.",
+          "default": 0.0,
+          "description": "Base value in target units (`0.0` default for relative shifts and curve bumps).",
           "format": "double",
           "type": "number"
         },
-        "node_id": {
-          "description": "Node identifier",
-          "type": "string"
-        },
         "pct_range": {
           "default": null,
-          "description": "Percentage moves of `base_value` (`10.0` is a 10% increase), each\nsubstituted as `base_value * (1 + pct / 100)`; give exactly one of\n`perturbations` and `pct_range`.",
+          "description": "Percentage moves of `base_value` (`10.0` is a 10% increase), each\nconverted as `base_value * (1 + pct / 100)`; give exactly one of\n`perturbations` and `pct_range`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -24,14 +21,10 @@
             "array",
             "null"
           ]
-        },
-        "period_id": {
-          "$ref": "#/$defs/PeriodId",
-          "description": "Period to vary"
         },
         "perturbations": {
           "default": null,
-          "description": "Absolute values to substitute for this node/period; give exactly one of\n`perturbations` and `pct_range`.",
+          "description": "Direct shock values applied to `target`; give exactly one of\n`perturbations` and `pct_range`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -40,18 +33,55 @@
             "array",
             "null"
           ]
+        },
+        "target": {
+          "$ref": "#/$defs/SensitivityTarget",
+          "description": "Target varied by this parameter."
         }
       },
       "required": [
-        "node_id",
-        "period_id",
-        "base_value"
+        "target"
       ],
       "type": "object"
+    },
+    "PathShockMode": {
+      "description": "How a forecast-path shock transforms each forecast period's baseline value.",
+      "oneOf": [
+        {
+          "const": "absolute",
+          "description": "Replace every forecast period with the shock value directly.",
+          "type": "string"
+        },
+        {
+          "const": "additive",
+          "description": "Add the shock value to every forecast period's baseline value (`base + shock`).",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative_pct",
+          "description": "Scale every forecast period's baseline value by percentage (`base * (1 + shock / 100)`).",
+          "type": "string"
+        }
+      ]
     },
     "PeriodId": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
+    },
+    "RateShockCurveKind": {
+      "description": "Interest-rate curve family targeted by a parallel rate shock.",
+      "oneOf": [
+        {
+          "const": "forward",
+          "description": "Forward/projection rate curve (e.g., SOFR, EURIBOR).",
+          "type": "string"
+        },
+        {
+          "const": "discount",
+          "description": "Discounting curve (e.g., USD-OIS).",
+          "type": "string"
+        }
+      ]
     },
     "SensitivityConfig": {
       "additionalProperties": false,
@@ -124,6 +154,83 @@
         "results"
       ],
       "type": "object"
+    },
+    "SensitivityTarget": {
+      "description": "Target varied by one [`ParameterSpec`] in sensitivity analysis.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Point override on a single `(node_id, period_id)` forecast cell.",
+          "properties": {
+            "kind": {
+              "const": "cell",
+              "type": "string"
+            },
+            "node_id": {
+              "description": "Exact statement node identifier.",
+              "type": "string"
+            },
+            "period_id": {
+              "$ref": "#/$defs/PeriodId",
+              "description": "Forecast period identifier to override."
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "period_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Uniform shock applied across every forecast period of `node_id` relative\nto its baseline evaluated path (upgrades `Calculated` nodes to `Mixed`\non the trial clone so EBITDA, margin, or revenue paths can all be shocked).",
+          "properties": {
+            "kind": {
+              "const": "forecast_path",
+              "type": "string"
+            },
+            "mode": {
+              "$ref": "#/$defs/PathShockMode",
+              "description": "How each perturbation transforms the baseline forecast path."
+            },
+            "node_id": {
+              "description": "Exact statement node identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Parallel interest-rate curve shift in basis points (`100.0` = +100 bp)\napplied to a scenario-local bumped [`MarketContext`](finstack_quant_core::market_data::context::MarketContext).",
+          "properties": {
+            "curve_id": {
+              "description": "Curve identifier in the supplied market context (e.g., `\"USD-SOFR-3M\"`).",
+              "type": "string"
+            },
+            "curve_kind": {
+              "$ref": "#/$defs/RateShockCurveKind",
+              "description": "Whether the curve is a forward or discount curve."
+            },
+            "kind": {
+              "const": "curve_parallel_bp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "curve_id",
+            "curve_kind"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/sensitivity_result.schema.json",

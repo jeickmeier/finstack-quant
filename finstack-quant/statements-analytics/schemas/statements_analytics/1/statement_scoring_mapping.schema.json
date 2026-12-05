@@ -2,7 +2,7 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_scoring_mapping.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Annual monetary statement sources for a canonical credit score.",
+  "description": "Monetary statement stock and LTM flow sources for a canonical credit score.",
   "properties": {
     "book_equity": {
       "description": "Closing book equity for the book-value Altman models.",

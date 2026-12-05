@@ -65,9 +65,8 @@ The native revolver's `utilization_rate` is the observed ratio. The two-state pr
 ```python exec id=revolver-observed-state role=build
 from datetime import date
 from decimal import Decimal
-import math
 
-from _shared import analyst_tracks as tracks
+from _shared.analyst_book import build_market
 import numpy as np
 import pandas as pd
 
@@ -77,7 +76,9 @@ from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import RevolvingCredit, price_instrument
 
 AS_OF = date(2025, 1, 15)
-credit_market = tracks.build_market("credit")
+
+# The common market of lesson 4.3 holds the USD-OIS, term SOFR and ACME hazard curves used here.
+credit_market = build_market("common")
 
 
 def term_sofr(spread_bp: str, index_floor_bp: str | None) -> dict:
@@ -189,9 +190,6 @@ for rho in [0.0, 0.30]:
     )
 
     first = price_instrument(
-        stochastic, credit_market, AS_OF, model="monte_carlo_three_factor"
-    ).value.amount
-    repeated = price_instrument(
         stochastic, credit_market, AS_OF, model="monte_carlo_three_factor"
     ).value.amount
     mc_rows.append({"correlation": rho, "seeded_native_pv_usd": first})
@@ -317,7 +315,7 @@ for name, instrument in [("contract", contract), ("penalty_and_toggle", penalty)
 event_rows = []
 for name, instrument in [("contract", contract), ("margin_step_only", margin_step_only)]:
     for day in [date(2025, 7, 14), date(2025, 7, 16)]:
-        pv = price_instrument(instrument, tracks.build_market("credit", day), day).value.amount
+        pv = price_instrument(instrument, build_market("common", day), day).value.amount
         event_rows.append({"contract": name, "valuation_date": day, "pv_usd": pv})
 
 print(pd.DataFrame(event_rows))

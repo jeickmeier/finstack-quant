@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { core } from '../../index.js';
+import init, { core, models } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -264,6 +264,70 @@ test('VolSurface and VolCubeExpirySlice require explicit grid conventions and re
     )
   );
   assert.throws(() => new core.VolCubeExpirySlice('SLICE', 1, [5], [0.03], [0.2]), TypeError);
+});
+
+test('VolSurface.flat is a marked level and a one-node grid is not', () => {
+  const { getSurfaceVol, getSurfaceVolClamped } = models.volatility;
+  const flat = core.VolSurface.flat('EQ-VOL', 0.2, 'strike', 'black_lognormal');
+  assert.equal(flat.isFlat, true);
+  assert.deepEqual(Array.from(flat.gridShape), [1, 1]);
+  assert.deepEqual(
+    [Array.from(flat.expiries), Array.from(flat.secondaryValues), Array.from(flat.vols)],
+    [[1], [1], [0.2]]
+  );
+  assert.equal(flat.interpolationMode, 'vol');
+  // The level answers the checked lookup far from the stored node.
+  assert.equal(getSurfaceVol(flat, 0.75, 4200), 0.2);
+  assert.equal(getSurfaceVol(flat, 30, 0.0025), 0.2);
+  assert.equal(getSurfaceVolClamped(flat, 0.75, 4200), 0.2);
+  assert.throws(
+    () => getSurfaceVol(flat, 0, 100),
+    validation('Validation error: volatility expiry must be positive, got 0')
+  );
+
+  // The mark is stored, and survives JSON and a market round trip.
+  const payload = JSON.parse(flat.toJson());
+  assert.equal(payload.flat, true);
+  assert.equal(core.VolSurface.fromJson(flat.toJson()).toJson(), flat.toJson());
+  const market = core.MarketContext.fromJson(new core.MarketContext().insert(flat).toJson());
+  assert.equal(market.getSurface('EQ-VOL').isFlat, true);
+  assert.equal(getSurfaceVol(market.getSurface('EQ-VOL'), 0.75, 4200), 0.2);
+
+  // The same node without the mark is an observed one-quote grid.
+  const observed = new core.VolSurface('EQ-VOL', [1], [1], [0.2], {
+    secondaryAxis: 'strike',
+    quoteType: 'black_lognormal',
+    interpolationMode: 'vol',
+  });
+  assert.equal(observed.isFlat, false);
+  assert.equal('flat' in JSON.parse(observed.toJson()), false);
+  assert.notEqual(observed.toJson(), flat.toJson());
+  assert.equal(getSurfaceVol(observed, 1, 1), 0.2);
+  assert.throws(
+    () => getSurfaceVol(observed, 0.75, 1),
+    validation('Validation error: volatility coordinate 0.75 is out of bounds [1, 1]')
+  );
+
+  // One stored form: a marked document must be exactly what `flat` writes.
+  assert.throws(
+    () => core.VolSurface.fromJson(JSON.stringify({ ...payload, expiries: [2] })),
+    (error) =>
+      error.kind === 'validation' &&
+      /must store exactly one node at expiry 1 and secondary coordinate 1/.test(error.message)
+  );
+  assert.throws(
+    () => core.VolSurface.flat('EQ-VOL', 0.2, 'strike', 'shifted_black_lognormal'),
+    validation(
+      'Validation error: a flat volatility surface cannot carry a displacement; build a shifted Black grid with VolSurface::from_grid'
+    )
+  );
+  assert.throws(
+    () => core.VolSurface.flat('EQ-VOL', -0.01, 'strike', 'black_lognormal'),
+    (error) => error.kind === 'validation'
+  );
+  assert.throws(() => core.VolSurface.flat('EQ-VOL', 0.2), TypeError);
+  const normal = core.VolSurface.flat('IR-VOL', 0.008, 'tenor', 'normal');
+  assert.deepEqual([normal.secondaryAxis, normal.quoteType], ['tenor', 'normal']);
 });
 
 const hazardOptions = (knots, recoveryRate) => ({

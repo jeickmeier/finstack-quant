@@ -232,6 +232,65 @@ impl CovenantEngine {
         self
     }
 
+    /// Return every currently uncured breach in `breach_history`, in history order.
+    #[must_use]
+    pub fn active_breaches(&self) -> Vec<&CovenantBreach> {
+        self.breach_history
+            .iter()
+            .filter(|breach| !breach.is_cured)
+            .collect()
+    }
+
+    /// Record that `consequence` has been applied for the breach identified by
+    /// `(covenant_id, breach_date)`.
+    ///
+    /// Preserves the engine invariant that `breach.applied_consequences` is a
+    /// prefix of `breach.consequences`. Recording a consequence already present
+    /// in the applied prefix is idempotent and returns `Ok(false)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `covenant_id` - Stable covenant instance label matching `CovenantBreach::covenant_id`.
+    /// * `breach_date` - Breach date identifying the breach episode.
+    /// * `consequence` - Next consequence in `breach.consequences` that was executed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when no matching breach exists or `consequence`
+    /// does not match the next unapplied entry of `breach.consequences`.
+    pub fn record_applied_consequence(
+        &mut self,
+        covenant_id: &str,
+        breach_date: Date,
+        consequence: super::types::CovenantConsequence,
+    ) -> finstack_quant_core::Result<bool> {
+        let breach = self
+            .breach_history
+            .iter_mut()
+            .find(|b| b.covenant_id == covenant_id && b.breach_date == breach_date)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "no covenant breach recorded for '{covenant_id}' on {breach_date}"
+                ))
+            })?;
+        let applied_len = breach.applied_consequences.len();
+        if breach.applied_consequences.contains(&consequence) {
+            return Ok(false);
+        }
+        match breach.consequences.get(applied_len) {
+            Some(expected) if expected == &consequence => {
+                breach.applied_consequences.push(consequence);
+                Ok(true)
+            }
+            Some(_) => Err(finstack_quant_core::Error::Validation(format!(
+                "consequence for breach '{covenant_id}' on {breach_date} must be recorded in contractual prefix order"
+            ))),
+            None => Err(finstack_quant_core::Error::Validation(format!(
+                "all consequences for breach '{covenant_id}' on {breach_date} have already been recorded"
+            ))),
+        }
+    }
+
     /// Evaluate every applicable covenant against current metrics.
     ///
     /// This evaluates both maintenance and incurrence specifications as snapshot

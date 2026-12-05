@@ -28,14 +28,6 @@ pub(super) const DIAGONAL_TOLERANCE: f64 = 1e-10;
 /// above noise scale indicates a transposition or indexing bug in the caller.
 pub const SYMMETRY_TOLERANCE: f64 = 1e-10;
 
-/// Relative pivot tolerance for [`cholesky_correlation`].
-///
-/// A pivot is considered numerically zero when it is below
-/// `PIVOT_TOLERANCE_RELATIVE * max_diagonal`. This makes the threshold
-/// scale-invariant and appropriate for both normalised correlation matrices
-/// (diagonal ≈ 1) and general covariance matrices with large entries.
-pub(super) const PIVOT_TOLERANCE_RELATIVE: f64 = 1e-10;
-
 /// Number of entries in an `n × n` row-major matrix, or `None` when `n * n`
 /// overflows `usize` (from `n = 65536` on 32-bit targets such as wasm32).
 ///
@@ -204,6 +196,12 @@ impl From<CorrelationError> for crate::Error {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CholeskyError {
+    /// The caller supplied an invalid tolerance for pivoted factorization.
+    #[error("Invalid relative pivot tolerance {value}; expected a finite value in [0, 1)")]
+    InvalidPivotTolerance {
+        /// Requested truncation threshold relative to the largest diagonal.
+        value: f64,
+    },
     /// Matrix is not positive semi-definite (diagonal element became negative).
     #[error(
         "Matrix is not positive semi-definite: diagonal element {diag} is negative (position [{row}, {row}])"
@@ -275,7 +273,8 @@ impl CholeskyError {
     #[must_use]
     pub const fn kind(&self) -> crate::ErrorKind {
         match self {
-            Self::DimensionMismatch { .. }
+            Self::InvalidPivotTolerance { .. }
+            | Self::DimensionMismatch { .. }
             | Self::NonFiniteInput { .. }
             | Self::NotSymmetric { .. } => crate::ErrorKind::Validation,
             Self::NotPositiveDefinite { .. }
@@ -291,7 +290,8 @@ impl From<CholeskyError> for crate::Error {
     /// and [`crate::ErrorKind::Validation`] for input-contract violations.
     fn from(error: CholeskyError) -> Self {
         match error {
-            CholeskyError::DimensionMismatch { .. }
+            CholeskyError::InvalidPivotTolerance { .. }
+            | CholeskyError::DimensionMismatch { .. }
             | CholeskyError::NonFiniteInput { .. }
             | CholeskyError::NotSymmetric { .. } => crate::Error::Validation(error.to_string()),
             CholeskyError::NotPositiveDefinite { .. }

@@ -228,7 +228,7 @@ pub fn synthetic_underlying_cds(
         1.0
     };
 
-    let mut cds = CreditDefaultSwap::new_isda(
+    let mut cds = CreditDefaultSwap::from_convention(
         option.underlying_convention,
         coupon_bp,
         crate::cds::CdsTradeParams {

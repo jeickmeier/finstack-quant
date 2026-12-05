@@ -243,10 +243,18 @@ beforeEach(() => {
         return native.goalSeek(
           arg.modelJson,
           {
-            target: { node: arg.targetNode, period: arg.targetPeriod },
+            target: {
+              kind: "cell",
+              node: arg.targetNode,
+              period: arg.targetPeriod,
+            },
             target_value: arg.targetValue,
             target_tolerance: arg.targetTolerance,
-            driver: { node: arg.driverNode, period: arg.driverPeriod },
+            driver: {
+              kind: "cell",
+              node: arg.driverNode,
+              period: arg.driverPeriod,
+            },
             driver_tolerance: arg.driverTolerance,
             max_iterations: arg.maxIterations,
             as_of: arg.asOf,
@@ -990,8 +998,7 @@ it("runs a native sensitivity and applies a goal-seek solution only on explicit 
       mode: "diagonal",
       parameters: [
         {
-          node_id: "revenue",
-          period_id: "2025Q4",
+          target: { kind: "cell", node_id: "revenue", period_id: "2025Q4" },
           base_value: cellNumber(evaluated, "revenue", "2025Q4"),
           pct_range: [-10, 10],
         },

@@ -108,10 +108,10 @@ def test_goal_seek_returns_the_rust_result_with_one_update_model_owner() -> None
     updated = goal_seek(
         goal_seek_model(),
         GoalSeekSpec(
-            target={"node": "profit", "period": "2025Q1"},
+            target={"kind": "cell", "node": "profit", "period": "2025Q1"},
             target_value=60.0,
             target_tolerance=1e-7,
-            driver={"node": "revenue", "period": "2025Q1"},
+            driver={"kind": "cell", "node": "revenue", "period": "2025Q1"},
             driver_tolerance=1e-10,
             max_iterations=100,
             search={"kind": "bracket", "lower": 0.0, "upper": 200_000.0},
@@ -144,10 +144,10 @@ def test_goal_seek_returns_the_rust_result_with_one_update_model_owner() -> None
     bare = goal_seek(
         goal_seek_model(),
         GoalSeekSpec(
-            target={"node": "profit", "period": "2025Q1"},
+            target={"kind": "cell", "node": "profit", "period": "2025Q1"},
             target_value=60.0,
             target_tolerance=1e-7,
-            driver={"node": "revenue", "period": "2025Q1"},
+            driver={"kind": "cell", "node": "revenue", "period": "2025Q1"},
             driver_tolerance=1e-10,
             max_iterations=100,
             search={"kind": "bracket", "lower": 1.0, "upper": 200.0},
@@ -169,10 +169,10 @@ def test_goal_seek_returns_the_rust_result_with_one_update_model_owner() -> None
         goal_seek(
             goal_seek_model(),
             GoalSeekSpec(
-                target={"node": "profit", "period": "2025Q1"},
+                target={"kind": "cell", "node": "profit", "period": "2025Q1"},
                 target_value=60.0,
                 target_tolerance=1e-7,
-                driver={"node": "revenue", "period": "2025Q1"},
+                driver={"kind": "cell", "node": "revenue", "period": "2025Q1"},
                 driver_tolerance=1e-10,
                 max_iterations=100,
                 search={"kind": "bracket", "lower": 0.0, "upper": 200_000.0},

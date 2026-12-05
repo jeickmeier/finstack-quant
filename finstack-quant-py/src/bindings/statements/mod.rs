@@ -63,6 +63,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "MetricDefinition",
             "MixedNodeBuilder",
             "ModelBuilder",
+            "MonteCarloBreachResult",
             "MonteCarloConfig",
             "MonteCarloResults",
             "NodeId",

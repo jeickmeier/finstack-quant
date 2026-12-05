@@ -56,7 +56,7 @@ export default [
   {
     "path": "#/$defs/d_1aa28628f45df66f024e",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/ScenarioDefinition",
-    "description": "Definition for a single named scenario.\n\nScenarios are attached to a base [`FinancialModelSpec`] and specify an\noptional parent plus typed scalar or monetary value overrides and forecast\nspecification overrides for named nodes.\n\nThe JSON representation mirrors the design docs example:\n\n```json\n\"downside\": {\n  \"parent\": \"base\",\n  \"overrides\": { \"revenue_growth\": -0.05, \"margin\": -0.02 }\n}\n```"
+    "description": "Definition for a single named scenario.\n\nScenarios are attached to a base [`FinancialModelSpec`] and specify an\noptional parent plus typed scalar or monetary value overrides, forecast\nspecification overrides, and optional parallel interest-rate market shocks.\n\nThe JSON representation mirrors the design docs example:\n\n```json\n\"downside\": {\n  \"parent\": \"base\",\n  \"overrides\": { \"revenue_growth\": -0.05, \"margin\": -0.02 },\n  \"market_shocks\": [{ \"curve_id\": \"USD-SOFR-3M\", \"curve_kind\": \"forward\", \"shift_bp\": 200.0 }]\n}\n```"
   },
   {
     "path": "#/$defs/d_1aa28628f45df66f024e/properties/forecast_overrides",
@@ -68,6 +68,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/ScenarioDefinition/properties/forecast_overrides/additionalProperties",
     "ref": "#/$defs/ForecastSpec",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/ForecastSpec"
+  },
+  {
+    "path": "#/$defs/d_1aa28628f45df66f024e/properties/market_shocks",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/ScenarioDefinition/properties/market_shocks",
+    "description": "Optional parallel interest-rate curve shocks applied to the supplied\n[`MarketContext`] for this scenario. Across a parent chain, a child's\nshock replaces its parent's shock for the same `(curve_kind, curve_id)`."
+  },
+  {
+    "path": "#/$defs/d_1aa28628f45df66f024e/properties/market_shocks/items",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/ScenarioDefinition/properties/market_shocks/items",
+    "ref": "#/$defs/MarketRateShock",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/MarketRateShock"
   },
   {
     "path": "#/$defs/d_1aa28628f45df66f024e/properties/overrides",
@@ -209,6 +220,23 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/AmountOrScalar/anyOf/1",
     "description": "Unitless scalar (ratio, percentage, count, etc.)",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_59ca6d0fd928e96a7a40",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/RateShockCurveKind",
+    "description": "Interest-rate curve family targeted by a parallel rate shock."
+  },
+  {
+    "path": "#/$defs/d_59ca6d0fd928e96a7a40/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/RateShockCurveKind/oneOf/0",
+    "const": "forward",
+    "description": "Forward/projection rate curve (e.g., SOFR, EURIBOR)."
+  },
+  {
+    "path": "#/$defs/d_59ca6d0fd928e96a7a40/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/RateShockCurveKind/oneOf/1",
+    "const": "discount",
+    "description": "Discounting curve (e.g., USD-OIS)."
   },
   {
     "path": "#/$defs/d_64bfae777a8ae7e8ab2b",
@@ -1577,6 +1605,29 @@ export default [
     "path": "#/$defs/d_aa6b6e2b1dab3c4d1d7e/properties/start",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/BootstrapParams/properties/start",
     "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_afd18910848662475f7d",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/MarketRateShock",
+    "description": "Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`]."
+  },
+  {
+    "path": "#/$defs/d_afd18910848662475f7d/properties/curve_id",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/MarketRateShock/properties/curve_id",
+    "description": "Curve identifier in the supplied [`MarketContext`] (e.g., `\"USD-SOFR-3M\"`)."
+  },
+  {
+    "path": "#/$defs/d_afd18910848662475f7d/properties/curve_kind",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/MarketRateShock/properties/curve_kind",
+    "description": "Whether the curve is a forward or discount curve.",
+    "ref": "#/$defs/RateShockCurveKind",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/RateShockCurveKind"
+  },
+  {
+    "path": "#/$defs/d_afd18910848662475f7d/properties/shift_bp",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#/$defs/MarketRateShock/properties/shift_bp",
+    "description": "Parallel shift in basis points (`100.0` = +100 bp = +1.00%).",
     "format": "double"
   },
   {

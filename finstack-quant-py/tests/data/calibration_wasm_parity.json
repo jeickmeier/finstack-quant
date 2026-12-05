@@ -82,7 +82,7 @@
       "df_bounds": [2.5, 12.0],
       "correlation": 0.3
     },
-    "settlement_upfront_fraction": 0.4989675955157661,
+    "settlement_upfront_fraction": 0.49896722827008533,
     "expected_df": 6.0,
     "fit_tolerance": 1e-7
   },

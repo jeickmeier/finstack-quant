@@ -14,7 +14,7 @@ use crate::errors::core_to_py;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements_analytics::analysis::{
-    CreditAssessment, CreditAssessmentPoint, PLSummaryReport,
+    CreditAssessment, CreditAssessmentConfig, CreditAssessmentPoint, PLSummaryReport,
 };
 use pyo3::prelude::*;
 
@@ -42,8 +42,13 @@ wire_methods!(
 py_getters!(PyCreditAssessmentPoint("CreditAssessmentPoint", module = "finstack_quant.statements_analytics._reports") |s| {
     period -> &str = &s.inner.period;
     leverage_ratio -> Option<f64> = s.inner.leverage_ratio;
+    net_leverage -> Option<f64> = s.inner.net_leverage;
     interest_coverage -> Option<f64> = s.inner.interest_coverage;
+    cash_interest_coverage -> Option<f64> = s.inner.cash_interest_coverage;
+    ebitda_less_capex_coverage -> Option<f64> = s.inner.ebitda_less_capex_coverage;
+    fcf_to_debt -> Option<f64> = s.inner.fcf_to_debt;
     free_cash_flow -> Option<f64> = s.inner.free_cash_flow;
+    total_liquidity -> Option<f64> = s.inner.total_liquidity;
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment")]
@@ -71,9 +76,15 @@ impl PyCreditAssessment {
 
 py_getters!(PyCreditAssessment("CreditAssessment", module = "finstack_quant.statements_analytics._reports") |s| {
     period -> &str = &s.inner.period;
+    currency -> Option<String> = s.inner.currency.map(|c| c.to_string());
     leverage_ratio -> Option<f64> = s.inner.leverage_ratio;
+    net_leverage -> Option<f64> = s.inner.net_leverage;
     interest_coverage -> Option<f64> = s.inner.interest_coverage;
+    cash_interest_coverage -> Option<f64> = s.inner.cash_interest_coverage;
+    ebitda_less_capex_coverage -> Option<f64> = s.inner.ebitda_less_capex_coverage;
+    fcf_to_debt -> Option<f64> = s.inner.fcf_to_debt;
     free_cash_flow -> Option<f64> = s.inner.free_cash_flow;
+    total_liquidity -> Option<f64> = s.inner.total_liquidity;
     series -> Vec<PyCreditAssessmentPoint> = s
         .inner
         .series
@@ -104,16 +115,24 @@ tabular_methods!(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "credit_assessment")]
 #[pyfunction]
-#[pyo3(text_signature = "(results, period)")]
+#[pyo3(signature = (results, period, config=None))]
 fn credit_assessment(
+    py: Python<'_>,
     results: PyRef<'_, PyStatementResult>,
     period: &str,
+    config: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyCreditAssessment> {
     let results = &results.inner;
     let period = parse_period_id(period)?;
+    let config: CreditAssessmentConfig = match config {
+        Some(obj) => crate::bindings::json_bridge::py_to_serde(py, obj, "config")?,
+        None => CreditAssessmentConfig::standard(),
+    };
     Ok(PyCreditAssessment {
-        inner: finstack_quant_statements_analytics::analysis::credit_assessment(results, period)
-            .map_err(crate::errors::statements_to_py)?,
+        inner: finstack_quant_statements_analytics::analysis::credit_assessment(
+            results, period, &config,
+        )
+        .map_err(crate::errors::statements_to_py)?,
     })
 }
 

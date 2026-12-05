@@ -451,6 +451,20 @@ fn accepts_rank_deficient_psd_covariance() -> TestResult {
 }
 
 #[test]
+fn parametric_risk_accepts_rank_two_negative_equicorrelation() -> TestResult {
+    let ids = ["A", "B", "C"].map(String::from);
+    let weights = [0.5, 0.5, 0.0];
+    let covariance = [1.0, -0.5, -0.5, -0.5, 1.0, -0.5, -0.5, -0.5, 1.0];
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), false)?;
+    // Only the first two positions are held. Their portfolio variance is 1/4.
+    assert!((result.portfolio_var + 0.5 * 2.326_347_874_040_840_8).abs() < 1e-6);
+    assert!((result.var_contributions[0].relative_var - 0.5).abs() < 1e-12);
+    assert!((result.var_contributions[1].relative_var - 0.5).abs() < 1e-12);
+    assert_eq!(result.var_contributions[2].component_var, 0.0);
+    Ok(())
+}
+
+#[test]
 fn equal_weight_equal_vol_has_equal_component_var() -> TestResult {
     // Three assets, all identical vol, zero correlation.
     let vol = 0.15;

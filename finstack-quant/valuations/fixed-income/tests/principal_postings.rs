@@ -8,7 +8,9 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations_fixed_income::loan_terms::PrincipalPosting;
+use finstack_quant_valuations_fixed_income::loan_terms::{
+    LoanScheduleAdjustments, MarginStep, PrincipalPosting,
+};
 use finstack_quant_valuations_fixed_income::revolving_credit::{
     DrawRepayEvent, DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
 };
@@ -66,7 +68,13 @@ fn a_term_loan_coupon_accrues_on_the_dated_principal() {
     let loan = semiannual_loan(CouponType::Cash);
     let market = MarketContext::new();
     let rebuilt = loan
-        .cashflow_schedule_with_postings(&market, &[posting(date!(2025 - 04 - 01), -40.0)], &[])
+        .cashflow_schedule_with_adjustments(
+            &market,
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 04 - 01), -40.0)],
+                ..Default::default()
+            },
+        )
         .expect("rebuilt schedule");
 
     assert_close(
@@ -95,7 +103,7 @@ fn a_term_loan_coupon_accrues_on_the_dated_principal() {
 
     // With no postings the loan's ordinary schedule is returned.
     let plain = loan
-        .cashflow_schedule_with_postings(&market, &[], &[])
+        .cashflow_schedule_with_adjustments(&market, &LoanScheduleAdjustments::default())
         .expect("plain schedule");
     let raw = loan
         .raw_cashflow_schedule(&market, loan.issue_date)
@@ -113,10 +121,12 @@ fn the_cash_pik_split_applies_once_to_the_rebuilt_coupon() {
         pik_fraction: dec!(0.25),
     });
     let rebuilt = loan
-        .cashflow_schedule_with_postings(
+        .cashflow_schedule_with_adjustments(
             &MarketContext::new(),
-            &[posting(date!(2025 - 04 - 01), -40.0)],
-            &[],
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 04 - 01), -40.0)],
+                ..Default::default()
+            },
         )
         .expect("rebuilt schedule");
     let capitalized = |on: Date| -> f64 {
@@ -147,7 +157,13 @@ fn later_term_loan_principal_is_sized_on_what_remains() {
     loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.30 };
     let effective = date!(2025 - 02 - 15);
     let rebuilt = loan
-        .cashflow_schedule_with_postings(&MarketContext::new(), &[posting(effective, -50.0)], &[])
+        .cashflow_schedule_with_adjustments(
+            &MarketContext::new(),
+            &LoanScheduleAdjustments {
+                postings: &[posting(effective, -50.0)],
+                ..Default::default()
+            },
+        )
         .expect("rebuilt schedule");
 
     // 45 days on 100 and 45 days on 50 in the first quarter.
@@ -170,13 +186,156 @@ fn later_term_loan_principal_is_sized_on_what_remains() {
 }
 
 #[test]
+fn term_loan_accepts_linear_to_step_remaining_level_payment_and_prepayment_orders() {
+    use finstack_quant_cashflows::builder::{LevelPaymentResetPolicy, PrepaymentApplicationOrder};
+    let market = MarketContext::new();
+
+    // 1. LinearTo with balloon on TermLoan
+    let mut linear_to_loan = semiannual_loan(CouponType::Cash);
+    linear_to_loan.frequency = Tenor::quarterly();
+    linear_to_loan.amortization = AmortizationSpec::LinearTo {
+        final_notional: usd(60.0),
+    };
+    linear_to_loan
+        .validate()
+        .expect("linear_to valid on TermLoan");
+    let sched = linear_to_loan
+        .raw_cashflow_schedule(&market, linear_to_loan.issue_date)
+        .expect("linear_to schedule");
+    assert_close(
+        total(&sched, &[CFKind::Amortization], date!(2025 - 04 - 01)),
+        10.0,
+    );
+    assert_close(
+        total(&sched, &[CFKind::Notional], date!(2026 - 01 - 01)),
+        60.0,
+    );
+
+    // 2. StepRemaining on TermLoan
+    let mut step_loan = semiannual_loan(CouponType::Cash);
+    step_loan.amortization = AmortizationSpec::StepRemaining {
+        schedule: vec![(date!(2025 - 07 - 01), usd(75.0))],
+    };
+    step_loan
+        .validate()
+        .expect("step_remaining valid on TermLoan");
+    let sched = step_loan
+        .raw_cashflow_schedule(&market, step_loan.issue_date)
+        .expect("step_remaining schedule");
+    assert_close(
+        total(&sched, &[CFKind::Amortization], date!(2025 - 07 - 01)),
+        25.0,
+    );
+    assert_close(
+        total(&sched, &[CFKind::Notional], date!(2026 - 01 - 01)),
+        75.0,
+    );
+
+    // 3. LevelPayment on TermLoan (fully amortizing)
+    let mut lp_loan = semiannual_loan(CouponType::Cash);
+    lp_loan.amortization = AmortizationSpec::LevelPayment {
+        start: None,
+        end: None,
+        final_notional: None,
+        amortization_periods: None,
+        reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+    };
+    lp_loan.validate().expect("level_payment valid on TermLoan");
+    let sched = lp_loan
+        .raw_cashflow_schedule(&market, lp_loan.issue_date)
+        .expect("level_payment schedule");
+    let expected_pmt = 100.0 * 0.05 / (1.0 - 1.05_f64.powi(-2));
+    assert_close(
+        total(
+            &sched,
+            &[CFKind::Fixed, CFKind::Amortization],
+            date!(2025 - 07 - 01),
+        ),
+        expected_pmt,
+    );
+    assert_close(
+        total(
+            &sched,
+            &[CFKind::Fixed, CFKind::Amortization],
+            date!(2026 - 01 - 01),
+        ),
+        expected_pmt,
+    );
+    assert_close(
+        total(&sched, &[CFKind::Notional], date!(2026 - 01 - 01)),
+        0.0,
+    );
+
+    // 4. ForwardOrder vs ProRata on TermLoan after posting
+    let mut fwd_loan = linear_to_loan.clone();
+    fwd_loan.prepayment_application_order = PrepaymentApplicationOrder::ForwardOrder;
+    let fwd_sched = fwd_loan
+        .cashflow_schedule_with_adjustments(
+            &market,
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 02 - 15), -25.0)],
+                ..Default::default()
+            },
+        )
+        .expect("forward order");
+    // 25 credits Q1 (10 -> 0), Q2 (10 -> 0), Q3 (10 -> 5), Q4 stays 10, balloon stays 60
+    assert_close(
+        total(&fwd_sched, &[CFKind::Amortization], date!(2025 - 04 - 01)),
+        0.0,
+    );
+    assert_close(
+        total(&fwd_sched, &[CFKind::Amortization], date!(2025 - 07 - 01)),
+        0.0,
+    );
+    assert_close(
+        total(&fwd_sched, &[CFKind::Amortization], date!(2025 - 10 - 01)),
+        5.0,
+    );
+    assert_close(
+        total(&fwd_sched, &[CFKind::Amortization], date!(2026 - 01 - 01)),
+        10.0,
+    );
+    assert_close(
+        total(&fwd_sched, &[CFKind::Notional], date!(2026 - 01 - 01)),
+        60.0,
+    );
+
+    let mut pr_loan = linear_to_loan;
+    pr_loan.prepayment_application_order = PrepaymentApplicationOrder::ProRata;
+    let pr_sched = pr_loan
+        .cashflow_schedule_with_adjustments(
+            &market,
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 02 - 15), -25.0)],
+                ..Default::default()
+            },
+        )
+        .expect("pro rata");
+    // Scale = 0.75: each quarter = 7.5, balloon = 45.0
+    assert_close(
+        total(&pr_sched, &[CFKind::Amortization], date!(2025 - 04 - 01)),
+        7.5,
+    );
+    assert_close(
+        total(&pr_sched, &[CFKind::Notional], date!(2026 - 01 - 01)),
+        45.0,
+    );
+}
+
+#[test]
 fn a_term_loan_rejects_postings_it_cannot_apply() {
     let loan = semiannual_loan(CouponType::Cash);
     let market = MarketContext::new();
     let rebuild = |posting: PrincipalPosting| {
-        loan.cashflow_schedule_with_postings(&market, &[posting], &[])
-            .expect_err("rejected posting")
-            .to_string()
+        loan.cashflow_schedule_with_adjustments(
+            &market,
+            &LoanScheduleAdjustments {
+                postings: &[posting],
+                ..Default::default()
+            },
+        )
+        .expect_err("rejected posting")
+        .to_string()
     };
     let error = rebuild(posting(date!(2025 - 04 - 01), -140.0));
     assert!(error.contains("exceeds"), "{error}");
@@ -200,10 +359,12 @@ fn a_capitalizing_loan_amortizes_what_remains_after_a_posting() {
     loan.frequency = Tenor::quarterly();
     loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.30 };
     let rebuilt = loan
-        .cashflow_schedule_with_postings(
+        .cashflow_schedule_with_adjustments(
             &MarketContext::new(),
-            &[posting(date!(2025 - 02 - 15), -50.0)],
-            &[],
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 02 - 15), -50.0)],
+                ..Default::default()
+            },
         )
         .expect("rebuilt schedule");
     let path = rebuilt.outstanding_by_date().expect("principal path");
@@ -228,10 +389,12 @@ fn a_posting_may_repay_capitalized_interest() {
     let loan = semiannual_loan(CouponType::Pik);
     let market = MarketContext::new();
     let rebuild = |amount: f64| {
-        loan.cashflow_schedule_with_postings(
+        loan.cashflow_schedule_with_adjustments(
             &market,
-            &[posting(date!(2025 - 10 - 01), -amount)],
-            &[],
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 10 - 01), -amount)],
+                ..Default::default()
+            },
         )
     };
     let repaid = rebuild(105.0).expect("the capitalized balance is repayable");
@@ -296,7 +459,14 @@ fn a_swept_revolver_rebuilds_interest_and_balance_fees() {
 
     // 40 swept at the close of 14 February: 45 days at 100, then 45 at 60.
     let rebuilt = facility
-        .cashflow_schedule_with_postings(&market, as_of, &[posting(date!(2025 - 02 - 15), -40.0)])
+        .cashflow_schedule_with_adjustments(
+            &market,
+            as_of,
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 02 - 15), -40.0)],
+                ..Default::default()
+            },
+        )
         .expect("rebuilt schedule");
     let (interest, commitment_fee, usage_fee) = quarter_rows(&rebuilt, first);
     assert_close(interest, 0.08 * (100.0 * 45.0 + 60.0 * 45.0) / 360.0);
@@ -371,10 +541,13 @@ fn a_revolver_keeps_its_terms_through_a_zero_balance_and_a_redraw() {
     }]);
     let market = MarketContext::new();
     let rebuilt = facility
-        .cashflow_schedule_with_postings(
+        .cashflow_schedule_with_adjustments(
             &market,
             facility.issue_date,
-            &[posting(date!(2025 - 04 - 01), -100.0)],
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 04 - 01), -100.0)],
+                ..Default::default()
+            },
         )
         .expect("rebuilt schedule");
     let coupons: Vec<(Date, f64)> = rebuilt
@@ -403,7 +576,14 @@ fn a_revolver_repayment_after_a_posting_repays_what_is_left() {
     let market = MarketContext::new();
     let as_of = date!(2025 - 01 - 01);
     let rebuilt = facility
-        .cashflow_schedule_with_postings(&market, as_of, &[posting(date!(2025 - 05 - 15), -70.0)])
+        .cashflow_schedule_with_adjustments(
+            &market,
+            as_of,
+            &LoanScheduleAdjustments {
+                postings: &[posting(date!(2025 - 05 - 15), -70.0)],
+                ..Default::default()
+            },
+        )
         .expect("the repayment is capped, not refused");
     assert_close(
         total(&rebuilt, &[CFKind::Notional], date!(2025 - 08 - 15)),
@@ -419,7 +599,14 @@ fn a_revolver_rejects_postings_it_cannot_apply() {
     let market = MarketContext::new();
     let rebuild = |as_of: Date, posting: PrincipalPosting| {
         facility
-            .cashflow_schedule_with_postings(&market, as_of, &[posting])
+            .cashflow_schedule_with_adjustments(
+                &market,
+                as_of,
+                &LoanScheduleAdjustments {
+                    postings: &[posting],
+                    ..Default::default()
+                },
+            )
             .expect_err("rejected posting")
             .to_string()
     };
@@ -463,13 +650,16 @@ fn a_dated_coupon_election_splits_the_coupons_it_covers() {
         pik_fraction: dec!(0.4),
     };
     let rebuilt = loan
-        .cashflow_schedule_with_postings(
+        .cashflow_schedule_with_adjustments(
             &market,
-            &[],
-            &[CouponElection {
-                effective_date: date!(2025 - 07 - 01),
-                coupon_type: split,
-            }],
+            &LoanScheduleAdjustments {
+                elections: &[CouponElection {
+                    effective_date: date!(2025 - 07 - 01),
+                    coupon_type: split,
+                    pik_margin_step_bp: dec!(0),
+                }],
+                ..Default::default()
+            },
         )
         .expect("elected schedule");
     let capitalized = |on: Date| -> f64 {
@@ -491,15 +681,159 @@ fn a_dated_coupon_election_splits_the_coupons_it_covers() {
 
     // An election takes effect only at the start of a coupon period.
     let error = loan
-        .cashflow_schedule_with_postings(
+        .cashflow_schedule_with_adjustments(
             &market,
-            &[],
-            &[CouponElection {
-                effective_date: date!(2025 - 05 - 15),
-                coupon_type: split,
-            }],
+            &LoanScheduleAdjustments {
+                elections: &[CouponElection {
+                    effective_date: date!(2025 - 05 - 15),
+                    coupon_type: split,
+                    pik_margin_step_bp: dec!(0),
+                }],
+                ..Default::default()
+            },
         )
         .expect_err("off-cycle election")
         .to_string();
     assert!(error.contains("does not start a coupon period"), "{error}");
+}
+
+#[test]
+fn loan_schedule_adjustments_apply_margin_step_cure_pik_premium_draw_stop_and_acceleration() {
+    use finstack_quant_valuations_fixed_income::loan_terms::{CouponElection, LetterOfCreditSpec};
+
+    let mut loan = semiannual_loan(CouponType::Cash);
+    loan.maturity = date!(2027 - 01 - 01);
+    loan.frequency = Tenor::semi_annual();
+    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    let market = MarketContext::new();
+
+    // 1. +200 bp penalty on 2025-07-01, cured (-200 bp) on 2026-01-01,
+    //    plus +100 bp PIK margin step-up on 2026-01-01 reverting on 2026-07-01.
+    let sched = loan
+        .cashflow_schedule_with_adjustments(
+            &market,
+            &LoanScheduleAdjustments {
+                margin_steps: &[
+                    MarginStep {
+                        date: date!(2025 - 07 - 01),
+                        delta_bp: dec!(200),
+                    },
+                    MarginStep {
+                        date: date!(2026 - 01 - 01),
+                        delta_bp: dec!(-200),
+                    },
+                ],
+                elections: &[
+                    CouponElection {
+                        effective_date: date!(2026 - 01 - 01),
+                        coupon_type: CouponType::Pik,
+                        pik_margin_step_bp: dec!(100),
+                    },
+                    CouponElection {
+                        effective_date: date!(2026 - 07 - 01),
+                        coupon_type: CouponType::Cash,
+                        pik_margin_step_bp: dec!(0),
+                    },
+                ],
+                ..Default::default()
+            },
+        )
+        .expect("dynamic margin + pik premium schedule");
+
+    // H1 2025: 10% on 100 -> 5.0 cash
+    assert_close(total(&sched, &[CFKind::Fixed], date!(2025 - 07 - 01)), 5.0);
+    // H2 2025: 12% (+200 bp) on 100 -> 6.0 cash
+    assert_close(total(&sched, &[CFKind::Fixed], date!(2026 - 01 - 01)), 6.0);
+    // H1 2026: cured (-200 bp) + PIK (+100 bp) = 11% PIK on 100 -> 5.5 capitalized
+    let pik_h1_2026: f64 = sched
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Pik && f.get_date() == date!(2026 - 07 - 01))
+        .filter_map(|f| f.get_principal_delta())
+        .map(|d| d.amount())
+        .sum();
+    assert_close(pik_h1_2026, 5.5);
+    // H2 2026: reverted to cash (10%) on 105.5 -> 5.275 cash, 105.5 redemption
+    assert_close(
+        total(&sched, &[CFKind::Fixed], date!(2027 - 01 - 01)),
+        105.5 * 0.05,
+    );
+    assert_close(
+        total(&sched, &[CFKind::Notional], date!(2027 - 01 - 01)),
+        105.5,
+    );
+
+    // 2. Accelerated maturity truncates schedule and redeems early.
+    let accel = loan
+        .cashflow_schedule_with_adjustments(
+            &market,
+            &LoanScheduleAdjustments {
+                accelerated_maturity: Some(date!(2026 - 01 - 01)),
+                ..Default::default()
+            },
+        )
+        .expect("accelerated term loan");
+    assert!(
+        accel
+            .get_flows()
+            .iter()
+            .all(|f| f.get_date() <= date!(2026 - 01 - 01))
+    );
+    assert_close(
+        total(&accel, &[CFKind::Notional], date!(2026 - 01 - 01)),
+        100.0,
+    );
+
+    // 3. Revolver draw_stop, dynamic margin step, accelerated maturity, and LC draw cap check.
+    let mut rcf = revolver(vec![DrawRepayEvent {
+        date: date!(2025 - 07 - 01),
+        amount: usd(50.0),
+        is_draw: true,
+    }]);
+    let stopped = rcf
+        .cashflow_schedule_with_adjustments(
+            &market,
+            rcf.issue_date,
+            &LoanScheduleAdjustments {
+                draw_stop: Some(date!(2025 - 06 - 01)),
+                margin_steps: &[MarginStep {
+                    date: date!(2025 - 04 - 01),
+                    delta_bp: dec!(200),
+                }],
+                accelerated_maturity: Some(date!(2025 - 10 - 01)),
+                ..Default::default()
+            },
+        )
+        .expect("adjusted revolver");
+    assert!(
+        stopped
+            .get_flows()
+            .iter()
+            .all(|f| f.get_date() <= date!(2025 - 10 - 01))
+    );
+    // Draw on 2025-07-01 was blocked by draw_stop, so terminal redemption stays 100.0.
+    assert_close(
+        total(&stopped, &[CFKind::Notional], date!(2025 - 10 - 01)),
+        100.0,
+    );
+    // Q2 interest (91 days ACT/360) accrues at 8% + 200 bp = 10% on 100.
+    assert_close(
+        total(&stopped, &[CFKind::Fixed], date!(2025 - 07 - 01)),
+        100.0 * 0.10 * 91.0 / 360.0,
+    );
+
+    // LC capacity check: commitment 200, drawn 100, LC 70 -> remaining capacity is 30, so drawing 50 fails.
+    rcf.lc = Some(LetterOfCreditSpec {
+        sublimit: usd(100.0),
+        outstanding: usd(70.0),
+        fee_bp: Some(150.0),
+        fronting_fee_bp: 12.5,
+        leq: 0.5,
+        events: Vec::new(),
+    });
+    let err = rcf
+        .raw_cashflow_schedule(&market, rcf.issue_date)
+        .expect_err("draw + LC > commitment must fail")
+        .to_string();
+    assert!(err.contains("exceed commitment"), "{err}");
 }

@@ -7,11 +7,92 @@ use finstack_quant_statements::evaluator::StatementResult;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+/// Interest-rate curve family targeted by a parallel rate shock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RateShockCurveKind {
+    /// Forward/projection rate curve (e.g., SOFR, EURIBOR).
+    Forward,
+    /// Discounting curve (e.g., USD-OIS).
+    Discount,
+}
+
+impl std::fmt::Display for RateShockCurveKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Forward => f.write_str("forward"),
+            Self::Discount => f.write_str("discount"),
+        }
+    }
+}
+
+/// How a forecast-path shock transforms each forecast period's baseline value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PathShockMode {
+    /// Replace every forecast period with the shock value directly.
+    Absolute,
+    /// Add the shock value to every forecast period's baseline value (`base + shock`).
+    Additive,
+    /// Scale every forecast period's baseline value by percentage (`base * (1 + shock / 100)`).
+    MultiplicativePct,
+}
+
+/// Target varied by one [`ParameterSpec`] in sensitivity analysis.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SensitivityTarget {
+    /// Point override on a single `(node_id, period_id)` forecast cell.
+    Cell {
+        /// Exact statement node identifier.
+        node_id: String,
+        /// Forecast period identifier to override.
+        period_id: PeriodId,
+    },
+    /// Uniform shock applied across every forecast period of `node_id` relative
+    /// to its baseline evaluated path (upgrades `Calculated` nodes to `Mixed`
+    /// on the trial clone so EBITDA, margin, or revenue paths can all be shocked).
+    ForecastPath {
+        /// Exact statement node identifier.
+        node_id: String,
+        /// How each perturbation transforms the baseline forecast path.
+        mode: PathShockMode,
+    },
+    /// Parallel interest-rate curve shift in basis points (`100.0` = +100 bp)
+    /// applied to a scenario-local bumped [`MarketContext`](finstack_quant_core::market_data::context::MarketContext).
+    CurveParallelBp {
+        /// Curve identifier in the supplied market context (e.g., `"USD-SOFR-3M"`).
+        curve_id: String,
+        /// Whether the curve is a forward or discount curve.
+        curve_kind: RateShockCurveKind,
+    },
+}
+
+impl SensitivityTarget {
+    /// Canonical parameter key used in [`SensitivityScenario::parameter_values`]
+    /// and [`TornadoEntry::parameter_id`].
+    #[must_use]
+    pub fn parameter_key(&self) -> String {
+        match self {
+            Self::Cell { node_id, period_id } => format!("{node_id}@{period_id}"),
+            Self::ForecastPath { node_id, .. } => format!("{node_id}@forecast"),
+            Self::CurveParallelBp {
+                curve_id,
+                curve_kind,
+            } => format!("curve:{curve_kind}:{curve_id}"),
+        }
+    }
+}
+
 /// Entry in a tornado chart representing one parameter's impact on a metric.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct TornadoEntry {
-    /// Statement sensitivity parameter identifier in `node@period` form.
+    /// Sensitivity parameter identifier (`node@period`, `node@forecast`, or
+    /// `curve:<kind>:<id>`).
     pub parameter_id: String,
     /// Downside impact (metric change when parameter is at its minimum).
     pub downside: f64,
@@ -28,24 +109,24 @@ impl TornadoEntry {
 
 /// Parameter to vary in sensitivity analysis.
 ///
-/// The wire form carries exactly one of `perturbations` (absolute values) or
-/// `pct_range` (percentage moves of `base_value`, converted on deserialization
-/// as by [`Self::with_percentages`]); it always serializes the absolute values.
+/// The wire form carries `target` plus exactly one of `perturbations` (direct
+/// shock values in the target's units) or `pct_range` (percentage moves of
+/// `base_value`, converted on deserialization as by [`Self::with_percentages`]);
+/// it always serializes `perturbations`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "ParameterSpecWire")]
 pub struct ParameterSpec {
-    /// Node identifier
-    pub node_id: String,
+    /// Target varied by this parameter (single forecast cell, full forecast
+    /// path, or parallel rate-curve bump).
+    pub target: SensitivityTarget,
 
-    /// Period to vary
-    pub period_id: PeriodId,
-
-    /// Base value
+    /// Finite reference value in the target's units (`0.0` for relative path
+    /// shifts and curve parallel bumps).
     pub base_value: f64,
 
-    /// Absolute values to substitute for this node/period; use
-    /// [`Self::with_percentages`] to construct shocks from percentage inputs.
+    /// Direct shock values applied to `target`; use [`Self::with_percentages`]
+    /// to build single-cell shocks from percentage moves of `base_value`.
     pub perturbations: Vec<f64>,
 }
 
@@ -53,18 +134,17 @@ pub struct ParameterSpec {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ParameterSpecWire {
-    /// Node identifier
-    node_id: String,
-    /// Period to vary
-    period_id: PeriodId,
-    /// Base value in the node's units; `pct_range` moves are applied to it.
+    /// Target varied by this parameter.
+    target: SensitivityTarget,
+    /// Base value in target units (`0.0` default for relative shifts and curve bumps).
+    #[serde(default)]
     base_value: f64,
-    /// Absolute values to substitute for this node/period; give exactly one of
+    /// Direct shock values applied to `target`; give exactly one of
     /// `perturbations` and `pct_range`.
     #[serde(default)]
     perturbations: Option<Vec<f64>>,
     /// Percentage moves of `base_value` (`10.0` is a 10% increase), each
-    /// substituted as `base_value * (1 + pct / 100)`; give exactly one of
+    /// converted as `base_value * (1 + pct / 100)`; give exactly one of
     /// `perturbations` and `pct_range`.
     #[serde(default)]
     pct_range: Option<Vec<f64>>,
@@ -74,26 +154,54 @@ impl TryFrom<ParameterSpecWire> for ParameterSpec {
     type Error = finstack_quant_statements::Error;
 
     fn try_from(wire: ParameterSpecWire) -> finstack_quant_statements::Result<Self> {
+        let key = wire.target.parameter_key();
         match (wire.perturbations, wire.pct_range) {
-            (Some(perturbations), None) => Ok(Self::new(
-                wire.node_id,
-                wire.period_id,
-                wire.base_value,
+            (Some(perturbations), None) => Ok(Self {
+                target: wire.target,
+                base_value: wire.base_value,
                 perturbations,
-            )),
+            }),
             (None, Some(pct_range)) => {
-                Self::with_percentages(wire.node_id, wire.period_id, wire.base_value, pct_range)
+                if !wire.base_value.is_finite() {
+                    return Err(finstack_quant_statements::Error::invalid_input(format!(
+                        "Sensitivity base value for '{key}' must be finite, got {}",
+                        wire.base_value
+                    )));
+                }
+                let perturbations = pct_range
+                    .into_iter()
+                    .map(|pct| {
+                        let value = wire.base_value * (1.0 + pct / 100.0);
+                        if value.is_finite() {
+                            Ok(value)
+                        } else {
+                            Err(finstack_quant_statements::Error::invalid_input(format!(
+                                "Sensitivity shock {pct}% of '{key}' must be finite"
+                            )))
+                        }
+                    })
+                    .collect::<finstack_quant_statements::Result<_>>()?;
+                Ok(Self {
+                    target: wire.target,
+                    base_value: wire.base_value,
+                    perturbations,
+                })
             }
             _ => Err(finstack_quant_statements::Error::invalid_input(format!(
-                "Sensitivity parameter '{}@{}' takes exactly one of `perturbations` or `pct_range`",
-                wire.node_id, wire.period_id
+                "Sensitivity parameter '{key}' takes exactly one of `perturbations` or `pct_range`"
             ))),
         }
     }
 }
 
 impl ParameterSpec {
-    /// Create a new parameter specification.
+    /// Canonical parameter key used in scenario metadata and tornado entries.
+    #[must_use]
+    pub fn parameter_key(&self) -> String {
+        self.target.parameter_key()
+    }
+
+    /// Create a single-cell parameter specification.
     ///
     /// # Arguments
     ///
@@ -112,14 +220,16 @@ impl ParameterSpec {
         perturbations: Vec<f64>,
     ) -> Self {
         Self {
-            node_id: node_id.into(),
-            period_id,
+            target: SensitivityTarget::Cell {
+                node_id: node_id.into(),
+                period_id,
+            },
             base_value,
             perturbations,
         }
     }
 
-    /// Create a parameter spec with percentage perturbations.
+    /// Create a single-cell parameter spec with percentage perturbations.
     ///
     /// # Arguments
     ///
@@ -167,11 +277,61 @@ impl ParameterSpec {
             .collect::<finstack_quant_statements::Result<_>>()?;
 
         Ok(Self {
-            node_id,
-            period_id,
+            target: SensitivityTarget::Cell { node_id, period_id },
             base_value,
             perturbations,
         })
+    }
+
+    /// Create a forecast-path parameter spec applying uniform shocks across all
+    /// forecast periods of `node_id`.
+    ///
+    /// # Arguments
+    ///
+    /// * `node_id` - Exact statement node identifier (explicit, forecast, or
+    ///   calculated) whose forecast periods are shifted uniformly.
+    /// * `mode` - How each shock transforms the baseline forecast path
+    ///   (`Absolute`, `Additive`, or `MultiplicativePct` where `-15.0` = -15%).
+    /// * `perturbations` - Non-empty finite shock levels in `mode`'s units.
+    #[must_use]
+    pub fn forecast_path(
+        node_id: impl Into<String>,
+        mode: PathShockMode,
+        perturbations: Vec<f64>,
+    ) -> Self {
+        Self {
+            target: SensitivityTarget::ForecastPath {
+                node_id: node_id.into(),
+                mode,
+            },
+            base_value: 0.0,
+            perturbations,
+        }
+    }
+
+    /// Create a parallel interest-rate curve shock parameter spec in basis points.
+    ///
+    /// # Arguments
+    ///
+    /// * `curve_id` - Identifier of the curve in the supplied `MarketContext`
+    ///   (e.g., `"USD-SOFR-3M"` or `"USD-OIS"`).
+    /// * `curve_kind` - Whether `curve_id` is a `Forward` or `Discount` curve.
+    /// * `shifts_bp` - Non-empty finite parallel shifts in basis points
+    ///   (`100.0` = +100 bp = +1.00%).
+    #[must_use]
+    pub fn curve_parallel_bp(
+        curve_id: impl Into<String>,
+        curve_kind: RateShockCurveKind,
+        shifts_bp: Vec<f64>,
+    ) -> Self {
+        Self {
+            target: SensitivityTarget::CurveParallelBp {
+                curve_id: curve_id.into(),
+                curve_kind,
+            },
+            base_value: 0.0,
+            perturbations: shifts_bp,
+        }
     }
 }
 
@@ -494,13 +654,15 @@ mod tests {
     #[test]
     fn parameter_spec_wire_takes_absolute_or_percentage_perturbations() {
         let absolute: ParameterSpec = serde_json::from_value(serde_json::json!({
-            "node_id": "revenue", "period_id": "2025Q2", "base_value": 100.0,
+            "target": {"kind": "cell", "node_id": "revenue", "period_id": "2025Q2"},
+            "base_value": 100.0,
             "perturbations": [90.0, 110.0],
         }))
         .expect("absolute");
         assert_eq!(absolute.perturbations, vec![90.0, 110.0]);
         let percent: ParameterSpec = serde_json::from_value(serde_json::json!({
-            "node_id": "revenue", "period_id": "2025Q2", "base_value": 100.0,
+            "target": {"kind": "cell", "node_id": "revenue", "period_id": "2025Q2"},
+            "base_value": 100.0,
             "pct_range": [-10.0, 10.0],
         }))
         .expect("percent");
@@ -518,12 +680,28 @@ mod tests {
             serde_json::json!(direct.perturbations)
         );
         assert!(written.get("pct_range").is_none());
+
+        // ForecastPath and CurveParallelBp wire round-trips.
+        let path: ParameterSpec = serde_json::from_value(serde_json::json!({
+            "target": {"kind": "forecast_path", "node_id": "ebitda", "mode": "multiplicative_pct"},
+            "perturbations": [-20.0, -10.0, 0.0],
+        }))
+        .expect("forecast path");
+        assert_eq!(path.parameter_key(), "ebitda@forecast");
+
+        let curve: ParameterSpec = serde_json::from_value(serde_json::json!({
+            "target": {"kind": "curve_parallel_bp", "curve_id": "USD-SOFR-3M", "curve_kind": "forward"},
+            "perturbations": [0.0, 100.0, 200.0],
+        }))
+        .expect("curve bump");
+        assert_eq!(curve.parameter_key(), "curve:forward:USD-SOFR-3M");
     }
 
     #[test]
     fn parameter_spec_wire_rejects_both_neither_and_unknown_fields() {
         let base = serde_json::json!({
-            "node_id": "revenue", "period_id": "2025Q2", "base_value": 100.0,
+            "target": {"kind": "cell", "node_id": "revenue", "period_id": "2025Q2"},
+            "base_value": 100.0,
         });
         let with = |extra: serde_json::Value| {
             let mut value = base.clone();

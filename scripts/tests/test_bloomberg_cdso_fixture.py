@@ -245,7 +245,9 @@ def test_cdx_ig_46_quantlib_forward_and_strike(isda_cash) -> None:
     # Average the two orders so their nonlinear interaction is shared equally.
     forward_effect = ((forward_only - baseline) + (both - strike_only)) / 2
     strike_effect = ((strike_only - baseline) + (both - forward_only)) / 2
-    assert forward_effect == pytest.approx(-2_442.25, abs=0.01, rel=0)
+    # 2026-12-04: -2,442.25 before the North American CDS record moved to Following on usny,
+    # which raised the native premium by USD 0.11. The strike effect did not move.
+    assert forward_effect == pytest.approx(-2_442.36, abs=0.01, rel=0)
     assert strike_effect == pytest.approx(850.46, abs=0.01, rel=0)
 
     # Invert the screen premium separately for each input, holding the other at
@@ -310,9 +312,11 @@ def test_cdx_ig_46_screen_constraints(isda_cash) -> None:
 
     # Given a reference value for the delivered CDS at breakeven, the option
     # premium determines a cash strike. Solving for the forward then uses only price.
+    # 2026-12-04: 419.33 and -425.77 before the North American CDS record moved to
+    # Following on usny; both follow the native premium, which rose by USD 0.11.
     for label, mark, expected_forward_effect in [
-        ("Finstack breakeven mark", native_be_mark, 419.33),
-        ("QuantLib breakeven mark", ql_be_mark, -425.77),
+        ("Finstack breakeven mark", native_be_mark, 419.22),
+        ("QuantLib breakeven mark", ql_be_mark, -425.88),
     ]:
         cash = mark - target
         cash_strike = p.clean_strike(cash)

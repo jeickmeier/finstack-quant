@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
-      "bytes": 28015,
+      "bytes": 30695,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_engine.schema.json",
       "summary": "Covenant engine for evaluation and breach tracking.",

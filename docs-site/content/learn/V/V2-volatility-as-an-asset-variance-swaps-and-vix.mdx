@@ -355,6 +355,7 @@ print(
         "accrued_variance_contribution": accrued,
         "future_variance_contribution": (1 - observed_fraction) * 0.04,
         "blended_variance": blended,
+        "remaining_discount_factor": remaining_df,
         "pv_usd": seasoned_result.value.amount,
         **seasoned_result.metrics,
     })
@@ -508,6 +509,7 @@ linear_approx = vega_notional * ((realized_vol - strike_vol) / 0.01)
 
 print({
     "vega_notional_USD_per_vol_point": vega_notional,
+    "variance_notional_recovered_USD": recovered,
     "terminal_exact_USD": terminal_pnl,
     "linear_USD": linear_approx,
     "convexity_residual_USD": terminal_pnl - linear_approx,

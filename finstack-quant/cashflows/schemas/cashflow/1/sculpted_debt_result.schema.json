@@ -1,0 +1,1256 @@
+{
+  "$defs": {
+    "AmortizationSpec": {
+      "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No amortization – principal remains constant until final redemption.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Linear principal paydown towards a target final notional amount over all periods.",
+          "properties": {
+            "linear_to": {
+              "additionalProperties": false,
+              "properties": {
+                "final_notional": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+                  "description": "Target remaining principal at the end of the amortization schedule."
+                }
+              },
+              "required": [
+                "final_notional"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "linear_to"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Explicit schedule of remaining principal amounts after given economic dates.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date.\nEach pair stores `(date, remaining_principal_after_date)`.",
+          "properties": {
+            "step_remaining": {
+              "additionalProperties": false,
+              "properties": {
+                "schedule": {
+                  "description": "Ordered list of `(date, remaining_principal_after_date)`.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      },
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "schedule"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "step_remaining"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style).",
+          "properties": {
+            "percent_of_original_per_period": {
+              "additionalProperties": false,
+              "properties": {
+                "pct": {
+                  "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "pct"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "percent_of_original_per_period"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period.",
+          "properties": {
+            "percent_of_remaining_per_period": {
+              "additionalProperties": false,
+              "properties": {
+                "pct": {
+                  "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "pct"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "percent_of_remaining_per_period"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Equal principal installments on coupon accrual boundaries in `(start, end]`.\nThe installment is fixed from outstanding after all start-date movements,\nincluding PIK and explicit principal events. Each subsequent funded draw\nadds equal installments over the remaining boundaries after its draw date.\nThe final installment pays the live remaining balance, including subsequent PIK.\nPrincipal changes economically on each accrual boundary; cash settles on\nthat coupon's adjusted, lagged payment date.",
+          "properties": {
+            "linear_between": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                  "description": "Economic end of amortization (full repayment), which must be an\nactual coupon accrual boundary on or before the effective terminal\naccrual date. Cash settlement may follow this date due to payment lag."
+                },
+                "start": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                  "description": "Economic amortization start, on or after issue; installments fall\non coupon accrual boundaries strictly after it."
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "linear_between"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Custom principal exchanges on specific dates (absolute cash amounts).\nPositive amounts reduce outstanding (i.e., principal paid by issuer).\nEach payment must be covered by the live balance, including prior draws\nand PIK. Lifetime repayments may therefore exceed initial principal.",
+          "properties": {
+            "custom_principal": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      },
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "custom_principal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`).",
+          "properties": {
+            "level_payment": {
+              "additionalProperties": false,
+              "properties": {
+                "amortization_periods": {
+                  "description": "Optional total amortization period count (must be at least the number\nof active coupon boundaries; values greater than the active count\nleave a natural balloon redeemed as `CFKind::Notional` at maturity).\nMutually exclusive with `final_notional`.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "end": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic end of level-payment amortization (defaults to the\nterminal coupon accrual boundary)."
+                },
+                "final_notional": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional target remaining balloon principal at `end`. Mutually\nexclusive with `amortization_periods`. Defaults to zero when neither\nis set."
+                },
+                "reset_policy": {
+                  "$ref": "#/$defs/LevelPaymentResetPolicy",
+                  "default": "reamortize_on_reset",
+                  "description": "Policy for floating-rate resets and step-up coupon changes. Defaults\nto [`LevelPaymentResetPolicy::ReamortizeOnReset`]."
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic amortization start (interest-only grace period ends\non `start`; installments fall on coupon boundaries strictly after it).\nDefaults to the issue date."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "level_payment"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Period-weighted scheduled amortization across active coupon accrual\nboundaries in `(start, end]`.\n\nNon-negative weights are aligned 1-to-1 with the active coupon boundaries\nand normalized by their sum to distribute `(funded_principal - final_notional)`.\nSupports seasonal, step-up, step-down, and deferred weighted profiles.",
+          "properties": {
+            "weighted_schedule": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic end of weighted amortization (defaults to the\nterminal coupon accrual boundary)."
+                },
+                "final_notional": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional target remaining principal after the weighted schedule\ncompletes. Defaults to zero."
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic amortization start (grace/IO period ends on `start`;\nweights apply to coupon boundaries strictly after it). Defaults to\nthe issue date."
+                },
+                "weights": {
+                  "description": "Non-negative period weights aligned 1-to-1 with active coupon\nboundaries in `(start, end]`. Must be non-empty with strictly\npositive sum.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "weights"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "weighted_schedule"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CFKind": {
+      "description": "Enumeration of cash-flow kinds for classification and ordering.\n\nUsed to distinguish between different types of cashflows for\nproper sequencing, risk calculation, and accounting treatment.\n\n# Sign Convention\n\nThe enum itself is **view agnostic**: individual instruments are\nresponsible for mapping these kinds into a holder or issuer view.\nBy convention in this crate:\n\n| Kind | Holder View (Long) | Issuer View (Short) |\n|------|-------------------|---------------------|\n| Interest (Fixed/Float) | Positive (receive) | Negative (pay) |\n| Notional (initial) | Negative (pay) | Positive (receive) |\n| Notional (final) | Positive (receive) | Negative (pay) |\n| Amortization | Positive (receive) | Negative (pay) |\n| PIK | Increases notional | Increases liability |\n| Fee | Negative (pay) | Positive (receive) |\n\nWhen constructing cashflow schedules, instruments should apply the appropriate\nsign based on the economic perspective being represented.\n\n# Cashflow Categories\n\nVariants are grouped by category:\n- **Interest**: `Fixed`, `Floating`, `Stub`\n- **Inflation**: `InflationCoupon`\n- **Fees**: `Fee`, `CommitmentFee`, `UsageFee`, `FacilityFee`, `LcFee`, `FrontingFee`\n- **Principal**: `Notional`, `PIK`, `Amortization`, `PrePayment`\n- **Revolving**: `RevolvingDraw`, `RevolvingRepayment`\n- **Credit Events**: `DefaultedNotional`, `Recovery`\n- **Margin/Collateral**: `InitialMarginPost`, `VariationMarginPay`, etc.\n\n# Labels\n\n`Display`, `FromStr`, and serde share one snake_case label per kind\n(`\"fixed\"`, `\"floating\"`, `\"pre_payment\"`). `FromStr` is ASCII\ncase-insensitive and ignores surrounding whitespace; serde accepts only\nthe canonical label.",
+      "oneOf": [
+        {
+          "const": "fixed",
+          "description": "Fixed-rate coupon cash-flow.\n\nPeriodic interest payment calculated as: `notional × rate × accrual_factor`.\nThe `rate` field on [`CashFlow`] stores the coupon rate used.",
+          "type": "string"
+        },
+        {
+          "const": "floating",
+          "description": "Floating-rate coupon cash settlement.\n\nInterest payment based on a reference rate (e.g., SOFR, EURIBOR) plus\nspread; never a standalone fixing event. The `reset_date` field on\n[`CashFlow`] is the index observation date (metadata, not the payment\ndate). The `rate` field stores the all-in rate (index + spread) if known.",
+          "type": "string"
+        },
+        {
+          "const": "inflation_coupon",
+          "description": "Inflation-linked coupon cash-flow.\n\nPeriodic coupon payment on an inflation-linked bond or swap leg where the\nreal coupon is multiplied by an index ratio (e.g., CPI / base CPI).\nThe `rate` field stores the real coupon rate when known.",
+          "type": "string"
+        },
+        {
+          "const": "fee",
+          "description": "Up-front fee or cost paid at inception.\n\nOne-time fee paid at trade date or settlement date, such as origination fees,\narrangement fees, or underwriting fees.",
+          "type": "string"
+        },
+        {
+          "const": "commitment_fee",
+          "description": "Commitment fee on undrawn balance.\n\nPeriodic fee charged on the undrawn portion of a revolving facility.\nTypically quoted in basis points per annum on the unused commitment.",
+          "type": "string"
+        },
+        {
+          "const": "usage_fee",
+          "description": "Usage fee on drawn balance.\n\nAdditional fee charged when facility utilization exceeds a threshold,\ncommon in leveraged loan facilities.",
+          "type": "string"
+        },
+        {
+          "const": "facility_fee",
+          "description": "Facility fee on total commitment.\n\nFee charged on the entire committed amount regardless of utilization,\ncovering the lender's cost of keeping the facility available.",
+          "type": "string"
+        },
+        {
+          "const": "lc_fee",
+          "description": "Letter-of-credit fee.\n\nPeriodic fee on the face of letters of credit issued under a revolving\nfacility's LC sublimit, typically at the drawn margin.",
+          "type": "string"
+        },
+        {
+          "const": "fronting_fee",
+          "description": "Fronting fee.\n\nPeriodic fee paid to the issuing bank on the face of letters of credit\noutstanding under a revolving facility.",
+          "type": "string"
+        },
+        {
+          "const": "notional",
+          "description": "Principal exchange or notional flow.\n\nUsed for initial notional payment (at inception), final notional repayment\n(at maturity), or intermediate notional exchanges in cross-currency swaps.\nFor bonds: initial = purchase price, final = par redemption.",
+          "type": "string"
+        },
+        {
+          "const": "pik",
+          "description": "Payment-in-kind interest capitalization.\n\nInterest that is added to the outstanding principal rather than paid in cash.\nCreates a new notional amount: `new_notional = old_notional + PIK_interest`.\nThe amount field represents the interest capitalized.",
+          "type": "string"
+        },
+        {
+          "const": "amortization",
+          "description": "Scheduled amortization (principal repayment).\n\nReduces the outstanding principal per the amortization schedule.\nAmount is positive from holder perspective (principal returned).\nAfter amortization: `remaining_notional = previous_notional - amortization`.",
+          "type": "string"
+        },
+        {
+          "const": "pre_payment",
+          "description": "Prepayment of principal (unscheduled early repayment).\n\nVoluntary or mandatory early return of principal, common in:\n- Mortgage-backed securities (borrower refinancing)\n- CLO/CDO structures (collateral prepayments)\n- Callable bonds (issuer exercise)",
+          "type": "string"
+        },
+        {
+          "const": "revolving_draw",
+          "description": "Revolving facility draw (borrowing).\n\nIncrease in outstanding principal when borrower draws on a revolving facility.\nFrom holder (lender) view: negative (cash out to borrower).\nIncreases the drawn balance used for interest calculations.",
+          "type": "string"
+        },
+        {
+          "const": "revolving_repayment",
+          "description": "Revolving facility repayment.\n\nDecrease in outstanding principal when borrower repays revolving facility.\nFrom holder (lender) view: positive (cash in from borrower).\nRestores availability under the commitment.",
+          "type": "string"
+        },
+        {
+          "const": "defaulted_notional",
+          "description": "Defaulted notional (principal written down due to credit event).\n\nRepresents the portion of principal that has experienced a credit event\n(failure to pay, bankruptcy, restructuring). Amount reflects the\nwrite-down from par.",
+          "type": "string"
+        },
+        {
+          "const": "recovery",
+          "description": "Recovery cashflow from defaulted principal.\n\nAmount recovered through workout, liquidation, or settlement of defaulted\ndebt. Typically expressed as a percentage of defaulted notional\n(recovery rate × defaulted amount).",
+          "type": "string"
+        },
+        {
+          "const": "accrued_on_default",
+          "description": "Accrued-on-default interest (ISDA standard for CDS).\n\nInterest accrued but unpaid at the time of a credit event.\nUnder ISDA standard conventions, the protection buyer pays\nthe accrued premium from the last payment date to the default date.",
+          "type": "string"
+        },
+        {
+          "const": "protection_payment",
+          "description": "Credit protection payment.\n\nActual cash paid by the protection seller on a credit event (for\nexample a CDS default leg settlement). Distinct from asset recovery\ncash ([`Self::Recovery`]) and from a noncash principal write-down\n([`Self::DefaultedNotional`]).",
+          "type": "string"
+        },
+        {
+          "const": "stub",
+          "description": "Irregular stub period interest.\n\nInterest payment for a non-standard accrual period at the beginning (front stub)\nor end (back stub) of a schedule. May be short stub (< regular period) or\nlong stub (> regular period). Accrual factor reflects actual period length.",
+          "type": "string"
+        },
+        {
+          "const": "initial_margin_post",
+          "description": "Initial margin posting (collateral transfer out to counterparty).\n\nRepresents the posting of initial margin collateral under CSA or clearing\nhouse rules. The amount is typically calculated using SIMM, schedule-based,\nor haircut methodologies.",
+          "type": "string"
+        },
+        {
+          "const": "initial_margin_return",
+          "description": "Initial margin return (collateral returned from counterparty).\n\nRepresents the return of previously posted initial margin when exposure\ndecreases or trade is terminated.",
+          "type": "string"
+        },
+        {
+          "const": "variation_margin_receive",
+          "description": "Variation margin received (positive VM payment to us).\n\nDaily or periodic mark-to-market payment received when exposure moves\nin our favor. Governed by CSA threshold, MTA, and rounding rules.",
+          "type": "string"
+        },
+        {
+          "const": "variation_margin_pay",
+          "description": "Variation margin paid (negative VM payment from us).\n\nDaily or periodic mark-to-market payment made when exposure moves\nagainst us. Governed by CSA threshold, MTA, and rounding rules.",
+          "type": "string"
+        },
+        {
+          "const": "margin_interest",
+          "description": "Interest accrued on posted margin collateral.\n\nRepresents interest paid or received on cash collateral posted as margin.\nRate typically defined in CSA (e.g., Fed Funds, EONIA, SONIA).",
+          "type": "string"
+        },
+        {
+          "const": "collateral_substitution_in",
+          "description": "Collateral substitution inflow (replacement collateral received).\n\nWhen a counterparty substitutes one form of eligible collateral for another,\nthis represents the incoming replacement asset.",
+          "type": "string"
+        },
+        {
+          "const": "collateral_substitution_out",
+          "description": "Collateral substitution outflow (original collateral returned).\n\nWhen a counterparty substitutes collateral, this represents the return\nof the original collateral being replaced.",
+          "type": "string"
+        },
+        {
+          "const": "derivative_settlement",
+          "description": "Net contractual derivative payoff settled in cash without exchanging principal.",
+          "type": "string"
+        }
+      ]
+    },
+    "CashFlow": {
+      "additionalProperties": false,
+      "description": "A single dated cash-flow (payment or reset).\n\nRepresents a monetary flow at a specific date with metadata\nfor proper classification and risk calculation.\n\nDeserialization validates the row (record CORE-CONVENTIONS-015 #10), so no\nwire format can create an invalid cashflow.",
+      "properties": {
+        "accrual": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CashFlowAccrual"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional contractual accrual metadata owned by this flow."
+        },
+        "accrual_factor": {
+          "description": "Accrual factor used for coupon amount and sensitivity.",
+          "format": "double",
+          "type": "number"
+        },
+        "amount": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Monetary amount including its currency."
+        },
+        "date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Payment date (or payment date for principal/fee, or reset date for `CFKind::Floating`)."
+        },
+        "kind": {
+          "$ref": "#/$defs/CFKind",
+          "description": "Category/kind of cash-flow."
+        },
+        "principal_date": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Economic date of the principal movement, independent of cash payment.\nRequired with `principal_delta` on every principal-like row and absent\notherwise; there is no payment-date fallback. PIK and write-down rows\nare dated at it (record CORE-CONVENTIONS-015 #6)."
+        },
+        "principal_delta": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit change in outstanding principal, in the cashflow currency.\nPositive increases outstanding. Required on every principal-like row\n(zero included) and absent on every other kind; nothing is inferred\nfrom the amount or kind (record CORE-CONVENTIONS-015 #4, #5)."
+        },
+        "rate": {
+          "description": "Effective rate used to calculate this cashflow (None if not rate-based or unknown).\n\nFor interest/fees: the annual rate used in the calculation\nFor notional/amortization/PIK: typically None\n\nThis is stored at cashflow creation time when available.\nFor instruments with intra-period events (e.g., revolving credit with draws/repays),\nthis may represent a time-weighted average rate across sub-periods.\nSerialization rejects non-finite rates instead of encoding them as absent.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reset_date": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional index reset date (for floating coupons)."
+        }
+      },
+      "required": [
+        "date",
+        "amount",
+        "kind",
+        "accrual_factor"
+      ],
+      "type": "object"
+    },
+    "CashFlowAccrual": {
+      "additionalProperties": false,
+      "description": "Contractual accrual metadata attached to one cashflow.\n\nDeserialization validates the slice (record CORE-CONVENTIONS-015 #10).",
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/DayCountContextState",
+          "description": "The complete day-count context the accrual factor was calculated with\n(record CORE-CONVENTIONS-015 #7): the calendar for calendar-dependent\nconventions (BUS/252 requires it; joint calendars use `+`), the coupon\nfrequency and the regular ICMA reference period or full ACT/365L coupon\nbounds (`coupon_period`, retained for every subinterval of that\ncoupon), and whether `end` is the instrument termination date for the\n30E/360 ISDA February exception (`None` is unspecified, which that\nconvention rejects)."
+        },
+        "day_count": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+          "description": "Day-count convention used for the accrual factor."
+        },
+        "end": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Contractual accrual-period end date."
+        },
+        "nominal_dates": {
+          "description": "Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.",
+          "items": {
+            "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+          },
+          "type": "array"
+        },
+        "projected_index_rate": {
+          "description": "Projected index rate before spread, gearing, caps, or floors.\nSerialization rejects non-finite rates instead of encoding them as absent.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "start": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Contractual accrual-period start date."
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "day_count",
+        "context"
+      ],
+      "type": "object"
+    },
+    "CashFlowMeta": {
+      "additionalProperties": false,
+      "description": "Metadata shared by an entire cashflow schedule.\n\nCarries the representation tag, the issue and maturity dates, projected\nfixings for time rolls, and two informational fields (`calendar_ids`,\n`commitment`) that no Rust engine reads.",
+      "properties": {
+        "calendar_ids": {
+          "description": "Holiday calendar IDs used for schedule adjustments.\n\nInformational: carried through merge and host views, but no Rust\nengine reads it; accrual uses each flow's `accrual.calendar_id`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "commitment": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Total facility commitment for revolving and delayed-draw facilities;\n`None` for instruments without one.\n\nInformational: carried through merge and host views, but no Rust\nengine reads it."
+        },
+        "issue_date": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Issue date of the instrument.\n\nRequired by accrual and by `outstanding_by_date` /\n`outstanding_at_dates`, which return an error when it is missing rather\nthan infer the first coupon period start from flow dates. `validate`\nand the public lifecycle normalization instead fall back to the first\nflow date to locate the issue funding row. Merging schedules keeps it\nonly when every input carries the same date."
+        },
+        "maturity": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual maturity date, distinct from an adjusted final payment date."
+        },
+        "projected_fixings": {
+          "description": "Raw index observations used by projected floating coupons, before spread,\ngearing, caps and floors; retained for deterministic time-roll fixings.",
+          "items": {
+            "$ref": "#/$defs/ProjectedFixing"
+          },
+          "type": "array"
+        },
+        "representation": {
+          "$ref": "#/$defs/CashflowRepresentation",
+          "default": "contractual",
+          "description": "Meaning of the schedule relative to waterfall policy."
+        }
+      },
+      "required": [
+        "calendar_ids"
+      ],
+      "type": "object"
+    },
+    "CashFlowSchedule": {
+      "additionalProperties": false,
+      "description": "Cashflow schedule output from the composable builder.\n\nContains ordered cashflows plus notional and a representative `DayCount`.\nMethods provide convenient accessors commonly used by pricing and analysis.",
+      "properties": {
+        "day_count": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+          "description": "Day count convention for interest calculations"
+        },
+        "flows": {
+          "description": "Ordered cashflows (coupons, principal payments, fees)",
+          "items": {
+            "$ref": "#/$defs/CashFlow"
+          },
+          "type": "array"
+        },
+        "meta": {
+          "$ref": "#/$defs/CashFlowMeta",
+          "description": "Additional metadata (calendars, facility limits)"
+        },
+        "notional": {
+          "$ref": "#/$defs/Notional",
+          "description": "Notional schedule (constant or amortizing)"
+        }
+      },
+      "required": [
+        "flows",
+        "notional",
+        "day_count",
+        "meta"
+      ],
+      "type": "object"
+    },
+    "CashflowRepresentation": {
+      "description": "Meaning of the emitted schedule relative to pricing and waterfall policy.",
+      "oneOf": [
+        {
+          "const": "contractual",
+          "description": "Fixed or contractually scheduled future dated cash amounts.",
+          "type": "string"
+        },
+        {
+          "const": "projected",
+          "description": "Current-market or model-projected future dated cash amounts.",
+          "type": "string"
+        },
+        {
+          "const": "placeholder",
+          "description": "Intentionally empty because the contingent payoff policy is not modeled yet.",
+          "type": "string"
+        },
+        {
+          "const": "no_residual",
+          "description": "Intentionally empty because no future dated cashflows remain.",
+          "type": "string"
+        }
+      ]
+    },
+    "DayCountContextState": {
+      "additionalProperties": false,
+      "description": "Serializable snapshot of [`DayCountContext`] state for persistence and interchange.\n\nThis struct captures the optional context parameters (calendar, frequency, business-day basis)\nneeded to reconstruct a [`DayCountContext`] at runtime using the built-in calendar lookup.\n`Default` is the empty context (no calendar, frequency, basis, coupon\nperiod or termination status), the snapshot of\n[`DayCountContext::default`].",
+      "properties": {
+        "bus_basis": {
+          "description": "Optional custom business-day divisor (defaults to 252 when `None`).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "calendar_id": {
+          "description": "Optional calendar code (e.g. \"target2\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coupon_period": {
+          "default": null,
+          "description": "Optional unadjusted regular ICMA reference period or ACT/365L enclosing\ncoupon `(start, end)`, serialized as two ISO dates.\n\nRequired for exact ICMA accrual on round-trip. `None` selects the\nfrequency-only ICMA calculation path; ACT/365L requires these dates.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+            },
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "end_is_termination_date": {
+          "default": null,
+          "description": "Whether the later accrual endpoint is the contractual termination\ndate; `None` (omitted or `null` on the wire) means unspecified, which\n30E/360 ISDA rejects.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "frequency": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional coupon frequency, required for ACT/ACT ISMA."
+        }
+      },
+      "type": "object"
+    },
+    "LevelPaymentResetPolicy": {
+      "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps).",
+      "oneOf": [
+        {
+          "const": "reamortize_on_reset",
+          "description": "Re-solve the level payment from the live outstanding balance over the\nremaining amortization periods whenever the coupon rate changes\n(standard ARM / floating-rate commercial mortgage convention).",
+          "type": "string"
+        },
+        {
+          "const": "fixed_payment_cap_zero",
+          "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap scheduled principal at zero\n(cash interest is still paid in full, leaving a larger residual balloon).",
+          "type": "string"
+        },
+        {
+          "const": "fixed_payment_negative_amort",
+          "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap cash interest paid at the fixed\npayment and capitalize the unpaid interest shortfall into principal as\n`CFKind::Pik` (negative amortization).",
+          "type": "string"
+        }
+      ]
+    },
+    "Notional": {
+      "additionalProperties": false,
+      "description": "Notional amount with an optional amortisation rule.\n\nCombines initial principal with amortization behavior for complete\nnotional lifecycle management.",
+      "properties": {
+        "amort": {
+          "$ref": "#/$defs/AmortizationSpec",
+          "description": "Amortisation rule applied after each period."
+        },
+        "initial": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Initial principal amount outstanding at leg inception."
+        }
+      },
+      "required": [
+        "initial",
+        "amort"
+      ],
+      "type": "object"
+    },
+    "ProjectedFixing": {
+      "additionalProperties": false,
+      "description": "One raw index observation needed by a projected floating coupon.",
+      "properties": {
+        "date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Contractual index observation date, after fixing-calendar adjustments."
+        },
+        "series_id": {
+          "description": "Canonical market-series identifier, including the `FIXING:` prefix.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Raw observed quantity in the index convention: annualized decimal rate\nbefore spread/gearing/caps/floors for rates, or quote currency per base\ncurrency for an FX fixing series. The series identifier fixes orientation.\n`None` records an observation for which the coupon's fallback policy\nmasked a missing projection dependency; a time roll must supply an\nexisting fixing or fail explicitly when crossing that date. Serialization\nrejects non-finite values so they cannot be mistaken for an unavailable fixing.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "series_id",
+        "date"
+      ],
+      "type": "object"
+    },
+    "SculptedPeriod": {
+      "additionalProperties": false,
+      "description": "Per-period cashflow and coverage breakdown of a sculpted debt schedule.",
+      "properties": {
+        "accrual_end": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Period accrual end date (economic balance date)."
+        },
+        "accrual_start": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Period accrual start date."
+        },
+        "actual_dscr": {
+          "description": "Realized DSCR (`cfads / total_debt_service`), or `None` if `total_debt_service == 0`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cfads": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Period CFADS aligned to this debt-service period."
+        },
+        "closing_balance": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Closing principal balance after scheduled principal (before terminal balloon redemption)."
+        },
+        "effective_rate": {
+          "description": "Effective annual coupon rate (decimal).",
+          "format": "double",
+          "type": "number"
+        },
+        "fees": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Recurring balance-based fees for the period."
+        },
+        "interest": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Cash coupon interest for the period."
+        },
+        "opening_balance": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Opening principal balance at period start."
+        },
+        "payment_date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Adjusted cash payment date."
+        },
+        "scheduled_principal": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Sculpted scheduled principal repayment (`CFKind::Amortization`)."
+        },
+        "target_dscr": {
+          "description": "Contractual target DSCR for this period.",
+          "format": "double",
+          "type": "number"
+        },
+        "total_debt_service": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Total scheduled debt service (`interest + fees + scheduled_principal`)."
+        },
+        "year_fraction": {
+          "description": "Accrual year fraction for the period.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "accrual_start",
+        "accrual_end",
+        "payment_date",
+        "cfads",
+        "target_dscr",
+        "effective_rate",
+        "year_fraction",
+        "opening_balance",
+        "interest",
+        "fees",
+        "scheduled_principal",
+        "total_debt_service",
+        "closing_balance"
+      ],
+      "type": "object"
+    },
+    "SculptingBindingConstraint": {
+      "description": "Which sizing constraint determined [`SculptedDebtResult::sized_principal`].",
+      "oneOf": [
+        {
+          "const": "dscr",
+          "description": "Pure DSCR sculpting determined the debt capacity.",
+          "type": "string"
+        },
+        {
+          "const": "max_debt",
+          "description": "`constraints.max_debt` (e.g., leverage or LTV limit) capped the loan size.",
+          "type": "string"
+        },
+        {
+          "const": "min_llcr",
+          "description": "`constraints.min_llcr` (Loan Life Coverage Ratio) capped the loan size.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/cashflow/1/sculpted_debt_result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "DSCR-sculpted debt sizing result, amortization schedule, and coverage diagnostics.",
+  "examples": [
+    {
+      "amortization": {
+        "custom_principal": {
+          "items": [
+            [
+              "2025-07-15",
+              {
+                "amount": "471297.95456687716",
+                "currency": "USD"
+              }
+            ],
+            [
+              "2026-01-15",
+              {
+                "amount": "485436.89320388334",
+                "currency": "USD"
+              }
+            ]
+          ]
+        }
+      },
+      "average_dscr": 1.3000000000000003,
+      "binding_constraint": "dscr",
+      "dscr_uplift_factor": 1.0,
+      "llcr": 1.3,
+      "min_dscr": 1.3,
+      "periods": [
+        {
+          "accrual_end": "2025-07-15",
+          "accrual_start": "2025-01-15",
+          "actual_dscr": 1.3,
+          "cfads": {
+            "amount": "650000",
+            "currency": "USD"
+          },
+          "closing_balance": {
+            "amount": "485436.89320388334",
+            "currency": "USD"
+          },
+          "effective_rate": 0.06,
+          "fees": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "interest": {
+            "amount": "28702.045433122815",
+            "currency": "USD"
+          },
+          "opening_balance": {
+            "amount": "956734.8477707605",
+            "currency": "USD"
+          },
+          "payment_date": "2025-07-15",
+          "scheduled_principal": {
+            "amount": "471297.95456687716",
+            "currency": "USD"
+          },
+          "target_dscr": 1.3,
+          "total_debt_service": {
+            "amount": "499999.999999999975",
+            "currency": "USD"
+          },
+          "year_fraction": 0.5
+        },
+        {
+          "accrual_end": "2026-01-15",
+          "accrual_start": "2025-07-15",
+          "actual_dscr": 1.3000000000000005,
+          "cfads": {
+            "amount": "650000",
+            "currency": "USD"
+          },
+          "closing_balance": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "effective_rate": 0.06,
+          "fees": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "interest": {
+            "amount": "14563.1067961165002",
+            "currency": "USD"
+          },
+          "opening_balance": {
+            "amount": "485436.89320388334",
+            "currency": "USD"
+          },
+          "payment_date": "2026-01-15",
+          "scheduled_principal": {
+            "amount": "485436.89320388334",
+            "currency": "USD"
+          },
+          "target_dscr": 1.3,
+          "total_debt_service": {
+            "amount": "499999.9999999998402",
+            "currency": "USD"
+          },
+          "year_fraction": 0.5
+        }
+      ],
+      "schedule": {
+        "day_count": "act_act_isma",
+        "flows": [
+          {
+            "accrual_factor": 0.0,
+            "amount": {
+              "amount": "-956734.8477707605",
+              "currency": "USD"
+            },
+            "date": "2025-01-15",
+            "kind": "notional",
+            "principal_date": "2025-01-15",
+            "principal_delta": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "reset_date": null
+          },
+          {
+            "accrual": {
+              "context": {
+                "bus_basis": null,
+                "calendar_id": "sifma",
+                "coupon_period": [
+                  "2025-01-15",
+                  "2025-07-15"
+                ],
+                "end_is_termination_date": false,
+                "frequency": {
+                  "count": 6,
+                  "unit": "months"
+                }
+              },
+              "day_count": "act_act_isma",
+              "end": "2025-07-15",
+              "start": "2025-01-15"
+            },
+            "accrual_factor": 0.5,
+            "amount": {
+              "amount": "28702.045433122815",
+              "currency": "USD"
+            },
+            "date": "2025-07-15",
+            "kind": "fixed",
+            "rate": 0.06,
+            "reset_date": null
+          },
+          {
+            "accrual_factor": 0.0,
+            "amount": {
+              "amount": "471297.95456687716",
+              "currency": "USD"
+            },
+            "date": "2025-07-15",
+            "kind": "amortization",
+            "principal_date": "2025-07-15",
+            "principal_delta": {
+              "amount": "-471297.95456687716",
+              "currency": "USD"
+            },
+            "reset_date": null
+          },
+          {
+            "accrual": {
+              "context": {
+                "bus_basis": null,
+                "calendar_id": "sifma",
+                "coupon_period": [
+                  "2025-07-15",
+                  "2026-01-15"
+                ],
+                "end_is_termination_date": true,
+                "frequency": {
+                  "count": 6,
+                  "unit": "months"
+                }
+              },
+              "day_count": "act_act_isma",
+              "end": "2026-01-15",
+              "start": "2025-07-15"
+            },
+            "accrual_factor": 0.5,
+            "amount": {
+              "amount": "14563.1067961165002",
+              "currency": "USD"
+            },
+            "date": "2026-01-15",
+            "kind": "fixed",
+            "rate": 0.06,
+            "reset_date": null
+          },
+          {
+            "accrual_factor": 0.0,
+            "amount": {
+              "amount": "485436.89320388334",
+              "currency": "USD"
+            },
+            "date": "2026-01-15",
+            "kind": "amortization",
+            "principal_date": "2026-01-15",
+            "principal_delta": {
+              "amount": "-485436.89320388334",
+              "currency": "USD"
+            },
+            "reset_date": null
+          }
+        ],
+        "meta": {
+          "calendar_ids": [
+            "sifma"
+          ],
+          "commitment": null,
+          "issue_date": "2025-01-15",
+          "maturity": "2026-01-15",
+          "representation": "contractual"
+        },
+        "notional": {
+          "amort": {
+            "custom_principal": {
+              "items": [
+                [
+                  "2025-07-15",
+                  {
+                    "amount": "471297.95456687716",
+                    "currency": "USD"
+                  }
+                ],
+                [
+                  "2026-01-15",
+                  {
+                    "amount": "485436.89320388334",
+                    "currency": "USD"
+                  }
+                ]
+              ]
+            }
+          },
+          "initial": {
+            "amount": "956734.8477707605",
+            "currency": "USD"
+          }
+        }
+      },
+      "sized_principal": {
+        "amount": "956734.8477707605",
+        "currency": "USD"
+      },
+      "unconstrained_principal": {
+        "amount": "956734.8477707605",
+        "currency": "USD"
+      }
+    }
+  ],
+  "properties": {
+    "amortization": {
+      "$ref": "#/$defs/AmortizationSpec",
+      "description": "Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`."
+    },
+    "average_dscr": {
+      "description": "Total CFADS divided by total scheduled debt service over the loan life.",
+      "format": "double",
+      "type": "number"
+    },
+    "binding_constraint": {
+      "$ref": "#/$defs/SculptingBindingConstraint",
+      "description": "Constraint that determined `sized_principal`."
+    },
+    "dscr_uplift_factor": {
+      "description": "Uniform DSCR multiplier applied when `max_debt` or `min_llcr` bound (`1.0` when DSCR binds).",
+      "format": "double",
+      "type": "number"
+    },
+    "llcr": {
+      "description": "Realized Loan Life Coverage Ratio (`PV(CFADS) / sized_principal`), if `sized_principal > 0`.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "min_dscr": {
+      "description": "Minimum realized DSCR across all periods with positive debt service.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Per-period sculpted balances, debt service, and realized coverage ratios.",
+      "items": {
+        "$ref": "#/$defs/SculptedPeriod"
+      },
+      "type": "array"
+    },
+    "schedule": {
+      "$ref": "#/$defs/CashFlowSchedule",
+      "description": "Materialized and validated [`CashFlowSchedule`] matching `sized_principal` and `amortization`."
+    },
+    "sized_principal": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+      "description": "Final sized initial principal respecting all active constraints."
+    },
+    "unconstrained_principal": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+      "description": "Pure DSCR-sculpted capacity before `max_debt` and `min_llcr` caps."
+    }
+  },
+  "required": [
+    "sized_principal",
+    "unconstrained_principal",
+    "binding_constraint",
+    "dscr_uplift_factor",
+    "min_dscr",
+    "average_dscr",
+    "amortization",
+    "schedule",
+    "periods"
+  ],
+  "title": "SculptedDebtResult",
+  "type": "object"
+}

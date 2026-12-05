@@ -50,17 +50,15 @@ _TRACK_FUNCTION_FIXTURES = {
     "structured_index_inputs": {"waterfall"},
     "clo_bbb_holding": {"credit", "waterfall"},
     "complex_bond": {"credit"},
-    "convertible_limit": {"credit"},
     "credit_extension": {"credit"},
     "credit_index_inputs": {"credit", "waterfall"},
-    "stochastic_revolver": {"credit"},
     "commodity_inputs": {"volatility"},
     "futures_inputs": {"volatility"},
     "ohlc_observations": {"volatility"},
     "variance_inputs": {"volatility"},
     "vol_extension": {"volatility"},
 }
-_TRACK_STAGE_FUNCTIONS = {"book_spec", "build_book", "build_market"}
+_TRACK_STAGE_FUNCTIONS = {"build_book", "build_market"}
 _BOOK_STAGE_FIXTURES = {
     "foundations": "foundations",
     "rates": "rates",
@@ -69,7 +67,6 @@ _BOOK_STAGE_FIXTURES = {
     "common": "common",
 }
 _BOOK_STAGE_FUNCTIONS = {
-    "book_spec",
     "build_book",
     "build_market",
     "calibration_envelope",
@@ -87,9 +84,7 @@ _INSTRUMENT_FIXTURE_REQUIREMENTS = {
         "credit",
         "volatility",
     },
-    "INSTRUMENT_SCHEMA": {"foundations"},
     "abs_deal": {"waterfall"},
-    "acme_bond": {"foundations"},
     "cds": {"base"},
     "cds_index": {"waterfall", "credit"},
     "cds_option": {"waterfall", "credit"},
@@ -99,9 +94,6 @@ _INSTRUMENT_FIXTURE_REQUIREMENTS = {
     "fixed_bond": {"foundations"},
     "floating_bond": {"foundations"},
     "fx_swap": {"options"},
-    "instrument_description": {"foundations"},
-    "instrument_envelope": {"foundations"},
-    "instrument_envelope_json": {"foundations"},
     "ir_future": {"volatility"},
     "irs": {"rates"},
     "revolver": {"credit"},
@@ -110,8 +102,9 @@ _INSTRUMENT_FIXTURE_REQUIREMENTS = {
     "term_loan": {"common"},
     "variance_swap": {"volatility"},
 }
-_INLINE_ONLY_INSTRUMENT_NAMES = {"AS_OF", "AS_OF_STR"}
-_SHARED_INSTRUMENT_EXPORTS = {"acme_bond", "instrument_envelope", "instrument_envelope_json"}
+_INLINE_ONLY_INSTRUMENT_NAMES = {"AS_OF"}
+# Instrument fixture names the `_shared` package re-exports: none.
+_SHARED_INSTRUMENT_EXPORTS: set[str] = set()
 
 
 def _dependency_closure(graph: dict[str, list[str]], requirements: list[str]) -> set[str]:

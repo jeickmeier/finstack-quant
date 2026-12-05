@@ -128,6 +128,7 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
                         INSTRUMENT.into(),
                     ]),
                     payment_lag_days: None,
+                    step_down: None,
                 }),
                 ..Default::default()
             });
@@ -415,8 +416,9 @@ fn evaluator_prepays_a_term_loan_and_a_revolver_and_records_the_outcome() {
         builder.build()
     };
     let evaluate = |amount: &str| {
+        let built = model(amount)?;
         Evaluator::new().evaluate_with_market(
-            &model(amount).expect("mixed capital structure"),
+            &built,
             &market,
             issue,
             crate::evaluator::ObservationCutoff::FullSnapshot,
@@ -657,6 +659,7 @@ fn pik_toggle(fraction: Decimal, min_coupon_periods: usize) -> WaterfallSpec {
                 pik_fraction: fraction,
                 min_coupon_periods,
                 notice_days: 0,
+                pik_margin_step_bp: Decimal::ZERO,
             }],
         }),
         ..Default::default()
@@ -1169,6 +1172,7 @@ fn a_lagged_sweep_is_paid_when_due_and_its_arrears_are_carried() {
             sweep_percentage: 0.5,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: Some(45),
+            step_down: None,
         }),
         ..Default::default()
     };

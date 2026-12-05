@@ -233,8 +233,7 @@ test('statements_analytics matches the cross-host golden', () => {
         parameters: [
           ...INPUTS.sensitivity_config.parameters,
           {
-            node_id: 'cogs',
-            period_id: Q2,
+            target: { kind: 'cell', node_id: 'cogs', period_id: Q2 },
             base_value: 50.0,
             perturbations: [45.0, 55.0],
           },
@@ -332,13 +331,25 @@ test('capitalStructureSummary reads the LTM window and rejects a bad request', (
       'kind',
       'rank',
       'payment_class',
+      'native_currency',
+      'native_balance',
       'balance',
       'share_of_debt',
       'maturity',
+      'rate_kind',
+      'effective_rate',
       'cumulative_debt',
       'leverage',
+      'net_leverage',
       'interest_coverage',
+      'cash_interest_coverage',
       'ltm_interest',
+      'ltm_cash_interest',
+      'ltm_pik_interest',
+      'commitment',
+      'lc_outstanding',
+      'undrawn_capacity',
+      'utilization',
     ]
   );
   const tableCells = Object.fromEntries(
@@ -720,7 +731,10 @@ test('statement credit scores use annual monetary sources and a string period', 
     const score = sa.scoreStatement(results, '2025', mapping, model);
     assert.ok(Math.abs(score.score - (-4.336 - 4.513 * 0.075 + 5.679 * 0.5 + 0.004 * 1.6)) < 1e-12);
     assert.throws(() => sa.scoreStatement(results, 2025, mapping, model), /period/);
-    assert.throws(() => sa.scoreStatement(results, '2025Q4', mapping, model), /full-year/);
+    assert.throws(
+      () => sa.scoreStatement(results, '2025Q4', mapping, model),
+      /not present in the statement period plan/
+    );
   } finally {
     evaluator.free();
     builder.free();
@@ -860,8 +874,9 @@ test('computed statement analytics properties use the canonical Rust operations'
   const config = INPUTS.sensitivity_config;
   assert.equal(sa.sensitivityConfigParameterCount(config), config.parameters.length);
   const pctSpec = sa.parameterSpecWithPercentages('revenue', '2025Q2', 110, [-10, 10]);
-  assert.equal(pctSpec.node_id, 'revenue');
-  assert.equal(pctSpec.period_id, '2025Q2');
+  assert.equal(pctSpec.target.kind, 'cell');
+  assert.equal(pctSpec.target.node_id, 'revenue');
+  assert.equal(pctSpec.target.period_id, '2025Q2');
   assert.equal(pctSpec.base_value, 110);
   assert.equal(pctSpec.perturbations.length, 2);
   assert.ok(Math.abs(pctSpec.perturbations[0] - 99) < 1e-9);

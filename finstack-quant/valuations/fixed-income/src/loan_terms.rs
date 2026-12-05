@@ -55,6 +55,7 @@ use rust_decimal::Decimal;
 ///         cash_fraction: dec!(0.6),
 ///         pik_fraction: dec!(0.4),
 ///     },
+///     pik_margin_step_bp: dec!(75),
 /// };
 /// assert_eq!(election.effective_date, date!(2025 - 04 - 01));
 /// ```
@@ -66,6 +67,241 @@ pub struct CouponElection {
     /// How coupons are paid from that period on: cash, PIK, or a split whose
     /// fractions are decimals summing to one.
     pub coupon_type: finstack_quant_cashflows::builder::CouponType,
+    /// Additional interest margin in basis points applied while this election
+    /// is in force (for example `75` for a +75 bp PIK toggle premium; `0` when
+    /// reverting to cash or when no PIK premium applies).
+    pub pik_margin_step_bp: Decimal,
+}
+
+/// Dynamic schedule adjustments applied when recompiling a loan or revolving
+/// credit schedule from its contractual terms.
+///
+/// Used by statement waterfalls and covenant enforcement engines to apply
+/// off-schedule principal changes, PIK coupon elections, dynamic margin steps
+/// (including negative step-downs on cure), draw stops, and accelerated
+/// maturities without mutating the underlying contract.
+#[derive(Debug, Clone, Default)]
+pub struct LoanScheduleAdjustments<'a> {
+    /// Principal changes already settled outside the schedule.
+    pub postings: &'a [PrincipalPosting],
+    /// Dated coupon payment elections (term loans only).
+    pub elections: &'a [CouponElection],
+    /// Additional dated margin steps (may carry negative `delta_bp` when
+    /// reversing a previously imposed penalty or grid step-up).
+    pub margin_steps: &'a [MarginStep],
+    /// Optional dynamic draw-stop date halting contractual draws dated on or
+    /// after this date.
+    pub draw_stop: Option<Date>,
+    /// Optional accelerated maturity date truncating coupons, fees, and
+    /// amortization and redeeming remaining principal early.
+    pub accelerated_maturity: Option<Date>,
+}
+
+/// Event-driven mandatory prepayment proceeds source category.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProceedsSource {
+    /// Net cash proceeds from non-ordinary-course asset sales or disposals.
+    AssetDisposal,
+    /// Net cash proceeds from equity issuances (IPO, follow-on, sponsor equity cure).
+    EquityIssuance,
+    /// Net cash proceeds from non-permitted or refinancing debt issuances.
+    DebtIssuance,
+    /// Casualty or property insurance recoveries not reinvested in replacement assets.
+    Insurance,
+    /// Condemnation or eminent-domain compensation awards.
+    Condemnation,
+    /// Other contractual extraordinary non-recurring cash receipts.
+    ExtraordinaryReceipt,
+}
+
+/// Contractual rule sizing and timing an event-driven mandatory prepayment
+/// sweep from extraordinary cash proceeds (asset sales, debt/equity issuance,
+/// insurance/condemnation recoveries, extraordinary receipts).
+///
+/// Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
+/// When `de_minimis_threshold` is configured, only the net excess strictly
+/// above the basket is swept:
+/// `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ProceedsSweepRule {
+    /// Triggering proceeds source category (unique per rule list).
+    pub source: ProceedsSource,
+    /// Fraction of eligible excess net proceeds swept to mandatory prepayment,
+    /// as a decimal in `[0, 1]` (for example `1.0` for 100%).
+    pub sweep_percentage: f64,
+    /// Optional de-minimis threshold basket in the facility or waterfall
+    /// currency; only eligible proceeds strictly exceeding this threshold are
+    /// swept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub de_minimis_threshold: Option<Money>,
+    /// Optional reinvestment window in calendar days. When set, un-reinvested
+    /// proceeds sweep on `event_date + reinvestment_window_days` (capped at
+    /// effective maturity on a standalone loan).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reinvestment_window_days: Option<u32>,
+    /// Optional prepayment application order override (`InverseOrder`,
+    /// `ProRata`, or `ForwardOrder`) for this source; `None` inherits the
+    /// loan's `prepayment_application_order`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_order: Option<finstack_quant_cashflows::builder::PrepaymentApplicationOrder>,
+}
+
+impl ProceedsSweepRule {
+    /// Validate rule bounds and optional threshold currency.
+    ///
+    /// # Arguments
+    ///
+    /// * `expected_currency` - When `Some`, checks `de_minimis_threshold`
+    ///   against this currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when `sweep_percentage` is outside `[0, 1]`
+    /// or non-finite, or `de_minimis_threshold` is negative or in another
+    /// currency.
+    pub fn validate(
+        &self,
+        expected_currency: Option<finstack_quant_core::currency::Currency>,
+    ) -> finstack_quant_core::Result<()> {
+        if !self.sweep_percentage.is_finite() || !(0.0..=1.0).contains(&self.sweep_percentage) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ProceedsSweepRule({:?}): sweep_percentage must be finite in [0, 1], got {}",
+                self.source, self.sweep_percentage
+            )));
+        }
+        if let Some(threshold) = self.de_minimis_threshold {
+            if threshold.amount() < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "ProceedsSweepRule({:?}): de_minimis_threshold must be non-negative, got {threshold}",
+                    self.source
+                )));
+            }
+            if let Some(ccy) = expected_currency
+                && threshold.currency() != ccy
+            {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: ccy,
+                    actual: threshold.currency(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Compute the mandatory sweep amount for an event's `net_proceeds` and
+    /// optional `reinvested` portion under this rule.
+    ///
+    /// # Arguments
+    ///
+    /// * `net_proceeds` - Non-negative net cash proceeds received.
+    /// * `reinvested` - Optional portion reinvested within the reinvestment
+    ///   window (`0 <= reinvested <= net_proceeds`, same currency).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation or currency-mismatch error when inputs are
+    /// negative, `reinvested > net_proceeds`, or currencies disagree.
+    pub fn compute_sweep_amount(
+        &self,
+        net_proceeds: Money,
+        reinvested: Option<Money>,
+    ) -> finstack_quant_core::Result<Money> {
+        let ccy = net_proceeds.currency();
+        if net_proceeds.amount() < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ProceedsSweepRule({:?}): net_proceeds must be non-negative, got {net_proceeds}",
+                self.source
+            )));
+        }
+        let reinvested_amt = match reinvested {
+            Some(m) => {
+                if m.currency() != ccy {
+                    return Err(finstack_quant_core::Error::CurrencyMismatch {
+                        expected: ccy,
+                        actual: m.currency(),
+                    });
+                }
+                if m.amount() < 0.0 || m.amount() > net_proceeds.amount() + 1e-9 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "ProceedsSweepRule({:?}): reinvested_amount ({m}) must lie in [0, net_proceeds ({net_proceeds})]",
+                        self.source
+                    )));
+                }
+                m.amount()
+            }
+            None => 0.0,
+        };
+        let threshold_amt = match self.de_minimis_threshold {
+            Some(t) => {
+                if t.currency() != ccy {
+                    return Err(finstack_quant_core::Error::CurrencyMismatch {
+                        expected: ccy,
+                        actual: t.currency(),
+                    });
+                }
+                t.amount()
+            }
+            None => 0.0,
+        };
+        let eligible = (net_proceeds.amount() - reinvested_amt).max(0.0);
+        let excess = (eligible - threshold_amt).max(0.0);
+        let sweep = excess * self.sweep_percentage;
+        Money::new(sweep, ccy)
+    }
+
+    /// Resolve the due date of a proceeds event received on `event_date`,
+    /// adding [`reinvestment_window_days`](Self::reinvestment_window_days) when set.
+    ///
+    /// # Arguments
+    ///
+    /// * `event_date` - Economic date the proceeds were received.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if adding the reinvestment window overflows
+    /// the supported date range.
+    pub fn due_date(&self, event_date: Date) -> finstack_quant_core::Result<Date> {
+        let Some(days) = self.reinvestment_window_days else {
+            return Ok(event_date);
+        };
+        event_date
+            .checked_add(time::Duration::days(i64::from(days)))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "ProceedsSweepRule({:?}): reinvestment window {days} days from {event_date} exceeds date range",
+                    self.source
+                ))
+            })
+    }
+}
+
+/// Dated realization of extraordinary proceeds subject to a
+/// [`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ProceedsEvent {
+    /// Economic date on which net cash proceeds were received.
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "finstack_quant_core::wire::DateWire")
+    )]
+    pub date: Date,
+    /// Proceeds source category matching a configured [`ProceedsSweepRule`].
+    pub source: ProceedsSource,
+    /// Net cash proceeds received after expenses and taxes, in the loan
+    /// currency (non-negative).
+    pub net_proceeds: Money,
+    /// Optional portion reinvested within the rule's reinvestment window, in
+    /// the loan currency (`0 <= reinvested_amount <= net_proceeds`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reinvested_amount: Option<Money>,
 }
 
 /// A principal change posted to a loan outside its contractual schedule.

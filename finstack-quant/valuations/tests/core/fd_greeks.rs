@@ -5,6 +5,7 @@ use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::sensitivities::fd_greeks::{
     GenericFdVanna, GenericFdVega, GenericFdVolga,
 };
+use finstack_quant_valuations_test_support::volatility::act365f_clock;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -42,6 +43,7 @@ fn generic_greeks_follow_the_active_override_without_a_surface() {
         );
     let quoted = bare.clone().insert_surface(
         VolSurface::builder("EQ-VOL")
+            .expiry_clock(act365f_clock(as_of))
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)

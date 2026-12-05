@@ -5,35 +5,39 @@ use crate::utils::input::{js_f64_seq, js_string, js_string_seq, json_text, json_
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
-/// Run a sensitivity analysis on a financial model.
+/// Run a sensitivity analysis on a financial model with optional market context.
 ///
-/// Accepts objects or JSON text for the model spec and sensitivity configuration,
-/// evaluates all perturbation scenarios, and returns the `SensitivityResult`
-/// as a structured JavaScript object. `generateTornadoEntries` still takes the
-/// result as JSON, so pass `JSON.stringify(result)` when chaining the two.
-///
-/// Each perturbation replaces its node's value in its one forecast period
-/// (Value > Forecast > Formula). It does not re-anchor the node's own
-/// forecast: later periods of a growth, seasonal or stochastic forecast keep
-/// their unshocked base. Formula nodes that read the shocked cell move, in its
-/// period and in later periods reached through `lag`, `ttm` or `cumsum`. Add
-/// one parameter per period to shock a whole forecast path.
+/// Supports single-cell perturbations, forecast-path shocks
+/// (`parameterSpecForecastPath`), and parallel interest-rate curve shifts
+/// (`parameterSpecCurveParallelBp`). Supply `market`, `asOf`, and
+/// `observationCutoff` together whenever capital-structure instruments or
+/// rate-curve shocks require market data.
 ///
 /// # Errors
 ///
-/// Rejects malformed model or configuration JSON, invalid sensitivity modes or
-/// parameter perturbations, duplicate parameters, non-finite values, requests
-/// over 128 parameters, 10,000 scenarios or 10 million model node-period
-/// evaluation cells, missing model nodes or periods, model-evaluation failures,
+/// Rejects malformed model or configuration JSON, partially supplied context
+/// arguments, missing `market` for curve shocks, duplicate parameters,
+/// non-finite values, missing model nodes or periods, model-evaluation failures,
 /// or failure to serialize the sensitivity result to JavaScript.
 /// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
-/// @param configJson - `SensitivityConfig` object or JSON text: `mode` (`diagonal`, `full_grid` or `tornado`), `parameters` (each `node_id`, `period_id`, `base_value` and exactly one of absolute `perturbations` or `pct_range` percentage moves of `base_value`, `10` meaning +10%) and `target_metrics`.
+/// @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`).
+/// @param market - Optional market context object or JSON text with curves, fixings, and FX shared across scenarios.
+/// @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
+/// @param observationCutoff - Optional ISO YYYY-MM-DD publication cutoff date or `"full_snapshot"`.
 /// @returns Sensitivity results for each perturbation scenario.
 #[wasm_bindgen(js_name = runSensitivity, unchecked_return_type = "SensitivityResult")]
 pub fn run_sensitivity(
     #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
     #[wasm_bindgen(js_name = "configJson", unchecked_param_type = "JsonInput")]
     config_json: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "JsonInput | null")] market: Option<JsValue>,
+    #[wasm_bindgen(js_name = "asOf", unchecked_optional_param_type = "string | null")]
+    as_of: Option<JsValue>,
+    #[wasm_bindgen(
+        js_name = "observationCutoff",
+        unchecked_optional_param_type = "string | null"
+    )]
+    observation_cutoff: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let model_json: &str = &json_text_exact(&model_json, "modelJson")?;
     let config_json: &str = &json_text(&config_json, "configJson")?;
@@ -41,9 +45,24 @@ pub fn run_sensitivity(
 
     let config: finstack_quant_statements_analytics::analysis::SensitivityConfig =
         serde_json::from_str(config_json).map_err(to_js_err)?;
+    let market = load_optional_market(market.as_ref(), "market")?;
+    let as_of = as_of
+        .as_ref()
+        .map(|date| crate::utils::wire::js_date(date, "asOf"))
+        .transpose()?;
+    let cutoff = observation_cutoff
+        .as_ref()
+        .map(crate::api::statements::observation_cutoff)
+        .transpose()?;
 
-    let result = finstack_quant_statements_analytics::analysis::run_sensitivity(&model, &config)
-        .map_err(to_js_err)?;
+    let result = finstack_quant_statements_analytics::analysis::run_sensitivity(
+        &model,
+        &config,
+        market.as_ref(),
+        as_of,
+        cutoff,
+    )
+    .map_err(to_js_err)?;
 
     to_js_value(&result)
 }

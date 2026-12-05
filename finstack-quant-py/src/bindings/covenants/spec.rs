@@ -67,6 +67,8 @@ threshold_covenant_ctors! {
     max_net_debt_to_ebitda => MaxNetDebtToEbitda,
     max_capex => MaxCapex,
     min_liquidity => MinLiquidity,
+    max_ltv => MaxLtv,
+    min_debt_yield => MinDebtYield,
 }
 
 wire_methods!(
@@ -194,6 +196,25 @@ impl PyCovenantConsequence {
         Ok(Self::from_inner(CovenantConsequence::AccelerateMaturity {
             new_maturity: py_to_date(new_maturity)?,
         }))
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.draw_stop")]
+    #[staticmethod]
+    fn draw_stop() -> Self {
+        Self::from_inner(CovenantConsequence::DrawStop)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.cash_trap")]
+    #[staticmethod]
+    #[pyo3(
+        signature = (*, reserve_id=None, trap_percentage=1.0),
+        text_signature = "(*, reserve_id=None, trap_percentage=1.0)"
+    )]
+    fn cash_trap(reserve_id: Option<String>, trap_percentage: f64) -> Self {
+        Self::from_inner(CovenantConsequence::CashTrap {
+            reserve_id,
+            trap_percentage,
+        })
     }
 }
 

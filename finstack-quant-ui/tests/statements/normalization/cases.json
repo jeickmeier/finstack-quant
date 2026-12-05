@@ -180,7 +180,20 @@
       "final_value": {
         "amount": "49676000",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "10260000",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "9516000",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "744000",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0.1915613173363395
     },
     {
       "value_type": {
@@ -277,7 +290,20 @@
       "final_value": {
         "amount": "47500000",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "2990000",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "2500000",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "490000",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0.05263157894736842
     },
     {
       "value_type": {
@@ -374,7 +400,20 @@
       "final_value": {
         "amount": "55547000",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "8195000",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "7777000",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "418000",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0.14000756116441931
     },
     {
       "value_type": {
@@ -471,7 +510,20 @@
       "final_value": {
         "amount": "60732500",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "6562500",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "6362500",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "200000",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0.1047626888404067
     },
     {
       "value_type": {
@@ -568,7 +620,20 @@
       "final_value": {
         "amount": "56518000",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "5207500",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "5138000",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "69500",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0.09090909090909091
     },
     {
       "value_type": {
@@ -665,7 +730,20 @@
       "final_value": {
         "amount": "59508237.5",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "5363725",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "5363725",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0.09013415999759697
     },
     {
       "value_type": {
@@ -762,7 +840,20 @@
       "final_value": {
         "amount": "62734950.412499979375",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "5551455.37499999925",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "5551455.37499999925",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0.08849063143427413
     },
     {
       "value_type": {
@@ -859,7 +950,20 @@
       "final_value": {
         "amount": "67168419.777824969375",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "5784616.50074999925",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "5784616.50074999925",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0.0861210747533432
     }
   ],
   "unavailable": [
@@ -919,7 +1023,20 @@
       "final_value": {
         "amount": "187300000",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0
     },
     {
       "value_type": {
@@ -953,7 +1070,20 @@
       "final_value": {
         "amount": "198520000",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0
     },
     {
       "value_type": {
@@ -987,7 +1117,20 @@
       "final_value": {
         "amount": "207664512.5",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0
     },
     {
       "value_type": {
@@ -1021,7 +1164,20 @@
       "final_value": {
         "amount": "217078007.537499980125",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0
     },
     {
       "value_type": {
@@ -1055,7 +1211,20 @@
       "final_value": {
         "amount": "224091810.81457495025",
         "currency": "USD"
-      }
+      },
+      "total_raw_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_applied_adjustments": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_cap_haircut": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "addbacks_pct_of_adjusted": 0
     }
   ],
   "errors": {

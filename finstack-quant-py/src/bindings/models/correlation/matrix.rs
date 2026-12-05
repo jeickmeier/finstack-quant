@@ -388,15 +388,16 @@ pub(super) fn nearest_correlation(
 
 #[doc = pydoc!("finstack_quant.models.correlation._matrix", "cholesky_correlation")]
 #[pyfunction]
-#[pyo3(text_signature = "(matrix, n)")]
+#[pyo3(text_signature = "(matrix, n, pivot_tolerance)")]
 pub(super) fn cholesky_correlation(
     py: Python<'_>,
     matrix: &Bound<'_, PyAny>,
     n: usize,
+    pivot_tolerance: f64,
 ) -> PyResult<Vec<f64>> {
     let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
     py.detach(|| {
-        finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n)
+        finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n, pivot_tolerance)
             .map(|f| f.factor_matrix().to_vec())
     })
     .map_err(|e| correlation_to_py(corr::Error::from(e)))

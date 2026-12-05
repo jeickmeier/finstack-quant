@@ -36,10 +36,10 @@ function quarter(q, year = 2025) {
 /** A GoalSeekSpec solving `profit` = 60 in 2025Q1 by varying `revenue`. */
 function goalSeekSpec(overrides = {}) {
   return {
-    target: { node: 'profit', period: '2025Q1' },
+    target: { kind: 'cell', node: 'profit', period: '2025Q1' },
     target_value: 60,
     target_tolerance: 1e-8,
-    driver: { node: 'revenue', period: '2025Q1' },
+    driver: { kind: 'cell', node: 'revenue', period: '2025Q1' },
     driver_tolerance: 1e-10,
     max_iterations: 100,
     search: { kind: 'bracket', lower: 0, upper: 200 },

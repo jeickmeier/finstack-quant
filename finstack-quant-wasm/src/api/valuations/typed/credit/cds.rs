@@ -1,6 +1,8 @@
 //! Typed `CreditDefaultSwap` and `CreditDefaultSwapBuilder` WASM bindings.
 
 use crate::api::core::money::JsMoney;
+use crate::api::valuations::typed::arg;
+use crate::utils::to_js_err;
 use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
 
@@ -89,6 +91,47 @@ factories!(JsCreditDefaultSwap, "CreditDefaultSwap", finstack_quant_valuations::
         /// @throws Error - Throws if the canonical example fails validation (does not occur for a released build).
         example as example,
 });
+
+#[wasm_bindgen(js_class = CreditDefaultSwap)]
+impl JsCreditDefaultSwap {
+    /// Create a CDS on the standard terms of a regional ISDA convention.
+    ///
+    /// Mirrors Rust `CreditDefaultSwap::from_convention`: the convention's
+    /// registry record supplies the premium day count, payment frequency, stub
+    /// rule, business-day rule and calendar, on the standard quarterly date
+    /// regime, and the protection settlement lag; `params` supplies the trade
+    /// terms. The record is the convention's own whatever the notional's
+    /// currency: Following on `usny` for `"isda_na"`, Modified Following on
+    /// `target2` for `"isda_eu"`, on the Tokyo calendar `jpto` for `"isda_as"`
+    /// and on `nyse` for `"custom"`. No upfront, documentation clause or
+    /// margin specification is set; use the builder for any other terms.
+    /// @param convention - Regional ISDA convention: `"isda_na"`, `"isda_eu"`, `"isda_as"` or `"custom"`.
+    /// @param couponBp - Contractual running premium coupon in basis points (`100` = 1% a year).
+    /// @param params - `CdsTradeParams` (plain object or JSON text), every key required: `id`; `notional` - Money wire object `{ amount: "10000000", currency: "USD" }` (decimal string amount) on which both legs are computed; `side` - `"pay"` (buy protection) or `"receive"`; `start` / `end` - ISO-8601 premium accrual start and scheduled maturity; `recovery_rate` - decimal fraction of par (`0.4` = 40%); `discount_curve_id`; `credit_curve_id` - hazard curve; `include_valuation_date_cashflows` - true when payments dated on the valuation date are still owed.
+    /// @returns The validated CDS.
+    /// @throws Error - Throws with kind `validation` if `convention` is not one of the four labels, `couponBp` is not finite, `params` is malformed or the instrument fails validation (start after end, recovery outside `[0, 1]`), and kind `invalid_type` if `convention` is not a string, `couponBp` is not a number or `params` is not an object or JSON text.
+    #[wasm_bindgen(js_name = fromConvention)]
+    pub fn from_convention(
+        #[wasm_bindgen(
+            unchecked_param_type = "generated.valuations.CreditDefaultSwap['convention']"
+        )]
+        convention: JsValue,
+        #[wasm_bindgen(js_name = "couponBp", unchecked_param_type = "number")] coupon_bp: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "generated.valuations.CdsTradeParams | JsonInput")]
+        params: JsValue,
+    ) -> Result<JsCreditDefaultSwap, JsValue> {
+        let convention: finstack_quant_valuations::market::conventions::CdsConvention =
+            arg::js_wire(&convention, "convention")?;
+        let coupon_bp = arg::dec(&coupon_bp, "couponBp")?;
+        let params: finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams =
+            arg::from_js_json(&params, "params")?;
+        finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap::from_convention(
+            convention, coupon_bp, params,
+        )
+        .map(|inner| Self { inner })
+        .map_err(to_js_err)
+    }
+}
 
 builder_class!(
     /// Fluent builder for `CreditDefaultSwap`; one setter per Rust `FinancialBuilder` setter.

@@ -55,8 +55,8 @@ fn evaluated_results_json() -> String {
 fn goal_seek_finds_revenue_for_target_gross_profit() {
     let model_json = test_model_json();
     let spec = serde_json::json!({
-        "target": { "node": "gross_profit", "period": "2024Q1" },
-        "driver": { "node": "revenue", "period": "2024Q1" },
+        "target": { "kind": "cell", "node": "gross_profit", "period": "2024Q1" },
+        "driver": { "kind": "cell", "node": "revenue", "period": "2024Q1" },
         "target_value": 80_000.0,
         "target_tolerance": 1e-7,
         "driver_tolerance": 1e-10,
@@ -97,7 +97,13 @@ fn backtest_forecast_returns_metrics() {
 
 #[wasm_bindgen_test]
 fn generate_tornado_entries_returns_structured_array() {
-    let result = run_sensitivity(JsValue::from(&test_model_json()), JsValue::from(r#"{"mode":"tornado","parameters":[{"node_id":"revenue","period_id":"2024Q1","base_value":100000.0,"perturbations":[90000.0,110000.0]}],"target_metrics":["revenue"]}"#))
+    let result = run_sensitivity(
+        JsValue::from(&test_model_json()),
+        JsValue::from(r#"{"mode":"tornado","parameters":[{"target":{"kind":"cell","node_id":"revenue","period_id":"2024Q1"},"base_value":100000.0,"perturbations":[90000.0,110000.0]}],"target_metrics":["revenue"]}"#),
+        None,
+        None,
+        None,
+    )
         .unwrap();
     let result: serde_json::Value = serde_wasm_bindgen::from_value(result).unwrap();
     let entries = generate_tornado_entries(
@@ -267,8 +273,8 @@ fn monetary_goal_seek_returns_a_valid_updated_model() {
     };
     let json = serde_json::to_string(&model).unwrap();
     let spec = serde_json::json!({
-        "target": { "node": "profit", "period": "2025" },
-        "driver": { "node": "revenue", "period": "2025" },
+        "target": { "kind": "cell", "node": "profit", "period": "2025" },
+        "driver": { "kind": "cell", "node": "revenue", "period": "2025" },
         "target_value": {"amount":"60","currency":"USD"},
         "target_tolerance": {"amount":"0.0000001","currency":"USD"},
         "driver_tolerance": 1e-10,
@@ -308,7 +314,7 @@ fn evaluated_results() -> (String, String) {
 fn credit_assessment_rejects_results_without_requested_period() {
     let results = StatementResult::default();
     let results_json = serde_json::to_string(&results).expect("serialize results");
-    let error = credit_assessment(JsValue::from(&results_json), JsValue::from("2024"))
+    let error = credit_assessment(JsValue::from(&results_json), JsValue::from("2024"), None)
         .expect_err("the requested period is absent");
     let message = js_sys::Reflect::get(&error, &JsValue::from_str("message"))
         .expect("error message property")
@@ -354,7 +360,7 @@ fn explain_formula_text_succeeds() {
 #[wasm_bindgen_test]
 fn credit_assessment_formats_the_computed_point() {
     let (_, results_json) = evaluated_results();
-    let assessment = credit_assessment(JsValue::from(&results_json), JsValue::from("2024Q1"))
+    let assessment = credit_assessment(JsValue::from(&results_json), JsValue::from("2024Q1"), None)
         .expect("assessment");
     let text = credit_assessment_to_text(assessment).expect("formatted assessment");
     assert!(text.starts_with("Credit Assessment as of 2024Q1"));

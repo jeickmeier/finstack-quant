@@ -729,6 +729,30 @@ pub fn calculate_period_flows(
     breakdown.principal_pending = Some(pending);
     breakdown.principal_advance_reserve = Some(advance);
 
+    if let Some(revolver) = instrument.as_any().downcast_ref::<
+        finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit,
+    >() {
+        let zero = Money::from((0_i64, currency));
+        if snapshot_date >= revolver.issue_date && snapshot_date < revolver.maturity {
+            let commitment = revolver.commitment_at(snapshot_date);
+            let lc = revolver.lc_outstanding_at(snapshot_date);
+            let utilized = closing_balance.checked_add(lc)?;
+            let undrawn = if commitment.amount_decimal() > utilized.amount_decimal() {
+                commitment.checked_sub(utilized)?
+            } else {
+                zero
+            };
+            breakdown.commitment = Some(commitment);
+            breakdown.lc_outstanding = Some(lc);
+            breakdown.undrawn_capacity = Some(undrawn);
+        } else {
+            breakdown.commitment = Some(zero);
+            breakdown.lc_outstanding = Some(zero);
+            breakdown.undrawn_capacity = Some(zero);
+        }
+        breakdown.revolver_draw = Some(zero);
+    }
+
     // `net_new_funding` (draws plus explicit or implicit issuance principal in
     // this period) is returned so the waterfall can recover the payable balance
     // (`opening + funding`) and the draw-aware closing balance; without it the

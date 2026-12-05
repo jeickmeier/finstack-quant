@@ -6,11 +6,13 @@ pub(crate) mod builder;
 pub(crate) mod fixings;
 mod schedule_json;
 mod schema;
+mod sculpting;
 
 use crate::bindings::pydoc::pydoc;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
 use schedule_json::build_cashflow_schedule;
+use sculpting::{PySculptedDebtResult, sculpt_debt};
 
 /// Register the `finstack_quant.cashflows` Python namespace.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -24,16 +26,20 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     fixings::register(py, &m)?;
 
     m.add_function(wrap_pyfunction!(build_cashflow_schedule, &m)?)?;
+    m.add_function(wrap_pyfunction!(sculpt_debt, &m)?)?;
+    m.add_class::<PySculptedDebtResult>()?;
 
     let all = PyList::new(
         py,
         [
+            "SculptedDebtResult",
             "accrual",
             "aggregation",
             "build_cashflow_schedule",
             "builder",
             "fixings",
             "schema",
+            "sculpt_debt",
         ],
     )?;
     m.setattr("__all__", all)?;

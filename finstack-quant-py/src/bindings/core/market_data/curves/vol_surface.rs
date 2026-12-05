@@ -1,6 +1,8 @@
 //! Volatility surface Python wrapper and grid extraction helpers.
 
-use finstack_quant_core::market_data::surfaces::{VolGridOpts, VolSurface};
+use finstack_quant_core::market_data::surfaces::{
+    VolGridOpts, VolQuoteType, VolSurface, VolSurfaceAxis,
+};
 use pyo3::types::{PyDict, PyString};
 
 use std::sync::Arc;
@@ -153,6 +155,20 @@ impl PyVolSurface {
             inner: Arc::new(surface),
         })
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.flat")]
+    #[staticmethod]
+    #[pyo3(
+        signature = (id, vol, *, secondary_axis, quote_type),
+        text_signature = "(id, vol, *, secondary_axis, quote_type)"
+    )]
+    fn flat(id: &str, vol: f64, secondary_axis: &str, quote_type: &str) -> PyResult<Self> {
+        let secondary_axis = parse_label::<VolSurfaceAxis>(secondary_axis, "secondary_axis")?;
+        let quote_type = quote_type.parse::<VolQuoteType>().map_err(core_to_py)?;
+        VolSurface::flat(id, vol, secondary_axis, quote_type)
+            .map(|surface| Self::from_inner(Arc::new(surface)))
+            .map_err(core_to_py)
+    }
 }
 
 serde_repr!(PyVolSurface, "VolSurface", arc);
@@ -170,6 +186,7 @@ py_getters!(PyVolSurface("VolSurface", module = "finstack_quant.core.market_data
     displacements -> Option<Vec<f64>> = s.inner.displacements().map(<[f64]>::to_vec);
     interpolation_mode -> PyResult<String> = crate::bindings::extract::label(&s.inner.interpolation_mode());
     grid_shape -> (usize, usize) = s.inner.grid_shape();
+    is_flat -> bool = s.inner.is_flat();
     expiry_clock -> Option<crate::bindings::core::dates::daycount::PyVolatilityClock> = s
         .inner
         .expiry_clock()

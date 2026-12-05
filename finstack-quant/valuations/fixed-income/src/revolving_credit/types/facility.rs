@@ -1,12 +1,19 @@
 //! Core [`RevolvingCredit`] instrument struct and builders.
 
-use super::{DrawRepayEvent, DrawRepaySpec, RevolvingCreditFees};
+use super::{
+    CorporateBorrowingBaseSpec, DrawRepayEvent, DrawRepaySpec, OveradvancePolicy,
+    RevolverTermOutSpec, RevolvingCreditFees,
+};
 use crate::loan_terms::{CommitmentStep, LetterOfCreditSpec, MarginStep, OidEirSpec, ScheduledFee};
 use finstack_quant_cashflows::builder::{FloatingRateSpec, RateSpec};
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
 use rust_decimal::Decimal;
+
+fn is_default_overadvance_policy(policy: &OveradvancePolicy) -> bool {
+    *policy == OveradvancePolicy::default()
+}
 
 /// Revolving credit facility instrument.
 ///
@@ -59,6 +66,29 @@ pub struct RevolvingCredit {
     #[builder(default)]
     #[serde(default)]
     pub lc: Option<LetterOfCreditSpec>,
+
+    /// Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).
+    ///
+    /// When present, borrowing availability, draw checks, overadvance cure,
+    /// `available_capacity`, and stochastic utilization caps use
+    /// `effective_limit = min(commitment, borrowing_base)`. Contractual
+    /// commitment and facility fees continue accruing on `commitment`.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub borrowing_base: Option<CorporateBorrowingBaseSpec>,
+
+    /// Policy applied when a commitment step-down, borrowing-base contraction,
+    /// or LC issuance causes `drawn + lc_outstanding > effective_limit`.
+    /// Defaults to [`OveradvancePolicy::Error`].
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "is_default_overadvance_policy")]
+    pub overadvance_policy: OveradvancePolicy,
+
+    /// Optional term-out conversion turning the revolver into an amortizing
+    /// term loan on `conversion_date`.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub term_out: Option<RevolverTermOutSpec>,
 
     /// Dated fixed fees (amendment, waiver, extension, consent), each paid on
     /// its date and emitted as a generic fee flow. Dates must lie after the

@@ -2,13 +2,16 @@
 
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCountContext, DayCountContextState, VolatilityClock};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
+use finstack_quant_models::volatility::VolSource;
 use finstack_quant_valuations_core::instruments::SettlementType;
+use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
 use finstack_quant_valuations_core::pricer::{ModelKey, PricingError, PricingErrorContext};
 
 pub(crate) fn require_european(inst: &EquityOption, model: &str) -> Result<()> {
@@ -112,8 +115,7 @@ pub(crate) fn resolve_lifecycle_value(
 
 /// Market state an equity-option model pricer works from.
 pub(crate) enum ModelInputs {
-    /// The value is already fixed: an observed exercise/expiry, or zero model
-    /// time to expiry (intrinsic value). Total trade value in `inst.currency`.
+    /// The value is already fixed: an observed exercise/expiry. Total trade value in `inst.currency`.
     Settled(Money),
     /// Live option inputs for the model.
     Live(EquityOptionInputs),
@@ -134,9 +136,7 @@ pub(crate) fn model_error(
 /// Shared pre-amble of the equity-option model pricers.
 ///
 /// Resolves a fixed lifecycle value first, then runs the model's exercise and
-/// dividend checks (`validate`), collects the live inputs and short-circuits to
-/// intrinsic value when the model time to expiry is zero (possible on a live
-/// option with a 30/360-style model day count).
+/// dividend checks (`validate`) and collects live inputs with positive model time.
 ///
 /// # Errors
 ///
@@ -172,25 +172,14 @@ fn model_inputs_with(
         collect_base_inputs(inst, market, as_of)
     }
     .map_err(|e| model_error(inst, model, e))?;
-    if inputs.t_vol <= 0.0 {
-        let intrinsic = match inst.option_type {
-            OptionType::Call => (inputs.spot - inst.strike).max(0.0),
-            OptionType::Put => (inst.strike - inputs.spot).max(0.0),
-        };
-        return Money::from_model_value(intrinsic * inst.quantity, inst.currency)
-            .map(ModelInputs::Settled)
-            .map_err(|e| {
-                PricingError::from_core(e, PricingErrorContext::from_instrument(inst).model(model))
-            });
-    }
     Ok(ModelInputs::Live(inputs))
 }
 
 /// [`model_inputs`] for the European stochastic-volatility models (Heston,
 /// rough Heston, rough Bergomi): rejects non-European exercise and future
 /// discrete dividends, whose escrowed-dividend treatment is Black-Scholes-only.
-/// Skips `VolSurface` lookup because these models read their stochastic-vol
-/// parameters instead of a BSM surface.
+/// Collects spot and carry without a Black quote. Rough Bergomi qualifies
+/// its forward-variance strip separately when no flat override is supplied.
 ///
 /// # Errors
 ///
@@ -221,8 +210,10 @@ pub(crate) struct EquityOptionInputs {
     pub(crate) r: f64,
     /// Dividend yield
     pub(crate) q: f64,
-    /// Implied volatility
+    /// Implied volatility in model-clock units.
     pub(crate) sigma: f64,
+    /// Change in model volatility per unit change in the active quoted volatility.
+    pub(crate) quote_to_model_scale: f64,
     /// Time to expiry for vol calculations (instrument day count; ACT/365F by default)
     pub(crate) t_vol: f64,
 }
@@ -293,7 +284,7 @@ pub(crate) fn future_dividends(
 /// Collect inputs with curve-native discounting and the configured model time.
 ///
 /// The curve's day count is consumed by its date-to-date discount-factor
-/// lookup; `t_vol` uses the configured model day count for volatility lookup and option pricing.
+/// lookup. The model year fraction drives carry and option pricing.
 ///
 /// # Discrete Dividend Handling
 ///
@@ -309,15 +300,20 @@ fn collect_base_inputs(
     as_of: Date,
 ) -> Result<EquityOptionInputs> {
     // The curve evaluates the economic discount factor on its own day-count
-    // clock. Black–Scholes and the vol surface use the configured model day count, so bridge the two
+    // clock. Black–Scholes uses the configured model day count, so bridge the two
     // clocks with an effective rate satisfying exp(-r * t_vol) = df.
     let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
     let df = disc_curve.df_between_dates(as_of, inst.expiry)?;
 
-    // The instrument declares the annualization basis of its volatility quotes.
-    let t_vol = inst
-        .day_count
-        .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
+    // The instrument declares the model time for discounting, carry and exercise.
+    let model_clock = VolatilityClock::new(as_of, inst.day_count, DayCountContextState::default())?;
+    let t_vol = model_clock.expiry_time(inst.expiry)?;
+    if !t_vol.is_finite() || t_vol <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "live equity option requires positive model time from {as_of} to {}",
+            inst.expiry
+        )));
+    }
     // Effective BSM rate on the vol clock — see the two-clock note above.
     // A non-positive/non-finite df means a corrupted curve; error rather than
     // derive an infinite rate that would poison the Black–Scholes price.
@@ -332,16 +328,6 @@ fn collect_base_inputs(
             curves.get_price(&inst.spot_id)?,
             inst.currency,
         )?;
-
-    if t_vol == 0.0 {
-        return Ok(EquityOptionInputs {
-            spot: raw_spot,
-            r,
-            q: 0.0,
-            sigma: 0.0,
-            t_vol,
-        });
-    }
 
     // Check for discrete dividends — if present, adjust spot and zero out q
     let future_divs = future_dividends(inst, disc_curve.as_ref(), as_of)?;
@@ -369,8 +355,43 @@ fn collect_base_inputs(
         r,
         q,
         sigma: 0.0,
+        quote_to_model_scale: 1.0,
         t_vol,
     })
+}
+
+/// Qualify the live Black equity surface and its calibration clock.
+pub(super) fn equity_surface_clock<'a>(
+    surface: &'a VolSurface,
+    inst: &EquityOption,
+    source_date: Date,
+    requires_matching_clock: bool,
+) -> Result<&'a VolatilityClock> {
+    surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
+    surface.require_quote_type(VolQuoteType::BlackLognormal)?;
+    let clock = surface.expiry_clock().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "equity volatility surface '{}' requires an expiry_clock for dated pricing",
+            surface.id()
+        ))
+    })?;
+    if clock.get_reference_date() != source_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "equity volatility surface '{}' expiry_clock is anchored on {}, expected {source_date}",
+            surface.id(),
+            clock.get_reference_date()
+        )));
+    }
+    if requires_matching_clock
+        && (clock.get_day_count() != inst.day_count
+            || clock.get_context() != &DayCountContextState::default())
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "equity volatility surface '{}' requires matching source and model clocks for intermediate dates",
+            surface.id()
+        )));
+    }
+    Ok(clock)
 }
 
 /// Collect market inputs for equity option pricing.
@@ -384,19 +405,34 @@ pub(crate) fn collect_inputs(
     as_of: Date,
 ) -> Result<EquityOptionInputs> {
     let mut inputs = collect_base_inputs(inst, curves, as_of)?;
-    if inputs.t_vol == 0.0 {
+    if let Some(sigma) = inst
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility
+    {
+        inputs.sigma = validate_sigma(sigma)?;
         return Ok(inputs);
     }
 
-    inputs.sigma =
-        finstack_quant_valuations_core::instruments::pricing::volatility::resolve_sigma_at(
-            &inst.instrument_pricing_overrides.market_quotes,
-            curves,
-            inst.vol_surface_id.as_str(),
-            inputs.t_vol,
-            inst.strike,
-        )?;
-
+    let surface = curves.get_surface(inst.vol_surface_id.as_str())?;
+    let requires_matching_clock = inst.exercise_style != ExerciseStyle::European
+        || has_future_discrete_dividends(inst, as_of);
+    let clock = equity_surface_clock(&surface, inst, as_of, requires_matching_clock)?;
+    let source_time = clock.expiry_time(inst.expiry)?;
+    if source_time <= 0.0 || !source_time.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "equity volatility expiry_clock gives invalid time {source_time} to {}",
+            inst.expiry
+        )));
+    }
+    let source_sigma = validate_sigma(VolSource::Surface(surface).get_vol_clamped(
+        source_time,
+        0.0,
+        inst.strike,
+    )?)?;
+    // Preserve the terminal variance and report vega in source quote units.
+    inputs.quote_to_model_scale = source_time.sqrt() / inputs.t_vol.sqrt();
+    inputs.sigma = validate_sigma(source_sigma * inputs.quote_to_model_scale)?;
     Ok(inputs)
 }
 
@@ -436,11 +472,7 @@ pub(crate) fn early_exercise_market_params(
         time_to_expiry: inputs.t_vol,
         option_type: inst.option_type,
     };
-    if params.time_to_expiry == 0.0 {
-        finstack_quant_core::validation::validate_f64_positive(params.spot, "option spot")?;
-    } else {
-        params.validate()?;
-    }
+    params.validate_allow_zero_vol()?;
     Ok((params, dividends))
 }
 

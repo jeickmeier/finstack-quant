@@ -30,6 +30,12 @@ export type D_54B78745Cfcb23Fb39C0 =
  */
 export interface NormalizationResultWire {
   /**
+   * Share of the adjusted metric attributable to applied adjustments
+   * (`total_applied_adjustments / final_value`) as a decimal fraction when
+   * `final_value > 0`. `None` when unavailable or when `final_value <= 0`.
+   */
+  addbacks_pct_of_adjusted?: number | null;
+  /**
    * The bridge rows in declaration order. Empty when the period is
    * unavailable.
    */
@@ -40,6 +46,11 @@ export interface NormalizationResultWire {
    */
   base_value?: D_1A33Cd5924Cacf20C932 | null;
   /**
+   * Per-basket cap utilization and haircut summaries, in basket declaration
+   * order. Empty when no baskets are configured or the period is unavailable.
+   */
+  baskets?: D_82F78D72B493A19Ab4F6[];
+  /**
    * The adjusted value. Absent when the period is unavailable.
    */
   final_value?: D_1A33Cd5924Cacf20C932 | null;
@@ -47,6 +58,21 @@ export interface NormalizationResultWire {
    * The period this result applies to
    */
   period: string;
+  /**
+   * Signed sum of all applied adjustment amounts after individual and
+   * basket caps (`final_value - base_value`). Absent when unavailable.
+   */
+  total_applied_adjustments?: D_1A33Cd5924Cacf20C932 | null;
+  /**
+   * Non-negative total magnitude removed by individual and shared basket
+   * caps (`Σ (|raw_i| - |applied_i|)`). Absent when unavailable.
+   */
+  total_cap_haircut?: D_1A33Cd5924Cacf20C932 | null;
+  /**
+   * Signed sum of all raw adjustment amounts before individual or basket
+   * caps. Absent when the period is unavailable.
+   */
+  total_raw_adjustments?: D_1A33Cd5924Cacf20C932 | null;
   /**
    * Why the period has no adjusted value: the target, a percentage
    * reference or a cap base is missing, masked or unavailable. Absent
@@ -456,4 +482,58 @@ export interface DC3896Cb08B179A9D0375 {
     | "ZMW"
     | "ZWG"
     | "ZWL";
+}
+/**
+ * Applied aggregate headroom and haircut summary for one shared cap basket in
+ * a single reporting period.
+ */
+export interface D_82F78D72B493A19Ab4F6 {
+  /**
+   * Value that can be currency-aware or unitless.
+   *
+   * Used for node values that can represent:
+   * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
+   * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
+   */
+  applied_total: DC3896Cb08B179A9D0375 | number;
+  /**
+   * Identifier of the shared basket.
+   */
+  basket_id: string;
+  /**
+   * Value the basket cap was sized against, for a reference cap.
+   */
+  cap_base?: D_1A33Cd5924Cacf20C932 | null;
+  /**
+   * Value that can be currency-aware or unitless.
+   *
+   * Used for node values that can represent:
+   * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
+   * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
+   */
+  cap_limit: DC3896Cb08B179A9D0375 | number;
+  /**
+   * Value that can be currency-aware or unitless.
+   *
+   * Used for node values that can represent:
+   * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
+   * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
+   */
+  haircut: DC3896Cb08B179A9D0375 | number;
+  /**
+   * Whether this basket cap reduced at least one member adjustment.
+   */
+  is_capped: boolean;
+  /**
+   * Display name of the shared basket.
+   */
+  name: string;
+  /**
+   * Value that can be currency-aware or unitless.
+   *
+   * Used for node values that can represent:
+   * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
+   * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
+   */
+  raw_total: DC3896Cb08B179A9D0375 | number;
 }

@@ -42,6 +42,35 @@
       ],
       "type": "object"
     },
+    "AdjustmentBasketCap": {
+      "additionalProperties": false,
+      "description": "Shared aggregate cap across a group of adjustments.",
+      "properties": {
+        "cap": {
+          "$ref": "#/$defs/AdjustmentCap",
+          "description": "Aggregate limit on the summed magnitudes of member adjustments."
+        },
+        "id": {
+          "description": "Unique identifier for the shared basket.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Human-readable label shown in the normalization bridge.",
+          "type": "string"
+        },
+        "selector": {
+          "$ref": "#/$defs/BasketSelector",
+          "description": "Which adjustments share this basket's cap headroom."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "selector",
+        "cap"
+      ],
+      "type": "object"
+    },
     "AdjustmentCap": {
       "description": "A cap on the magnitude of one adjustment. The adjustment keeps its sign.\nEach cap applies to its own adjustment only; it is not a shared basket.",
       "oneOf": [
@@ -159,6 +188,55 @@
         }
       ],
       "description": "Value that can be currency-aware or unitless.\n\nUsed for node values that can represent:\n- **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)\n- **Scalar**: Unitless values (e.g., ratios, percentages, counts)"
+    },
+    "BasketSelector": {
+      "description": "Selects which adjustments share an aggregate cap basket.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Explicit adjustment IDs sharing this basket (non-empty, unique).",
+          "properties": {
+            "ids": {
+              "description": "Identifiers matching [`Adjustment::id`].",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "adjustment_ids",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ids"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Every adjustment whose [`Adjustment::category`] matches one of these\nlabels (non-empty, unique).",
+          "properties": {
+            "categories": {
+              "description": "Category labels matched against [`Adjustment::category`].",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "categories",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "categories"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "CFKind": {
       "description": "Enumeration of cash-flow kinds for classification and ordering.\n\nUsed to distinguish between different types of cashflows for\nproper sequencing, risk calculation, and accounting treatment.\n\n# Sign Convention\n\nThe enum itself is **view agnostic**: individual instruments are\nresponsible for mapping these kinds into a holder or issuer view.\nBy convention in this crate:\n\n| Kind | Holder View (Long) | Issuer View (Short) |\n|------|-------------------|---------------------|\n| Interest (Fixed/Float) | Positive (receive) | Negative (pay) |\n| Notional (initial) | Negative (pay) | Positive (receive) |\n| Notional (final) | Positive (receive) | Negative (pay) |\n| Amortization | Positive (receive) | Negative (pay) |\n| PIK | Increases notional | Increases liability |\n| Fee | Negative (pay) | Positive (receive) |\n\nWhen constructing cashflow schedules, instruments should apply the appropriate\nsign based on the economic perspective being represented.\n\n# Cashflow Categories\n\nVariants are grouped by category:\n- **Interest**: `Fixed`, `Floating`, `Stub`\n- **Inflation**: `InflationCoupon`\n- **Fees**: `Fee`, `CommitmentFee`, `UsageFee`, `FacilityFee`, `LcFee`, `FrontingFee`\n- **Principal**: `Notional`, `PIK`, `Amortization`, `PrePayment`\n- **Revolving**: `RevolvingDraw`, `RevolvingRepayment`\n- **Credit Events**: `DefaultedNotional`, `Recovery`\n- **Margin/Collateral**: `InitialMarginPost`, `VariationMarginPay`, etc.\n\n# Labels\n\n`Display`, `FromStr`, and serde share one snake_case label per kind\n(`\"fixed\"`, `\"floating\"`, `\"pre_payment\"`). `FromStr` is ASCII\ncase-insensitive and ignores surrounding whitespace; serde accepts only\nthe canonical label.",
@@ -322,7 +400,7 @@
     },
     "CapitalStructureCashflows": {
       "additionalProperties": false,
-      "description": "Aggregated cashflows from capital structure instruments by period.\n\nInstances of this type are produced by the evaluator and exposed to the DSL\nvia the `cs.*` namespace. It keeps both per-instrument details and totals so\nthat downstream consumers can drill down or report aggregates.\n\nMonetary fields are stored as [`Money`] to preserve currency identity. The\ncomponent accessor returns raw `f64` amounts in the instrument's native\ncurrency or the reporting currency for totals. Callers that need currency\nmetadata should inspect the underlying maps directly.\n\n# Example\n\n```rust\n# use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};\n# use finstack_quant_core::dates::PeriodId;\n# use finstack_quant_core::money::Money;\n# use finstack_quant_core::currency::Currency;\nlet mut cs = CapitalStructureCashflows::new();\nlet period = PeriodId::quarter(2025, 1).expect(\"valid period fixture\");\ncs.by_instrument\n    .entry(\"BOND-1\".into())\n    .or_default()\n    .insert(period, CashflowBreakdown {\n        interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n        interest_income_cash: None,\n        interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n        principal_payment: Money::from((100_000_i64, Currency::USD)),\n        fees: Money::from((0_i64, Currency::USD)),\n        debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n        accrued_interest: Money::from((5_000_i64, Currency::USD)),\n        opening_balance: None,\n        scheduled_principal: None,\n        mandatory_prepayment: None,\n        sweep_prepayment: None,\n        voluntary_prepayment: None,\n        interest_arrears: None,\n        principal_pending: None,\n        principal_arrears: None,\n        principal_advance_reserve: None,\n        fee_rebates: None,\n        repayment_refunds: None,\n        funding_proceeds: None,\n        funding_principal: None,\n        scheduled_cash_interest_due: None,\n        scheduled_principal_due: None,\n    });\ncs.totals.insert(period, CashflowBreakdown {\n    interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n    interest_income_cash: None,\n    interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n    principal_payment: Money::from((100_000_i64, Currency::USD)),\n    fees: Money::from((0_i64, Currency::USD)),\n    debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n    accrued_interest: Money::from((5_000_i64, Currency::USD)),\n    opening_balance: None,\n    scheduled_principal: None,\n    mandatory_prepayment: None,\n    sweep_prepayment: None,\n    voluntary_prepayment: None,\n    interest_arrears: None,\n    principal_pending: None,\n    principal_arrears: None,\n    principal_advance_reserve: None,\n    fee_rebates: None,\n    repayment_refunds: None,\n    funding_proceeds: None,\n    funding_principal: None,\n    scheduled_cash_interest_due: None,\n    scheduled_principal_due: None,\n});\n\nassert_eq!(cs.get_component(\"interest_expense\", \"total\", &period).unwrap(), 12_500.0);\n```",
+      "description": "Aggregated cashflows from capital structure instruments by period.\n\nInstances of this type are produced by the evaluator and exposed to the DSL\nvia the `cs.*` namespace. It keeps both per-instrument details and totals so\nthat downstream consumers can drill down or report aggregates.\n\nMonetary fields are stored as [`Money`] to preserve currency identity. The\ncomponent accessor returns raw `f64` amounts in the instrument's native\ncurrency or the reporting currency for totals. Callers that need currency\nmetadata should inspect the underlying maps directly.\n\n# Example\n\n```rust\n# use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};\n# use finstack_quant_core::dates::PeriodId;\n# use finstack_quant_core::money::Money;\n# use finstack_quant_core::currency::Currency;\nlet mut cs = CapitalStructureCashflows::new();\nlet period = PeriodId::quarter(2025, 1).expect(\"valid period fixture\");\ncs.by_instrument\n    .entry(\"BOND-1\".into())\n    .or_default()\n    .insert(period, CashflowBreakdown {\n        interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n        interest_income_cash: None,\n        interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n        principal_payment: Money::from((100_000_i64, Currency::USD)),\n        fees: Money::from((0_i64, Currency::USD)),\n        debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n        accrued_interest: Money::from((5_000_i64, Currency::USD)),\n        opening_balance: None,\n        scheduled_principal: None,\n        mandatory_prepayment: None,\n        sweep_prepayment: None,\n        voluntary_prepayment: None,\n        interest_arrears: None,\n        principal_pending: None,\n        principal_arrears: None,\n        principal_advance_reserve: None,\n        fee_rebates: None,\n        repayment_refunds: None,\n        funding_proceeds: None,\n        funding_principal: None,\n        scheduled_cash_interest_due: None,\n        scheduled_principal_due: None,\n        commitment: None,\n        lc_outstanding: None,\n        undrawn_capacity: None,\n        revolver_draw: None,\n    });\ncs.totals.insert(period, CashflowBreakdown {\n    interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n    interest_income_cash: None,\n    interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n    principal_payment: Money::from((100_000_i64, Currency::USD)),\n    fees: Money::from((0_i64, Currency::USD)),\n    debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n    accrued_interest: Money::from((5_000_i64, Currency::USD)),\n    opening_balance: None,\n    scheduled_principal: None,\n    mandatory_prepayment: None,\n    sweep_prepayment: None,\n    voluntary_prepayment: None,\n    interest_arrears: None,\n    principal_pending: None,\n    principal_arrears: None,\n    principal_advance_reserve: None,\n    fee_rebates: None,\n    repayment_refunds: None,\n    funding_proceeds: None,\n    funding_principal: None,\n    scheduled_cash_interest_due: None,\n    scheduled_principal_due: None,\n    commitment: None,\n    lc_outstanding: None,\n    undrawn_capacity: None,\n    revolver_draw: None,\n});\n\nassert_eq!(cs.get_component(\"interest_expense\", \"total\", &period).unwrap(), 12_500.0);\n```",
       "properties": {
         "available_cash": {
           "additionalProperties": {
@@ -346,6 +424,16 @@
             "type": "string"
           },
           "description": "Why a period has no consolidated `totals`, when consolidation was\nrequested and could not be completed (for example a missing FX quote).\nPer-instrument and native-currency values of the period are\nunaffected.",
+          "type": "object"
+        },
+        "covenant_breaches": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/CovenantBreach"
+            },
+            "type": "array"
+          },
+          "description": "Covenant breach snapshots recorded at the close of each evaluated period\nwhen `CapitalStructureSpec::covenants` is configured.",
           "type": "object"
         },
         "distress_cash": {
@@ -396,11 +484,42 @@
           ],
           "description": "Reporting currency used for `totals` (if populated)"
         },
+        "reserve_balances": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Money"
+            },
+            "type": "object"
+          },
+          "description": "Closing reserve account balances by reserve id and period (for example\n`\"dsra\"`). Populated only when `WaterfallSpec::reserves` is non-empty.",
+          "type": "object"
+        },
+        "reserve_funding": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Total cash deposited into reserve accounts (replenishment plus trapped\ncash retained in reserves) in each period, in the waterfall currency.",
+          "type": "object"
+        },
+        "reserve_release": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Total cash released from reserve accounts (debt-service draws plus\nexcess releases) in each period, in the waterfall currency.",
+          "type": "object"
+        },
         "retained_cash": {
           "additionalProperties": {
             "$ref": "#/$defs/Money"
           },
           "description": "Residual cash the company retains per period: the cash left after the\npayment stack when `Equity` is not a priority, and zero when it is.\n\nOnly populated for periods in which a waterfall ran.",
+          "type": "object"
+        },
+        "revolver_draws": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Total dynamic revolving-credit liquidity draws funded by the waterfall\nin each period, in the waterfall currency.\n\nPopulated only for periods in which a waterfall with\n`revolver_liquidity` ran; zero when no draw was needed.",
           "type": "object"
         },
         "totals": {
@@ -524,6 +643,44 @@
             "amount"
           ],
           "type": "object"
+        },
+        {
+          "description": "Residual cash was blocked from distribution to equity by\n`WaterfallSpec::distribution_gate`.",
+          "properties": {
+            "amount": {
+              "description": "Blocked cash amount in the waterfall currency (retained or swept).",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "distribution_blocked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dynamic revolver liquidity facilities were exhausted before covering\nthe period's cash deficit and minimum cash reserve.",
+          "properties": {
+            "kind": {
+              "const": "revolver_exhausted",
+              "type": "string"
+            },
+            "shortfall": {
+              "description": "Remaining uncovered cash deficit in the waterfall currency.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "shortfall"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -534,6 +691,17 @@
         "accrued_interest": {
           "$ref": "#/$defs/Money",
           "description": "Contractual cash interest earned through the period close and due\nafter it (liability), from the instrument's own earning terms. Interest\nalready due and unpaid is `interest_arrears`, not part of this amount.\nHedge-leg accrual valuation is outside the debt-service contract and is zero."
+        },
+        "commitment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Revolving-credit facility commitment in force at the period close\n(`0` before issue or on/after maturity). `Some` on evaluator-produced\nbreakdowns of a revolving credit facility."
         },
         "debt_balance": {
           "$ref": "#/$defs/Money",
@@ -606,6 +774,17 @@
           ],
           "description": "Net cash interest **received** during the period.\n\nIncludes net hedge receipts and receipts from negative-rate debt coupons.\nStored as a positive amount, like the\noutflow-oriented fields, and reported through the `cs.interest_income`\nnamespace.\n\n`None` means that no income leg applies. Read it via\n[`Self::interest_income_cash_or_zero`] when a currency-preserving zero\nis more convenient than an optional value."
         },
+        "lc_outstanding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Letters of credit outstanding at the period close on a revolving\ncredit facility. `Some` on evaluator-produced breakdowns of a\nrevolving credit facility."
+        },
         "mandatory_prepayment": {
           "anyOf": [
             {
@@ -676,6 +855,17 @@
           ],
           "description": "Principal cash the company received back in the period: a refund of a\nrepayment. A receipt, reported apart from `principal_payment`; the\nbalance moves only through the row's explicit principal effect.\nPositive amount in the breakdown's currency; `Some` on\nevaluator-produced breakdowns."
         },
+        "revolver_draw": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dynamic liquidity draw funded by the waterfall on a revolving credit\nfacility in this period (`0` when no dynamic draw occurred). `Some` on\nevaluator-produced breakdowns of a revolving credit facility."
+        },
         "scheduled_cash_interest_due": {
           "anyOf": [
             {
@@ -719,6 +909,17 @@
             }
           ],
           "description": "Part of `principal_payment` paid by the excess-cash-flow sweep at the\nwaterfall's `Sweep` priority. Zero when no waterfall ran. Same sign,\ncurrency and absence rule as [`Self::scheduled_principal`]."
+        },
+        "undrawn_capacity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Undrawn borrowing capacity at the period close:\n`max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on\nevaluator-produced breakdowns of a revolving credit facility."
         },
         "voluntary_prepayment": {
           "anyOf": [
@@ -1104,6 +1305,221 @@
         "infos"
       ],
       "type": "object"
+    },
+    "CovenantBreach": {
+      "additionalProperties": false,
+      "description": "Covenant breach tracking.",
+      "properties": {
+        "actual_value": {
+          "description": "Actual value that caused the breach",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "applied_consequences": {
+          "description": "Successfully applied prefix of `consequences`; retries resume after it.",
+          "items": {
+            "$ref": "#/$defs/CovenantConsequence"
+          },
+          "type": "array"
+        },
+        "breach_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date of the breach"
+        },
+        "consequences": {
+          "description": "Consequences captured from the effective specification at the breach date.\nThis immutable execution order survives later amendments and window changes.",
+          "items": {
+            "$ref": "#/$defs/CovenantConsequence"
+          },
+          "type": "array"
+        },
+        "covenant_id": {
+          "default": "",
+          "description": "Stable identifier matching [`Covenant::label`].",
+          "type": "string"
+        },
+        "covenant_type": {
+          "description": "Human-readable description (from `Display`).",
+          "type": "string"
+        },
+        "cure_deadline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cure period end date (if applicable)"
+        },
+        "is_cured": {
+          "description": "Whether the breach has been cured",
+          "type": "boolean"
+        },
+        "threshold": {
+          "description": "Required threshold",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "covenant_type",
+        "breach_date",
+        "is_cured",
+        "consequences",
+        "applied_consequences"
+      ],
+      "type": "object"
+    },
+    "CovenantConsequence": {
+      "description": "Consequence of covenant breach",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Event of default",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Interest rate margin increase",
+          "properties": {
+            "rate_increase": {
+              "additionalProperties": false,
+              "properties": {
+                "bp_increase": {
+                  "description": "Increase in basis points",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "bp_increase"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "rate_increase"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mandatory cash sweep of excess cash flow",
+          "properties": {
+            "cash_sweep": {
+              "additionalProperties": false,
+              "properties": {
+                "sweep_percentage": {
+                  "description": "Percentage of cash flow to sweep",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "sweep_percentage"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cash_sweep"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "block_distributions",
+          "description": "Block distributions to equity holders",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Require additional collateral",
+          "properties": {
+            "require_collateral": {
+              "additionalProperties": false,
+              "properties": {
+                "description": {
+                  "description": "Description of collateral requirement",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "description"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "require_collateral"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Accelerate loan maturity date",
+          "properties": {
+            "accelerate_maturity": {
+              "additionalProperties": false,
+              "properties": {
+                "new_maturity": {
+                  "$ref": "#/$defs/DateWire",
+                  "description": "New accelerated maturity date"
+                }
+              },
+              "required": [
+                "new_maturity"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "accelerate_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "draw_stop",
+          "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
+          "properties": {
+            "cash_trap": {
+              "additionalProperties": false,
+              "properties": {
+                "reserve_id": {
+                  "description": "Optional reserve account id in a waterfall; falls back to retained cash when omitted.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "trap_percentage": {
+                  "default": 1.0,
+                  "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "cash_trap"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
@@ -2327,6 +2743,13 @@
           },
           "type": "array"
         },
+        "basket_caps": {
+          "description": "Optional shared aggregate cap baskets constraining groups of adjustments\n(for example a combined 25% of EBITDA basket for synergies and\nrestructuring). Each adjustment may belong to at most one basket, and\nbasket headroom is consumed in adjustment declaration order after any\nper-adjustment cap.",
+          "items": {
+            "$ref": "#/$defs/AdjustmentBasketCap"
+          },
+          "type": "array"
+        },
         "output_node": {
           "description": "The new node the adjusted metric is published under (e.g.,\n\"adjusted_ebitda\"). It must differ from `target_node` and from every\nnode the result already holds.",
           "type": "string"
@@ -2381,6 +2804,11 @@
         {
           "const": "amortization",
           "description": "Scheduled amortization",
+          "type": "string"
+        },
+        {
+          "const": "reserve",
+          "description": "Reserve account replenishment, release, and cash trapping (e.g. DSRA)",
           "type": "string"
         },
         {
