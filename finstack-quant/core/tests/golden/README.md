@@ -16,10 +16,12 @@ golden/
 ├── mod.rs                          included by tests/golden_tests.rs
 ├── calendar_quantlib_tests.rs
 ├── daycount_quantlib_tests.rs
+├── schedule_quantlib_tests.rs
 ├── variance_tests.rs
 └── data/
     ├── calendar_quantlib.json      10 cases
     ├── daycount_quantlib.json      37 cases
+    ├── schedule_quantlib.json      14 cases
     └── realized_variance.json       4 cases
 ```
 
@@ -105,6 +107,25 @@ docstring records how the others differed on 2026-12-05 (one-off closures,
 exchange closing days, Anzac Day substitutes, and lunar calendars beyond
 QuantLib's hard-coded years); each needs a primary source before it can be
 pinned in either direction.
+
+### `schedule_quantlib.json` — 14 cases
+
+Coupon schedule generation, driven by `schedule_quantlib_tests.rs` through
+`Schedule::from_spec`. Regenerate with
+`uv run --no-sync python finstack-quant/core/tests/golden/generate_schedule_quantlib.py`,
+which runs QuantLib's `Schedule`. Each case is a complete `ScheduleSpec`;
+Finstack's unadjusted grid must equal QuantLib's schedule on `NullCalendar`,
+and Finstack's payment dates must equal QuantLib's adjusted dates after the
+first, on the QuantLib calendar that `calendar_quantlib.json` pins to the
+Finstack calendar (`target2`, `usny`, `gblo`).
+
+The cases cover no stub, short and long front and back stubs, backward rolls
+from 31 August, forward rolls from 29 February, the end-of-month grid
+(`endOfMonth`), the quarterly IMM grid (`ThirdWednesday`, forward only), weekly
+and 28-day tenors, and the Following, Modified Following and Preceding
+conventions. QuantLib forms a long stub only from an explicit `firstDate` or
+`nextToLastDate`; the generator reads those from QuantLib's own short-stub
+schedule of the same leg.
 
 ### `realized_variance.json` — 4 cases
 
