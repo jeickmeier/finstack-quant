@@ -148,7 +148,7 @@ where
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-// Every key except `fx` is mandatory. `hierarchy` is listed here rather than
+// Every key except `fx` and `published_fixings` is mandatory. `hierarchy` is listed here rather than
 // carrying `#[cfg_attr(feature = "json-schema", schemars(required))]` because that attribute also strips the
 // field's `null` branch, which would make the schema reject payloads serde
 // accepts. `market_context_state_schema_permits_explicit_null_hierarchy` keeps
@@ -167,6 +167,13 @@ where
     "hierarchy",
 ])))]
 pub struct MarketContextState {
+    /// Exact benchmark IDs whose scheduled publication was available on the recorded date.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "std::collections::BTreeMap<String, crate::wire::DateWire>")
+    )]
+    pub published_fixings: std::collections::BTreeMap<String, crate::dates::Date>,
     /// Required schema version. Only version `1` is accepted.
     pub schema_version: SchemaVersion,
     /// All curves (discount, forward, hazard, inflation, base correlation)
@@ -430,6 +437,7 @@ impl TryFrom<&MarketContext> for MarketContextState {
         let vol_cubes = sorted_by_id(&ctx.vol_cubes, |_, cube| (**cube).clone());
 
         Ok(MarketContextState {
+            published_fixings: (*ctx.published_fixings).clone(),
             schema_version: SchemaVersion::CURRENT,
             curves,
             fx,
@@ -502,6 +510,10 @@ fn restore_market_context(
         ctx.insert_vol_cube_mut(cube);
     }
 
+    for id in state.published_fixings.keys() {
+        crate::market_data::fixings::validate_fixing_index_id(id)?;
+    }
+    ctx.published_fixings = Arc::new(state.published_fixings);
     ctx.hierarchy = state.hierarchy;
 
     Ok((ctx, report))

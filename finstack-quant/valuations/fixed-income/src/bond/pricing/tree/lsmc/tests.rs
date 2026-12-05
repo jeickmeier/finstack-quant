@@ -16,7 +16,6 @@ use finstack_quant_models::trees::two_factor_rates_credit::{
 use time::Duration;
 
 use crate::bond::CallPutSchedule;
-use finstack_quant_cashflows::builder::FloatingRateFallback;
 use finstack_quant_core::cashflow::CashFlowParams;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Tenor};
@@ -101,6 +100,23 @@ fn synthetic_daily_template(days: usize, with_daily_make_whole: bool) -> ReplayT
     }
 }
 
+fn term_reset_history(as_of: Date) -> finstack_quant_core::market_data::scalars::ScalarTimeSeries {
+    use finstack_quant_core::dates::DateExt;
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    let cal = finstack_quant_core::dates::calendar_by_id_strict("usny").unwrap();
+    let reset = as_of.add_business_days(-2, cal).unwrap();
+    ScalarTimeSeries::new(
+        "FIXING:USD-SOFR-3M",
+        vec![(reset, 0.04)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .unwrap()
+}
+
 fn stochastic_test_market(as_of: Date) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -130,7 +146,28 @@ fn stochastic_test_market(as_of: Date) -> MarketContext {
         finstack_quant_core::dates::DayCount::Act365F,
     )
     .expect("overnight forward curve");
+    let observed = (1..=35)
+        .rev()
+        .map(|days| as_of - time::Duration::days(days))
+        .filter(|date| {
+            !matches!(
+                date.weekday(),
+                time::Weekday::Saturday | time::Weekday::Sunday
+            )
+        })
+        .map(|d| (d, 0.04))
+        .collect();
+    let overnight_history = finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        observed,
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .unwrap();
     MarketContext::new()
+        .insert_series(term_reset_history(as_of))
+        .insert_series(overnight_history)
         .insert(discount)
         .expect("insert market curve")
         .insert(term_forward)
@@ -176,7 +213,7 @@ fn term_pik_test_bond(as_of: Date, maturity: Date) -> Bond {
     spec.coupon_type = CouponType::Pik;
     spec.rate_spec.index_floor_bp = Some(Decimal::from(100));
     spec.rate_spec.all_in_cap_bp = Some(Decimal::from(800));
-    spec.rate_spec.fallback = FloatingRateFallback::FixedRate(Decimal::new(4, 2));
+
     bond
 }
 
@@ -205,7 +242,7 @@ fn overnight_pik_test_bond(as_of: Date, maturity: Date) -> Bond {
     spec.rate_spec.fixing_calendar_id = Some("weekends_only".into());
     spec.rate_spec.index_floor_bp = Some(Decimal::from(100));
     spec.rate_spec.index_cap_bp = Some(Decimal::from(300));
-    spec.rate_spec.fallback = FloatingRateFallback::FixedRate(Decimal::new(4, 2));
+
     bond
 }
 
@@ -230,11 +267,18 @@ fn overnight_replay_preserves_index_rates_across_curve_clocks() {
             unreachable!("overnight coupon");
         };
         let mut projected = 0;
-        for source in model.sources.values() {
+        for (&observation, source) in &model.sources {
             if let ObservedRateSource::Conditional(source) = source {
                 projected += 1;
+                let days = if observation.weekday() == time::Weekday::Friday {
+                    3
+                } else {
+                    1
+                };
+                let expected =
+                    ((1.0_f64 + 0.04 / 360.0).powi(days) - 1.0) * 360.0 / f64::from(days);
                 assert!(
-                    (source.base_index_rate - 0.04).abs() < 1e-12,
+                    (source.base_index_rate - expected).abs() < 1e-12,
                     "{day_count:?} must preserve the ACT/360 index rate"
                 );
             }
@@ -244,7 +288,61 @@ fn overnight_replay_preserves_index_rates_across_curve_clocks() {
 }
 
 #[test]
-fn early_overnight_payment_finishes_known_weekend_carry() {
+fn overnight_replay_uses_the_selected_sofr_release_on_monday() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    let friday = time::macros::date!(2025 - 01 - 10);
+    let monday = time::macros::date!(2025 - 01 - 13);
+    let tree = stochastic_test_tree(3);
+    let bond = overnight_pik_test_bond(friday, monday);
+    let spec = bond.cashflow_spec.floating_coupon_spec().unwrap();
+    let discount = stochastic_test_market(monday)
+        .get_discount("USD-OIS")
+        .unwrap();
+    let forward = ForwardCurve::flat("USD-SOFR", friday, 0.06, DayCount::Act360).unwrap();
+    let market = MarketContext::new().insert(forward).unwrap();
+    let history = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        vec![(friday, 0.03)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .unwrap();
+    let pending = market.clone().insert_series(history);
+    let replay = |snapshot: &MarketContext| {
+        build_overnight_coupon(
+            &tree,
+            snapshot,
+            discount.as_ref(),
+            monday,
+            tree.time_grid().unwrap(),
+            (friday, monday),
+            spec,
+        )
+    };
+    let rate = |snapshot: &MarketContext| {
+        let model = replay(snapshot).unwrap().0;
+        let ObservedRateSource::Fixed(rate) = model.sources[&friday] else {
+            panic!("the completed Friday–Monday value interval has no future model state");
+        };
+        rate
+    };
+    let alpha = 3.0 / 360.0;
+    assert!((rate(&pending) - (0.06_f64 * alpha).exp_m1() / alpha).abs() < 1e-12);
+    let released = pending
+        .with_published_fixings(monday, vec!["USD-SOFR".into()])
+        .unwrap();
+    assert_eq!(rate(&released), 0.03);
+    let missing = market
+        .with_published_fixings(monday, vec!["USD-SOFR".into()])
+        .unwrap();
+    assert!(replay(&missing).is_err());
+}
+
+#[test]
+fn early_overnight_payment_finishes_published_lookback_carry() {
     let as_of = time::macros::date!(2024 - 03 - 01);
     let maturity = time::macros::date!(2024 - 03 - 31);
     let market = stochastic_test_market(as_of);
@@ -253,6 +351,11 @@ fn early_overnight_payment_finishes_known_weekend_carry() {
     let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
         unreachable!("floating coupon");
     };
+    spec.rate_spec.compounding = Some(
+        finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+            lookback_days: 2,
+        },
+    );
     spec.coupon_type = CouponType::Cash;
     spec.schedule.business_day_convention = BusinessDayConvention::Preceding;
     spec.schedule.calendar_id = "weekends_only".into();
@@ -334,7 +437,7 @@ fn early_overnight_payment_rejects_unknown_fixings_after_payment() {
         pik_fraction: Decimal::new(6, 1),
     };
     let schedule = bond
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, as_of)
         .expect("preceding payment schedule");
     let pik = schedule
         .get_flows()
@@ -389,7 +492,7 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
     ] {
         let market = stochastic_test_market(as_of);
         let schedule = bond
-            .full_cashflow_schedule(&market)
+            .full_cashflow_schedule(&market, as_of)
             .expect("preceding payment schedule");
         let pik = schedule
             .get_flows()
@@ -428,7 +531,7 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
     // Friday carry remaining before Sunday's economic capitalization.
     spec.coupon_type = CouponType::Pik;
     spec.schedule.calendar_id = "weekends_only".into();
-    spec.rate_spec.fallback = FloatingRateFallback::Error;
+
     let as_of = time::macros::date!(2024 - 03 - 30);
     let fixings = (0..29)
         .map(|day| issue + time::Duration::days(day))
@@ -519,7 +622,8 @@ fn term_act365l_balance_segments_replay_the_full_coupon_leap_denominator() {
     let as_of = time::macros::date!(2023 - 12 - 01);
     let maturity = time::macros::date!(2024 - 03 - 01);
     let market = stochastic_test_market(as_of);
-    let tree = stochastic_test_tree(92);
+    // The December 1 fixing settles December 5 and matures March 5.
+    let tree = stochastic_test_tree(95);
     let mut bond = stochastic_test_bond(as_of, maturity);
     bond.cashflow_spec = CashflowSpec::floating(
         CurveId::new("USD-SOFR-3M"),
@@ -662,6 +766,7 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
             pik_fraction: Decimal::new(6, 1),
         };
         spec.schedule.frequency = frequency;
+        spec.rate_spec.reset_frequency = frequency;
         spec.schedule.calendar_id = "weekends_only".into();
         spec.schedule.business_day_convention = convention;
         spec.schedule.adjust_accrual_dates = false;
@@ -671,7 +776,9 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
         let next = &template.floating[1];
         assert_ne!(first.payment_step, first.effective_end_step);
         assert_eq!(first.effective_end_step, next.accrual_start_step);
-        let schedule = bond.full_cashflow_schedule(&market).expect("schedule");
+        let schedule = bond
+            .full_cashflow_schedule(&market, as_of)
+            .expect("schedule");
         let first_pik = schedule
             .get_flows()
             .iter()
@@ -809,7 +916,9 @@ fn scheduled_amortization_reduces_balance_before_lagged_cash_settlement() {
     );
     let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("template");
     let effective = time::macros::date!(2025 - 04 - 15);
-    let schedule = bond.full_cashflow_schedule(&market).expect("schedule");
+    let schedule = bond
+        .full_cashflow_schedule(&market, as_of)
+        .expect("schedule");
     let repayment = schedule
         .get_flows()
         .iter()
@@ -1238,6 +1347,7 @@ fn term_reset_base_forward_uses_discount_curve_date_axis() {
         .build()
         .expect("term forward curve");
     let market = MarketContext::new()
+        .insert_series(term_reset_history(as_of))
         .insert(discount.clone())
         .expect("insert market curve")
         .insert(term_forward)
@@ -1253,28 +1363,13 @@ fn term_reset_base_forward_uses_discount_curve_date_axis() {
     let FloatingRateModel::Term(ObservedRateSource::Conditional(rate)) = &coupon.rate_model else {
         panic!("future reset should carry a conditional rate");
     };
-    let fwd = market.get_forward("USD-SOFR-3M").expect("3M term forward");
-    let reset_date = template.step_dates[coupon.reset_step].expect("reset grid date");
-    let tenor_years = fwd
-        .index_tenor()
-        .expect("3M curve has index_tenor")
-        .to_years_with_context(
-            reset_date,
-            None,
-            finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-            fwd.day_count(),
-            fwd.day_count_context(),
-        )
-        .expect("tenor years");
-    let observation_end_step = nearest_step(
-        &template.times,
-        template.times[coupon.reset_step] + tenor_years,
-    );
-    let observation_end_date =
-        template.step_dates[observation_end_step].expect("observation-end grid date");
-    let expected_df = discount
-        .df_between_dates(reset_date, observation_end_date)
-        .expect("date-based forward discount factor");
+    // The June 27 fixing settles July 1 and quotes the three months to October 1.
+    let effective = time::macros::date!(2025 - 07 - 01);
+    let maturity = time::macros::date!(2025 - 10 - 01);
+    let observation_end_step = exact_grid_step(&template.times, as_of, maturity).unwrap();
+    let expected_df = discount.df_between_dates(effective, maturity).unwrap();
+    let expected_alpha = (maturity - effective).whole_days() as f64 / 360.0;
+    assert!((rate.accrual - expected_alpha).abs() < 1e-14);
     let expected_forward = (1.0 / expected_df - 1.0) / rate.accrual;
     assert!(
         (rate.base_discount_forward - expected_forward).abs() < 1.0e-14,
@@ -1310,38 +1405,31 @@ fn lagged_term_reset_uses_curve_tenor_and_captures_post_pik_start_balance() {
         .find(|(_, coupon)| coupon.accrual_start_step > 0)
         .expect("future term coupon");
     assert!(coupon.reset_step < coupon.accrual_start_step);
-    let fwd = market.get_forward("USD-SOFR-3M").expect("3M term forward");
-    let index_tenor = fwd.index_tenor().expect("3M curve has index_tenor");
-    assert_eq!(index_tenor, Tenor::quarterly());
-    let reset_date = template.step_dates[coupon.reset_step].expect("reset grid date");
-    let tenor_years = index_tenor
-        .to_years_with_context(
-            reset_date,
-            None,
-            finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-            fwd.day_count(),
-            fwd.day_count_context(),
-        )
-        .expect("tenor years");
-    assert!((tenor_years - 0.25).abs() < 0.01);
-    let times = tree.time_grid().expect("tree times");
-    let observation_end = nearest_step(times, times[coupon.reset_step] + tenor_years);
-    assert!(
-        observation_end < coupon.payment_step,
-        "3M curve tenor must not be replaced by the 6M coupon/payment interval"
-    );
+    let times = tree.time_grid().unwrap();
+    let start = time::macros::date!(2025 - 07 - 01);
+    let end = time::macros::date!(2025 - 10 - 01);
+    let observation_start = exact_grid_step(times, as_of, start).unwrap();
+    let observation_end = exact_grid_step(times, as_of, end).unwrap();
+    assert!(observation_end < coupon.payment_step);
     let FloatingRateModel::Term(ObservedRateSource::Conditional(rate)) = &coupon.rate_model else {
         panic!("future reset should carry a conditional rate");
     };
-    assert!((rate.accrual - (times[observation_end] - times[coupon.reset_step])).abs() < 1e-14);
-    assert_eq!(
-        rate.conditional_discount_factors,
-        tree.conditional_discount_factors(coupon.reset_step, observation_end)
-            .expect("conditional discount factors")
-    );
+    assert!((rate.accrual - (end - start).whole_days() as f64 / 360.0).abs() < 1e-14);
+    let starts = tree
+        .conditional_discount_factors(coupon.reset_step, observation_start)
+        .unwrap();
+    let ends = tree
+        .conditional_discount_factors(coupon.reset_step, observation_end)
+        .unwrap();
+    let expected: Vec<_> = ends
+        .iter()
+        .zip(starts)
+        .map(|(end, start)| end / start)
+        .collect();
+    assert_eq!(rate.conditional_discount_factors, expected);
 
     let schedule = bullet
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, as_of)
         .expect("deterministic schedule");
     let first_pik = schedule
         .get_flows()
@@ -1656,7 +1744,7 @@ fn option_bearing_custom_cashflows_are_rejected_before_replay() {
         puts: Vec::new(),
     });
     bond.custom_cashflows = Some(
-        bond.full_cashflow_schedule(&market)
+        bond.full_cashflow_schedule(&market, as_of)
             .expect("canonical schedule"),
     );
     let config = BondLsmcConfig {

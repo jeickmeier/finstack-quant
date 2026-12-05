@@ -1,6 +1,6 @@
 //! Sampled call-price and volatility-bound checks.
 
-use super::{ArbitrageSeverity, ArbitrageType, ArbitrageViolation, ViolationLocation};
+use super::{ArbitrageType, ArbitrageViolation, ViolationLocation};
 use crate::closed_form::black_call;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::surfaces::VolSurface;
@@ -13,16 +13,13 @@ pub(super) fn call_price_violations(
 ) -> Result<Vec<ArbitrageViolation>> {
     let strikes = surface.secondary_values();
     let expiries = surface.expiries();
-    if strikes.len() < 2 {
-        return Ok(Vec::new());
-    }
 
     let mut violations: Vec<ArbitrageViolation> = Vec::new();
 
     for (i, &expiry) in expiries.iter().enumerate() {
         let fwd = forwards[i];
         let price_tol = tolerance.max(1e-12) * fwd;
-        let calls: Vec<f64> = strikes
+        let observed_calls: Vec<f64> = strikes
             .iter()
             .map(|&k| {
                 Ok(black_call(
@@ -34,6 +31,10 @@ pub(super) fn call_price_violations(
             })
             .collect::<Result<_>>()?;
 
+        let calls: Vec<_> = std::iter::once(fwd).chain(observed_calls).collect();
+        let strikes: Vec<_> = std::iter::once(0.0)
+            .chain(strikes.iter().copied())
+            .collect();
         validate_f64_slice_finite(&calls, "Black call prices")?;
         validate_f64_slice_finite(&[price_tol], "call-price tolerance")?;
 
@@ -141,9 +142,7 @@ fn violation(
             expiry,
             adjacent_expiry: None,
         },
-        severity: ArbitrageSeverity::Minor,
         magnitude,
         description,
-        suggested_fix: None,
     }
 }

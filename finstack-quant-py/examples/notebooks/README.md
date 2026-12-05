@@ -87,37 +87,36 @@ directories are the reading order.
 
 ## Shared helpers and data
 
-Bulk payloads live in `data/<notebook_name>.json` next to the notebook that
-uses them, loaded with a cwd-relative path (the runner sets cwd to the
-notebook's directory):
+A notebook's inputs are on the page: quotes, contracts and specs are typed into
+the cell that uses them, as a literal, a DataFrame or a typed object. There is
+no `data/` folder beside the notebooks, and the style test fails if one appears
+(rule `input-file` below). The JSON, CSV, HTML and image files in the tree are
+outputs that notebooks write, tracked so a change in them shows in review.
 
-```python
-from pathlib import Path
-import json
+Reuse across notebooks goes through the example-only `_shared` package, which sits
+deliberately outside the public `finstack_quant` API. A lesson cell loads from it
+what an earlier lesson built in view; a cell outside a lesson does not use it
+(see the style rules below).
 
-specs = json.loads(Path("data/portfolio_construction_and_valuation.json").read_text())
-```
+| Module | What notebooks load from it |
+|--------|-----------------------------|
+| `_shared.analyst_book` | The staged book and market of the core lessons: `instruments(stage)`, `build_book(stage)`, `build_market(stage, as_of)`, `ois_quotes()`, `calibration_envelope(stage, as_of)`, `single_name_calibration_envelope(as_of)`, `expected_metrics(stage)` |
+| `_shared.analyst_tracks` | The credit and volatility tracks: `build_book`, `build_market`, `build_structured_market`, the track contracts (`credit_extension`, `vol_extension`, `complex_bond`, `clo_deal`, `clo_bbb_holding`) and inputs (`credit_index_inputs`, `structured_index_inputs`, `credit_calibration_envelope`, `futures_inputs`, `variance_inputs`, `commodity_inputs`, `ohlc_observations`) |
+| `_shared.analyst_history` | The dated history: `history_quotes`, `history_events`, `history_market`, `history_spec`, `performance_history`, `risk_panel` |
+| `_shared.analyst_liquidity` | `liquidity_panel()`, `position_factor_panel()` |
+| `_shared.borrower_model` | `borrower_model()`, `borrower_vintage(vintage)`, `borrower_data()`, built on the quarterly P&L of `_shared.synthetic` |
+| `_shared.instrument_fixtures` | Seventeen typed instrument factories and `INSTRUMENT_FACTORIES`, for `multi_asset_portfolio_at_scale` |
+| `_shared.market` | `build_demo_market()`, the cross-asset market of the at-scale notebook |
+| `_shared.paths` | `REPOSITORY_ROOT`, for the foundations notebooks that read repository example files |
 
-Keep one representative spec inline when the JSON shape is part of the lesson;
-move catalogs and repeated payloads into the data file.
+Import a helper from the module that defines it, for example
+`from _shared.analyst_book import build_market`. The package root re-exports only
+`REPOSITORY_ROOT` and `DEMO_AS_OF`.
 
-Cross-level reuse goes through the example-only `_shared` package, which sits
-deliberately outside the public `finstack_quant` API:
-
-| Module | Exports |
-|--------|---------|
-| `_shared.paths` | `NOTEBOOKS_ROOT`, `REPOSITORY_ROOT` (and `PYTHON_PACKAGE_ROOT`) |
-| `_shared.market` | `DEMO_AS_OF`, `build_demo_market()`, `usd_ois_curve`, `usd_sofr_curve`, `usd_sofr_fixings`, `usd_ois_2026` — the canonical deterministic cross-asset `MarketContext`, including the SOFR historical fixings floating-rate examples need |
-| `_shared.instrument_fixtures` | `acme_bond`, `instrument_envelope`, `instrument_envelope_json`, plus parameterized per-asset-class factories used by the scale lab |
-| `_shared.synthetic` | `random_walk_panel`, `demo_pl_builder`, `demo_pl_model` — deterministic synthetic panels and statement models |
-| `_shared.notebook_helpers` | `banner`, `print_metrics`, `series` — presentation only; they never wrap `finstack_quant` logic |
-
-Import via the package root: `from _shared import build_demo_market`.
-
-`finstack-quant-py/tests/test_notebook_instrument_fixtures.py` deserializes
-every instrument factory in `_shared.instrument_fixtures` through the canonical
-serde path, so a fixture that drifts from the wire contract fails in CI rather
-than in a notebook.
+`finstack-quant-py/tests/test_notebook_instrument_fixtures.py` calls every
+instrument factory in `_shared.instrument_fixtures` and round-trips a book
+holding its instrument through `to_json()` / `from_json()`, so a factory the
+library no longer accepts fails in CI rather than in a notebook.
 
 ## Notebook hygiene rules
 
@@ -142,24 +141,37 @@ Notebook cells are copied into the curriculum lessons, so they are formatted and
 held to a short style. `mise run python-fmt` formats every code cell and sorts
 its imports under [`ruff.toml`](ruff.toml); `mise run python-lint` checks them.
 
-`finstack-quant-py/tests/test_notebook_style.py` adds three rules a formatter
+`finstack-quant-py/tests/test_notebook_style.py` adds the rules a formatter
 cannot apply:
 
 | Rule | What it asks |
 |------|--------------|
 | `layout` | A paragraph (lines with no blank line between them) holds at most 8 top-level statements. Put a blank line between the steps of a cell: inputs, build, compute, check, show. Imports are not counted. |
 | `load` | A lesson cell builds the instrument, book, market or model it teaches with the typed API. It calls `_shared` only for plain data (quotes, history, panels), which the test lists in `PLAIN_DATA`. |
+| `reference-load` | A cell outside a lesson uses nothing from `_shared`, plain data included, so it runs from the installed library alone. Not held to it: `multi_asset_portfolio_at_scale`, which loads the instrument factories, and a check cell, whose id ends in `-parity` or `-check` and which asserts that what a lesson builds equals what a helper returns. |
+| `input-file` | No file in a `data` folder beside the notebooks: type the input into the cell. |
+| `exec` | No `exec(...)` of another notebook's code: call the library, or load what an earlier lesson built. |
 | `json-round-trip` | No `T.from_json(json.dumps(d))`: build the object with its typed constructor or builder. |
 | `first-of-list` | No `.to_list()[0]`: look the value up by its label, or take the row from `to_pandas()`. |
 | `quote-bump` | No `+=` on a quote dict's `rate` or `spread_bp`: use `CalibrationEnvelope.bump_quotes_bp`. |
 | `override-write` | No write to `instrument_pricing_overrides` in a spec dict: use `price_instrument(..., extras=...)`. |
 | `knot-exp` | No `(t, math.exp(-...))` knot tuples: use `DiscountCurve.from_zero_rates`. |
+| `markdown-name` | A call a markdown cell writes in backticks, such as `` `Performance.get_returns()` ``, names a function, method or class of the library or of `_shared`, or a name the notebook's code uses. Maths notation and expression-language names are listed in `PROSE_NAMES`. |
 
 Cells that do not meet a rule yet are named in
 `finstack-quant-py/tests/notebook_style_sites.toml`, one entry per notebook,
 cell id and rule. The test fails for a site that is not listed and for an entry
 that no longer matches, so the list only shrinks: fix the cell, then delete its
 entry or lower its `count`.
+
+A lesson page shows a lesson cell without its `assert` statements, so whatever
+only an `assert` used would be left on the page with no reader. The lesson
+site's own test, `test_lesson_page_residue.py`, fails on a `pass`, an import or
+a name that no block of the page reads. In the notebook cell, print the hand
+figure beside the library's number, write a value used once inside its
+`assert`, or turn a branch that only asserts into one conditional `assert`.
+A lesson page runs its lesson cells alone, so an `assert` they need stays in a
+lesson cell.
 
 ## Level 1 — Foundations (`01_foundations/`)
 
@@ -169,7 +181,7 @@ entry or lower its `count`.
 | `dates_calendars_schedules.ipynb` | `DayCount`, `Tenor`, `PeriodId`, `HolidayCalendar`, `ScheduleBuilder` |
 | `market_data_and_curves.ipynb` | `DiscountCurve`, `ForwardCurve`, `HazardCurve`, `FxMatrix`, `MarketContext` |
 | `math_toolkit.ipynb` | Linear algebra, statistics, special functions, compensated summation |
-| `registry_defaults_and_overrides.ipynb` | `FinstackConfig` extensions, registry override payloads, JSON round-tripping |
+| `registry_defaults_and_overrides.ipynb` | `FinstackConfig` extension sections the engine reads (risk-metric bump sizes and bucket grids, rating scales), patching, JSON round-tripping |
 | `market_bootstrap_tour.ipynb` | Building a `MarketContext` from raw quotes: calibration envelopes, `calibrate`, diagnostics |
 
 Deep dives:
@@ -184,16 +196,19 @@ Deep dives:
 
 | Path | Topics |
 |------|--------|
-| `pricing_fundamentals.ipynb` | Instrument JSON envelope, `MarketContext`, `ValuationResult`, model keys, metrics, valuation caching |
-| `pricing_across_asset_classes.ipynb` | Deposits, swaps, CDS, equity options, FX options, exotics |
+| `pricing_fundamentals.ipynb` | A typed instrument and its JSON document, `MarketContext`, `ValuationResult`, model keys, metrics, result tables |
+| `pricing_across_asset_classes.ipynb` | A deposit, a swap, a CDS, an equity option, an FX option and a commodity forward through one pricing call |
 | `pnl_attribution.ipynb` | Decomposing daily MTM changes by risk factor |
 
-Deep dives — `instruments/` (15): complex cashflows, bonds and fixed income,
-rates derivatives (deposits / FRA / IRS), FX spot and forwards, equity options,
-credit derivatives (CDS), credit events and restructuring, structured credit,
-inflation-linked bonds, loans and credit facilities, repo and secured
-financing, convertible bonds, Fourier pricing, exotic rates, total-return and
-variance swaps.
+Deep dives — `instruments/` (22): complex cashflows, bonds and fixed income,
+bond risk with curve buckets and spread measures, rates derivatives (deposits /
+FRA / IRS), FX spot and forwards, equity options, credit derivatives (CDS),
+credit events and restructuring, credit index, tranches and index options,
+structured-products and correlation foundations, structured credit, loan-pool
+tranching, inflation-linked bonds, loans and credit facilities, repo and
+secured financing, convertible bonds, Fourier pricing, exotic rates,
+total-return and variance swaps, futures delivery and listed options, variance
+replication and VIX, commodity curves and spread options.
 
 ## Level 3 — Performance and risk analytics (`03_analytics/`)
 
@@ -233,7 +248,8 @@ comparable-company analysis.
 | `liquidity_risk.ipynb` | Roll spread, Amihud illiquidity, days-to-liquidate, Bangia LVaR, Almgren-Chriss impact |
 | `portfolio_risk_decomposition.ipynb` | Euler VaR/ES decomposition, risk budgeting, capital allocation, factor engines |
 | `credit_factor_hierarchy.ipynb` | Credit factor levels, hierarchy assignments, period decomposition |
-| `multi_asset_portfolio_at_scale.ipynb` | Optional scale/throughput lab for larger multi-asset books |
+| `multi_asset_portfolio_at_scale.ipynb` | One mixed book of seventeen instrument types at 40, 120 and 3,000 positions (25,000 opt-in): valuation, risk metrics, attribution, scenarios |
+| `json_workflows.ipynb` | The JSON route end to end: a calibration envelope, an instrument document, a portfolio spec, a scenario spec and an attribution envelope, each checked against its schema, loaded and run; what a wrong document raises |
 
 ## Level 6 — Scenarios (`06_scenarios/`)
 
@@ -270,7 +286,8 @@ Deep dives:
 
 | Path | Topics |
 |------|--------|
-| `end_to_end_credit_portfolio_workflow.ipynb` | One linear pass over the whole stack: market setup, credit instrument pricing, risk metrics, portfolio aggregation, scenarios, P&L attribution, statement modeling, and JSON / dependency-trace export |
+| `end_to_end_credit_portfolio_workflow.ipynb` | The credit-track reference submission, in eight stages: market construction, pricing, risk, stress, margin, borrower credit, three-period attribution and the PM tear sheet, on the common book with the credit-track positions and a CLO note |
+| `end_to_end_volatility_portfolio_workflow.ipynb` | The volatility-track reference submission, the same eight stages on the common book with a bond future, a variance swap and a commodity spread option |
 
 ## Level 9 — Reporting (`09_reporting/`)
 

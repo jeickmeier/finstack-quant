@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-      "sha256": "d44fba96109bdb9712cb4d2e857e7b7bd90143ff80a94617c72b6c1ea4381e5c"
+      "sha256": "badecb225e6209c0491c4ac7954907ab1d45a2f7510dd09fd2329eaac0a75baa"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -34,11 +34,11 @@
           "position_id": "IRS-A",
           "entity_id": "RATES",
           "value_native": {
-            "amount": "8922.36176020559",
+            "amount": "8947.12416337314",
             "currency": "USD"
           },
           "value_base": {
-            "amount": "8922.36176020559",
+            "amount": "8947.12416337314",
             "currency": "USD"
           },
           "metric_scale": 1,
@@ -48,13 +48,13 @@
             "instrument_id": "IRS-A",
             "as_of": "2023-12-28",
             "value": {
-              "amount": "8922.36176020559",
+              "amount": "8947.12416337314",
               "currency": "USD"
             },
             "measures": {
-              "dv01": 4692.518301375443,
-              "bucketed_dv01": 4692.518117480911,
-              "theta": 0.7446011176798493,
+              "dv01": 4692.634814304998,
+              "bucketed_dv01": 4692.6346304480685,
+              "theta": 0.7466676239855587,
               "bucketed_dv01::USD-OIS::10y": 0,
               "bucketed_dv01::USD-OIS::15y": 0,
               "bucketed_dv01::USD-OIS::1y": 0.011884785373695195,
@@ -62,19 +62,19 @@
               "bucketed_dv01::USD-OIS::2y": 0.02908076415769756,
               "bucketed_dv01::USD-OIS::30y": 0,
               "bucketed_dv01::USD-OIS::3m": -2.4665219095768407,
-              "bucketed_dv01::USD-OIS::3y": -0.0698400455294177,
-              "bucketed_dv01::USD-OIS::5y": 21.371207312331535,
-              "bucketed_dv01::USD-OIS::6m": 1.2494867191417143,
+              "bucketed_dv01::USD-OIS::3y": -0.07650681608356535,
+              "bucketed_dv01::USD-OIS::5y": 21.369538261089474,
+              "bucketed_dv01::USD-OIS::6m": 1.249486719025299,
               "bucketed_dv01::USD-OIS::7y": 0.41025575157254934,
               "bucketed_dv01::USD-SOFR-3M::10y": 0,
               "bucketed_dv01::USD-SOFR-3M::15y": 0,
-              "bucketed_dv01::USD-SOFR-3M::1y": 25.560969347017817,
+              "bucketed_dv01::USD-SOFR-3M::1y": 25.560969347134233,
               "bucketed_dv01::USD-SOFR-3M::20y": 0,
-              "bucketed_dv01::USD-SOFR-3M::2y": 56.962861594045535,
+              "bucketed_dv01::USD-SOFR-3M::2y": 69.61118438548874,
               "bucketed_dv01::USD-SOFR-3M::30y": 0,
-              "bucketed_dv01::USD-SOFR-3M::3m": -11.83506603166461,
-              "bucketed_dv01::USD-SOFR-3M::3y": 136.43415661458857,
-              "bucketed_dv01::USD-SOFR-3M::5y": 4416.508815019974,
+              "bucketed_dv01::USD-SOFR-3M::3m": -11.835066031781025,
+              "bucketed_dv01::USD-SOFR-3M::3y": 111.51645179034676,
+              "bucketed_dv01::USD-SOFR-3M::5y": 4428.903045841842,
               "bucketed_dv01::USD-SOFR-3M::6m": 6.566448904690333,
               "bucketed_dv01::USD-SOFR-3M::7y": 41.78437865478918,
               "theta_period_days": 1
@@ -120,11 +120,11 @@
           "position_id": "IRS-B",
           "entity_id": "RATES",
           "value_native": {
-            "amount": "17844.72352041118",
+            "amount": "17894.24832674628",
             "currency": "USD"
           },
           "value_base": {
-            "amount": "17844.72352041118",
+            "amount": "17894.24832674628",
             "currency": "USD"
           },
           "metric_scale": 2,
@@ -134,13 +134,13 @@
             "instrument_id": "IRS-B",
             "as_of": "2023-12-28",
             "value": {
-              "amount": "8922.36176020559",
+              "amount": "8947.12416337314",
               "currency": "USD"
             },
             "measures": {
-              "dv01": 4692.518301375443,
-              "bucketed_dv01": 4692.518117480911,
-              "theta": 0.7446011176798493,
+              "dv01": 4692.634814304998,
+              "bucketed_dv01": 4692.6346304480685,
+              "theta": 0.7466676239855587,
               "bucketed_dv01::USD-OIS::10y": 0,
               "bucketed_dv01::USD-OIS::15y": 0,
               "bucketed_dv01::USD-OIS::1y": 0.011884785373695195,
@@ -148,19 +148,19 @@
               "bucketed_dv01::USD-OIS::2y": 0.02908076415769756,
               "bucketed_dv01::USD-OIS::30y": 0,
               "bucketed_dv01::USD-OIS::3m": -2.4665219095768407,
-              "bucketed_dv01::USD-OIS::3y": -0.0698400455294177,
-              "bucketed_dv01::USD-OIS::5y": 21.371207312331535,
-              "bucketed_dv01::USD-OIS::6m": 1.2494867191417143,
+              "bucketed_dv01::USD-OIS::3y": -0.07650681608356535,
+              "bucketed_dv01::USD-OIS::5y": 21.369538261089474,
+              "bucketed_dv01::USD-OIS::6m": 1.249486719025299,
               "bucketed_dv01::USD-OIS::7y": 0.41025575157254934,
               "bucketed_dv01::USD-SOFR-3M::10y": 0,
               "bucketed_dv01::USD-SOFR-3M::15y": 0,
-              "bucketed_dv01::USD-SOFR-3M::1y": 25.560969347017817,
+              "bucketed_dv01::USD-SOFR-3M::1y": 25.560969347134233,
               "bucketed_dv01::USD-SOFR-3M::20y": 0,
-              "bucketed_dv01::USD-SOFR-3M::2y": 56.962861594045535,
+              "bucketed_dv01::USD-SOFR-3M::2y": 69.61118438548874,
               "bucketed_dv01::USD-SOFR-3M::30y": 0,
-              "bucketed_dv01::USD-SOFR-3M::3m": -11.83506603166461,
-              "bucketed_dv01::USD-SOFR-3M::3y": 136.43415661458857,
-              "bucketed_dv01::USD-SOFR-3M::5y": 4416.508815019974,
+              "bucketed_dv01::USD-SOFR-3M::3m": -11.835066031781025,
+              "bucketed_dv01::USD-SOFR-3M::3y": 111.51645179034676,
+              "bucketed_dv01::USD-SOFR-3M::5y": 4428.903045841842,
               "bucketed_dv01::USD-SOFR-3M::6m": 6.566448904690333,
               "bucketed_dv01::USD-SOFR-3M::7y": 41.78437865478918,
               "theta_period_days": 1
@@ -279,12 +279,12 @@
         }
       },
       "total_base_currency": {
-        "amount": "27492.3047496826",
+        "amount": "27566.591959185254",
         "currency": "USD"
       },
       "by_entity": {
         "RATES": {
-          "amount": "27492.3047496826",
+          "amount": "27566.591959185254",
           "currency": "USD"
         }
       },
@@ -294,23 +294,23 @@
       "aggregated": {
         "dv01": {
           "metric_id": "dv01",
-          "total": 14072.588909469378,
+          "total": 14072.938448258043,
           "by_entity": {
-            "RATES": 14072.588909469378
+            "RATES": 14072.938448258043
           }
         },
         "bucketed_dv01": {
           "metric_id": "bucketed_dv01",
-          "total": 14072.588357785915,
+          "total": 14072.937896687386,
           "by_entity": {
-            "RATES": 14072.588357785915
+            "RATES": 14072.937896687386
           }
         },
         "theta": {
           "metric_id": "theta",
-          "total": 2.294325358510946,
+          "total": 2.3005248774280744,
           "by_entity": {
-            "RATES": 2.294325358510946
+            "RATES": 2.3005248774280744
           }
         },
         "bucketed_dv01::USD-OIS::10y": {
@@ -364,23 +364,23 @@
         },
         "bucketed_dv01::USD-OIS::3y": {
           "metric_id": "bucketed_dv01::USD-OIS::3y",
-          "total": -0.20952013658825308,
+          "total": -0.22952044825069606,
           "by_entity": {
-            "RATES": -0.20952013658825308
+            "RATES": -0.22952044825069606
           }
         },
         "bucketed_dv01::USD-OIS::5y": {
           "metric_id": "bucketed_dv01::USD-OIS::5y",
-          "total": 64.1136219369946,
+          "total": 64.10861478326842,
           "by_entity": {
-            "RATES": 64.1136219369946
+            "RATES": 64.10861478326842
           }
         },
         "bucketed_dv01::USD-OIS::6m": {
           "metric_id": "bucketed_dv01::USD-OIS::6m",
-          "total": -1.2834465378912228,
+          "total": -1.2834465382404687,
           "by_entity": {
-            "RATES": -1.2834465378912228
+            "RATES": -1.2834465382404687
           }
         },
         "bucketed_dv01::USD-OIS::7y": {
@@ -406,9 +406,9 @@
         },
         "bucketed_dv01::USD-SOFR-3M::1y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::1y",
-          "total": 76.68290804105345,
+          "total": 76.6829080414027,
           "by_entity": {
-            "RATES": 76.68290804105345
+            "RATES": 76.6829080414027
           }
         },
         "bucketed_dv01::USD-SOFR-3M::20y": {
@@ -420,9 +420,9 @@
         },
         "bucketed_dv01::USD-SOFR-3M::2y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::2y",
-          "total": 170.8885847821366,
+          "total": 208.83355315646622,
           "by_entity": {
-            "RATES": 170.8885847821366
+            "RATES": 208.83355315646622
           }
         },
         "bucketed_dv01::USD-SOFR-3M::30y": {
@@ -434,23 +434,23 @@
         },
         "bucketed_dv01::USD-SOFR-3M::3m": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::3m",
-          "total": -35.50519809499383,
+          "total": -35.505198095343076,
           "by_entity": {
-            "RATES": -35.50519809499383
+            "RATES": -35.505198095343076
           }
         },
         "bucketed_dv01::USD-SOFR-3M::3y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::3y",
-          "total": 409.3024698437657,
+          "total": 334.5493553710403,
           "by_entity": {
-            "RATES": 409.3024698437657
+            "RATES": 334.5493553710403
           }
         },
         "bucketed_dv01::USD-SOFR-3M::5y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::5y",
-          "total": 13249.52644505992,
+          "total": 13286.709137525526,
           "by_entity": {
-            "RATES": 13249.52644505992
+            "RATES": 13286.709137525526
           }
         },
         "bucketed_dv01::USD-SOFR-3M::6m": {
@@ -472,9 +472,9 @@
         "IRS-A": {
           "currency": "USD",
           "metrics": {
-            "dv01": 4692.518301375443,
-            "bucketed_dv01": 4692.518117480911,
-            "theta": 0.7446011176798493,
+            "dv01": 4692.634814304998,
+            "bucketed_dv01": 4692.6346304480685,
+            "theta": 0.7466676239855587,
             "bucketed_dv01::USD-OIS::10y": 0,
             "bucketed_dv01::USD-OIS::15y": 0,
             "bucketed_dv01::USD-OIS::1y": 0.011884785373695195,
@@ -482,19 +482,19 @@
             "bucketed_dv01::USD-OIS::2y": 0.02908076415769756,
             "bucketed_dv01::USD-OIS::30y": 0,
             "bucketed_dv01::USD-OIS::3m": -2.4665219095768407,
-            "bucketed_dv01::USD-OIS::3y": -0.0698400455294177,
-            "bucketed_dv01::USD-OIS::5y": 21.371207312331535,
-            "bucketed_dv01::USD-OIS::6m": 1.2494867191417143,
+            "bucketed_dv01::USD-OIS::3y": -0.07650681608356535,
+            "bucketed_dv01::USD-OIS::5y": 21.369538261089474,
+            "bucketed_dv01::USD-OIS::6m": 1.249486719025299,
             "bucketed_dv01::USD-OIS::7y": 0.41025575157254934,
             "bucketed_dv01::USD-SOFR-3M::10y": 0,
             "bucketed_dv01::USD-SOFR-3M::15y": 0,
-            "bucketed_dv01::USD-SOFR-3M::1y": 25.560969347017817,
+            "bucketed_dv01::USD-SOFR-3M::1y": 25.560969347134233,
             "bucketed_dv01::USD-SOFR-3M::20y": 0,
-            "bucketed_dv01::USD-SOFR-3M::2y": 56.962861594045535,
+            "bucketed_dv01::USD-SOFR-3M::2y": 69.61118438548874,
             "bucketed_dv01::USD-SOFR-3M::30y": 0,
-            "bucketed_dv01::USD-SOFR-3M::3m": -11.83506603166461,
-            "bucketed_dv01::USD-SOFR-3M::3y": 136.43415661458857,
-            "bucketed_dv01::USD-SOFR-3M::5y": 4416.508815019974,
+            "bucketed_dv01::USD-SOFR-3M::3m": -11.835066031781025,
+            "bucketed_dv01::USD-SOFR-3M::3y": 111.51645179034676,
+            "bucketed_dv01::USD-SOFR-3M::5y": 4428.903045841842,
             "bucketed_dv01::USD-SOFR-3M::6m": 6.566448904690333,
             "bucketed_dv01::USD-SOFR-3M::7y": 41.78437865478918,
             "theta_period_days": 1
@@ -503,9 +503,9 @@
         "IRS-B": {
           "currency": "USD",
           "metrics": {
-            "dv01": 9385.036602750886,
-            "bucketed_dv01": 9385.036234961823,
-            "theta": 1.4892022353596985,
+            "dv01": 9385.269628609996,
+            "bucketed_dv01": 9385.269260896137,
+            "theta": 1.4933352479711175,
             "bucketed_dv01::USD-OIS::10y": 0,
             "bucketed_dv01::USD-OIS::15y": 0,
             "bucketed_dv01::USD-OIS::1y": 0.02376957074739039,
@@ -513,19 +513,19 @@
             "bucketed_dv01::USD-OIS::2y": 0.05816152831539512,
             "bucketed_dv01::USD-OIS::30y": 0,
             "bucketed_dv01::USD-OIS::3m": -4.933043819153681,
-            "bucketed_dv01::USD-OIS::3y": -0.1396800910588354,
-            "bucketed_dv01::USD-OIS::5y": 42.74241462466307,
-            "bucketed_dv01::USD-OIS::6m": 2.4989734382834285,
+            "bucketed_dv01::USD-OIS::3y": -0.1530136321671307,
+            "bucketed_dv01::USD-OIS::5y": 42.73907652217895,
+            "bucketed_dv01::USD-OIS::6m": 2.498973438050598,
             "bucketed_dv01::USD-OIS::7y": 0.8205115031450987,
             "bucketed_dv01::USD-SOFR-3M::10y": 0,
             "bucketed_dv01::USD-SOFR-3M::15y": 0,
-            "bucketed_dv01::USD-SOFR-3M::1y": 51.121938694035634,
+            "bucketed_dv01::USD-SOFR-3M::1y": 51.121938694268465,
             "bucketed_dv01::USD-SOFR-3M::20y": 0,
-            "bucketed_dv01::USD-SOFR-3M::2y": 113.92572318809107,
+            "bucketed_dv01::USD-SOFR-3M::2y": 139.22236877097748,
             "bucketed_dv01::USD-SOFR-3M::30y": 0,
-            "bucketed_dv01::USD-SOFR-3M::3m": -23.67013206332922,
-            "bucketed_dv01::USD-SOFR-3M::3y": 272.86831322917715,
-            "bucketed_dv01::USD-SOFR-3M::5y": 8833.017630039947,
+            "bucketed_dv01::USD-SOFR-3M::3m": -23.67013206356205,
+            "bucketed_dv01::USD-SOFR-3M::3y": 223.03290358069353,
+            "bucketed_dv01::USD-SOFR-3M::5y": 8857.806091683684,
             "bucketed_dv01::USD-SOFR-3M::6m": 13.132897809380665,
             "bucketed_dv01::USD-SOFR-3M::7y": 83.56875730957836,
             "theta_period_days": 1
@@ -609,23 +609,23 @@
       },
       {
         "components": ["USD-OIS", "3y"],
-        "total": -0.20952013658825308,
+        "total": -0.22952044825069606,
         "by_entity": {
-          "RATES": -0.20952013658825308
+          "RATES": -0.22952044825069606
         }
       },
       {
         "components": ["USD-OIS", "5y"],
-        "total": 64.1136219369946,
+        "total": 64.10861478326842,
         "by_entity": {
-          "RATES": 64.1136219369946
+          "RATES": 64.10861478326842
         }
       },
       {
         "components": ["USD-OIS", "6m"],
-        "total": -1.2834465378912228,
+        "total": -1.2834465382404687,
         "by_entity": {
-          "RATES": -1.2834465378912228
+          "RATES": -1.2834465382404687
         }
       },
       {
@@ -651,9 +651,9 @@
       },
       {
         "components": ["USD-SOFR-3M", "1y"],
-        "total": 76.68290804105345,
+        "total": 76.6829080414027,
         "by_entity": {
-          "RATES": 76.68290804105345
+          "RATES": 76.6829080414027
         }
       },
       {
@@ -665,9 +665,9 @@
       },
       {
         "components": ["USD-SOFR-3M", "2y"],
-        "total": 170.8885847821366,
+        "total": 208.83355315646622,
         "by_entity": {
-          "RATES": 170.8885847821366
+          "RATES": 208.83355315646622
         }
       },
       {
@@ -679,23 +679,23 @@
       },
       {
         "components": ["USD-SOFR-3M", "3m"],
-        "total": -35.50519809499383,
+        "total": -35.505198095343076,
         "by_entity": {
-          "RATES": -35.50519809499383
+          "RATES": -35.505198095343076
         }
       },
       {
         "components": ["USD-SOFR-3M", "3y"],
-        "total": 409.3024698437657,
+        "total": 334.5493553710403,
         "by_entity": {
-          "RATES": 409.3024698437657
+          "RATES": 334.5493553710403
         }
       },
       {
         "components": ["USD-SOFR-3M", "5y"],
-        "total": 13249.52644505992,
+        "total": 13286.709137525526,
         "by_entity": {
-          "RATES": 13249.52644505992
+          "RATES": 13286.709137525526
         }
       },
       {
@@ -1155,16 +1155,16 @@
         "scenario_id": "up_10bp",
         "pnl": {
           "total": {
-            "amount": "564.778547886243",
+            "amount": "564.528897932913",
             "currency": "USD"
           },
           "by_position": {
             "IRS-A": {
-              "amount": "204.808479481609",
+              "amount": "204.7252628305",
               "currency": "USD"
             },
             "IRS-B": {
-              "amount": "409.616958963218",
+              "amount": "409.450525661",
               "currency": "USD"
             },
             "DEP-1": {
@@ -1227,16 +1227,16 @@
         "scenario_id": "down_15bp",
         "pnl": {
           "total": {
-            "amount": "-853.288968331017",
+            "amount": "-852.912898047896",
             "currency": "USD"
           },
           "by_position": {
             "IRS-A": {
-              "amount": "-309.269425538835",
+              "amount": "-309.144068777793",
               "currency": "USD"
             },
             "IRS-B": {
-              "amount": "-618.53885107767",
+              "amount": "-618.288137555587",
               "currency": "USD"
             },
             "DEP-1": {
@@ -1301,13 +1301,13 @@
     "as_of": "2023-12-28",
     "base_currency": "USD",
     "total_initial_margin": {
-      "amount": "844986.3136094112",
+      "amount": "844853.0047169991",
       "currency": "USD"
     },
     "by_csa": {
       "CSA-B": {
         "gross_initial_margin": {
-          "amount": "563324.2090729409",
+          "amount": "563235.3364779995",
           "currency": "USD"
         },
         "required_collateral": {
@@ -1326,7 +1326,7 @@
       },
       "USD-REGULATORY-CSA": {
         "gross_initial_margin": {
-          "amount": "281662.10453647043",
+          "amount": "281617.66823899973",
           "currency": "USD"
         },
         "required_collateral": {
@@ -1361,7 +1361,7 @@
       "currency": "USD"
     },
     "total_margin": {
-      "amount": "844986.3136094112",
+      "amount": "844853.0047169991",
       "currency": "USD"
     },
     "netting_sets": [
@@ -1374,7 +1374,7 @@
         "csa_id": "CSA-B",
         "as_of": "2023-12-28",
         "initial_margin": {
-          "amount": "563324.2090729409",
+          "amount": "563235.3364779995",
           "currency": "USD"
         },
         "variation_margin": {
@@ -1382,7 +1382,7 @@
           "currency": "USD"
         },
         "total_margin": {
-          "amount": "563324.2090729409",
+          "amount": "563235.3364779995",
           "currency": "USD"
         },
         "position_count": 1,
@@ -1393,13 +1393,13 @@
           "ir_delta": [
             ["USD", "10Y", 84.38926881272346],
             ["USD", "15Y", 0],
-            ["USD", "1Y", 51.145708264783025],
+            ["USD", "1Y", 51.145708265015855],
             ["USD", "20Y", 0],
-            ["USD", "2Y", 113.98388471640646],
+            ["USD", "2Y", 139.28053029929288],
             ["USD", "30Y", 0],
-            ["USD", "3Y", 272.7286331381183],
-            ["USD", "5Y", 8875.76004466461],
-            ["USD", "6M", -12.971304634818807]
+            ["USD", "3Y", 222.8798899485264],
+            ["USD", "5Y", 8900.545168205863],
+            ["USD", "6M", -12.971304635284469]
           ],
           "ir_vega": [],
           "credit_qualifying_delta": [],
@@ -1416,7 +1416,7 @@
         },
         "im_breakdown": {
           "IR_Delta": {
-            "amount": "563324.2090729409",
+            "amount": "563235.3364779995",
             "currency": "USD"
           }
         }
@@ -1430,7 +1430,7 @@
         "csa_id": "USD-REGULATORY-CSA",
         "as_of": "2023-12-28",
         "initial_margin": {
-          "amount": "281662.10453647043",
+          "amount": "281617.66823899973",
           "currency": "USD"
         },
         "variation_margin": {
@@ -1438,7 +1438,7 @@
           "currency": "USD"
         },
         "total_margin": {
-          "amount": "281662.10453647043",
+          "amount": "281617.66823899973",
           "currency": "USD"
         },
         "position_count": 1,
@@ -1449,13 +1449,13 @@
           "ir_delta": [
             ["USD", "10Y", 42.19463440636173],
             ["USD", "15Y", 0],
-            ["USD", "1Y", 25.572854132391512],
+            ["USD", "1Y", 25.572854132507928],
             ["USD", "20Y", 0],
-            ["USD", "2Y", 56.99194235820323],
+            ["USD", "2Y", 69.64026514964644],
             ["USD", "30Y", 0],
-            ["USD", "3Y", 136.36431656905916],
-            ["USD", "5Y", 4437.880022332305],
-            ["USD", "6M", -6.485652317409404]
+            ["USD", "3Y", 111.4399449742632],
+            ["USD", "5Y", 4450.272584102931],
+            ["USD", "6M", -6.485652317642234]
           ],
           "ir_vega": [],
           "credit_qualifying_delta": [],
@@ -1472,7 +1472,7 @@
         },
         "im_breakdown": {
           "IR_Delta": {
-            "amount": "281662.10453647043",
+            "amount": "281617.66823899973",
             "currency": "USD"
           }
         }

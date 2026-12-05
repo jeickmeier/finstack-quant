@@ -1143,7 +1143,7 @@ export default [
       2.1,
       50
     ],
-    "description": "Feasible domain for `df` as `(lower_bound, upper_bound)`.\n\n`df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`."
+    "description": "Feasible domain for `df` as `(lower_bound, upper_bound)`.\n\nBoth bounds must be in `(2, 1e8]` and the lower bound must be strictly\nsmaller than the upper bound. A typical range is `(2.1, 50.0)`."
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/df_bounds/prefixItems/0",
@@ -7620,6 +7620,11 @@ export default [
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/expiry_clock/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/expiry_clock/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/flat",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/flat",
+    "description": "Marks a flat surface: its one stored node (expiry 1, secondary\ncoordinate 1) is the volatility at every expiry and every strike or\ntenor. Written only when true; a surface without it is an observed grid."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/id",

@@ -118,7 +118,8 @@ class CalibrationStepStudentT(TypedDict):
     """
     Feasible domain for `df` as `(lower_bound, upper_bound)`.
 
-    `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+    Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+    smaller than the upper bound. A typical range is `(2.1, 50.0)`.
     """
     discount_curve_id: NotRequired[Id | None]
     """
@@ -2542,7 +2543,8 @@ class StepParamsStudentT(TypedDict):
     """
     Feasible domain for `df` as `(lower_bound, upper_bound)`.
 
-    `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+    Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+    smaller than the upper bound. A typical range is `(2.1, 50.0)`.
     """
     discount_curve_id: NotRequired[Id | None]
     """
@@ -2957,9 +2959,8 @@ class TraceEntryCashflowPv(TypedDict):
     """
     Conditional survival probability to the payment date, `S(date) / S(as_of)`.
 
-    Present only for credit-risky valuations. `pv_amount` then also
-    includes the recovery leg, so it is not `cashflow_amount ×
-    discount_factor × survival_probability`.
+    Present for credit-risky valuations. Model default recovery is
+    attributed separately from the promised contractual payment.
     """
 
 class TraceEntryComputationStep(TypedDict):
@@ -5592,6 +5593,12 @@ class PriorMarketObjectVolSurface(TypedDict):
     """
     Optional calibration clock mapping calendar dates to source expiry year fractions.
     """
+    flat: NotRequired[bool]
+    """
+    Marks a flat surface: its one stored node (expiry 1, secondary
+    coordinate 1) is the volatility at every expiry and every strike or
+    tenor. Written only when true; a surface without it is an observed grid.
+    """
     id: str
     """
     Surface identifier.
@@ -5982,6 +5989,12 @@ class VolSurfaceDict(TypedDict):
     expiry_clock: NotRequired[VolatilityClock | None]
     """
     Optional calibration clock mapping calendar dates to source expiry year fractions.
+    """
+    flat: NotRequired[bool]
+    """
+    Marks a flat surface: its one stored node (expiry 1, secondary
+    coordinate 1) is the volatility at every expiry and every strike or
+    tenor. Written only when true; a surface without it is an observed grid.
     """
     id: str
     """
@@ -6763,6 +6776,10 @@ class MarketContextState(TypedDict):
     prices: dict[str, MarketScalar]
     """
     Market scalars and prices
+    """
+    published_fixings: NotRequired[dict[str, DateWire]]
+    """
+    Exact benchmark IDs whose scheduled publication was available on the recorded date.
     """
     schema_version: SchemaVersion
     """

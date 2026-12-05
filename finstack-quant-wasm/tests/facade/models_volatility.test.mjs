@@ -378,12 +378,20 @@ test('SABR parameters, smile and calibrator expose the Rust members', () => {
   assert.ok(smile.strikeFromDelta(0.25, true) > 100);
   assert.ok(smile.strikeFromDelta(0.25, false) < 100);
   const strikes = [80, 90, 100, 110, 120];
-  assert.equal(smile.validateNoArbitrage(strikes, 0).passed, true);
+  assert.equal(smile.validateNoArbitrage(strikes, 1e-8).status, 'passed');
   assert.throws(() => smile.validateNoArbitrage([120, 100, 80], 0), { kind: 'validation' });
   assert.deepEqual(
     Array.from(smile.repairArbitrage(strikes, 0, 10)),
     Array.from(smile.generateSmile(strikes))
   );
+
+  const stressedParams = new SabrParameters(0.1, 1, 1, -0.25);
+  const stressed = new SabrSmile(stressedParams, 100, 10, 'black_lognormal');
+  assert.equal(stressed.validateNoArbitrage([80, 85, 90], 1e-8).status, 'failed');
+  assert.throws(() => stressed.repairArbitrage([80, 85, 90], 1e-8, 0.01), { kind: 'validation' });
+  assert.equal(stressed.repairArbitrage([80, 85, 90], 1e-8, 10).length, 3);
+  stressed.free();
+  stressedParams.free();
 
   const defaults = new SabrCalibrator();
   assert.equal(defaults.shift, null);

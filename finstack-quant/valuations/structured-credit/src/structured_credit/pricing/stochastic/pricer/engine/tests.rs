@@ -118,13 +118,19 @@ mod core_tests {
         let metrics =
             PathTrancheMetrics::from_cashflows(&cashflows, as_of, test_discount_curve().as_ref())
                 .expect("path metrics");
-        let expected = finstack_quant_cashflows::aggregation::weighted_average_life_from_principal(
-            cashflows.principal_flows.iter().copied(),
-            as_of,
-        )
-        .expect("canonical WAL");
+        let expected = crate::structured_credit::calculate_tranche_wal(&cashflows, as_of)
+            .expect("canonical WAL");
 
-        assert_eq!(metrics.wal, expected);
+        assert_eq!(metrics.wal, Some(expected));
+
+        let unpaid = TrancheCashflows {
+            final_balance: Money::from((50_i64, Currency::USD)),
+            ..cashflows
+        };
+        let no_future_principal =
+            PathTrancheMetrics::from_cashflows(&unpaid, second, test_discount_curve().as_ref())
+                .expect("other path metrics remain available");
+        assert_eq!(no_future_principal.wal, None);
     }
 
     fn test_instrument() -> StructuredCredit {
@@ -448,7 +454,8 @@ mod core_tests {
             tree_config.factor_spec =
                 LatentFactorSpec::single_factor(1.0, kappa).expect("valid model inputs");
             tree_config.default_spec =
-                StochasticDefaultSpec::intensity_process(0.10, 1.0, 0.5, 0.8);
+                StochasticDefaultSpec::intensity_process(0.10, 1.0, 0.5, 0.8)
+                    .expect("valid intensity");
             let config = StochasticPricerConfig::new(
                 test_date(),
                 test_discount_curve(),
@@ -1124,9 +1131,9 @@ mod per_name_copula_tests {
     #[test]
     fn intensity_mean_reversion_drives_the_systematic_factor() {
         let mut deal = clo_deal(20);
-        deal.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::intensity_process(
-            0.03, 0.8, 2.5, 0.4,
-        ));
+        deal.credit_model.stochastic_default_spec = Some(
+            StochasticDefaultSpec::intensity_process(0.03, 0.8, 2.5, 0.4).expect("valid intensity"),
+        );
 
         let as_of = deal.closing_date;
         let tree_config = deal
@@ -1541,6 +1548,28 @@ mod per_name_copula_tests {
             concentrated.unexpected_loss.amount(),
             granular.unexpected_loss.amount()
         );
+    }
+
+    #[test]
+    fn intensity_default_survival_reaches_the_pool_without_a_monthly_cap() {
+        let deal = clo_deal(10);
+        for hazard in [2.0_f64, 12.0] {
+            let mut config = copula_config(0.05, 0.3, 12, PoolGranularity::LargeHomogeneous, 4);
+            config.tree_config.default_spec =
+                StochasticDefaultSpec::intensity_process(hazard, 0.0, 0.0, 0.0)
+                    .expect("valid intensity");
+            let pricer = StochasticPricer::new(config);
+            let prepared = pricer
+                .prepare_run(&deal, &MarketContext::new())
+                .expect("prepared run");
+            let factors = [0.0; 12];
+            let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
+            let shock = pricer
+                .aggregate_monthly_shocks(&prepared, 0, &factors, &factors, &mut prepayment)
+                .expect("pool shock");
+            assert!((shock.mdr + (-hazard / 12.0).exp_m1()).abs() < 1e-14);
+            assert!(((1.0 - shock.mdr).powi(12) - (-hazard).exp()).abs() < 1e-14);
+        }
     }
 
     #[test]

@@ -70,7 +70,26 @@ it("shows a passed check of the supplied config and sends it unchanged", async (
     { surface, config: { forward_prices: [175], tolerance: 1e-8 } },
   ]);
 });
-it("counts an injected butterfly violation by type and severity and lists each violation", async () => {
+it("shows incomplete coverage when a clean two-strike row cannot support density probes", async () => {
+  const sparse = {
+    ...surface,
+    expiries: [1],
+    secondary_values: [100, 110],
+    vols_row_major: [0.2, 0.2],
+  };
+  mount({
+    surface: sparse,
+    config: { forward_prices: [100], check_call_price_spreads: true },
+  });
+  await waitFor(() => expect(summary().textContent).toContain("Incomplete"), {
+    timeout: budget(5000),
+  });
+  await userEvent.click(trigger());
+  const coverage = await screen.findByRole("list", { name: "Check coverage" });
+  expect(coverage.textContent).toContain("0/2 probes");
+  expect(coverage.textContent).toContain("Incomplete");
+});
+it("counts an injected butterfly violation by type and lists each violation", async () => {
   const bumped = {
     ...surface,
     vols_row_major: surface.vols_row_major.map((v, i) => (i === 4 ? 0.4 : v)),
@@ -82,23 +101,26 @@ it("counts an injected butterfly violation by type and severity and lists each v
     }),
   );
   mount({ surface: bumped, config: { forward_prices: [175] } });
-  await waitFor(() => expect(summary().textContent).toContain("6 violations"), {
-    timeout: budget(5000),
-  });
+  await waitFor(
+    () =>
+      expect(summary().textContent).toContain(
+        `${report.violations.length} violations`,
+      ),
+    {
+      timeout: budget(5000),
+    },
+  );
   await userEvent.click(trigger());
   const dialog = await screen.findByRole("dialog");
   const byType = within(dialog).getByRole("table", {
     name: "Violations by type",
   });
   expect(within(byType).getByRole("row", { name: "Butterfly 1" })).toBeTruthy();
-  const bySeverity = within(dialog).getByRole("table", {
-    name: "Violations by severity",
-  });
   expect(
-    within(bySeverity).getByRole("row", { name: "Critical 6" }),
+    within(dialog).getByRole("list", { name: "Check coverage" }),
   ).toBeTruthy();
   const list = within(dialog).getByRole("table", {
-    name: "Violations, most severe first",
+    name: "Violations in check order",
   });
   // Header plus one row per returned violation, in Rust's order.
   const rows = within(list).getAllByRole("row").slice(1);

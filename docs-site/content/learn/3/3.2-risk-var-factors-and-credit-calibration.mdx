@@ -81,7 +81,6 @@ from _shared.analyst_history import risk_panel
 import numpy as np
 
 from finstack_quant.analytics import AnalyticsError, Performance
-from finstack_quant.core.dates import FiscalConfig
 
 panel = risk_panel()
 performance = Performance.from_returns(
@@ -125,7 +124,6 @@ ordered = np.sort(returns)
 h = (len(ordered) - 1) * (1 - confidence)
 k = int(math.floor(h))
 manual_var = ordered[k] + (h - k) * (ordered[k + 1] - ordered[k])
-manual_es = ordered[ordered <= manual_var].mean()
 
 mass = (1 - confidence) * len(ordered)
 whole = min(int(math.floor(mass)), len(ordered))
@@ -148,6 +146,7 @@ shrunk, intensity = linalg.ledoit_wolf_shrinkage(factor_observations)
 shrunk = np.asarray(shrunk)
 
 print(f"Manual R-7 lower quantile={manual_var:.8f}; closed-tail mean={closed_tail:.8f}")
+print(f"R-squared by hand={manual_r_squared:.8f}; native fit={fit.r_squared:.8f}")
 print(
     f"Daily residual volatility={residual.std(ddof=1):.8f}; Ledoit-Wolf intensity={intensity:.6f}"
 )
@@ -249,24 +248,18 @@ The panel contains twenty-four monthly observations and six issuers across ratin
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-imports" role="build" */}
 ```python exec id=credit-factor-imports role=build
 from datetime import date as dt_date
-import json
 import math
 from pathlib import Path
 import tempfile
 
-from _shared.instrument_fixtures import fixed_bond, instrument_envelope
 import numpy as np
 import pandas as pd
 
-from finstack_quant.attribution import AttributionInputs, attribute_pnl
 from finstack_quant.core.dates import Schedule
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.models.factor.credit import (
     CreditCalibrator,
     CreditFactorModel,
     FactorCovarianceForecast,
-    LevelsAtDate,
-    PeriodDecomposition,
     VolHorizon,
     decompose_levels,
     decompose_period,
@@ -336,16 +329,19 @@ for k, v in as_of_spreads.items():
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-config" role="build" */}
 ```python exec id=credit-factor-config role=build
-import _shared
-
-_NOTEBOOK_DATA = json.loads(
-    (
-        Path(_shared.__file__).resolve().parent.parent
-        / "05_portfolio/data/credit_factor_hierarchy.json"
-    ).read_text()
-)
-
-calibration_config = _NOTEBOOK_DATA["calibration_config"]
+# The calibration config is a plain dict: monthly returns, equally weighted buckets on two
+# hierarchy levels, and at least two issuers in a bucket at each level.
+calibration_config = {
+    "panel_frequency": "monthly",
+    "bucket_weighting": "equal",
+    "beta_shrinkage": "none",
+    "covariance_strategy": "diagonal",
+    "hierarchy": {"levels": ["rating", "region"]},
+    "min_bucket_size_per_level": {"per_level": [2, 2]},
+    "policy": "globally_off",
+    "use_returns_or_levels": "returns",
+    "vol_model": "sample",
+}
 
 calibration_inputs = {
     "history_panel": {"dates": dates, "spreads": spreads},
@@ -411,22 +407,21 @@ Saving and reloading the native model gives a reusable calibration artifact with
 
 ### 4. Decompose a spread move and convert aligned covariance into risk
 
-In the controlled two-date comparison, the generic level increases from 99.5 to 101.2 basis points while observed issuer spreads are held fixed. The factor decomposition explains the offsetting components in its native basis-point convention. This is an attribution of a modelled spread move, not realized trade P&L.
+The two-date comparison covers the last month of the panel: each date's generic level and issuer spreads are that date's row. The factor decomposition splits the month's spread moves into generic, bucket-level and issuer-specific (adder) components in its native basis-point convention. This is an attribution of a modelled spread move, not realized trade P&L.
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-decomposition" role="build" */}
 ```python exec id=credit-factor-decomposition role=build
 # T0: the second-to-last panel date (2024-02-29). Because the panel is built on
 # a calendar-correct month-end schedule, this is a real observation date.
+# T1: the as-of date, the last panel date (2024-03-31).
 T0_DATE = dates[-2]
-T0_GENERIC = 99.5 / 10_000.0
-
-# T1: as-of (the last panel date, 2024-03-31)
 T1_DATE = AS_OF
-T1_GENERIC = 101.2 / 10_000.0
 
-# Observed spreads are a plain {issuer: decimal_spread} mapping (same at both dates).
-snap_t0 = decompose_levels(model, as_of_spreads, T0_GENERIC, T0_DATE)
-snap_t1 = decompose_levels(model, as_of_spreads, T1_GENERIC, T1_DATE)
+# Each date's generic level and issuer spreads are that date's row of the panel. Observed
+# spreads are a plain {issuer: decimal_spread} mapping.
+t0_spreads = {issuer: series[-2] for issuer, series in spreads.items()}
+snap_t0 = decompose_levels(model, t0_spreads, generic_values[-2], T0_DATE)
+snap_t1 = decompose_levels(model, as_of_spreads, generic_values[-1], T1_DATE)
 
 period = decompose_period(snap_t0, snap_t1)
 
@@ -457,7 +452,6 @@ The covariance proof aligns exposures by returned factor ID, checks positive sem
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-covariance" role="build" */}
 ```python exec id=credit-factor-covariance role=build
-from finstack_quant.models.factor import FactorCovarianceMatrix
 from finstack_quant.models.factor.risk import (
     PositionRiskRequest,
     PositionRiskSource,
@@ -511,12 +505,9 @@ Finally calibrate the same input panel with DTS weighting. Every issuer receives
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-dts-calibration" role="build" */}
 ```python exec id=credit-dts-calibration role=build
-from copy import deepcopy
-
-dts_config = deepcopy(calibration_config)
-dts_config["bucket_weighting"] = "dts"
-dts_inputs = deepcopy(calibration_inputs)
-dts_inputs["spread_durations"] = dict.fromkeys(as_of_spreads, 5.0)
+# The same config and inputs, with one key changed and one added.
+dts_config = {**calibration_config, "bucket_weighting": "dts"}
+dts_inputs = {**calibration_inputs, "spread_durations": dict.fromkeys(as_of_spreads, 5.0)}
 dts_model = CreditCalibrator(dts_config).calibrate(dts_inputs)
 
 weights_dts = {issuer: 5.0 * spread * 10_000 for issuer, spread in as_of_spreads.items()}
@@ -550,7 +541,7 @@ native_ten_day = performance.parametric_var(0.99, horizon_periods=10)["portfolio
 
 naive = measures["normal_var"] * math.sqrt(10)
 
-print(f"99%/10-period Gaussian return VaR={native_ten_day:.6%}")
+print(f"99%/10-period Gaussian return VaR={native_ten_day:.6%}; by hand={manual_ten_day:.6%}")
 print(f"Incorrect 95%/1-period sqrt(10) shortcut={naive:.6%}")
 print(
     "Assumptions: independent, stationary Gaussian increments, unchanged positions, additive-return approximation."
@@ -611,7 +602,10 @@ es_reference = position_risk_report(
         confidence=alpha,
     )
 ).decomposition
-print(f"Zero-mean normal VaR={es_reference.portfolio_var:.6%}; ES={es_reference.portfolio_es:.6%}")
+print(
+    f"Zero-mean normal VaR={es_reference.portfolio_var:.6%}; ES={es_reference.portfolio_es:.6%}; "
+    f"closed-form ES={expected_normal_es:.6%}"
+)
 print(
     f"ES/VaR magnitude ratio={phi / ((1 - alpha) * z):.6f}; this ratio depends on confidence and distribution."
 )

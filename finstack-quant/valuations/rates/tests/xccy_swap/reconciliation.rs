@@ -139,3 +139,42 @@ fn coupon_schedule_reconciles_with_priced_pv_with_reset_lag_and_fixing() {
          first fixing: priced={priced}, schedule={from_schedule}"
     );
 }
+
+#[test]
+fn native_cashflow_export_in_a_third_currency_requires_only_the_native_curves() {
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
+    use std::sync::Arc;
+
+    let as_of = d(2025, 1, 2);
+    let start = d(2025, 2, 3);
+    let end = d(2026, 2, 3);
+    let swap = XccySwap::new(
+        "XCCY-GBP-REPORT",
+        leg_usd_receive(start, end),
+        leg_eur_pay(start, end),
+        Currency::GBP,
+    )
+    .with_notional_exchange(NotionalExchange::None);
+    let fx = Arc::new(SimpleFxProvider::new());
+    fx.set_quotes(&[
+        (Currency::USD, Currency::GBP, 0.8),
+        (Currency::EUR, Currency::GBP, 0.88),
+    ])
+    .unwrap();
+    let market = market_without_fx().insert_fx(FxMatrix::new(fx, None));
+
+    let envelope = instrument_cashflows(&swap, &market, "2025-01-02", "discounting").unwrap();
+    assert_eq!(envelope.currency, Currency::GBP);
+    assert!(envelope.discount_curve_id.is_none());
+    assert!((envelope.total_pv - swap.value(&market, as_of).unwrap().amount()).abs() < 1e-6);
+    for row in &envelope.flows {
+        let (curve, rate) = match row.currency {
+            Currency::USD => ("USD-OIS", 0.8),
+            Currency::EUR => ("EUR-OIS", 0.88),
+            other => panic!("unexpected native currency {other}"),
+        };
+        assert_eq!(row.discount_curve_id.as_str(), curve);
+        assert_eq!(row.fx_rate, Some(rate));
+    }
+}

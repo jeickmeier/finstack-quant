@@ -1,18 +1,4 @@
-//! MC-harness validation test against closed-form HW1F results.
-//!
-//! Under HW1F with constant θ, the terminal short rate `r_T` is Gaussian:
-//!
-//! ```text
-//! r_T ~ N(μ, σ_r²),  μ = r0·e^{-κT} + θ·(1 − e^{-κT}),
-//!                    σ_r² = σ²·(1 − e^{-2κT}) / (2κ).
-//! ```
-//!
-//! For a European call struck at `K`,
-//! `E[(r_T − K)⁺] = (μ − K)·Φ(d) + σ_r·φ(d)` with `d = (μ − K)/σ_r`.
-//!
-//! The test runs a large batch of paths through [`Hw1fMcPricer`]
-//! and checks the MC estimator against the closed-form expectation within
-//! 5 × stderr. θ is set to 0 so `μ = r0·e^{-κT}` (pure OU).
+//! MC-harness check of a Gaussian short-rate call on a fitted flat curve.
 
 #![allow(clippy::expect_used)]
 #![allow(clippy::unwrap_used)]
@@ -20,10 +6,12 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
+use finstack_quant_models::rates::hull_white::HullWhiteParams;
+use finstack_quant_models::rates::hw1f::FittedHullWhite;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_models::rates::hw1f::Hw1fMcPricer;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
 
 /// Standard-normal PDF φ(x) = exp(−x²/2) / √(2π).
 fn normal_pdf(x: f64) -> f64 {
@@ -60,19 +48,23 @@ fn short_rate_european_call_matches_analytical() {
     let strike: f64 = 0.035;
     let notional: f64 = 1_000_000.0;
 
-    // Analytical expectation with θ = 0 (pure OU).
-    let mu = r0 * (-kappa * t).exp();
+    // The flat-curve shift adds Cov(x_T, integral x) to its instantaneous forward.
+    let mu = r0 + 0.5 * (sigma * (-(-kappa * t).exp_m1()) / kappa).powi(2);
     let var_r = sigma * sigma * (1.0 - (-2.0 * kappa * t).exp()) / (2.0 * kappa);
     let sig_r = var_r.sqrt();
     let d = (mu - strike) / sig_r;
     let expected = notional
         * ((mu - strike) * norm_cdf(d).expect("valid normal variate") + sig_r * normal_pdf(d));
 
-    // Constant θ = 0 ⇒ pure Ornstein-Uhlenbeck, matching the analytical μ above.
+    let as_of = finstack_quant_valuations_test_support::date::date(2025, 1, 1);
+    let curve = flat_discount_with_tenor("FLAT", as_of, r0, 10.0);
     let pricer = Hw1fMcPricer {
-        process_params: HullWhite1FParams::new(kappa, sigma, 0.0)
-            .expect("valid Hull-White parameters"),
-        r0,
+        model: FittedHullWhite::new(
+            HullWhiteParams::constant(kappa, sigma).unwrap(),
+            std::sync::Arc::new(curve),
+            as_of,
+        )
+        .unwrap(),
         event_times: vec![t],
         config: Hw1fMcConfig {
             num_paths: 100_000,

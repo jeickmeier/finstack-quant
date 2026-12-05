@@ -76,7 +76,6 @@ def test_master_scale_json_pickle_and_frame() -> None:
     assert pd.MasterScaleGrade.from_json(grade.to_json()) == grade
     assert repr(grade).startswith("MasterScaleGrade(")
     assert 'label="AAA"' in repr(grade)
-    assert pd.apply_basel_irb_pd_floor(0.0001) == pd.BASEL_IRB_PD_FLOOR
 
 
 def test_custom_scale_round_trips() -> None:

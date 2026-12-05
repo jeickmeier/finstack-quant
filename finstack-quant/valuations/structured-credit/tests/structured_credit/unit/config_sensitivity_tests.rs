@@ -172,12 +172,12 @@ fn intensity_mean_reversion_changes_the_loss_distribution() {
 
     let mut persistent = structured_credit();
     persistent.credit_model.stochastic_default_spec = Some(
-        StochasticDefaultSpec::intensity_process(0.10, 1.0, 0.0, 0.5),
+        StochasticDefaultSpec::intensity_process(0.10, 1.0, 0.0, 0.5).expect("valid intensity"),
     );
 
     let mut mean_reverting = persistent.clone();
     mean_reverting.credit_model.stochastic_default_spec = Some(
-        StochasticDefaultSpec::intensity_process(0.10, 1.0, 5.0, 0.5),
+        StochasticDefaultSpec::intensity_process(0.10, 1.0, 5.0, 0.5).expect("valid intensity"),
     );
 
     let persistent_result = price(&persistent, &market);

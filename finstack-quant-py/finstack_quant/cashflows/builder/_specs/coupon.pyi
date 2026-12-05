@@ -478,139 +478,6 @@ class FloatingCouponSpec:
         """
         ...
 
-class FloatingRateFallback(_FactoryOnly):
-    """
-    Policy for floating coupons that cannot be projected.
-
-    ``ERROR`` and ``SPREAD_ONLY`` are class-attribute singletons;
-    :meth:`fixed_rate` constructs the data-carrying ``FixedRate`` variant.
-    The builder consults the policy whenever projecting a coupon fails: a
-    missing forward curve (even when the fixing series covers the coupon), a
-    pre-cutoff observation with no fixing series, a reset before the curve
-    base date, or a projection day-count error. A non-error policy replaces
-    the index for the whole coupon and logs a warning. It never fills a gap
-    in recorded history: when a curve and a fixing series are both supplied,
-    a missing pre-cutoff observation raises under every policy.
-
-    Examples
-    --------
-    >>> from finstack_quant.cashflows.builder import FloatingRateFallback
-    >>> FloatingRateFallback.ERROR != FloatingRateFallback.SPREAD_ONLY
-    True
-    """
-
-    ERROR: FloatingRateFallback
-    """Reject missing market data needed to observe or project the index (default)."""
-    SPREAD_ONLY: FloatingRateFallback
-    """Use a zero index when an absent fixing series or missing curve permits fallback."""
-
-    @staticmethod
-    def fixed_rate(rate: Decimal | float | str) -> FloatingRateFallback:
-        """
-        Supply a fixed index rate when missing market data permits fallback.
-
-        Parameters
-        ----------
-        rate : decimal.Decimal | float
-            Decimal annual index rate (e.g. ``0.045`` for 4.5%), not basis
-            points. Used as the index for the whole coupon when projecting
-            it fails (see :class:`FloatingRateFallback`). It cannot replace
-            gaps in supplied history before an available curve's base date.
-
-        Returns
-        -------
-        FloatingRateFallback
-            A fallback policy using the fixed rate.
-
-        Raises
-        ------
-        TypeError
-            If *rate* is not a ``Decimal``, ``float``, or ``int``.
-        ValueError
-            If *rate* cannot be represented as a finite ``Decimal``.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import FloatingRateFallback
-        >>> FloatingRateFallback.fixed_rate(0.045) is not None
-        True
-        """
-        ...
-
-    @property
-    def rate(self) -> Decimal | None:
-        """
-        Fixed decimal index rate for ``fixed_rate`` fallbacks, else ``None``.
-
-        Returns
-        -------
-        Decimal | None
-            Fixed decimal index rate for ``fixed_rate`` fallbacks, else ``None``.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    def to_json(self) -> str:
-        """Encode the policy for a failed floating-index projection.
-
-        Returns
-        -------
-        str
-            Compact JSON carrying the policy tag, with an exact decimal annual
-            index rate for the fixed-rate fallback.
-
-        Notes
-        -----
-        This method does not raise for a constructed value.
-        """
-        ...
-
-    @staticmethod
-    def from_json(json: str) -> FloatingRateFallback:
-        """Reconstruct a missing-projection policy from its wire variant.
-
-        Parameters
-        ----------
-        json : str
-            An error or spread-only label, or the fixed-rate variant with its
-            projected index substitute as an exact decimal annual rate.
-
-        Returns
-        -------
-        FloatingRateFallback
-            The fallback policy read by the floating coupon projection.
-
-        Raises
-        ------
-        ValueError
-            If the JSON form, policy tag, or decimal fixed rate cannot be decoded.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import FloatingRateFallback
-        >>> policy = FloatingRateFallback.fixed_rate("0.0325")
-        >>> FloatingRateFallback.from_json(policy.to_json()) == policy
-        True
-        """
-        ...
-
-    def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the pickle reconstruction callable and its wire input.
-
-        Returns
-        -------
-        tuple[object, tuple[str]]
-            The class's ``from_json`` function and a tuple holding the serialized value.
-
-        Notes
-        -----
-        This method does not raise for a constructed value.
-        """
-        ...
-
 class FloatingRateSpec:
     """
     Canonical floating rate specification for all instruments.
@@ -654,7 +521,7 @@ class FloatingRateSpec:
         fixing_calendar_id: str | None = None,
         compounding: FloatingLegCompounding | str | dict[str, Any] | None = None,
         overnight_basis: DayCount | str | None = None,
-        fallback: FloatingRateFallback | str | dict[str, Any] = "error",
+        index_day_count: DayCount | str | None = None,
     ) -> None:
         """
         Construct a floating rate specification from keyword-only fields.
@@ -674,12 +541,9 @@ class FloatingRateSpec:
         spread_bp : Decimal | Rate | Bps | float | str
             Spread/margin over the index in basis points.
         reset_frequency : Tenor
-            Index reset cadence, for instruments that reset inside a payment
-            period. The bare builder does not read it: it observes one term
-            fixing per coupon accrual start, with ``reset_lag_days``, and
-            overnight coupons use their daily observation schedule. The
-            revolving credit facility builds its intra-period reset grid from
-            it.
+            Frequency of term resets. The schedule builder observes one fixing
+            per term coupon and requires the reset and payment cadences to match.
+            Overnight coupons follow their daily observation schedule.
         gearing : decimal.Decimal | float | str
             Leverage multiplier (default ``"1"``), applied before the all-in
             floor and cap; ``gearing_includes_spread`` sets whether it also
@@ -703,10 +567,10 @@ class FloatingRateSpec:
             is allocated uniformly over contractual accrual time, preserving
             raw daily compound increments.
         index_tenor : Tenor, optional
-            Expected term-index tenor. The builder only uses it to warn at
-            build when it disagrees with the resolved forward curve's tenor
-            by more than 10%; the curve's quoted tenor remains authoritative.
-            Ignored for overnight coupons.
+            Contractual term benchmark tenor. When set, it must match any
+            registered tenor and any tenor identified by the projection curve.
+            Registered indices use their convention when this field is omitted.
+            A custom index without a tenor uses the coupon accrual interval.
         reset_lag_days : int
             Nonnegative reset lag in business days (default ``2``, T-2
             convention). Negative values raise ``ValueError`` immediately.
@@ -726,13 +590,10 @@ class FloatingRateSpec:
             other schedule day count makes :meth:`CashFlowBuilder.build` raise
             ``ValueError`` unless an explicit Act/360 or Act/365F basis is
             given. Ignored for non-overnight compounding.
-        fallback : FloatingRateFallback | str | dict
-            Policy when projecting a coupon fails (default ``"error"``): a
-            missing forward curve, an absent fixing series, a reset before
-            the curve base date, or a projection day-count error. A non-error
-            policy replaces the index for the whole coupon. Gaps in supplied
-            history before an available curve's base date remain exact-date
-            errors under every policy.
+        index_day_count : DayCount | str, optional
+            Annualization basis for the term benchmark. A registered index requires
+            its published basis. Supply a basis for a custom index whose value period differs
+            from the coupon accrual period.
 
         Raises
         ------
@@ -940,11 +801,8 @@ class FloatingRateSpec:
         Returns
         -------
         Tenor
-            Reset cadence for instruments that reset inside a payment period
-            (the revolving credit facility's reset grid). The bare builder
-            does not read it: term coupons observe one fixing at each accrual
-            start, subject to reset lag, and overnight coupons use their
-            daily fixing schedule.
+            Contractual reset cadence. A simple term coupon uses one reset
+            per coupon. Overnight coupons use the daily observation schedule.
 
         Notes
         -----
@@ -960,10 +818,9 @@ class FloatingRateSpec:
         Returns
         -------
         Tenor | None
-            Tenor checked against the resolved forward curve: a disagreement
-            exceeding 10% warns at build, and the curve's quoted tenor
-            remains authoritative. ``None`` skips the check. Overnight
-            coupons ignore this value.
+            Explicit term benchmark tenor, or ``None`` to use the registry's tenor
+            when available. A projected custom index without a tenor uses the
+            coupon interval.
 
         Notes
         -----
@@ -1037,15 +894,15 @@ class FloatingRateSpec:
         ...
 
     @property
-    def fallback(self) -> FloatingRateFallback:
+    def index_day_count(self) -> DayCount | None:
         """
-        Projection-failure fallback policy.
+        Return the explicit term benchmark day count.
 
         Returns
         -------
-        FloatingRateFallback
-            Policy applied when a coupon cannot be projected; see
-            :class:`FloatingRateFallback`.
+        DayCount | None
+            Basis used to annualize the projected index rate, or ``None`` to
+            use the index convention.
 
         Notes
         -----
@@ -1070,8 +927,7 @@ class FloatingRateSpec:
         Returns
         -------
         FloatingRateSpec
-            Spec with ``forward_curve_id`` ``"USD-SOFR"``, unit gearing, no floors or caps
-            and ``FloatingRateFallback.ERROR``.
+            Spec with ``forward_curve_id`` ``"USD-SOFR"`` and unit gearing, without floors or caps.
 
         Raises
         ------
@@ -1099,8 +955,7 @@ class FloatingRateSpec:
         Returns
         -------
         FloatingRateSpec
-            Spec with ``forward_curve_id`` ``"GBP-SONIA"``, unit gearing, no floors or caps
-            and ``FloatingRateFallback.ERROR``.
+            Spec with ``forward_curve_id`` ``"GBP-SONIA"`` and unit gearing, without floors or caps.
 
         Raises
         ------
@@ -1128,8 +983,7 @@ class FloatingRateSpec:
         Returns
         -------
         FloatingRateSpec
-            Spec with ``forward_curve_id`` ``"EUR-EURIBOR-3M"``, unit gearing, no floors or caps
-            and ``FloatingRateFallback.ERROR``.
+            Spec with ``forward_curve_id`` ``"EUR-EURIBOR-3M"`` and unit gearing, without floors or caps.
 
         Raises
         ------

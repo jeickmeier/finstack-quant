@@ -93,7 +93,7 @@ pub(crate) fn opt_serde_to_py<'py, T: Serialize + Sync>(
 //   `"short_front"`), the form those fields take; none carries `to_json`.
 // - Wrappers with `to_dict` use it; the others use the `to_json` every
 //   result and spec wrapper (and `Money`, `Currency`, `CashFlowAccrual`,
-//   `FloatingLegCompounding`, `FloatingRateFallback`) exposes.
+//   `FloatingLegCompounding`) exposes.
 // - A `decimal.Decimal` gives its `str`, the wire form of every exact
 //   decimal field (`"0.04"`, `"200"`).
 // - A `datetime.date` gives its ISO-8601 string, the wire form of every
@@ -105,7 +105,6 @@ pub(crate) fn opt_serde_to_py<'py, T: Serialize + Sync>(
 // JSON serializable`.
 #[pyfunction]
 fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    use crate::bindings::cashflows::accrual::PyAccrualMethod;
     use crate::bindings::cashflows::builder::specs::{
         PyFeeAccrualBasis, PyOvernightIndexConstraintApplication, PyPrincipalExchange, PyRollRule,
     };
@@ -151,7 +150,6 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         };
     }
     wire_of_wrapper!(
-        PyAccrualMethod,
         PyCFKind,
         PyTenor,
         PyTenorUnit,

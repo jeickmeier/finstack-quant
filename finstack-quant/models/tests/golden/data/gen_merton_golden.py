@@ -823,8 +823,8 @@ for cid, v, sigma, b, r, q, g, horizons, maturity, recovery in REPORT_MODEL_CASE
         maturity=maturity,
         recovery=recovery,
         checks=report_model_checks(v, sigma, b, r, q, g, horizons, maturity, recovery),
-        # A first-passage model has no endogenous debt spread.
-        rejected=[] if g is None else ["debt_spread"],
+        # A first-passage breach extinguishes equity early, invalidating the terminal equity and debt-spread formulas.
+        rejected=[] if g is None else ["debt_spread", "implied_equity"],
     )
 
 # Equity source: Hull's Example 24.3 firm with its debt of 10 split as 8 due
@@ -920,7 +920,7 @@ suite = {
                 "cds_calibration": "terminal barrier, geometric Brownian assets; quote in basis points; asset value, barrier, rate, payout and recovery held fixed while asset volatility is solved",
                 "hazard_curve": "piecewise-constant hazard, the rate of each pillar holding on (t_{i-1}, t_i]; survival queried by year fraction from the curve base date; the recovery stored on the curve does not enter survival",
                 "mc_bond": "prices in percent of par, dirty. Geometric Brownian assets with drift r - q, 12 steps per year, no antithetic sampling, num_paths independent paths from the stated seed. Cash coupons of notional x coupon_rate / frequency on a regular grid ending at maturity; a coupon is paid only if the firm has survived its date. Exogenous recovery: recovery x notional paid at the end of the step in which default is recognised (maturity for a terminal barrier). First-passage default uses the engine's default Brownian-bridge crossing test, which is exact in distribution for a barrier that is flat or exponentially growing in log space. Discounting is flat at the model's risk-free rate",
-                "report": "each check names a MertonReport field (index = position in the horizon vector); `rejected` lists measures the model must refuse, reported as null with an entry in `errors`. Grades are not asserted: the master scale has no external reference here. implied_equity is not asserted for a first-passage model, where equity is not a plain call",
+                "report": "each check names a MertonReport field (index = position in the horizon vector); `rejected` lists measures the model must refuse, reported as null with an entry in `errors`. Grades are not asserted: the master scale has no external reference here. First-passage cases require implied_equity to be rejected because a prior default extinguishes equity",
             },
             "tolerances": {
                 "kmv_published": "half a unit of the last printed digit: 5e-5 for volatility, DD and PD (4 decimals), 500 for asset value (5 significant figures at 1e7 scale)",

@@ -286,3 +286,16 @@ const cpiSnapshot = new core.InflationIndex(
 );
 cpiSnapshot.getObservation('2025-01-01').value satisfies number;
 cpiSnapshot.free();
+
+// A position reads its instrument back as the envelope its constructor takes and a typed class loads.
+declare const heldPosition: InstanceType<typeof portfolio.Position>;
+const heldEnvelope = heldPosition.instrument;
+heldEnvelope.schema satisfies string;
+const heldDeposit = valuations.instruments.Deposit.fromJson(heldEnvelope);
+const rebuiltPosition = new portfolio.Position(
+  heldPosition.positionId,
+  heldEnvelope,
+  heldPosition.quantity
+);
+heldDeposit.free();
+rebuiltPosition.free();

@@ -19,7 +19,7 @@ declare module './pkg/finstack_quant_wasm.js' {
      *
      * The builder is not consumed and can be built again.
      *
-     * @param market - Optional `MarketContext` handle holding the forward curves and fixings the floating legs reference; omitted means floating coupons that need a forward curve use their fallback policy.
+     * @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
      * @returns The built `CashFlowSchedule` handle; release it with free().
      * @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
      */
@@ -1629,6 +1629,15 @@ export interface CoreNamespace {
    */
   readonly cashFlowValidate: typeof wasm.cashFlowValidate;
   /**
+   * Associate a calculation slice with its original coupon quotation period.
+   *
+   * @param accrual - Contractual accrual slice with its own start, end and day count.
+   * @param original - Unsplit parent covering the whole slice on the same day count.
+   * @returns A copy of the slice carrying its original coupon period.
+   * @throws If either input is invalid, the parent has a parent, the slice falls outside the parent or their day counts differ (kind `validation`).
+   */
+  readonly cashFlowAccrualWithCouponPeriod: typeof wasm.cashFlowAccrualWithCouponPeriod;
+  /**
    * Return a copy of a cashflow carrying new contractual accrual metadata.
    *
    * Mirrors Rust `CashFlow::with_accrual`: the updated row is validated, and an
@@ -2849,9 +2858,9 @@ export interface CashflowsNamespace {
    *
    * @param schedule - `CashFlowSchedule` handle.
    * @param asOf - ISO-8601 accrual snapshot date; interest accrues through accrual end and stays accrued until payment.
-   * @param config - Optional `AccrualConfig` wire object (`{ method, ex_coupon, include_pik, frequency }`); omitted means linear accrual with the Rust defaults (`include_pik` defaults to `false`).
+   * @param config - Optional cash-coupon quotation inputs (`ex_coupon`, `frequency`). Without an ex-coupon rule, entitlement is retained until payment.
    * @returns `Money` wire object in the indexed coupon currency (falling back to the schedule's notional currency when no matching coupon flows exist); negative inside an ex-coupon window.
-   * @throws If the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
+   * @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
    */
   readonly accruedInterestAmount: typeof wasm.accruedInterestAmount;
   /**
@@ -2886,8 +2895,8 @@ export interface CashflowsNamespace {
    * Build a cashflow schedule from a build spec.
    *
    * @param spec - `CashflowScheduleBuildSpec` wire object or JSON: notional, issue and maturity dates, coupon program, fees and principal events.
-   * @param market - Optional `MarketContext` handle holding the forward curves and fixings the floating legs reference; omitted means floating coupons that need a forward curve use their fallback policy.
-   * @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; resets before the cutoff require historical fixings.
+   * @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
+   * @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; published observations require exact value-date fixings. Same-day releases use the market snapshot’s publication status.
    * @returns The built `CashFlowSchedule` handle; release it with free().
    * @throws If `spec` does not match the build-spec schema (kind `invalid_type` or `validation`), `asOf` is not an ISO-8601 date string, a referenced curve or fixing is missing (kind `not_found`), or schedule construction fails (kind `validation`).
    */
@@ -2931,7 +2940,7 @@ export interface CashflowsNamespace {
    * @param spec - `DefaultModelSpec` wire object.
    * @param seasoningMonths - Months since origination (non-negative integer); month 0 is before any default.
    * @returns The fraction for cumulative-loss and timing curves (may exceed 1.0 with replenishment or par build); `undefined` for rate-based curves.
-   * @throws If `spec` is not a `DefaultModelSpec` or its curve parameters are invalid (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+   * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, or a positive timing target is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
    */
   readonly defaultModelSpecCumulativeDefaultFraction: typeof wasm.defaultModelSpecCumulativeDefaultFraction;
   /**
@@ -2940,7 +2949,7 @@ export interface CashflowsNamespace {
    * @param spec - `DefaultModelSpec` wire object.
    * @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
    * @returns Monthly default rate as a decimal; a constant CDR converts as `1 - (1 - CDR)^(1/12)`.
-   * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid or `seasoningMonths` is `0` (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+   * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, or a positive timing result is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
    */
   readonly defaultModelSpecMdr: typeof wasm.defaultModelSpecMdr;
   /**
@@ -2954,10 +2963,19 @@ export interface CashflowsNamespace {
    * @param spec - `DefaultModelSpec` wire object.
    * @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
    * @param survivingBalanceFraction - Current pool balance divided by the balance the curve is expressed against, as a finite non-negative decimal (may exceed 1.0 after par build).
-   * @returns Monthly default rate as a decimal in `[0, 1]`; zero once the surviving balance is exhausted.
-   * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, or `survivingBalanceFraction` is negative or non-finite (kind `validation`); if `seasoningMonths` is not a non-negative integer or `survivingBalanceFraction` is not a number (kind `invalid_type`).
+   * @returns Monthly default rate as a decimal in `[0, 1]`. A timing curve returns zero in months with no scheduled defaults.
+   * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, `survivingBalanceFraction` is negative or non-finite, default demand exceeds survival, or a positive timing result is too small to represent (kind `validation`); if `seasoningMonths` is not a non-negative integer or `survivingBalanceFraction` is not a number (kind `invalid_type`).
    */
   readonly defaultModelSpecMdrWithSurvival: typeof wasm.defaultModelSpecMdrWithSurvival;
+  /**
+   * Construct a default model with normalized yearly timing weights.
+   *
+   * @param cumulativeDefaultRate - Lifetime defaults as a fraction of original par in [0, 1].
+   * @param annualWeights - Finite nonnegative relative weights for consecutive seasoning years. At least one year must have positive weight.
+   * @returns A validated default timing model with the original relative weights.
+   * @throws If an input has the wrong type or any rate, weight or horizon is invalid.
+   */
+  readonly defaultModelSpecTiming: typeof wasm.defaultModelSpecTiming;
   /**
    * Check a default model's curve parameters.
    *
@@ -2966,15 +2984,13 @@ export interface CashflowsNamespace {
    */
   readonly defaultModelSpecValidate: typeof wasm.defaultModelSpecValidate;
   /**
-   * Coupon record date for a coupon paid on a date.
+   * First settlement date on which the buyer forfeits the coupon.
    *
-   * Settlement on the returned date keeps the coupon; settlement strictly
-   * after it and before the payment date trades ex-coupon, and accrued
-   * interest is then negative.
+   * The ex-coupon window starts on the returned date and ends before payment.
    *
    * @param rule - `ExCouponRule` wire object: `days_before_coupon` and an optional `calendar_id` (business days when set, calendar days otherwise).
    * @param paymentDate - ISO-8601 coupon payment date the window is counted back from.
-   * @returns ISO-8601 record date.
+   * @returns ISO-8601 first ex-coupon settlement date.
    * @throws If `rule` is not an `ExCouponRule`, `days_before_coupon` exceeds 366, the calendar id cannot be resolved (kind `validation`), or `paymentDate` is not an ISO-8601 string (kind `invalid_type` or `validation`).
    */
   readonly exCouponRuleExDate: typeof wasm.exCouponRuleExDate;
@@ -3063,14 +3079,14 @@ export interface CashflowsNamespace {
   /**
    * Materialize the reset observations crossed by a realized-forward market roll.
    *
-   * Every projected fixing recorded in the schedules' metadata with a date in
-   * `[oldDate, newDate]` is written into a copy of the market as an observed
-   * fixing; existing observations take precedence and are kept unchanged.
+   * A projected observation enters the market when its scheduled benchmark
+   * publication crosses the selected cutoffs. Each index uses its own release
+   * lag and calendar. Existing exact-date observations take precedence.
    *
    * @param market - `MarketContext` handle of the pre-roll market; it is not modified.
    * @param schedules - Schedules projected on `market` at `oldDate`: `CashFlowSchedule` handles, canonical JSON strings or plain objects.
-   * @param oldDate - ISO-8601 inclusive start of the fixing window: same-day projections become observed.
-   * @param newDate - ISO-8601 inclusive end of the window; must be on or after `oldDate`.
+   * @param oldDate - ISO-8601 date of the opening cutoff. Its published-fixing markers identify the indices already released that day.
+   * @param newDate - ISO-8601 closing date on or after oldDate. The roll carries each benchmark's pre-release or post-release phase to this date.
    * @returns A new `MarketContext` handle with the crossed fixings materialized; release it with free().
    * @throws If the window runs backward, a fixing-series identifier is malformed, a crossed projection is unavailable or non-finite, or two schedules project the same index and date differently (kind `validation`).
    */
@@ -3085,7 +3101,7 @@ export interface CashflowsNamespace {
    * @param notional - `Notional` wire object of the merged schedule.
    * @param dayCount - `DayCount` wire string of the merged schedule.
    * @returns The merged `CashFlowSchedule` handle.
-   * @throws If `schedules` is not an array (kind `invalid_type`) or an argument does not match its wire type (kind `validation`).
+   * @throws If `schedules` is not an array (kind `invalid_type`), an argument does not match its wire type, or merged tracked principal does not reconcile with `notional` on each economic date (kind `validation`).
    */
   readonly mergeCashflowSchedules: typeof wasm.mergeCashflowSchedules;
   /**
@@ -3168,8 +3184,7 @@ export interface CashflowsNamespace {
   /**
    * Annual ISDA Act/Act schedule with Following on a weekends-only calendar.
    *
-   * This is ISDA Actual/Actual, not ICMA; government bonds use
-   * `scheduleParamsEurGovBond` or `scheduleParamsUsdTreasury`.
+   * Treasury schedules require ICMA and the security's contractual roll.
    *
    * @returns `ScheduleParams` wire object: short-front stubs, no end-of-month roll, no payment lag.
    * @throws If the parameters cannot be serialized.
@@ -3231,13 +3246,6 @@ export interface CashflowsNamespace {
    * @throws If the parameters cannot be serialized.
    */
   readonly scheduleParamsUsdSofrSwap: typeof wasm.scheduleParamsUsdSofrSwap;
-  /**
-   * USD Treasury bond: semi-annual, Act/Act, Following, USNY.
-   *
-   * @returns `ScheduleParams` wire object for a Treasury-style coupon schedule.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsUsdTreasury: typeof wasm.scheduleParamsUsdTreasury;
   /**
    * Check schedule conventions before building a schedule.
    *
@@ -3838,7 +3846,7 @@ export interface ModelsCorrelationNamespace {
    * give equal losses in every host.
    * @param exposures - Array of `CreditExposure` objects (`id`, `notional`, `default_probability`, `lgd`, `factor_loadings`), or its JSON text; all in one currency.
    * @param config - `PortfolioLossConfig` object or JSON: `num_paths` (1 to `maxPortfolioLossPaths()`), `seed`, `confidence` in `(0, 1)` and `copula` (a `CopulaSpec` in JSON form, for example `CopulaSpec.gaussian().toJson()` parsed).
-   * @param recovery - Optional `RecoverySpec` in JSON form (`spec.toJson()` or a plain object); when given, its conditional LGD replaces each exposure's `lgd` and every exposure needs exactly one factor loading.
+   * @param recovery - Optional `RecoverySpec` in JSON form (`spec.toJson()` or a plain object); when given, each defaulted name uses its sampled recovery. Stochastic recovery with nonzero systematic loading requires `config.recovery_factor_index` to select the zero-based raw Gaussian coordinate, including for Student-t. Omit this index for constant or independent severity.
    * @returns The simulated `PortfolioLossResult` handle.
    *
    * # Errors
@@ -4010,34 +4018,18 @@ export interface ModelsCreditMigrationNamespace {
 }
 
 /**
- * PD calibration: master scales, PIT/TTC conversion, central tendency and the Basel IRB PD floor.
+ * PD calibration: master scales, PIT/TTC conversion and central tendency.
  * Mirrors Rust `credit::pd`.
  *
  * @example
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * console.log(models.credit.pd.pitToTtc(0.02, 0.15, -1.0), models.credit.pd.baselIrbPdFloor());
+ * console.log(models.credit.pd.pitToTtc(0.02, 0.15, -1.0));
  * ```
  */
 export interface ModelsCreditPdNamespace {
   readonly MasterScale: typeof wasm.MasterScale;
-  /**
-   * Basel IRB regulatory PD floor (0.03%), as a decimal. Twin of the Rust and
-   * Python constant `BASEL_IRB_PD_FLOOR`.
-   * @returns The floor, `0.0003`.
-   */
-  readonly baselIrbPdFloor: typeof wasm.baselIrbPdFloor;
-  /**
-   * Apply the Basel IRB regulatory PD floor.
-   * @param pd - Default probability as a decimal.
-   * @returns `max(pd, 0.0003)`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `pd` is not a number.
-   */
-  readonly applyBaselIrbPdFloor: typeof wasm.applyBaselIrbPdFloor;
   /**
    * Convert a point-in-time PD to through-the-cycle under the Vasicek single-factor model.
    * @param pdPit - Point-in-time default probability, strictly between 0 and 1.
@@ -4778,15 +4770,11 @@ export interface ModelsLiquidityNamespace {
    */
   readonly rollEffectiveSpread: typeof wasm.rollEffectiveSpread;
   /**
-   * Compute the Amihud illiquidity ratio from aligned returns and volumes.
-   * @param returns - Decimal returns in time order, as a `number[]` or `Float64Array`.
-   * @param volumes - Positive traded volumes aligned with `returns`, as a `number[]` or `Float64Array`.
-   * @returns Mean absolute return per unit volume, or `undefined` for an invalid sample.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if either argument is not an array of numbers.
-   * Invalid estimator samples return `undefined`.
+   * Estimate Amihud illiquidity from daily simple returns and actual cash turnover.
+   * @param returns - Daily decimal returns of at least −1 in chronological order.
+   * @param cashTurnover - Corresponding positive traded values in one currency.
+   * @returns Mean absolute return per unit of currency, or undefined for an empty sample.
+   * @throws If either array is malformed, rows are unaligned, or the estimate is out of range.
    */
   readonly amihudIlliquidity: typeof wasm.amihudIlliquidity;
   /**
@@ -4826,20 +4814,14 @@ export interface ModelsLiquidityNamespace {
    */
   readonly lvarBangia: typeof wasm.lvarBangia;
   /**
-   * Estimate price-space Kyle lambda using an Amihud-ratio proxy.
-   *
-   * Argument order matches `amihudIlliquidity`: returns first, then volumes.
-   * @param returns - Decimal returns in time order, as a `number[]` or `Float64Array`.
-   * @param volumes - Positive volume observations aligned with `returns`, as a `number[]` or `Float64Array`.
-   * @param referencePrice - Positive price per share or contract.
-   * @returns Estimated price-space impact coefficient, or `undefined` for invalid inputs.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `returns` or `volumes` is not an array of numbers.
-   * Invalid estimator samples return `undefined`.
+   * Estimate an unsigned-volume proxy for Kyle's permanent price impact.
+   * @param returns - Daily simple decimal returns of at least −1 in chronological order.
+   * @param shareVolumes - Aligned positive quantities traded, in shares or contracts.
+   * @param referencePrice - Positive currency price per corresponding share or contract.
+   * @returns Impact in currency per squared traded unit, or undefined for an empty sample.
+   * @throws If the samples or price are invalid, or the estimate is out of range.
    */
-  readonly kyleLambda: typeof wasm.kyleLambda;
+  readonly kyleVolumeProxy: typeof wasm.kyleVolumeProxy;
   /**
    * Absolute bid-ask spread of a liquidity profile.
    *
@@ -4982,7 +4964,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `TradeParams::effective_reference_price` and the Python
    * property `TradeParams.effective_reference_price`.
-   * @param params - `TradeParams` object or JSON (`quantity`, `horizon_days`, `daily_volatility`, `risk_aversion`, `reference_price`, `profile`).
+   * @param params - `TradeParams` object or JSON (`quantity`, `horizon_days`, `daily_volatility`, `reference_price`, `profile`).
    * @returns The reference price in price units.
    *
    * @example
@@ -5266,9 +5248,8 @@ export interface ModelsRatesHullWhiteNamespace {
   /**
    * Price of a cap or floor under Hull-White one-factor, per unit notional.
    *
-   * @param kappa - Mean-reversion speed per year; positive.
-   * @param sigma - Short-rate volatility per square-root year, as a decimal; positive.
-   * @param periods - Array of `[tFix, tPay, accrual]` triples in years, one per caplet or floorlet.
+   * @param params - Hull–White mean reversion and piecewise constant short-rate volatility schedule.
+   * @param periods - Ordered `[fixing, start, end, payment, accrual]` periods. The four times use ACT/365F years from the discount curve base date. Accrual is the index day-count fraction.
    * @param strike - Cap or floor strike rate, as a decimal.
    * @param isCap - `true` for a cap, `false` for a floor.
    * @param discountCurve - `core.DiscountCurve` handle used to discount the payoffs.
@@ -5278,8 +5259,7 @@ export interface ModelsRatesHullWhiteNamespace {
    * # Errors
    *
    * Throws an error if either required curve handle is missing or has the wrong type.
-   * Throws a `validation` error if `kappa` or `sigma` is out of range or
-   * `periods` is malformed.
+   * Throws a `validation` error if a period, strike, or curve value is invalid.
    */
   readonly hw1fCapFloorPrice: typeof wasm.hw1fCapFloorPrice;
 }
@@ -5321,6 +5301,27 @@ export interface ModelsVolatilityNamespace {
   readonly SabrCalibrator: typeof wasm.SabrCalibrator;
   readonly SabrParameters: typeof wasm.SabrParameters;
   readonly SabrSmile: typeof wasm.SabrSmile;
+  /**
+   * Calibrate tenor-bucket local volatility to original Black vanilla premiums from time zero.
+   * @param surface - Unshifted Black implied volatility on cash strikes and positive expiry years.
+   * @param spot - Finite positive inception spot in the units of the strikes.
+   * @param forwards - Positive outright forward at each surface expiry, log-linearly interpolated from spot.
+   * @param discountFactors - One finite positive domestic discount factor from inception to each expiry.
+   * @param premiumTolerance - Positive maximum discounted premium error per underlying unit.
+   * @returns The calibrated grid for simulation, constant in each tenor interval and linear in cash strike.
+   * @throws A validation or numerical error for invalid inputs, negative forward variance or unresolved original premiums.
+   * @example
+   * ```typescript
+   * import init, { core, models } from "finstack-quant-wasm";
+   * await init();
+   * const market = new core.VolSurface("TERM", [1, 2], [90, 100, 110],
+   *   [0.2, 0.2, 0.2, 0.15, 0.15, 0.15],
+   *   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" });
+   * const local = models.volatility.calibrateLocalVol(market, 100, [100, 100], [0.98, 0.95], 1e-10);
+   * console.log(models.volatility.localVolValue(local, 0, 100)); // 0.2
+   * ```
+   */
+  readonly calibrateLocalVol: typeof wasm.calibrateLocalVol;
   /**
    * Calibrate Gatheral SVI parameters `{a, b, rho, m, sigma}` to a market smile.
    *
@@ -5500,7 +5501,7 @@ export interface ModelsVolatilityNamespace {
    */
   readonly impliedVolBlack: typeof wasm.impliedVolBlack;
   /**
-   * Extract Dupire local volatility from an implied volatility surface.
+   * Extract pointwise Dupire diagnostic values from an implied volatility surface.
    *
    * Twin of the Rust and Python `LocalVolSurface.from_implied_vol`. The local
    * variance at each node of the implied grid is `(dw/dT) / g` in total
@@ -5570,8 +5571,7 @@ export interface ModelsVolatilityNamespace {
    */
   readonly localVolFromImpliedVolSmoothed: typeof wasm.localVolFromImpliedVolSmoothed;
   /**
-   * Evaluate a local volatility surface: bilinear inside its grid, flat
-   * outside it.
+   * Evaluate a local volatility surface using its time buckets or bilinear pointwise grid and flat strike extrapolation.
    *
    * Twin of the Rust and Python `LocalVolSurface.value`.
    * @param localVol - `LocalVolSurface` object or JSON (`expiries`, `strikes`, `local_vols`), validated on decode.
@@ -5583,7 +5583,7 @@ export interface ModelsVolatilityNamespace {
    * ```typescript
    * import init, { models } from "finstack-quant-wasm";
    * await init();
-   * const local = { expiries: [1, 2], strikes: [100, 200], local_vols: [0.1, 0.2, 0.3, 0.4] };
+   * const local = { kind: "explicit" as const, expiries: [1, 2], strikes: [100, 200], local_vols: [0.1, 0.2, 0.3, 0.4] };
    * console.log(models.volatility.localVolValue(local, 1.5, 150)); // 0.25
    * console.log(models.volatility.localVolValue(local, 9, 50)); // 0.3
    * ```
@@ -5705,8 +5705,8 @@ export interface ModelsVolatilityNamespace {
    * or strict later-row overlap probes. The latter and the call-price checks require one positive
    * finite forward per expiry. Other forward-dependent checks can broadcast one forward.
    * An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
-   * non-negative `tolerance` and `min_severity` set the comparison and report thresholds.
-   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `passed`, `counts_by_type`, `counts_by_severity`).
+   * non-negative `tolerance` sets the comparison threshold. Every breach determines the native verdict.
+   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` in evaluation order, `status`, `coverage`, `counts_by_type`).
    *
    * # Errors
    *
@@ -5724,7 +5724,7 @@ export interface ModelsVolatilityNamespace {
    * @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
    * @param forwardPrices - One forward price to broadcast, or one per expiry.
    * @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `passed`, `counts_by_type`, `counts_by_severity`).
+   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `status`, `coverage`, `counts_by_type`).
    *
    * # Errors
    *
@@ -5734,14 +5734,20 @@ export interface ModelsVolatilityNamespace {
   readonly checkSurfaceGrid: typeof wasm.checkSurfaceGrid;
   /**
    * Interpolate a volatility surface; coordinates outside the grid are rejected.
-   * @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result.
-   * @param expiry - Option expiry in years, within the surface grid.
-   * @param strike - Strike in the surface's own units, within the surface grid.
-   * @returns The interpolated volatility, as a decimal.
+   *
+   * A flat surface (`core.VolSurface.flat`) is the exception: it returns its
+   * level at any finite coordinate with a positive expiry. The exception follows
+   * the surface's `isFlat` mark, not its shape, so a one-node grid is still
+   * rejected away from its node.
+   * @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result, or a flat surface.
+   * @param expiry - Option expiry in years, within the surface grid; any positive value on a flat surface.
+   * @param strike - Strike (or tenor) in the surface's own units, within the surface grid; any finite value on a flat surface.
+   * @returns The interpolated volatility, as a decimal, or the level of a flat surface.
    *
    * # Errors
    *
-   * Throws a `validation` error if a coordinate is outside the grid.
+   * Throws a `validation` error if a coordinate is non-finite, is outside the
+   * nodes of a grid, or is a non-positive expiry on a flat surface.
    */
   readonly getSurfaceVol: typeof wasm.getSurfaceVol;
   /**
@@ -5846,7 +5852,7 @@ export interface ModelsNamespace {
    *   model: { kind: "black76", forward: 100, strike: 100, df: 0.98, expiry: 1, is_call: true },
    *   solve: { kind: "price", vol: 0.2 },
    * });
-   * console.log(result.price, result.greeks.kind); // ..., "forward"
+   * console.log(result.price, result.greeks?.kind); // ..., "forward"
    * ```
    */
   readonly optionCalculation: typeof wasm.optionCalculation;
@@ -5891,7 +5897,7 @@ export interface ModelsNamespace {
   readonly optionContractParams: typeof wasm.optionContractParams;
   /**
    * Construct checked Heston stochastic variance dynamics.
-   * @param heston - Positive opening variance v0, mean-reversion speed kappa per year, positive long-run variance theta, positive annualized vol_of_vol, and spot/variance correlation rho in (-1, 1).
+   * @param heston - Non-negative opening variance v0, positive mean-reversion speed kappa per year, positive long-run variance theta, non-negative annualized vol_of_vol, and spot/variance correlation rho in (-1, 1).
    * @returns Canonical validated variance parameters usable by Heston pricing.
    * @throws TypeError for a non-JSON host argument and FinstackError for invalid dynamics.
    */
@@ -5968,14 +5974,14 @@ export interface ModelsNamespace {
    * Merton (1973): see docs/REFERENCES.md#merton-1973.
    * Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983.
    *
-   * @param market - `OptionMarketParams` object or JSON text, every key required: `spot` and `strike` in the same price units, `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield or foreign rate, decimal), `volatility` (annualized, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`). `volatility` and `time_to_expiry` must be positive.
+   * @param market - `OptionMarketParams` object or JSON text, every key required: `spot` and `strike` in the same price units, `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield or foreign rate, decimal), `volatility` (annualized, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`). `volatility` and `time_to_expiry` must be nonnegative.
    * @param thetaDaysPerYear - Day-count denominator for theta. Default `365`.
    * Pass `252` for trading-day theta.
    * @returns Object `{ delta, gamma, vega, theta, rho_r, rho_q }` (snake_case keys
-   * matching the Rust/Python canonical `BsGreeks` fields). `vega` and
+   * matching the Rust/Python canonical `BsGreeks` fields), or null at zero volatility or expiry. `vega` and
    * both rho values are **per 1% move**; `theta` is **per day** under
    * `thetaDaysPerYear`.
-   * @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility`, `time_to_expiry` or `thetaDaysPerYear` is not positive, or a computed Greek is non-finite.
+   * @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility` or `time_to_expiry` is negative, `thetaDaysPerYear` is not positive, or a computed Greek is non-finite.
    *
    * @example
    * ```javascript
@@ -5993,7 +5999,7 @@ export interface ModelsNamespace {
    * @param spots - Positive spot quotes. Scalar and singleton inputs broadcast. Omit to use market.spot.
    * @param strikes - Positive strikes in spot quote units. Omit to use market.strike.
    * @param thetaDaysPerYear - Positive divisor for annual theta. Omitted uses 365 calendar days.
-   * @returns One fixed-shape BsGreeks row per pair, in input order.
+   * @returns One fixed-shape BsGreeks row per pair, in input order. A zero volatility or expiry returns a null row.
    * @throws TypeError for invalid input types or FinstackError for invalid or incompatible axes.
    */
   readonly bsGreeksMany: typeof wasm.bsGreeksMany;
@@ -6071,7 +6077,7 @@ export interface ModelsNamespace {
    * @param vol - Annualized lognormal (Black) volatility, decimal; non-negative.
    * @param expiry - Time to expiry in years; non-negative.
    * @param isCall - Whether to value a call (`true`) or put (`false`).
-   * @returns The Rust `ForwardGreeks` object `{ delta, gamma, vega }`.
+   * @returns The Rust `ForwardGreeks` object `{ delta, gamma, vega }`, or null at zero volatility or expiry.
    *
    * # Errors
    *
@@ -6108,7 +6114,7 @@ export interface ModelsNamespace {
    * @param normalVol - Annualized absolute (normal) volatility in the units of `forward`; non-negative.
    * @param expiry - Time to expiry in years; non-negative.
    * @param isCall - Whether to value a call (`true`) or put (`false`).
-   * @returns The Rust `ForwardGreeks` object `{ delta, gamma, vega }`.
+   * @returns The Rust `ForwardGreeks` object `{ delta, gamma, vega }`, or null at zero volatility or expiry.
    *
    * # Errors
    *
@@ -6240,10 +6246,10 @@ export interface ModelsNamespace {
   readonly hestonPrice: typeof wasm.hestonPrice;
   /**
    * Price a European option under a constant annualized lognormal volatility.
-   * @param market - Spot, strike, annual continuous decimal discount and carry rates, positive expiry in years, payoff direction and positive decimal annual volatility.
-   * @param nTerms - Expansion terms from 1 to 65,536. Omit for 128 terms.
+   * @param market - Spot, strike, annual continuous decimal discount and carry rates, nonnegative expiry in years, payoff direction and nonnegative decimal annual volatility.
+   * @param config - Required initial_terms (2 through 65,536), positive initial_l and positive absolute tolerance price_abs_tol in native premium units.
    * @returns Discounted option price per underlying unit.
-   * @throws FinstackError for invalid input, invalid term count, degenerate cumulants or an unrepresentable price.
+   * @throws FinstackError for invalid input, invalid term count, unresolved convergence or an unrepresentable price.
    * @example
    * ```typescript
    * import init, { models } from "finstack-quant-wasm";
@@ -6251,32 +6257,32 @@ export interface ModelsNamespace {
    * const price = models.bsCosPrice({
    *   spot: 100, strike: 100, rate: 0.05, dividend_yield: 0,
    *   time_to_expiry: 1, option_type: "call", volatility: 0.2,
-   * });
+   * }, {initial_terms: 64, initial_l: 10, price_abs_tol: 1e-8});
    * console.log(price); // about 10.45
    * ```
    */
   readonly bsCosPrice: typeof wasm.bsCosPrice;
   /**
    * Price a European option under the Variance Gamma process.
-   * @param contract - Spot and strike in matching units, positive expiry in years, continuous annual discount and carry rates in decimals, and call or put direction.
+   * @param contract - Spot and strike in matching units, nonnegative expiry in years, continuous annual discount and carry rates in decimals, and call or put direction.
    * @param sigma - Positive annual volatility of the subordinated Brownian motion as a decimal.
    * @param theta - Annual drift of the subordinated Brownian motion with finite forward moment.
    * @param nu - Positive variance rate of the Gamma subordinator.
-   * @param nTerms - Expansion terms from 1 to 65,536. Omit for 128 terms.
+   * @param config - Required initial_terms (2 through 65,536), positive initial_l and positive absolute tolerance price_abs_tol in native premium units.
    * @returns Discounted option price per underlying unit.
-   * @throws FinstackError for invalid input, a missing forward moment, invalid term count, degenerate cumulants or unrepresentable price.
+   * @throws FinstackError for invalid input, a missing forward moment, invalid term count, unresolved convergence or unrepresentable price.
    */
   readonly vgCosPrice: typeof wasm.vgCosPrice;
   /**
    * Price a European option under Merton lognormal jump diffusion.
-   * @param contract - Spot and strike in matching units, positive expiry in years, continuous annual discount and carry rates in decimals, and call or put direction.
+   * @param contract - Spot and strike in matching units, nonnegative expiry in years, continuous annual discount and carry rates in decimals, and call or put direction.
    * @param sigma - Finite nonnegative annualized diffusion volatility as a decimal.
    * @param muJump - Mean log jump size with finite risk-neutral compensator.
    * @param sigmaJump - Finite nonnegative standard deviation of log jump size.
    * @param lambda - Finite nonnegative expected jump count per year.
-   * @param nTerms - Expansion terms from 1 to 65,536. Omit for 128 terms.
+   * @param config - Required initial_terms (2 through 65,536), positive initial_l and positive absolute tolerance price_abs_tol in native premium units.
    * @returns Discounted option price per underlying unit.
-   * @throws FinstackError for invalid input, a missing forward moment, invalid term count, degenerate cumulants or unrepresentable price.
+   * @throws FinstackError for invalid input, a missing forward moment, invalid term count, unresolved convergence or unrepresentable price.
    */
   readonly mertonJumpCosPrice: typeof wasm.mertonJumpCosPrice;
 }
@@ -7469,6 +7475,15 @@ export interface ValuationsInstrumentsNamespace {
    * canonical pricing fails.
    */
   readonly instrumentCashflows: typeof wasm.instrumentCashflows;
+  /**
+   * Bucket model-priced native cash and default recovery by period and currency.
+   *
+   * @param envelope - Instrument cashflow envelope returned by the selected pricer, as an object or JSON.
+   * @param periods - Ordered, non-overlapping half-open periods containing the payment or recovery interval end date.
+   * @returns A sparse map from period ID to native-currency Money totals before FX conversion and scenario price shocks.
+   * @throws Error - Throws a validation error if the envelope or period grid is malformed or a total is out of range.
+   */
+  readonly nativePvByPeriod: typeof wasm.nativePvByPeriod;
   /**
    * Calendar-year ladders of a cashflow envelope, one per row currency.
    *

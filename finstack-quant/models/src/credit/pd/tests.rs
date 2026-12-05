@@ -4,9 +4,7 @@
 mod calibration_tests {
     use finstack_quant_core::Error;
 
-    use crate::credit::pd::{
-        BASEL_IRB_PD_FLOOR, PdCycleParams, apply_basel_irb_pd_floor, pit_to_ttc, ttc_to_pit,
-    };
+    use crate::credit::pd::{PdCycleParams, pit_to_ttc, ttc_to_pit};
 
     /// PiT/TtC round-trip: converting TtC -> PiT -> TtC should recover the original.
     #[test]
@@ -83,16 +81,15 @@ mod calibration_tests {
     }
 
     #[test]
-    fn basel_irb_pd_floor_is_explicit_opt_in() {
+    fn cycle_conversion_preserves_low_probabilities() {
         let params = PdCycleParams {
             asset_correlation: 0.20,
             cycle_index: 1.5,
         };
         let raw = ttc_to_pit(0.0001, &params).unwrap();
 
-        assert!(raw < BASEL_IRB_PD_FLOOR);
-        assert_eq!(apply_basel_irb_pd_floor(raw), BASEL_IRB_PD_FLOOR);
-        assert_eq!(apply_basel_irb_pd_floor(0.01), 0.01);
+        assert!(raw > 0.0 && raw < 0.0001);
+        assert!((pit_to_ttc(raw, &params).unwrap() - 0.0001).abs() < 1e-12);
     }
 
     /// PD output is always in (0, 1).

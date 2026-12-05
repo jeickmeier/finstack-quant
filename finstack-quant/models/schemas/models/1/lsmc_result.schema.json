@@ -940,7 +940,7 @@
           "type": "integer"
         },
         "num_simulated_paths": {
-          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates.",
+          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

@@ -33,7 +33,7 @@ def main() -> None:
                 ("american", QuantLib.AmericanExercise(base, expiry)),
                 ("bermudan", QuantLib.BermudanExercise([base + day for day in exercise_days])),
             ]:
-                for steps in [51, 101, 201]:
+                for steps in [365, 1095, 1825] if style == "bermudan" else [51, 101, 201]:
                     option = QuantLib.VanillaOption(QuantLib.PlainVanillaPayoff(option_type, 100.0), exercise)
                     option.setPricingEngine(QuantLib.BinomialVanillaEngine(process, "lr", steps))
                     cases.append({

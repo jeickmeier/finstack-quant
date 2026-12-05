@@ -10,7 +10,6 @@ fn trade(profile: LiquidityProfile) -> TradeParams {
         horizon_days: 5.0,
         daily_volatility: 0.02,
         profile,
-        risk_aversion: None,
         reference_price: None,
     }
 }

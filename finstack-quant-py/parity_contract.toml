@@ -259,12 +259,12 @@ public = [
     "build_cashflow_schedule",
     "sculpt_debt",
 ]
-note = "Typed submodules (builder/accrual/aggregation/fixings/schema; the CashFlow/CFKind/CashFlowAccrual row types live in finstack_quant.core.cashflow) plus build_cashflow_schedule. CashFlowSchedule::dated_flows is bound as a method on CashFlowSchedule in both hosts. Rust-only at the crate root (deliberately unbound): the JSON-bridge spec types CashflowScheduleBuildSpec / CouponLegSpec / PaymentProgramSpec / MarginStepSpec / PaymentStepSpec / DatedFlowJson (Python passes a dict to build_cashflow_schedule; WASM passes an object or JSON), the CashflowProvider / CashflowScheduleSource traits and their ScheduleBuildOpts / schedule_from_dated_flows / schedule_from_classified_flows adapters (hosts build schedules via CashFlowSchedule.builder(), CashFlowSchedule.from_flows(), or build_cashflow_schedule()), and the in-place CashFlowSchedule mutators update_flows / retain_flows / push_flow / into_flows (host wrappers are frozen; rebuild via from_flows / scale_amounts instead)."
+note = "Typed submodules (builder/accrual/aggregation/fixings/schema; the CashFlow/CFKind/CashFlowAccrual row types live in finstack_quant.core.cashflow) plus build_cashflow_schedule. CashFlowSchedule::dated_flows is bound as a method on CashFlowSchedule in both hosts. Rust-only at the crate root (deliberately unbound): the JSON-bridge spec types CashflowScheduleBuildSpec / CouponLegSpec / PaymentProgramSpec / MarginStepSpec / PaymentStepSpec / DatedFlowJson (Python passes a dict to build_cashflow_schedule; WASM passes an object or JSON), the CashflowProvider / CashflowScheduleSource traits and their ScheduleBuildOpts / schedule_from_dated_flows / schedule_from_classified_flows adapters (hosts build schedules via CashFlowSchedule.builder(), CashFlowSchedule.from_flows(), or build_cashflow_schedule()), and the in-place CashFlowSchedule mutators update_flows / retain_flows / push_flow / into_flows (host wrappers are frozen; rebuild via from_flows instead)."
 
 [crates.cashflows.modules]
 fixings     = { python = "finstack_quant.cashflows.fixings",     status = "exists", note = "Typed raw rate/FX observations and atomic crossed-fixing materialization. Scenario rolls invoke the same Rust helper; WASM binds it as cashflows.materializeFixings over CashFlowSchedule handles or schedule JSON." }
 accrual     = { python = "finstack_quant.cashflows.accrual",     status = "exists", note = "Typed accrual engine" }
-aggregation = { python = "finstack_quant.cashflows.aggregation", status = "exists", note = "Typed period rollups and currency-checked totals. In Python, aggregation.calendar_year_ladder returns list[tuple[int, float, float, float]] over parallel arrays while CashFlowSchedule.calendar_year_ladder returns an ArrowTable view alongside to_arrow()/to_pandas()/to_polars(). Rust-only (deliberately unbound): credit_adjusted_cashflow_pvs, the survival-weighted PV kernel consumed by valuations pricers, and weighted_average_life_from_principal, the Act/365F WAL kernel behind CashFlowSchedule.wal and the structured-credit WAL metric." }
+aggregation = { python = "finstack_quant.cashflows.aggregation", status = "exists", note = "Typed period rollups and currency-checked totals. In Python, aggregation.calendar_year_ladder returns list[tuple[int, float, float, float]] over parallel arrays while CashFlowSchedule.calendar_year_ladder returns an ArrowTable view alongside to_arrow()/to_pandas()/to_polars(). Rust-only: repayment_life measures ACT/365F life on owner-qualified repayment weights." }
 builder     = { python = "finstack_quant.cashflows.builder",     status = "exists", note = "Typed spec + builder + schedule surface; the program spec is built from a dict by finstack_quant.cashflows.build_cashflow_schedule" }
 schema      = { python = "finstack_quant.cashflows.schema",      status = "exists", note = "Registry-backed index/get/validate over published cashflow schemas; Rust resources serves JSON Schema resolvers" }
 sculpting   = { python = "finstack_quant.cashflows",             status = "flattened", note = "DSCR / target-coverage debt sculpting solver (sculpt_debt and SculptedDebtResult) flattened at finstack_quant.cashflows; WASM exposes cashflows.sculptDebt over SculptingRequest wire objects" }
@@ -292,7 +292,7 @@ public = [
     "AmortizationSpec", "CashFlowBuilder", "CashFlowMeta", "CashFlowSchedule", "CouponType",
     "DefaultModelSpec", "FeeAccrualBasis", "FeeBase",
     "FeeSpec", "FixedCouponSpec", "FloatingCouponSpec", "FloatingLegCompounding",
-    "FloatingRateFallback", "FloatingRateSpec", "Notional",
+    "FloatingRateSpec", "Notional",
     "OvernightIndexConstraintApplication", "PrepaymentModelSpec",
     "PrincipalExchange",
     "RecoveryModelSpec", "RollRule", "ScheduleParams", "StepUpCouponSpec",
@@ -304,7 +304,7 @@ public = [
 public = ["ProjectedFixing", "materialize_fixings"]
 
 [crates.cashflows.module_symbols.accrual]
-public = ["AccrualConfig", "AccrualIndex", "AccrualMethod", "ExCouponRule", "accrued_interest_amount"]
+public = ["AccrualConfig", "AccrualIndex", "ExCouponRule", "accrued_interest_amount"]
 
 [crates.cashflows.module_symbols.aggregation]
 public = ["PeriodAggregation", "aggregate_by_period", "aggregate_cashflows_checked", "calendar_year_ladder"]
@@ -487,7 +487,7 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # `strike_type` = `DEFAULT_LOOKBACK_STRIKE_TYPE`. The
 # option payoff direction is part of the validated `market` or `contract`.
 # Rust-only closed-form
-# items, deliberately not bound: `bs_price_unchecked` / `bs_greeks_unchecked`,
+# items, deliberately not bound: `bs_price_unchecked`,
 # `barrier_rebate` / `PayoutTiming` /
 # `BarrierParams` / `barrier_touch_probability`, `quanto_price` /
 # `quanto_drift_adjustment` (use `quanto_option_price`),
@@ -495,7 +495,7 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # `heston_*_prices_fourier` strips, `AsianFixingSchedule` and the
 # `*_asian_price*` leaves, `ExerciseStyle`, `OptionType` (hosts pass `is_call`
 # or the serde `option_type`), `ONE_PERCENT`, and the per-model COS
-# `CosPricer` / `CosConfig` / characteristic functions (hosts use `*_cos_price`).
+# COS pricing controls are schema values passed to `*_cos_price`.
 [crates.models.module_symbols.monte_carlo]
 # `finite_diff_delta` / `finite_diff_gamma` bind the Rust
 # `greeks::gbm_european` functions of the same names (the generic kernels are
@@ -540,7 +540,7 @@ public = [
 # the Rust `LiquidityConfig::try_new`), `LiquidityTier` (surfaced as
 # the `"tier1".."tier5"` strings) and `SpreadVolatilityKind` (surfaced as the
 # `"relative"` / `"absolute"` strings on `LiquidityProfile`).
-# `kyle_lambda(returns, volumes, reference_price)` is the canonical Rust
+# `kyle_volume_proxy(returns, share_volumes, reference_price)` is the canonical Rust
 # estimator and uses the same argument order in both hosts.
 [crates.models.module_symbols.liquidity]
 public = [
@@ -553,7 +553,7 @@ public = [
     "TradeParams",
     "amihud_illiquidity",
     "days_to_liquidate",
-    "kyle_lambda",
+    "kyle_volume_proxy",
     "liquidity_tier",
     "lvar_bangia",
     "roll_effective_spread",
@@ -562,8 +562,8 @@ public = [
 [crates.models.module_symbols.rates]
 public = ["dtsm", "hull_white"]
 
-# Rust-only in `rates::hull_white`: `HullWhiteCalibrationParams` (the scalar
-# `(kappa, sigma)` pair is passed directly to `hw1f_cap_floor_price`), the
+# Rust-only in `rates::hull_white`: `HullWhiteCalibrationParams` (cap/floor
+# valuation accepts the piecewise `HullWhiteParams` model), the
 # market-scalar key helpers (`hw1f_scalar_keys`, `capfloor_hw1f_scalar_keys`,
 # `capfloor_hw1f_sigma_schedule_key`), `hw_b`, `hw_ln_a`,
 # `fd_instantaneous_forward`, `hw1f_caplet_price_from_dfs`,
@@ -853,7 +853,8 @@ public = [
 # WASM), so these types have no host class either:
 # `InterestRateSwap.from_conventions(params)` binds Rust `ConventionSwapParams`,
 # `Bond.floating(params)` / `Bond.floating_with_convention(params, convention)`
-# bind `FloatingBondParams`, `CdsIndex.from_preset(preset, params)` binds
+# bind `FloatingBondParams`, `CdsIndex.from_preset(preset, params)` and
+# `CreditDefaultSwap.from_convention(convention, coupon_bp, params)` bind
 # `CdsTradeParams`, `FxForward.from_trade_date(params)` binds
 # `FxForwardTradeDateParams` and `FxOption.european(params)` binds
 # `FxOptionParams`. `Bond.fixed` and `Bond.with_convention` take the notional
@@ -1141,7 +1142,7 @@ public = [
     "tranche_solve_field_units",
     "validate_instrument_json",
 ]
-note = "Typed rates/fixed-income instruments (Bond, Deposit, ForwardRateAgreement, TermLoan, InterestRateSwap, Swaption, CapFloor) carry one getter per public Rust field, the Instrument trait surface (default_model, expiry, attributes, market_dependencies()) and to_dict(); they are priced by price_instrument and have no price()/metric() methods in Python (WASM keeps the typed price). InterestRateSwap.from_conventions(params) binds Rust ConventionSwapParams and Bond.floating(params)/floating_with_convention(params, convention) bind FloatingBondParams (serde form, no host class); Bond.with_convention binds the BondConvention presets and Bond.with_stub overrides a preset's stub. Leg specs (FixedLegSpec/FloatLegSpec/PremiumLegSpec/ProtectionLegSpec) carry to_json/from_json/pickle and field getters. PremiumLegSpec requires date_regime explicitly in its Python constructor and JSON: standard selects the quarterly CDS roll dates and bespoke honors the leg frequency/stub terms (record CALIBRATION-FRAMEWORK-007, O7). BondBuilder/TermLoanBuilder bind the Rust FinancialBuilder derives. Their WASM twins are accounted in the [parity] ledger. Typed credit/equity/FX wrappers (CreditDefaultSwap, CdsIndex, CdsTranche, ConvertibleBond, EquityOption, FxForward, FxOption) expose every public Rust field as a getter (Money -> Money, dates -> datetime.date, enums -> serde string, legs -> typed leg specs, mapping-valued specifications retain their Rust wire shape), the Instrument-trait surface (market_dependencies(), default_model, expiry, attributes), to_dict(), and the Rust accessors CreditDefaultSwap.doc_clause_effective/protection_start, ConvertibleBond.conversion_ratio/effective_conversion_ratio/parity/conversion_premium/greeks, EquityOption.implied_vol, FxOption.implied_vol, FxForward.market_forward_rate. standard_option_greeks computes the selected-model bundle through the canonical Rust pricing registry. Convenience constructors mirror Rust one-for-one: CreditDefaultSwap.example, CdsIndex.example/from_preset(CdsIndexParams, params: CdsTradeParams serde form), CdsIndexParams.cdx_na_ig/cdx_na_hy/itraxx_europe, CdsTranche.example/standard(CdsTrancheParams, ...), CdsTrancheParams.equity_tranche/mezzanine_tranche, ConvertibleBond.example/example_mandatory, EquityOption.example/european (the Rust european positional inputs; it binds the Rust default market-data ids, other ids go through the builder), FxOption.example/european(params: FxOptionParams serde form), FxForward.example/from_trade_date(params: FxForwardTradeDateParams serde form)/with_forward_points/with_forward_pips. Builders carry one setter per Rust FinancialBuilder setter, including the typed instrument_pricing_overrides, metric_pricing_overrides and scenario_pricing_overrides builders, with matching dict getters on the typed instruments (WASM twins instrumentPricingOverrides/metricPricingOverrides/scenarioPricingOverrides); price_instrument(extras={\"metric_pricing_overrides\": ...}) merges only metric-time settings, so market quotes and model_config are set through instrument_pricing_overrides: CreditDefaultSwapBuilder.upfront/valuation_convention/margin_spec/attributes, CdsIndexBuilder.constituents (list[CdsIndexConstituent|dict])/upfront/margin_spec/attributes, CdsTrancheBuilder.business_day_convention/date_regime/stub/upfront/attributes, ConvertibleBondBuilder.conversion/call_put/soft_call_trigger/resolved_settlement/cashflow_spec (typed class | dict)/attributes, EquityOptionBuilder.quantity/currency/day_count/attributes, FxForwardBuilder.spot_basis/attributes, FxOptionBuilder.spot_basis/delivery/day_count/attributes. The FX spot basis and option delivery elections are tagged values on both hosts. Python build() runs only the Rust build() validation. Rust-only by design: CreditDefaultSwap::new_isda (pub(crate), takes CdsTradeParams; no CreditDefaultSwap.standard), the schema-backed constructor parameter types for FxSwap, Ndf, CapFloor, CmsSwap and BermudanSwaption, CdsIndex::with_constituents/with_constituents_equal_weight/with_index_factor (builder setters cover them), EquityOption::new/european_with_market_data (other market-data ids go through EquityOptionBuilder), EquityOptionParams/EquityOptionMarketData/EquityUnderlyingParams parameter bundles, FxOption::atm_dns_strike_for_convention, FxDeltaConvention as a type (its serde dict {kind, premium_currency, venue} inside FxOptionParams and as the one argument of FxOptionBuilder.delta_convention), PriceTrigger/CashflowSpec/DilutionEvent/CallPut as types (dict/JSON shapes). The MetricMetadata Rust DTO is represented as serialized records rather than a new Python runtime class. validate_instrument_json accepts a complete instrument envelope. Its optional type_tag constrains the envelope discriminator. Both hosts apply the canonical metric-pricing override merge before validation. CdsOption is typed like the rest of the CDS family (example, builder with one setter per Rust FinancialBuilder setter, one getter per public field including the three *_pricing_overrides dicts; delta/gamma/vega/theta/implied_vol are metric ids of price_instrument); CdsOptionStrike/ProtectionStartConvention stay dict/serde-string shapes. The discounted_cash_flow tag uses the instrument envelope. The other registered instrument tags have typed Python and WASM wrappers. Rust-only by design for those FI types: the carry breakdown dollar_roll::carry::CarryResult (implied_financing_rate and roll_specialness are reachable as metric ids), mbs_passthrough::pricer::{generate_cashflows, MbsCashflow} (instrument_cashflows exports the projected MBS rows), cmo::{PacCollar, PacSchedule, waterfall::execute_waterfall_with_principal_breakdown}, inflation_linked_bond::{IndexationMethod, DeflationProtection} (spec sub-shapes of the instrument JSON)."
+note = "Typed rates/fixed-income instruments (Bond, Deposit, ForwardRateAgreement, TermLoan, InterestRateSwap, Swaption, CapFloor) carry one getter per public Rust field, the Instrument trait surface (default_model, expiry, attributes, market_dependencies()) and to_dict(); they are priced by price_instrument and have no price()/metric() methods in Python (WASM keeps the typed price). InterestRateSwap.from_conventions(params) binds Rust ConventionSwapParams and Bond.floating(params)/floating_with_convention(params, convention) bind FloatingBondParams (serde form, no host class); Bond.with_convention binds the BondConvention presets and Bond.with_stub overrides a preset's stub. Leg specs (FixedLegSpec/FloatLegSpec/PremiumLegSpec/ProtectionLegSpec) carry to_json/from_json/pickle and field getters. PremiumLegSpec requires date_regime explicitly in its Python constructor and JSON: standard selects the quarterly CDS roll dates and bespoke honors the leg frequency/stub terms (record CALIBRATION-FRAMEWORK-007, O7). BondBuilder/TermLoanBuilder bind the Rust FinancialBuilder derives. Their WASM twins are accounted in the [parity] ledger. Typed credit/equity/FX wrappers (CreditDefaultSwap, CdsIndex, CdsTranche, ConvertibleBond, EquityOption, FxForward, FxOption) expose every public Rust field as a getter (Money -> Money, dates -> datetime.date, enums -> serde string, legs -> typed leg specs, mapping-valued specifications retain their Rust wire shape), the Instrument-trait surface (market_dependencies(), default_model, expiry, attributes), to_dict(), and the Rust accessors CreditDefaultSwap.doc_clause_effective/protection_start, ConvertibleBond.conversion_ratio/effective_conversion_ratio/parity/conversion_premium/greeks, EquityOption.implied_vol, FxOption.implied_vol, FxForward.market_forward_rate. standard_option_greeks computes the selected-model bundle through the canonical Rust pricing registry. Convenience constructors mirror Rust one-for-one: CreditDefaultSwap.example/from_convention(convention, coupon_bp, params: CdsTradeParams serde form), CdsIndex.example/from_preset(CdsIndexParams, params: CdsTradeParams serde form), CdsIndexParams.cdx_na_ig/cdx_na_hy/itraxx_europe, CdsTranche.example/standard(CdsTrancheParams, ...), CdsTrancheParams.equity_tranche/mezzanine_tranche, ConvertibleBond.example/example_mandatory, EquityOption.example/european (the Rust european positional inputs; it binds the Rust default market-data ids, other ids go through the builder), FxOption.example/european(params: FxOptionParams serde form), FxForward.example/from_trade_date(params: FxForwardTradeDateParams serde form)/with_forward_points/with_forward_pips. Builders carry one setter per Rust FinancialBuilder setter, including the typed instrument_pricing_overrides, metric_pricing_overrides and scenario_pricing_overrides builders, with matching dict getters on the typed instruments (WASM twins instrumentPricingOverrides/metricPricingOverrides/scenarioPricingOverrides); price_instrument(extras={\"metric_pricing_overrides\": ...}) merges only metric-time settings, so market quotes and model_config are set through instrument_pricing_overrides: CreditDefaultSwapBuilder.upfront/valuation_convention/margin_spec/attributes, CdsIndexBuilder.constituents (list[CdsIndexConstituent|dict])/upfront/margin_spec/attributes, CdsTrancheBuilder.business_day_convention/date_regime/stub/upfront/attributes, ConvertibleBondBuilder.conversion/call_put/soft_call_trigger/resolved_settlement/cashflow_spec (typed class | dict)/attributes, EquityOptionBuilder.quantity/currency/day_count/attributes, FxForwardBuilder.spot_basis/attributes, FxOptionBuilder.spot_basis/delivery/day_count/attributes. The FX spot basis and option delivery elections are tagged values on both hosts. Python build() runs only the Rust build() validation. Rust-only by design: the schema-backed constructor parameter types for FxSwap, Ndf, CapFloor, CmsSwap and BermudanSwaption, CdsIndex::with_constituents/with_constituents_equal_weight/with_index_factor (builder setters cover them), EquityOption::new/european_with_market_data (other market-data ids go through EquityOptionBuilder), EquityOptionParams/EquityOptionMarketData/EquityUnderlyingParams parameter bundles, FxOption::atm_dns_strike_for_convention, FxDeltaConvention as a type (its serde dict {kind, premium_currency, venue} inside FxOptionParams and as the one argument of FxOptionBuilder.delta_convention), PriceTrigger/CashflowSpec/DilutionEvent/CallPut as types (dict/JSON shapes). The MetricMetadata Rust DTO is represented as serialized records rather than a new Python runtime class. validate_instrument_json accepts a complete instrument envelope. Its optional type_tag constrains the envelope discriminator. Both hosts apply the canonical metric-pricing override merge before validation. CdsOption is typed like the rest of the CDS family (example, builder with one setter per Rust FinancialBuilder setter, one getter per public field including the three *_pricing_overrides dicts; delta/gamma/vega/theta/implied_vol are metric ids of price_instrument); CdsOptionStrike/ProtectionStartConvention stay dict/serde-string shapes. The discounted_cash_flow tag uses the instrument envelope. The other registered instrument tags have typed Python and WASM wrappers. Rust-only by design for those FI types: the carry breakdown dollar_roll::carry::CarryResult (implied_financing_rate and roll_specialness are reachable as metric ids), mbs_passthrough::pricer::{generate_cashflows, MbsCashflow} (instrument_cashflows exports the projected MBS rows), cmo::{PacCollar, PacSchedule, waterfall::execute_waterfall_with_principal_breakdown}, inflation_linked_bond::{IndexationMethod, DeflationProtection} (spec sub-shapes of the instrument JSON)."
 
 # Symbol-level pinning for finstack_quant.models.credit. Rust-only
 # (deliberate, tracked as decisions rather than drift):
@@ -1212,11 +1213,9 @@ public = [
 
 [crates.models.module_symbols."credit.pd"]
 public = [
-    "BASEL_IRB_PD_FLOOR",
     "MasterScale",
     "MasterScaleGrade",
     "MasterScaleResult",
-    "apply_basel_irb_pd_floor",
     "central_tendency",
     "pit_to_ttc",
     "ttc_to_pit",
@@ -2104,7 +2103,7 @@ types = { SculptedDebtResult = "SculptedDebtResult" }
 
 [parity.modules."finstack_quant.cashflows.accrual"]
 js = "cashflows"
-types = { AccrualConfig = "AccrualConfig", AccrualMethod = "AccrualMethod", ExCouponRule = "ExCouponRule" }
+types = { AccrualConfig = "AccrualConfig", ExCouponRule = "ExCouponRule" }
 
 [parity.modules."finstack_quant.cashflows.aggregation"]
 js = "cashflows"
@@ -2112,7 +2111,7 @@ types = { PeriodAggregation = "PeriodAggregation" }
 
 [parity.modules."finstack_quant.cashflows.builder"]
 js = "cashflows"
-types = { AmortizationSpec = "AmortizationSpec", CashFlowMeta = "CashFlowMeta", CouponType = "CouponType", DefaultModelSpec = "DefaultModelSpec", FeeAccrualBasis = "FeeAccrualBasis", FeeBase = "FeeBase", FeeSpec = "FeeSpec", FixedCouponSpec = "FixedCouponSpec", FloatingCouponSpec = "FloatingCouponSpec", FloatingLegCompounding = "FloatingLegCompounding", FloatingRateFallback = "FloatingRateFallback", FloatingRateSpec = "FloatingRateSpec", Notional = "Notional", OvernightIndexConstraintApplication = "OvernightIndexConstraintApplication", PrepaymentModelSpec = "PrepaymentModelSpec", PrincipalExchange = "PrincipalExchange", RecoveryModelSpec = "RecoveryModelSpec", RollRule = "RollRule", ScheduleParams = "ScheduleParams", StepUpCouponSpec = "StepUpCouponSpec" }
+types = { AmortizationSpec = "AmortizationSpec", CashFlowMeta = "CashFlowMeta", CouponType = "CouponType", DefaultModelSpec = "DefaultModelSpec", FeeAccrualBasis = "FeeAccrualBasis", FeeBase = "FeeBase", FeeSpec = "FeeSpec", FixedCouponSpec = "FixedCouponSpec", FloatingCouponSpec = "FloatingCouponSpec", FloatingLegCompounding = "FloatingLegCompounding", FloatingRateSpec = "FloatingRateSpec", Notional = "Notional", OvernightIndexConstraintApplication = "OvernightIndexConstraintApplication", PrepaymentModelSpec = "PrepaymentModelSpec", PrincipalExchange = "PrincipalExchange", RecoveryModelSpec = "RecoveryModelSpec", RollRule = "RollRule", ScheduleParams = "ScheduleParams", StepUpCouponSpec = "StepUpCouponSpec" }
 
 [parity.modules."finstack_quant.cashflows.fixings"]
 js = "cashflows"
@@ -2425,7 +2424,7 @@ renames = { metric_weighted = { js = "valuations.composite.weightingMethodMetric
 excluded = { fixed_quantity = "literal", notional_weighted = "literal" }
 
 [parity.members."finstack_quant.valuations.instruments.InstrumentCashflowEnvelope"]
-renames = { calendar_year_ladder_by_currency = { js = "valuations.instruments.calendarYearLadderByCurrency", reason = "WASM cashflow envelopes are plain objects; the Rust InstrumentCashflowEnvelope::calendar_year_ladder_by_currency method is a free function taking the object" } }
+renames = { native_pv_by_period = { js = "valuations.instruments.nativePvByPeriod", reason = "WASM cashflow envelopes are plain objects and the reporting method takes the envelope as a free-function argument" }, calendar_year_ladder_by_currency = { js = "valuations.instruments.calendarYearLadderByCurrency", reason = "WASM cashflow envelopes are plain objects; the Rust InstrumentCashflowEnvelope::calendar_year_ladder_by_currency method is a free function taking the object" } }
 
 [parity.members."finstack_quant.valuations.instruments.SimulationDiagnostics"]
 excluded = { coverage_tests_table = "arrow" }
@@ -2510,6 +2509,7 @@ excluded = { from_name = "literal" }
 excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.core.market_data.MarketContext"]
+# with_published_fixings and get_fixing_published use the shared member naming convention.
 wasm_only = { contains = "JavaScript twin of Python `__contains__` (`id in market`; Rust MarketContext::contains); JS has no membership protocol for class handles", isEmpty = "JavaScript twin of Python `not market` (`__bool__` / `__len__`; Rust MarketContext::is_empty); JS has no truthiness protocol for class handles", len = "JavaScript twin of Python __len__ (Rust MarketContext::len); JS has no length protocol for class handles" }
 
 [parity.members."finstack_quant.core.market_data.FxMatrix"]
@@ -2537,8 +2537,8 @@ excluded = { split = "literal" }
 renames = { cash_fraction = { js = "cashflows.couponTypeGetCashFraction", reason = "WASM receives a wire value; the Rust getter resolves the cash share for each settlement variant" }, pik_fraction = { js = "cashflows.couponTypeGetPikFraction", reason = "WASM receives a wire value; the Rust getter resolves the capitalized share for each settlement variant" } }
 
 [parity.members."finstack_quant.cashflows.builder.DefaultModelSpec"]
-renames = { mdr = { js = "cashflows.defaultModelSpecMdr", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::mdr function is a free function over the wire value" }, validate = { js = "cashflows.defaultModelSpecValidate", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::validate function is a free function over the wire value" }, cumulative_default_fraction = { js = "cashflows.defaultModelSpecCumulativeDefaultFraction", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::cumulative_default_fraction function is a free function over the wire value" }, mdr_with_survival = { js = "cashflows.defaultModelSpecMdrWithSurvival", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::mdr_with_survival function is a free function over the wire value" } }
-excluded = { constant_cdr = "literal", cumulative_loss = "literal", sda = "literal", timing = "literal", vector = "literal" }
+renames = { timing = { js = "cashflows.defaultModelSpecTiming", reason = "Validates the full relative-weight timing model in Rust" }, mdr = { js = "cashflows.defaultModelSpecMdr", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::mdr function is a free function over the wire value" }, validate = { js = "cashflows.defaultModelSpecValidate", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::validate function is a free function over the wire value" }, cumulative_default_fraction = { js = "cashflows.defaultModelSpecCumulativeDefaultFraction", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::cumulative_default_fraction function is a free function over the wire value" }, mdr_with_survival = { js = "cashflows.defaultModelSpecMdrWithSurvival", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::mdr_with_survival function is a free function over the wire value" } }
+excluded = { constant_cdr = "literal", cumulative_loss = "literal", sda = "literal", vector = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.FeeBase"]
 excluded = { undrawn = "literal", kind = "literal", commitment = "literal" }
@@ -2556,9 +2556,6 @@ excluded = { schedule = "literal" }
 [parity.members."finstack_quant.cashflows.builder.FloatingLegCompounding"]
 renames = { is_overnight = { js = "cashflows.floatingLegCompoundingIsOvernight", reason = "WASM FloatingLegCompounding values are plain objects; the Rust FloatingLegCompounding::is_overnight function is a free function returning or reading the wire value" }, sofr_observation_shift = { js = "cashflows.floatingLegCompoundingSofrObservationShift", reason = "WASM FloatingLegCompounding values are plain objects; the Rust FloatingLegCompounding::sofr_observation_shift function is a free function returning or reading the wire value" }, sonia_observation_shift = { js = "cashflows.floatingLegCompoundingSoniaObservationShift", reason = "WASM FloatingLegCompounding values are plain objects; the Rust FloatingLegCompounding::sonia_observation_shift function is a free function returning or reading the wire value" } }
 excluded = { compounded_in_arrears = "literal", compounded_with_observation_shift = "literal", rate_cutoff = "literal" }
-
-[parity.members."finstack_quant.cashflows.builder.FloatingRateFallback"]
-excluded = { fixed_rate = "literal", rate = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.FloatingRateSpec"]
 renames = { euribor_3m = { js = "cashflows.floatingRateSpecEuribor3m", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::euribor_3m function is a free function over the wire value" }, sofr = { js = "cashflows.floatingRateSpecSofr", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::sofr function is a free function over the wire value" }, sonia = { js = "cashflows.floatingRateSpecSonia", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::sonia function is a free function over the wire value" }, validate = { js = "cashflows.floatingRateSpecValidate", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::validate function is a free function over the wire value" } }
@@ -2579,7 +2576,7 @@ excluded = { with_severity_vector = "literal" }
 excluded = { schedule = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.ScheduleParams"]
-renames = { annual_actact = { js = "cashflows.scheduleParamsAnnualActact", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::annual_actact function is a free function over the wire value" }, eur_estr_swap = { js = "cashflows.scheduleParamsEurEstrSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::eur_estr_swap function is a free function over the wire value" }, eur_gov_bond = { js = "cashflows.scheduleParamsEurGovBond", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::eur_gov_bond function is a free function over the wire value" }, gbp_sonia_swap = { js = "cashflows.scheduleParamsGbpSoniaSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::gbp_sonia_swap function is a free function over the wire value" }, jpy_tona_swap = { js = "cashflows.scheduleParamsJpyTonaSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::jpy_tona_swap function is a free function over the wire value" }, quarterly_act360 = { js = "cashflows.scheduleParamsQuarterlyAct360", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::quarterly_act360 function is a free function over the wire value" }, semiannual_30360 = { js = "cashflows.scheduleParamsSemiannual30360", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::semiannual_30360 function is a free function over the wire value" }, usd_corporate_bond = { js = "cashflows.scheduleParamsUsdCorporateBond", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_corporate_bond function is a free function over the wire value" }, usd_sofr_swap = { js = "cashflows.scheduleParamsUsdSofrSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_sofr_swap function is a free function over the wire value" }, usd_treasury = { js = "cashflows.scheduleParamsUsdTreasury", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_treasury function is a free function over the wire value" }, validate = { js = "cashflows.scheduleParamsValidate", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::validate function is a free function over the wire value" } }
+renames = { annual_actact = { js = "cashflows.scheduleParamsAnnualActact", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::annual_actact function is a free function over the wire value" }, eur_estr_swap = { js = "cashflows.scheduleParamsEurEstrSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::eur_estr_swap function is a free function over the wire value" }, eur_gov_bond = { js = "cashflows.scheduleParamsEurGovBond", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::eur_gov_bond function is a free function over the wire value" }, gbp_sonia_swap = { js = "cashflows.scheduleParamsGbpSoniaSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::gbp_sonia_swap function is a free function over the wire value" }, jpy_tona_swap = { js = "cashflows.scheduleParamsJpyTonaSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::jpy_tona_swap function is a free function over the wire value" }, quarterly_act360 = { js = "cashflows.scheduleParamsQuarterlyAct360", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::quarterly_act360 function is a free function over the wire value" }, semiannual_30360 = { js = "cashflows.scheduleParamsSemiannual30360", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::semiannual_30360 function is a free function over the wire value" }, usd_corporate_bond = { js = "cashflows.scheduleParamsUsdCorporateBond", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_corporate_bond function is a free function over the wire value" }, usd_sofr_swap = { js = "cashflows.scheduleParamsUsdSofrSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_sofr_swap function is a free function over the wire value" }, validate = { js = "cashflows.scheduleParamsValidate", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::validate function is a free function over the wire value" } }
 
 [parity.members."finstack_quant.core.cashflow.CFKind"]
 renames = { is_cash_settlement = { js = "core.cfKindIsCashSettlement", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_cash_settlement function is a free function over the wire value" }, is_coupon = { js = "core.cfKindIsCoupon", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_coupon function is a free function over the wire value" }, is_principal_like = { js = "core.cfKindIsPrincipalLike", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_principal_like function is a free function over the wire value" }, from_name = { js = "core.cfKindFromName", reason = "WASM CFKind values are plain objects; the Rust CFKind::from_name label parser is a free function returning the wire value" } }
@@ -2587,6 +2584,9 @@ renames = { is_cash_settlement = { js = "core.cfKindIsCashSettlement", reason = 
 [parity.members."finstack_quant.core.math.Compounding"]
 excluded = { annual = "literal", continuous = "literal", monthly = "literal", quarterly = "literal", semi_annual = "literal", simple = "literal" }
 renames = { periodic = { js = "core.compoundingPeriodic", reason = "WASM Compounding values are plain objects; Rust validates positive periods_per_year in core.compoundingPeriodic" } }
+
+[parity.members."finstack_quant.core.cashflow.CashFlowAccrual"]
+renames = { with_coupon_period = { js = "core.cashFlowAccrualWithCouponPeriod", reason = "WASM validates and attaches the original period to a CashFlowAccrual wire value" } }
 
 [parity.members."finstack_quant.core.cashflow.CashFlow"]
 renames = { balance_date = { js = "core.cashFlowGetBalanceDate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::get_balance_date function is a free function over the wire value" }, validate = { js = "core.cashFlowValidate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::validate function is a free function over the wire value" }, with_accrual = { js = "core.cashFlowWithAccrual", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_accrual validated update is a free function over the wire value" }, with_principal = { js = "core.cashFlowWithPrincipal", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_principal validated update is a free function over the wire value" } }
@@ -2749,7 +2749,7 @@ to_scores_table = "arrow"
 total_violations = "literal"
 
 [parity.members."finstack_quant.models.volatility.LocalVolSurface"]
-renames = { from_implied_vol = { js = "models.volatility.localVolFromImpliedVol", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, from_implied_vol_smoothed = { js = "models.volatility.localVolFromImpliedVolSmoothed", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, value = { js = "models.volatility.localVolValue", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
+renames = { calibrate = { js = "models.volatility.calibrateLocalVol", reason = "free-function twin of the Rust calibration method" }, from_implied_vol = { js = "models.volatility.localVolFromImpliedVol", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, from_implied_vol_smoothed = { js = "models.volatility.localVolFromImpliedVolSmoothed", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, value = { js = "models.volatility.localVolValue", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
 excluded = { grid_shape = "literal" }
 
 [parity.members."finstack_quant.models.credit.lgd.CollateralPiece".renames]
@@ -2988,6 +2988,11 @@ excluded = { error = "literal", infeasible = "literal", optimal = "literal", unb
 [parity.members."finstack_quant.portfolio.PerPositionMetric"]
 excluded = { attribute = "literal", attribute_indicator = "literal", constant = "literal", custom_key = "literal", metric = "literal", pv_base = "literal", kind = "literal" }
 
+# Position.instrument pairs with WASM Position.instrument by name, so it has no
+# row. The two return the form their own constructor takes: Python the typed
+# class (and the envelope dict for discounted_cash_flow, the one type with no
+# class), WASM the instrument envelope object, which a typed class's fromJson
+# loads.
 [parity.members."finstack_quant.portfolio.Portfolio"]
 excluded = { positions_table = "arrow" }
 renames = { from_json = { js = "fromSpec", reason = "WASM Portfolio.fromSpec takes the PortfolioSpec object or its JSON text; Python takes the text through from_json" } }

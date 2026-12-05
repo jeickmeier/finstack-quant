@@ -417,7 +417,7 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         }),
         maturity_date(),
     )

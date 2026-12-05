@@ -87,7 +87,7 @@ fn build_seasoned_floating_facility(
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         }))
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
@@ -107,8 +107,8 @@ fn build_seasoned_floating_facility(
 fn test_seasoned_facility_uses_fixings_for_past_resets() {
     // Facility starts 2024-07-01, matures 2025-07-01.
     // Valuation date is 2025-01-15 (6+ months seasoned).
-    // Quarterly resets: 2024-07-01, 2024-10-01, 2025-01-01, 2025-04-01
-    // Resets on 2024-07-01 and 2024-10-01 are in the past (before as_of).
+    // Quarterly resets: 2024-07-01, 2024-10-01, 2025-01-02, 2025-04-01
+    // The January reset follows the New Year holiday and is published before valuation.
     let issue_date = date!(2024 - 07 - 01);
     let maturity_date = date!(2025 - 07 - 01);
     let as_of = date!(2025 - 01 - 15);
@@ -116,8 +116,6 @@ fn test_seasoned_facility_uses_fixings_for_past_resets() {
     let facility = build_seasoned_floating_facility(issue_date, maturity_date);
 
     // Forward curve: flat 4% (this is what would be used without fixings)
-    // Flat curve based at issue_date: seasoned resets strictly before
-    // the curve base now error under the default FloatingRateFallback.
     let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M", 0.25);
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
 
@@ -128,7 +126,7 @@ fn test_seasoned_facility_uses_fixings_for_past_resets() {
         vec![
             (date!(2024 - 07 - 01), 0.053),
             (date!(2024 - 10 - 01), 0.051),
-            (date!(2025 - 01 - 01), 0.049),
+            (date!(2025 - 01 - 02), 0.049),
         ],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
@@ -208,8 +206,6 @@ fn test_seasoned_facility_without_fixings_errors() {
 
     let facility = build_seasoned_floating_facility(issue_date, maturity_date);
 
-    // Flat curve based at issue_date: seasoned resets strictly before
-    // the curve base now error under the default FloatingRateFallback.
     let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M", 0.25);
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
     let market = MarketContext::new()
@@ -258,7 +254,7 @@ fn test_fixings_respect_floor() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         }))
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
@@ -280,7 +276,7 @@ fn test_fixings_respect_floor() {
         vec![
             (date!(2024 - 07 - 01), 0.01), // 1% (below 3% floor)
             (date!(2024 - 10 - 01), 0.01), // 1% (below 3% floor)
-            (date!(2025 - 01 - 01), 0.01), // 1% (below 3% floor)
+            (date!(2025 - 01 - 02), 0.01), // 1% (below 3% floor)
         ],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
@@ -449,8 +445,6 @@ fn test_pricer_integration_with_fixings() {
 
     let facility = build_seasoned_floating_facility(issue_date, maturity_date);
 
-    // Flat curve based at issue_date: seasoned resets strictly before
-    // the curve base now error under the default FloatingRateFallback.
     let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M", 0.25);
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
 
@@ -460,7 +454,7 @@ fn test_pricer_integration_with_fixings() {
         vec![
             (date!(2024 - 07 - 01), 0.053),
             (date!(2024 - 10 - 01), 0.051),
-            (date!(2025 - 01 - 01), 0.049),
+            (date!(2025 - 01 - 02), 0.049),
         ],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
@@ -497,7 +491,7 @@ fn stochastic_cashflow_engine_uses_current_period_contractual_fixing() {
             credit_spread_path: vec![0.0; 3],
             time_points: vec![0.0, 0.25, 0.5],
             payment_dates,
-            stochastic_rates: true,
+            bank_discounts: Some(vec![(as_of, 1.0)]),
         };
         // A stochastic-rates path projects unfixed resets as the index
         // forward plus the short rate's deviation from the OIS forward, so
@@ -516,7 +510,7 @@ fn stochastic_cashflow_engine_uses_current_period_contractual_fixing() {
             .insert_series(
                 ScalarTimeSeries::new(
                     "FIXING:USD-SOFR-3M",
-                    vec![(issue_date, fixing)],
+                    vec![(date!(2025 - 01 - 02), fixing)],
                     None,
                     finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
                     finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,

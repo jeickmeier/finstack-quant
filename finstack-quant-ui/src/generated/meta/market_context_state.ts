@@ -1477,6 +1477,11 @@ export default [
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/VolSurface/properties/expiry_clock/anyOf/1"
   },
   {
+    "path": "#/$defs/d_9d04eee9f565b9c40882/properties/flat",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/VolSurface/properties/flat",
+    "description": "Marks a flat surface: its one stored node (expiry 1, secondary\ncoordinate 1) is the volatility at every expiry and every strike or\ntenor. Written only when true; a surface without it is an observed grid."
+  },
+  {
     "path": "#/$defs/d_9d04eee9f565b9c40882/properties/id",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/VolSurface/properties/id",
     "description": "Surface identifier."
@@ -4043,6 +4048,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/prices/additionalProperties",
     "ref": "#/$defs/MarketScalar",
     "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/MarketScalar"
+  },
+  {
+    "path": "#/properties/published_fixings",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/published_fixings",
+    "description": "Exact benchmark IDs whose scheduled publication was available on the recorded date."
+  },
+  {
+    "path": "#/properties/published_fixings/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/published_fixings/additionalProperties",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/DateWire"
   },
   {
     "path": "#/properties/schema_version",

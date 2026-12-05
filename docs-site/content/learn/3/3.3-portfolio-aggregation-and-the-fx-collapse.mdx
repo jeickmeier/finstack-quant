@@ -35,7 +35,7 @@ Materialization caches retain decoded contracts by content identity. They save r
 
 ### Build the base book
 
-`base_book` holds one unit of each of the seven base-stage contracts for a single fund, with USD as the reporting currency. `Portfolio.builder` takes the book id, the base currency and the valuation date; each `Position` names its contract, its quantity and the entity that owns it. The contracts are the wire forms that lessons 1.1 to 2.5 built, and the market is the calibrated base-stage market of lesson 2.5.
+`base_book` holds one unit of each of the seven base-stage contracts for a single fund, with USD as the reporting currency. `Portfolio.builder` takes the book id, the base currency and the valuation date; each `Position` names its contract, its quantity and the entity that owns it. The contracts are the ones that lessons 1.1 to 2.5 built, and the market is the calibrated base-stage market of lesson 2.5.
 
 {/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="base-book" role="build" */}
 ```python exec id=base-book role=build
@@ -54,7 +54,7 @@ from finstack_quant.portfolio import (
 
 AS_OF = date(2025, 1, 15)
 
-# The seven contracts that lessons 1.1 to 2.5 built, in wire form.
+# The seven contracts that lessons 1.1 to 2.5 built.
 contracts = instruments("base")
 
 
@@ -125,6 +125,8 @@ fx_total = currency_subtotals["USD"] + currency_subtotals["EUR"] * Decimal("1.08
 
 print("Native currency subtotals:", currency_subtotals)
 print("USD total:", total)
+print("Sum of position values in USD:", base_sum)
+print("USD subtotal plus EUR subtotal at 1.08:", fx_total)
 
 aggregated = aggregate_metrics(valuation, market)
 
@@ -159,6 +161,7 @@ for currency in ["USD", "EUR"]:
         if event["amount"]["currency"] == currency
     )
     dated = sum(Decimal(str(amount)) for _, amount in ladder.net_in_currency_by_date(currency))
+    print(currency, "single events:", events, "| dated ladder:", dated)
     print(currency, "first five ladder dates:", ladder.net_in_currency_by_date(currency)[:5])
 
 # A second book and a second market, built from scratch, must reproduce every number.
@@ -218,7 +221,7 @@ bundle = {
         "entities": {entity: {"id": entity} for entity in book.entity_ids},
     },
     "instruments": [
-        {"artifact_id": contract_id, "envelope": contract}
+        {"artifact_id": contract_id, "envelope": json.loads(contract.to_json())}
         for contract_id, contract in contracts.items()
     ],
     "positions": [
@@ -240,6 +243,12 @@ cache = InstrumentArtifactCache(len(contracts))
 cold_book, cold = Portfolio.from_materialization(bundle_json, cache)
 count = cache.decode_count
 warm_book, warm = Portfolio.from_materialization(bundle_json, cache)
+print({
+    "positions_cold_load": len(cold_book),
+    "positions_warm_load": len(warm_book),
+    "decodes_after_cold_load": count,
+    "decodes_after_warm_load": cache.decode_count,
+})
 
 cold_warm = pd.concat([cold.to_pandas(), warm.to_pandas()], ignore_index=True).set_axis([
     "cold",

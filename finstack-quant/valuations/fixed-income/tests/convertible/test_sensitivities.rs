@@ -418,7 +418,7 @@ fn test_time_decay_sensitivity() {
     let bond_short = create_floating_convertible(); // 1 year
     let bond_long = create_standard_convertible(); // 5 years
 
-    let market = create_market_context();
+    let market = create_floating_market_context();
 
     let price_short = price_convertible_bond(
         &with_tree_steps(&bond_short, 20),

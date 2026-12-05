@@ -22,7 +22,10 @@ export default [
             "discount_curve_id": "USD-OIS",
             "discount_factor": 0.9789,
             "kind": "fixed",
-            "native_pv": 20801.625,
+            "native_pv": {
+              "amount": "20801.625",
+              "currency": "USD"
+            },
             "pv": 20801.625,
             "rate": 0.0425,
             "year_fraction": 0.495890410959
@@ -46,6 +49,36 @@ export default [
     ],
     "format": "date",
     "title": "Date"
+  },
+  {
+    "path": "#/$defs/d_4ba43030fede59fe5993",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#",
+    "description": "Currency-tagged monetary amount.",
+    "examples": [
+      {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      {
+        "amount": "-2500.75",
+        "currency": "EUR"
+      }
+    ],
+    "title": "Money"
+  },
+  {
+    "path": "#/$defs/d_4ba43030fede59fe5993/properties/amount",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/properties/amount",
+    "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not.",
+    "ref": "#/$defs/DecimalWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/DecimalWire"
+  },
+  {
+    "path": "#/$defs/d_4ba43030fede59fe5993/properties/currency",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/properties/currency",
+    "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion.",
+    "ref": "#/$defs/Currency",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency"
   },
   {
     "path": "#/$defs/d_674830a94dacf97e7ac8",
@@ -182,8 +215,17 @@ export default [
   {
     "path": "#/$defs/d_674830a94dacf97e7ac8/properties/native_pv",
     "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/CashflowRow/properties/native_pv",
-    "description": "Present value in row currency, before FX conversion and before any\nscenario price shock.",
-    "format": "double"
+    "description": "Present value in row currency, before FX conversion and before any\nscenario price shock. Absent when the pricer excludes this source row."
+  },
+  {
+    "path": "#/$defs/d_674830a94dacf97e7ac8/properties/native_pv/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/CashflowRow/properties/native_pv/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_674830a94dacf97e7ac8/properties/native_pv/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/CashflowRow/properties/native_pv/anyOf/1"
   },
   {
     "path": "#/$defs/d_674830a94dacf97e7ac8/properties/prepayment_smm",
@@ -215,7 +257,7 @@ export default [
   {
     "path": "#/$defs/d_674830a94dacf97e7ac8/properties/pv",
     "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/CashflowRow/properties/pv",
-    "description": "Per-flow present value in the envelope reporting currency, after FX\nconversion and any scenario price shock. Sums to `total_pv`.",
+    "description": "Per-flow present value in the envelope reporting currency, after FX\nconversion and any scenario price shock. Model recovery is attributed separately.",
     "format": "double"
   },
   {
@@ -252,6 +294,977 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency",
+    "description": "ISO 4217 currency enumeration"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/0",
+    "const": "AED",
+    "description": "UAE Dirham (784)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/1",
+    "const": "AFN",
+    "description": "Afghani (971)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/10",
+    "const": "BAM",
+    "description": "Convertible Mark (977)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/100",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/100",
+    "const": "NIO",
+    "description": "Cordoba Oro (558)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/101",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/101",
+    "const": "NOK",
+    "description": "Norwegian Krone (578)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/102",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/102",
+    "const": "NPR",
+    "description": "Nepalese Rupee (524)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/103",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/103",
+    "const": "NZD",
+    "description": "New Zealand Dollar (554)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/104",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/104",
+    "const": "OMR",
+    "description": "Rial Omani (512)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/105",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/105",
+    "const": "PAB",
+    "description": "Balboa (590)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/106",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/106",
+    "const": "PEN",
+    "description": "Sol (604)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/107",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/107",
+    "const": "PGK",
+    "description": "Kina (598)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/108",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/108",
+    "const": "PHP",
+    "description": "Philippine Peso (608)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/109",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/109",
+    "const": "PKR",
+    "description": "Pakistan Rupee (586)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/11",
+    "const": "BBD",
+    "description": "Barbados Dollar (52)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/110",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/110",
+    "const": "PLN",
+    "description": "Zloty (985)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/111",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/111",
+    "const": "PYG",
+    "description": "Guarani (600)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/112",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/112",
+    "const": "QAR",
+    "description": "Qatari Rial (634)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/113",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/113",
+    "const": "RON",
+    "description": "Romanian Leu (946)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/114",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/114",
+    "const": "RSD",
+    "description": "Serbian Dinar (941)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/115",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/115",
+    "const": "RUB",
+    "description": "Russian Ruble (643)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/116",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/116",
+    "const": "RWF",
+    "description": "Rwanda Franc (646)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/117",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/117",
+    "const": "SAR",
+    "description": "Saudi Riyal (682)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/118",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/118",
+    "const": "SBD",
+    "description": "Solomon Islands Dollar (90)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/119",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/119",
+    "const": "SCR",
+    "description": "Seychelles Rupee (690)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/12",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/12",
+    "const": "BDT",
+    "description": "Taka (50)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/120",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/120",
+    "const": "SDG",
+    "description": "Sudanese Pound (938)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/121",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/121",
+    "const": "SEK",
+    "description": "Swedish Krona (752)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/122",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/122",
+    "const": "SGD",
+    "description": "Singapore Dollar (702)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/123",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/123",
+    "const": "SHP",
+    "description": "Saint Helena Pound (654)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/124",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/124",
+    "const": "SLE",
+    "description": "Leone (925)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/125",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/125",
+    "const": "SLL",
+    "description": "Leone (694)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/126",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/126",
+    "const": "SOS",
+    "description": "Somali Shilling (706)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/127",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/127",
+    "const": "SRD",
+    "description": "Surinam Dollar (968)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/128",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/128",
+    "const": "SSP",
+    "description": "South Sudanese Pound (728)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/129",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/129",
+    "const": "STN",
+    "description": "Dobra (930)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/13",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/13",
+    "const": "BGN",
+    "description": "Bulgarian Lev (975)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/130",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/130",
+    "const": "SYP",
+    "description": "Syrian Pound (760)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/131",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/131",
+    "const": "SZL",
+    "description": "Lilangeni (748)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/132",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/132",
+    "const": "THB",
+    "description": "Baht (764)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/133",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/133",
+    "const": "TJS",
+    "description": "Somoni (972)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/134",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/134",
+    "const": "TMT",
+    "description": "Turkmenistan New Manat (934)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/135",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/135",
+    "const": "TND",
+    "description": "Tunisian Dinar (788)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/136",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/136",
+    "const": "TOP",
+    "description": "Pa'anga (776)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/137",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/137",
+    "const": "TRY",
+    "description": "Turkish Lira (949)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/138",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/138",
+    "const": "TTD",
+    "description": "Trinidad and Tobago Dollar (780)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/139",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/139",
+    "const": "TWD",
+    "description": "New Taiwan Dollar (901)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/14",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/14",
+    "const": "BHD",
+    "description": "Bahraini Dinar (48)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/140",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/140",
+    "const": "TZS",
+    "description": "Tanzanian Shilling (834)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/141",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/141",
+    "const": "UAH",
+    "description": "Hryvnia (980)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/142",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/142",
+    "const": "UGX",
+    "description": "Uganda Shilling (800)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/143",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/143",
+    "const": "USD",
+    "description": "US Dollar (840)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/144",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/144",
+    "const": "UYU",
+    "description": "Peso Uruguayo (858)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/145",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/145",
+    "const": "UZS",
+    "description": "Uzbekistan Sum (860)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/146",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/146",
+    "const": "VED",
+    "description": "Bolívar Soberano (926)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/147",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/147",
+    "const": "VES",
+    "description": "Bolívar Soberano (928)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/148",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/148",
+    "const": "VND",
+    "description": "Dong (704)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/149",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/149",
+    "const": "VUV",
+    "description": "Vatu (548)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/15",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/15",
+    "const": "BIF",
+    "description": "Burundi Franc (108)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/150",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/150",
+    "const": "WST",
+    "description": "Tala (882)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/151",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/151",
+    "const": "XAF",
+    "description": "CFA Franc BEAC (950)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/152",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/152",
+    "const": "XCD",
+    "description": "East Caribbean Dollar (951)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/153",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/153",
+    "const": "XCG",
+    "description": "Caribbean Guilder (532)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/154",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/154",
+    "const": "XOF",
+    "description": "CFA Franc BCEAO (952)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/155",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/155",
+    "const": "XPF",
+    "description": "CFP Franc (953)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/156",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/156",
+    "const": "YER",
+    "description": "Yemeni Rial (886)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/157",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/157",
+    "const": "ZAR",
+    "description": "Rand (710)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/158",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/158",
+    "const": "ZMW",
+    "description": "Zambian Kwacha (967)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/159",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/159",
+    "const": "ZWG",
+    "description": "Zimbabwe Gold (924)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/16",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/16",
+    "const": "BMD",
+    "description": "Bermudian Dollar (60)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/160",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/160",
+    "const": "ZWL",
+    "description": "Zimbabwe Dollar (932)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/17",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/17",
+    "const": "BND",
+    "description": "Brunei Dollar (96)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/18",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/18",
+    "const": "BOB",
+    "description": "Boliviano (68)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/19",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/19",
+    "const": "BRL",
+    "description": "Brazilian Real (986)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/2",
+    "const": "ALL",
+    "description": "Lek (8)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/20",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/20",
+    "const": "BSD",
+    "description": "Bahamian Dollar (44)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/21",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/21",
+    "const": "BTN",
+    "description": "Ngultrum (64)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/22",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/22",
+    "const": "BWP",
+    "description": "Pula (72)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/23",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/23",
+    "const": "BYN",
+    "description": "Belarusian Ruble (933)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/24",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/24",
+    "const": "BZD",
+    "description": "Belize Dollar (84)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/25",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/25",
+    "const": "CAD",
+    "description": "Canadian Dollar (124)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/26",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/26",
+    "const": "CDF",
+    "description": "Congolese Franc (976)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/27",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/27",
+    "const": "CHF",
+    "description": "Swiss Franc (756)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/28",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/28",
+    "const": "CLF",
+    "description": "Unidad de Fomento (990)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/29",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/29",
+    "const": "CLP",
+    "description": "Chilean Peso (152)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/3",
+    "const": "AMD",
+    "description": "Armenian Dram (51)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/30",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/30",
+    "const": "CNY",
+    "description": "Yuan Renminbi (156)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/31",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/31",
+    "const": "COP",
+    "description": "Colombian Peso (170)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/32",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/32",
+    "const": "CRC",
+    "description": "Costa Rican Colon (188)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/33",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/33",
+    "const": "CUC",
+    "description": "Peso Convertible (931)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/34",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/34",
+    "const": "CUP",
+    "description": "Cuban Peso (192)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/35",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/35",
+    "const": "CVE",
+    "description": "Cabo Verde Escudo (132)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/36",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/36",
+    "const": "CZK",
+    "description": "Czech Koruna (203)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/37",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/37",
+    "const": "DJF",
+    "description": "Djibouti Franc (262)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/38",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/38",
+    "const": "DKK",
+    "description": "Danish Krone (208)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/39",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/39",
+    "const": "DOP",
+    "description": "Dominican Peso (214)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/4",
+    "const": "ANG",
+    "description": "Netherlands Antillean Guilder (532)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/40",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/40",
+    "const": "DZD",
+    "description": "Algerian Dinar (12)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/41",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/41",
+    "const": "EGP",
+    "description": "Egyptian Pound (818)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/42",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/42",
+    "const": "ERN",
+    "description": "Nakfa (232)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/43",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/43",
+    "const": "ETB",
+    "description": "Ethiopian Birr (230)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/44",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/44",
+    "const": "EUR",
+    "description": "Euro (978)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/45",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/45",
+    "const": "FJD",
+    "description": "Fiji Dollar (242)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/46",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/46",
+    "const": "FKP",
+    "description": "Falkland Islands Pound (238)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/47",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/47",
+    "const": "GBP",
+    "description": "Pound Sterling (826)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/48",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/48",
+    "const": "GEL",
+    "description": "Lari (981)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/49",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/49",
+    "const": "GHS",
+    "description": "Ghana Cedi (936)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/5",
+    "const": "AOA",
+    "description": "Kwanza (973)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/50",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/50",
+    "const": "GIP",
+    "description": "Gibraltar Pound (292)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/51",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/51",
+    "const": "GMD",
+    "description": "Dalasi (270)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/52",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/52",
+    "const": "GNF",
+    "description": "Guinean Franc (324)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/53",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/53",
+    "const": "GTQ",
+    "description": "Quetzal (320)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/54",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/54",
+    "const": "GYD",
+    "description": "Guyana Dollar (328)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/55",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/55",
+    "const": "HKD",
+    "description": "Hong Kong Dollar (344)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/56",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/56",
+    "const": "HNL",
+    "description": "Lempira (340)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/57",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/57",
+    "const": "HRK",
+    "description": "Kuna (191)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/58",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/58",
+    "const": "HTG",
+    "description": "Gourde (332)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/59",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/59",
+    "const": "HUF",
+    "description": "Forint (348)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/6",
+    "const": "ARS",
+    "description": "Argentine Peso (32)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/60",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/60",
+    "const": "IDR",
+    "description": "Rupiah (360)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/61",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/61",
+    "const": "ILS",
+    "description": "New Israeli Sheqel (376)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/62",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/62",
+    "const": "INR",
+    "description": "Indian Rupee (356)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/63",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/63",
+    "const": "IQD",
+    "description": "Iraqi Dinar (368)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/64",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/64",
+    "const": "IRR",
+    "description": "Iranian Rial (364)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/65",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/65",
+    "const": "ISK",
+    "description": "Iceland Krona (352)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/66",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/66",
+    "const": "JMD",
+    "description": "Jamaican Dollar (388)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/67",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/67",
+    "const": "JOD",
+    "description": "Jordanian Dinar (400)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/68",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/68",
+    "const": "JPY",
+    "description": "Yen (392)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/69",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/69",
+    "const": "KES",
+    "description": "Kenyan Shilling (404)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/7",
+    "const": "AUD",
+    "description": "Australian Dollar (36)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/70",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/70",
+    "const": "KGS",
+    "description": "Som (417)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/71",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/71",
+    "const": "KHR",
+    "description": "Riel (116)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/72",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/72",
+    "const": "KMF",
+    "description": "Comorian Franc (174)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/73",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/73",
+    "const": "KPW",
+    "description": "North Korean Won (408)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/74",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/74",
+    "const": "KRW",
+    "description": "Won (410)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/75",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/75",
+    "const": "KWD",
+    "description": "Kuwaiti Dinar (414)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/76",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/76",
+    "const": "KYD",
+    "description": "Cayman Islands Dollar (136)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/77",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/77",
+    "const": "KZT",
+    "description": "Tenge (398)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/78",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/78",
+    "const": "LAK",
+    "description": "Lao Kip (418)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/79",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/79",
+    "const": "LBP",
+    "description": "Lebanese Pound (422)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/8",
+    "const": "AWG",
+    "description": "Aruban Florin (533)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/80",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/80",
+    "const": "LKR",
+    "description": "Sri Lanka Rupee (144)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/81",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/81",
+    "const": "LRD",
+    "description": "Liberian Dollar (430)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/82",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/82",
+    "const": "LSL",
+    "description": "Loti (426)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/83",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/83",
+    "const": "LYD",
+    "description": "Libyan Dinar (434)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/84",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/84",
+    "const": "MAD",
+    "description": "Moroccan Dirham (504)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/85",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/85",
+    "const": "MDL",
+    "description": "Moldovan Leu (498)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/86",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/86",
+    "const": "MGA",
+    "description": "Malagasy Ariary (969)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/87",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/87",
+    "const": "MKD",
+    "description": "Denar (807)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/88",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/88",
+    "const": "MMK",
+    "description": "Kyat (104)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/89",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/89",
+    "const": "MNT",
+    "description": "Tugrik (496)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/9",
+    "const": "AZN",
+    "description": "Azerbaijan Manat (944)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/90",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/90",
+    "const": "MOP",
+    "description": "Pataca (446)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/91",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/91",
+    "const": "MRU",
+    "description": "Ouguiya (929)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/92",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/92",
+    "const": "MUR",
+    "description": "Mauritius Rupee (480)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/93",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/93",
+    "const": "MVR",
+    "description": "Rufiyaa (462)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/94",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/94",
+    "const": "MWK",
+    "description": "Malawi Kwacha (454)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/95",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/95",
+    "const": "MXN",
+    "description": "Mexican Peso (484)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/96",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/96",
+    "const": "MYR",
+    "description": "Malaysian Ringgit (458)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/97",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/97",
+    "const": "MZN",
+    "description": "Mozambique Metical (943)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/98",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/98",
+    "const": "NAD",
+    "description": "Namibia Dollar (516)"
+  },
+  {
+    "path": "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/99",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency/oneOf/99",
+    "const": "NGN",
+    "description": "Naira (566)"
+  },
+  {
     "path": "#/$defs/d_9c3fc047c6fea21344ad",
     "source": "https://finstack_quant.dev/schemas/common/1/id.schema.json#",
     "description": "Opaque string identifier.",
@@ -260,6 +1273,37 @@ export default [
       "US912828XG33"
     ],
     "title": "Id"
+  },
+  {
+    "path": "#/$defs/d_9d81cf09cefc1b84cba4",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/RecoveryContribution",
+    "description": "A model recovery PV attributed to defaults in the interval ending on `date`."
+  },
+  {
+    "path": "#/$defs/d_9d81cf09cefc1b84cba4/properties/date",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/RecoveryContribution/properties/date",
+    "description": "Last day of the default interval, independent of contractual settlements.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_9d81cf09cefc1b84cba4/properties/native_pv",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/RecoveryContribution/properties/native_pv",
+    "description": "Model PV at valuation in the recoverable claim's own currency, before scenario shocks.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_9d81cf09cefc1b84cba4/properties/pv",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/RecoveryContribution/properties/pv",
+    "description": "Scenario-adjusted PV in the envelope reporting currency.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_bdf84b73c34f6ec51af5",
+    "source": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/DecimalWire",
+    "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+    "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
   },
   {
     "path": "#/$defs/d_be98333e68c25ab5ae57",
@@ -1538,9 +2582,17 @@ export default [
   {
     "path": "#/properties/discount_curve_id",
     "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/properties/discount_curve_id",
-    "description": "Discount curve ID used.",
+    "description": "Primary discount curve assigned to a native leg in the reporting currency.\nAbsent when both legs settle in other currencies. Each row names its actual curve."
+  },
+  {
+    "path": "#/properties/discount_curve_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/properties/discount_curve_id/anyOf/0",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/properties/discount_curve_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/properties/discount_curve_id/anyOf/1"
   },
   {
     "path": "#/properties/flows",
@@ -1569,10 +2621,21 @@ export default [
     "description": "`true` when `total_pv` agrees with the instrument's canonical\n`base_value` (`Instrument::value`) within rounding tolerance. The\nexporter returns an error instead of emitting a non-reconciling\nenvelope, so every successful response carries `true`."
   },
   {
+    "path": "#/properties/recovery",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/properties/recovery",
+    "description": "Separately attributed default-time recovery, excluded from contractual cash."
+  },
+  {
     "path": "#/properties/recovery_rate",
     "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/properties/recovery_rate",
     "description": "Recovery rate from the hazard curve (omitted for `discounting` model).",
     "format": "double"
+  },
+  {
+    "path": "#/properties/recovery/items",
+    "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/properties/recovery/items",
+    "ref": "#/$defs/RecoveryContribution",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/$defs/RecoveryContribution"
   },
   {
     "path": "#/properties/scenario_price_shock_decimal",
@@ -1583,7 +2646,7 @@ export default [
   {
     "path": "#/properties/total_pv",
     "source": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json#/properties/total_pv",
-    "description": "Sum of `flows[i].pv`. Matches `base_value` for supported products.",
+    "description": "Total reporting-currency PV of promised cash and model recovery.",
     "format": "double"
   }
 ];

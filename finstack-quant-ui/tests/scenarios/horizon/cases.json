@@ -49,7 +49,7 @@
             "currency": "USD"
           },
           "carry": {
-            "amount": "12654.1575299211",
+            "amount": "12654.1575299208",
             "currency": "USD"
           },
           "rates_curves_pnl": {
@@ -57,7 +57,7 @@
             "currency": "USD"
           },
           "credit_curves_pnl": {
-            "amount": "-0.0000000003",
+            "amount": "0",
             "currency": "USD"
           },
           "inflation_curves_pnl": {
@@ -98,7 +98,7 @@
           },
           "carry_detail": {
             "total": {
-              "amount": "12654.1575299211",
+              "amount": "12654.1575299208",
               "currency": "USD"
             },
             "coupon_income": {
@@ -108,12 +108,12 @@
               }
             },
             "pull_to_par": {
-              "amount": "3715.510902290469",
+              "amount": "3715.510902290236",
               "currency": "USD"
             },
             "roll_down": {
               "total": {
-                "amount": "-1627.651714910808",
+                "amount": "-1627.651714910875",
                 "currency": "USD"
               }
             }
@@ -220,9 +220,9 @@
           "annualized_return": 0.03698223430599268,
           "currency": "USD",
           "factor_contributions": {
-            "carry": 0.012755029788651156,
+            "carry": 0.012755029788650852,
             "rates_curves": -0.003760486238680316,
-            "credit_curves": -3.0239144151220357e-16,
+            "credit_curves": 0,
             "inflation_curves": 0,
             "correlations": 0,
             "fx": 0,
@@ -237,10 +237,10 @@
         {
           "field": "carry",
           "amount": {
-            "amount": "12654.1575299211",
+            "amount": "12654.1575299208",
             "currency": "USD"
           },
-          "pct_of_total": 141.8085277789659
+          "pct_of_total": 141.80852777896257
         },
         {
           "field": "rates_curves_pnl",
@@ -253,10 +253,10 @@
         {
           "field": "credit_curves_pnl",
           "amount": {
-            "amount": "-0.0000000003",
+            "amount": "0",
             "currency": "USD"
           },
-          "pct_of_total": -3.3619431584518164e-12
+          "pct_of_total": 0
         },
         {
           "field": "inflation_curves_pnl",
@@ -683,7 +683,7 @@
             "currency": "USD"
           },
           "carry": {
-            "amount": "12654.157529921154",
+            "amount": "12654.157529920805",
             "currency": "USD"
           },
           "rates_curves_pnl": {
@@ -727,12 +727,12 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "87.834920219017",
+            "amount": "87.834920219366",
             "currency": "USD"
           },
           "carry_detail": {
             "total": {
-              "amount": "12654.157529921154",
+              "amount": "12654.157529920805",
               "currency": "USD"
             },
             "coupon_income": {
@@ -743,7 +743,7 @@
             },
             "roll_down": {
               "total": {
-                "amount": "12654.157529921154",
+                "amount": "12654.157529920805",
                 "currency": "USD"
               }
             }
@@ -859,11 +859,11 @@
             {
               "factor": "Theta",
               "repriced_pv": {
-                "amount": "1004745.7276476321",
+                "amount": "1004745.7276476318",
                 "currency": "USD"
               },
               "explained_pnl": {
-                "amount": "12654.157529921154",
+                "amount": "12654.157529920805",
                 "currency": "USD"
               }
             }
@@ -883,7 +883,7 @@
             "num_repricings": 26,
             "tolerance_abs": 10,
             "tolerance_pct": 5,
-            "residual_pct": 0.984320030344951,
+            "residual_pct": 0.9843200303488622,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -897,7 +897,7 @@
               "Taylor bucketed credit sensitivities failed: Model failure: Metric 'bucketed_cs01' calculation failed: Calibration error: quote-space bucketed CS01 requires a lossless calibration recipe for hazard curve 'HZ' (a curve produced by the calibration pipeline, not one built directly from hazard rates) [instrument=US912828XG33, type=bond, model=rates_credit]",
               "Taylor credit factor 'HZ' failed: Validation error: credit risk unavailable after bucket validation failed",
               "Taylor attribution: 0.98% residual (2 factors, 26 repricings)",
-              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; rates/credit/vol remain sensitivity × observed move."
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
             ]
           },
           "result_invalid": true
@@ -973,7 +973,7 @@
           "annualized_return": 0.03698223430599268,
           "currency": "USD",
           "factor_contributions": {
-            "carry": 0.01275502978865121,
+            "carry": 0.01275502978865086,
             "rates_curves": -0.0038490213324811327,
             "credit_curves": 0,
             "inflation_curves": 0,
@@ -990,10 +990,10 @@
         {
           "field": "carry",
           "amount": {
-            "amount": "12654.157529921154",
+            "amount": "12654.157529920805",
             "currency": "USD"
           },
-          "pct_of_total": 141.80852777896652
+          "pct_of_total": 141.80852777896263
         },
         {
           "field": "rates_curves_pnl",
@@ -1078,10 +1078,10 @@
         {
           "field": "residual",
           "amount": {
-            "amount": "87.834920219017",
+            "amount": "87.834920219366",
             "currency": "USD"
           },
-          "pct_of_total": 0.984320030344951
+          "pct_of_total": 0.9843200303488622
         }
       ]
     },

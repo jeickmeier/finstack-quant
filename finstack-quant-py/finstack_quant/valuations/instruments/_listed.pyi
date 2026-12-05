@@ -9,12 +9,19 @@ from finstack_quant._wire.valuations import ListedFutureSettlement
 class ListedFutureTerms:
     """Standard position, price units and lifecycle terms for a listed future.
 
+    Immutable: every term is readable through a property of the same name
+    as its wire field, and the ``with_*`` methods return an edited copy.
+
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import ListedFutureTerms
     >>> terms = ListedFutureTerms(2, 1000, "USD", 112.25, "2025-09-19", "2025-09-30", "long")
     >>> isinstance(terms.with_marks(113.0, None), ListedFutureTerms)
     True
+    >>> (terms.contracts, terms.multiplier, terms.entry_price, terms.position)
+    (2.0, 1000.0, 112.25, 'long')
+    >>> terms.with_marks(113.0, None).quoted_price
+    113.0
     """
 
     def __init__(
@@ -50,6 +57,160 @@ class ListedFutureTerms:
         ------
         ValueError
             If numbers, currency, direction, or the date ordering are invalid.
+        """
+        ...
+
+    @property
+    def contracts(self) -> float:
+        """Number of exchange contracts in the position.
+
+        Returns
+        -------
+        float
+            Positive contract count; fractional values are permitted.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def multiplier(self) -> float:
+        """Value of one full price point of one contract.
+
+        Returns
+        -------
+        float
+            Positive amount in the settlement currency per price point per contract.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def currency(self) -> Currency:
+        """Currency in which variation margin and P&L are paid.
+
+        Returns
+        -------
+        Currency
+            The settlement currency.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def entry_price(self) -> float:
+        """Trade fill price.
+
+        Returns
+        -------
+        float
+            Fill in contract price points, the units of the market mark.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def quoted_price(self) -> float | None:
+        """Live exchange mark, when one was supplied.
+
+        Returns
+        -------
+        float or None
+            Mark in contract price points, or ``None`` when the position
+            carries no live mark.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def settlement_price(self) -> float | None:
+        """Official final settlement price, when one was supplied.
+
+        Returns
+        -------
+        float or None
+            Final settlement mark in contract price points, or ``None``
+            before the contract has settled.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def last_trading_date(self) -> date:
+        """Final date on which the contract trades.
+
+        Returns
+        -------
+        datetime.date
+            The last exchange trading date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def settlement_date(self) -> date:
+        """Date on which final settlement is completed.
+
+        Returns
+        -------
+        datetime.date
+            The final settlement date, on or after the last trading date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def position(self) -> Literal["long", "short"]:
+        """Direction of the position.
+
+        Returns
+        -------
+        str
+            ``"long"`` for the buyer of the contract, ``"short"`` for the seller.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def settlement(self) -> ListedFutureSettlement:
+        """Final settlement policy of the contract.
+
+        Returns
+        -------
+        ListedFutureSettlement
+            ``{"type": "cash"}``, or ``{"type": "physical", "asset": ...,
+            "quantity_per_contract": ...}`` for delivery of a named asset.
+
+        Raises
+        ------
+        ValueError
+            If the stored policy cannot be converted to its dict form.
         """
         ...
 

@@ -656,17 +656,15 @@ class SabrSmile:
         """
         ...
 
-    def validate_no_arbitrage(self, strikes: list[float], r: float) -> ArbitrageReport:
-        """Check discounted call prices for strike monotonicity and convexity.
+    def validate_no_arbitrage(self, strikes: list[float], price_abs_tol: float) -> ArbitrageReport:
+        """Check forward call premiums against intrinsic, vertical spread and convexity bounds.
 
         Parameters
         ----------
         strikes : list[float]
             Finite, strictly ascending strikes with arbitrary spacing.
-        r : float
-            Continuously compounded risk-free rate (annual decimal). It
-            discounts the forward-based call prices before applying the
-            absolute comparison tolerance of 1e-6 in premium units.
+        price_abs_tol : float
+            Nonnegative absolute tolerance in unit-forward premium.
 
         Returns
         -------
@@ -676,14 +674,14 @@ class SabrSmile:
         Raises
         ------
         ValueError
-            If the grid or rate is invalid or any volatility or call price
+            If the grid or tolerance is invalid or any volatility or call price
             cannot be evaluated for the supplied strike.
 
         Examples
         --------
         >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
         >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
-        >>> smile.validate_no_arbitrage([80.0, 90.0, 100.0, 110.0, 120.0], 0.0).passed
+        >>> smile.validate_no_arbitrage([80.0, 90.0, 100.0, 110.0, 120.0], 1e-8).status == "passed"
         True
         """
         ...
@@ -724,23 +722,17 @@ class SabrSmile:
         """
         ...
 
-    def repair_arbitrage(self, strikes: list[float], r: float, max_iterations: int) -> list[float]:
-        """
-        Smile vols on ``strikes`` after removing static arbitrage.
-
-        Generates the SABR smile, prices calls in its quote convention, applies a
-        greedy monotonicity and convexity projection (not a full Fengler QP),
-        and converts back. Strikes without violations keep their SABR vol.
+    def repair_arbitrage(self, strikes: list[float], price_abs_tol: float, max_abs_reduction: float) -> list[float]:
+        """Return vols for a convex sampled call grid with vertical spreads bounded by strike width.
 
         Parameters
         ----------
         strikes : list[float]
-            Finite, strictly ascending strikes in the model domain.
-        r : float
-            Continuously compounded risk-free rate (decimal) that discounts
-            the forward-based call prices in the selected model.
-        max_iterations : int
-            Maximum number of repair passes.
+            At least two strictly increasing finite strikes in the model domain.
+        price_abs_tol : float
+            Nonnegative tolerance when checking repriced unit-forward premiums.
+        max_abs_reduction : float
+            Largest permitted decrease in unit-forward premium at any strike.
 
         Returns
         -------
@@ -750,8 +742,8 @@ class SabrSmile:
         Raises
         ------
         ValueError
-            If the grid is not finite and strictly ascending, ``r`` is
-            non-finite, or the smile or a price inversion fails.
+            If the grid or controls are invalid, the permitted move is too small,
+            or the repaired volatilities fail inversion or repricing.
 
         Examples
         --------
@@ -1460,24 +1452,33 @@ def implied_vol_black(price: float, forward: float, strike: float, t: float, is_
 def get_surface_vol(surface: VolSurface, expiry: float, strike: float) -> float:
     """Evaluate a stored surface with checked grid bounds.
 
+    A grid answers only inside its stored axes. A flat surface
+    (``VolSurface.flat``) returns its level at any finite coordinate with a
+    positive expiry. The exception follows the surface's ``is_flat`` mark, not
+    its shape: a one-node grid is still refused away from its node.
+
     Parameters
     ----------
     surface : VolSurface
-        Data-only core surface artifact.
+        Data-only core surface artifact: a grid or a flat surface.
     expiry : float
-        Positive option expiry in years inside the grid.
+        Positive option expiry in years: inside the grid, or any positive
+        value on a flat surface.
     strike : float
-        Secondary-axis coordinate in stored units.
+        Secondary-axis coordinate in stored units (strike or tenor, as the
+        surface declares): inside the grid, or any finite value on a flat surface.
 
     Returns
     -------
     float
-        Interpolated annualized volatility as a decimal.
+        Interpolated annualized volatility as a decimal, or the level of a
+        flat surface.
 
     Raises
     ------
     ValueError
-        If a coordinate is non-finite or outside the checked grid.
+        If a coordinate is non-finite, lies outside the nodes of a grid, or is
+        a non-positive expiry on a flat surface.
 
     Examples
     --------
@@ -2076,12 +2077,12 @@ class LocalVolSurface:
     Dupire local volatility ``sigma_loc(T, K)`` on an expiry-by-strike grid.
 
     The volatility of the model ``dS = (r - q) S dt + sigma_loc(t, S) S dW``
-    that reprices every European option of an implied volatility surface
-    (Dupire 1994). :meth:`from_implied_vol` extracts it; the result feeds the
+    uses the instantaneous volatility at each visited time and spot.
+    :meth:`calibrate` fits the original premiums from inception for the
     ``"local_vol"`` process of
     :func:`finstack_quant.models.monte_carlo.simulate_paths` through
-    ``json.loads(surface.to_json())``. Off-grid queries are interpolated
-    bilinearly and are flat outside the grid.
+    ``json.loads(surface.to_json())``. Pointwise Dupire extraction provides diagnostic estimates.
+    Calibrated rows apply to consecutive tenor buckets and interpolate linearly in strike.
 
     Examples
     --------
@@ -2140,10 +2141,78 @@ class LocalVolSurface:
         """
         ...
 
+    @property
+    def kind(self) -> Literal["explicit", "pointwise", "calibrated"]:
+        """Identify the grid origin and its time interpolation.
+
+        Returns
+        -------
+        str
+            Calibrated grids contain forward tenor buckets; explicit and pointwise grids contain node values.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @staticmethod
+    def calibrate(
+        surface: VolSurface, spot: float, forwards: list[float], discount_factors: list[float], premium_tolerance: float
+    ) -> LocalVolSurface:
+        """
+        Reprice original Black vanilla premiums from time zero with tenor-bucket local volatility.
+
+        Parameters
+        ----------
+        surface : VolSurface
+            Annualized unshifted Black quotes on cash strikes and positive expiry years.
+        spot : float
+            Positive inception spot in the same price units as the strikes.
+        forwards : list[float]
+            One positive outright forward per expiry, log-linearly interpolated from spot.
+        discount_factors : list[float]
+            One finite positive domestic discount factor from inception per quoted tenor.
+        premium_tolerance : float
+            Positive maximum discounted premium error per unit of the underlying.
+
+        Returns
+        -------
+        LocalVolSurface
+            Simulation grid with piecewise constant time buckets and linear strike interpolation.
+            The Monte Carlo process requires the same inception spot and forwards compatible
+            with its constant carry to 1e-10 in log-forward units.
+
+        Raises
+        ------
+        ValueError
+            If quotes, axes, forwards or tolerance are invalid, forward variance is negative,
+            or a quoted premium misses the tolerance after grid refinement.
+        RuntimeError
+            If the numerical PDE or least-squares solve fails.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import VolSurface
+        >>> from finstack_quant.models.volatility import LocalVolSurface
+        >>> surface = VolSurface(
+        ...     "TERM",
+        ...     [1.0, 2.0],
+        ...     [90.0, 100.0, 110.0],
+        ...     [[0.2] * 3, [0.15] * 3],
+        ...     secondary_axis="strike",
+        ...     quote_type="black_lognormal",
+        ...     interpolation_mode="vol",
+        ... )
+        >>> LocalVolSurface.calibrate(surface, 100.0, [100.0, 100.0], [0.98, 0.95], 0.01).value(0.0, 100.0)
+        0.2
+        """
+        ...
+
     @staticmethod
     def from_implied_vol(surface: VolSurface, forwards: list[float]) -> LocalVolSurface:
         """
-        Extract local volatility from an implied volatility surface (Dupire).
+        Extract pointwise Dupire diagnostics at the quoted tenors. Use calibrate for simulation.
 
         At every node of the implied grid the local variance is
         ``(dw/dT) / g`` in total variance ``w = sigma^2 T`` and log-moneyness
@@ -2302,7 +2371,10 @@ class LocalVolSurface:
 
     def value(self, expiry: float, strike: float) -> float:
         """
-        Local volatility at a point: bilinear inside the grid, flat outside it.
+        Return annualized local volatility at a time and underlying level.
+
+        Calibrated rows are constant within each tenor bucket and linear in strike.
+        Other grids interpolate bilinearly. All grids use flat extrapolation.
 
         Parameters
         ----------

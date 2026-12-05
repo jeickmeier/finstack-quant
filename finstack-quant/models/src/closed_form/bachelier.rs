@@ -119,14 +119,19 @@ pub fn bachelier_put(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
 /// # Returns
 ///
 /// Returns `sqrt(T) n(d)` on the same unit-annuity scale as
-/// [`bachelier_call`]. Returns `0.0` at zero expiry or volatility and `NaN`
-/// for invalid inputs.
+/// [`bachelier_call`]. At zero volatility, the ATM right derivative is positive for positive time. Off ATM it is zero.
+/// Returns zero at expiry and NaN for invalid inputs.
 pub fn bachelier_vega(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
     if !valid_bachelier_inputs(forward, strike, sigma_n, t) {
         return f64::NAN;
     }
     match bachelier_state(forward, strike, sigma_n, t) {
         Some(state) => t.sqrt() * norm_pdf_or_nan(state.d),
+        None if forward.partial_cmp(&strike) == Some(std::cmp::Ordering::Equal)
+            && sigma_n == 0.0 =>
+        {
+            t.sqrt() * norm_pdf_or_nan(0.0)
+        }
         None => 0.0,
     }
 }

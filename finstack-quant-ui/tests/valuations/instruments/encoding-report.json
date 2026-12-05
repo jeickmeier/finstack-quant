@@ -61,6 +61,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -263,7 +265,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_91fef53f78d7c50653a0/properties/stated_delay_days",
           "#/$defs/d_7c91ed386870962882de/properties/collateral_wam_months"
@@ -327,6 +331,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -386,7 +394,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -477,6 +487,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -674,7 +686,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_24b4bd8fabf71247af0b/properties/stated_delay_days"
         ],
@@ -732,6 +746,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -783,7 +801,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -871,6 +891,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -1072,7 +1094,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_038bf279beea6aa9cf48/properties/stated_delay_days"
         ],
@@ -1132,6 +1156,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -1198,7 +1226,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -1452,6 +1482,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -1472,7 +1504,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -1533,6 +1567,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -1583,7 +1621,9 @@
           "#/$defs/d_c6316b4058d4d97bbd2e/properties/past_fixings/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -1639,14 +1679,14 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/d_a1f0b2382a0ae4ef0e72/oneOf/4/properties/monthly_cpr",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr"
         ],
         "business_day_convention": [
@@ -1927,6 +1967,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket/prefixItems/0",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket/prefixItems/1",
           "#/$defs/BondQuoteInput/oneOf/0/properties/clean_price_pct",
@@ -2044,7 +2086,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -2073,7 +2115,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -2226,7 +2268,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
           { "pointer": "#/$defs/FloatingLegCompounding", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
@@ -2425,7 +2466,9 @@
           "#/$defs/PoolAsset/properties/reset_lag_days",
           "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/seed",
           "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
@@ -2629,6 +2672,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -2681,6 +2728,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/CashFlow/properties/principal_date",
             "keyword": "anyOf"
           },
@@ -2722,6 +2773,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -2948,6 +3003,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
@@ -2994,6 +3050,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           }
         ],
         "tenor": [
@@ -3016,7 +3076,9 @@
           "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/low_paths",
           "#/$defs/MertonMcCalibrationSpec/properties/max_iterations",
@@ -3063,7 +3125,6 @@
           { "pointer": "#/$defs/CreditRating", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/DealType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_41e4cae128a1dd3269e5", "keyword": "oneOf" },
@@ -3175,6 +3236,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -3362,7 +3425,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -3424,6 +3489,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -3474,7 +3543,9 @@
           "#/$defs/d_090a2e8da3e1c2418317/properties/past_fixings/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -3721,6 +3792,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -3914,7 +3987,9 @@
           "#/$defs/d_95df9e3f9fb8d601ef0b/properties/observed_barrier_breached"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -3976,6 +4051,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -4031,7 +4110,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -4130,6 +4211,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -4318,7 +4401,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -4372,6 +4457,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -4439,7 +4528,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -4557,14 +4648,14 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/ReinvestmentPeriod/properties/amortizing_tranches",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr",
           "#/$defs/AfcSpec/properties/capped_tranches",
           "#/$defs/ShiftingInterestSpec/properties/triggers",
@@ -4845,6 +4936,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket/prefixItems/0",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket/prefixItems/1",
           "#/$defs/BondQuoteInput/oneOf/0/properties/clean_price_pct",
@@ -5173,7 +5266,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -5244,7 +5337,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -5527,7 +5620,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
           { "pointer": "#/$defs/FloatingLegCompounding", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
@@ -5747,7 +5839,9 @@
         "nullable-integer": [
           "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/seed",
           "#/$defs/ConvertibleBond/properties/settlement_days",
@@ -5977,6 +6071,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -6029,6 +6127,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/CashFlow/properties/principal_date",
             "keyword": "anyOf"
           },
@@ -6070,6 +6172,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -7228,6 +7334,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/ConversionSpec/properties/dilution_events",
           "#/$defs/LoanCallSchedule/properties/calls",
@@ -7312,6 +7419,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           },
           {
             "pointer": "#/$defs/InstrumentJson/oneOf/68/properties/spec",
@@ -7399,7 +7510,9 @@
           "#/$defs/ExprNode/oneOf/4/properties/call"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/low_paths",
           "#/$defs/MertonMcCalibrationSpec/properties/max_iterations",
@@ -7480,7 +7593,6 @@
           "#/$defs/FutureContractSpecs/properties/delivery_months"
         ],
         "unit-union": [
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
@@ -7495,6 +7607,7 @@
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/LevelPaymentResetPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/CFKind", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/CashflowRepresentation", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
@@ -7519,7 +7632,6 @@
             "pointer": "#/$defs/PrepaymentApplicationOrder",
             "keyword": "oneOf"
           },
-          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
           { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
@@ -7691,6 +7803,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -7880,7 +7994,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -7938,6 +8054,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -8009,7 +8129,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -8079,6 +8201,170 @@
           "#/$defs/d_67c3f0fee95f47938ab4/properties/ex_coupon_calendar_id",
           "#/$defs/d_67c3f0fee95f47938ab4/properties/settlement_calendar_id"
         ],
+        "currency": [
+          "#/$defs/d_be98333e68c25ab5ae57",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/0",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/1",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/2",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/3",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/4",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/5",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/6",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/7",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/8",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/9",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/10",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/11",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/12",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/13",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/14",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/15",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/16",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/17",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/18",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/19",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/20",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/21",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/22",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/23",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/24",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/25",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/26",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/27",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/28",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/29",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/30",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/31",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/32",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/33",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/34",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/35",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/36",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/37",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/38",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/39",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/40",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/41",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/42",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/43",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/44",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/45",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/46",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/47",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/48",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/49",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/50",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/51",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/52",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/53",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/54",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/55",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/56",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/57",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/58",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/59",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/60",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/61",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/62",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/63",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/64",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/65",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/66",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/67",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/68",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/69",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/70",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/71",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/72",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/73",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/74",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/75",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/76",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/77",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/78",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/79",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/80",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/81",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/82",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/83",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/84",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/85",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/86",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/87",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/88",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/89",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/90",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/91",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/92",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/93",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/94",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/95",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/96",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/97",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/98",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/99",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/100",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/101",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/102",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/103",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/104",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/105",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/106",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/107",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/108",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/109",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/110",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/111",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/112",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/113",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/114",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/115",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/116",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/117",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/118",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/119",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/120",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/121",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/122",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/123",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/124",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/125",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/126",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/127",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/128",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/129",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/130",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/131",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/132",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/133",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/134",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/135",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/136",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/137",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/138",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/139",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/140",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/141",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/142",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/143",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/144",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/145",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/146",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/147",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/148",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/149",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/150",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/151",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/152",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/153",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/154",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/155",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/156",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/157",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/158",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/159",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/160"
+        ],
         "date": ["#/$defs/d_1b2ccb88c9229e7463e8"],
         "day_count": [
           "#/$defs/d_c0401254ec268b317b65",
@@ -8135,6 +8421,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_c3f3a48e07a8b1b0053a/properties/bracket/prefixItems/0",
           "#/$defs/d_c3f3a48e07a8b1b0053a/properties/bracket/prefixItems/1",
           "#/$defs/d_6bca2dc108d046eea138/oneOf/0/properties/clean_price_pct",
@@ -8214,7 +8502,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_fdc93e7f46a410290e79", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_21bc542d2146358a7021", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_f9f50d7783abde820988", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_2aa2f1b15784c3fa7d81", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_b918fd4bb9781c83e339", "keyword": "oneOf" },
@@ -8403,7 +8690,9 @@
         "nullable-integer": [
           "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_2cf3cdafb96f82a3c0c4/properties/bus_basis",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_c3f3a48e07a8b1b0053a/properties/seed"
         ],
@@ -8477,6 +8766,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_afaff9b4b34177ac633e/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_afaff9b4b34177ac633e/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -8529,6 +8822,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_931ca4fd1b880c77b04d/properties/coupon_period",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_5fdd6c8cd626de8799fe/properties/principal_date",
             "keyword": "anyOf"
           },
@@ -8570,6 +8867,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -8645,6 +8946,7 @@
           "#/$defs/d_5ac99974b71a6572dd47/properties/calls",
           "#/$defs/d_5ac99974b71a6572dd47/properties/puts",
           "#/$defs/d_7c4149870a1f77e1f644/properties/flows",
+          "#/$defs/d_ff91f56de5ec0b73d330/properties/overnight_coupons",
           "#/$defs/d_ff91f56de5ec0b73d330/properties/projected_fixings"
         ],
         "optional-property-record": [
@@ -8663,6 +8965,10 @@
           {
             "pointer": "#/$defs/d_3422fc770732b0ea327c/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/d_3422fc770732b0ea327c"
+          },
+          {
+            "pointer": "#/$defs/d_931ca4fd1b880c77b04d/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/d_931ca4fd1b880c77b04d"
           }
         ],
         "tenor": [
@@ -8684,7 +8990,9 @@
           "#/$defs/d_f611dedca0623bf75507/oneOf/1/properties/stepped/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_c3f3a48e07a8b1b0053a/properties/low_paths",
           "#/$defs/d_c3f3a48e07a8b1b0053a/properties/max_iterations",
@@ -8706,7 +9014,6 @@
         ],
         "uint64": ["#/$defs/d_c3f3a48e07a8b1b0053a/properties/seed"],
         "unit-union": [
-          { "pointer": "#/$defs/d_354ab9ef8bf32579780f", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
@@ -8718,6 +9025,7 @@
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_44a21819ff26a905c1d2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_749f715e8def49c687d9", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_97c175b47f61799b9943", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
@@ -8995,6 +9303,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_aaec871be443c63a3a1f/properties/bracket/prefixItems/0",
           "#/$defs/d_aaec871be443c63a3a1f/properties/bracket/prefixItems/1",
           "#/$defs/d_d156336b5b674d8003df/oneOf/0/properties/clean_price_pct",
@@ -9094,7 +9404,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_25b398707671c80b3bd2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_74e12b9de60a5731f116", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_5290e45a5e42033d45dc", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_3c60928e1d0f7a794057", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_8583b7a59b906c56596c", "keyword": "oneOf" },
@@ -9283,7 +9592,9 @@
         "nullable-integer": [
           "#/$defs/d_3c60928e1d0f7a794057/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_b6e0e2b400c3317cb7fe/properties/bus_basis",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_aaec871be443c63a3a1f/properties/seed"
         ],
@@ -9363,6 +9674,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_0067baa6b86c47f45a9e/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_0067baa6b86c47f45a9e/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -9415,6 +9730,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_7658f074507acce0d3be/properties/coupon_period",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_26255163cf9c21445d19/properties/principal_date",
             "keyword": "anyOf"
           },
@@ -9456,6 +9775,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -9539,6 +9862,7 @@
           "#/$defs/d_f511cd9e47303dbb5ea1/properties/calls",
           "#/$defs/d_f511cd9e47303dbb5ea1/properties/puts",
           "#/$defs/d_610217a060f73ced8379/properties/flows",
+          "#/$defs/d_b298e98ea5050d260a3b/properties/overnight_coupons",
           "#/$defs/d_b298e98ea5050d260a3b/properties/projected_fixings",
           "#/$defs/d_d7f0aa83744a0794bfe5/properties/deliverable_basket"
         ],
@@ -9558,6 +9882,10 @@
           {
             "pointer": "#/$defs/d_69fe4858df98af83549f/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/d_69fe4858df98af83549f"
+          },
+          {
+            "pointer": "#/$defs/d_7658f074507acce0d3be/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/d_7658f074507acce0d3be"
           }
         ],
         "tenor": [
@@ -9579,7 +9907,9 @@
           "#/$defs/d_104430cec7ced947cb11/oneOf/1/properties/stepped/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_aaec871be443c63a3a1f/properties/low_paths",
           "#/$defs/d_aaec871be443c63a3a1f/properties/max_iterations",
@@ -9601,7 +9931,6 @@
         ],
         "uint64": ["#/$defs/d_aaec871be443c63a3a1f/properties/seed"],
         "unit-union": [
-          { "pointer": "#/$defs/d_7d5a403675656baec230", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
@@ -9613,6 +9942,7 @@
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_1192ce1066fd4b487adc", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a6f0ee682ac8b0705992", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a0710aa4c2bb6b31e3aa", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
@@ -9628,7 +9958,6 @@
           { "pointer": "#/$defs/d_ec4e993309e09fe83294", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_f80f2b90e7af690c5898", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_b556bbeb1ecf96c44c5a", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_12e790abb6054974fe2d", "keyword": "oneOf" }
         ]
       }
@@ -9857,6 +10186,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -10044,7 +10375,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_de9dcde9d5fad54ea251/properties/past_observations_in_range",
           "#/$defs/d_de9dcde9d5fad54ea251/properties/total_past_observations"
@@ -10104,6 +10437,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -10187,7 +10524,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_de9dcde9d5fad54ea251/properties/past_observations_in_range",
           "#/$defs/d_de9dcde9d5fad54ea251/properties/total_past_observations"
@@ -10289,6 +10628,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -10476,7 +10817,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -10534,6 +10877,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -10606,7 +10953,9 @@
         ],
         "tuple": ["#/$defs/d_0f0bc7eb50b67f9d73d0/properties/premium"],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -10880,6 +11229,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_7552f10a02b64c1f7149/properties/default_haircut",
           "#/$defs/d_c715f4b1329a743ff4a3/properties/concentration_limit",
           "#/$defs/d_c715f4b1329a743ff4a3/properties/fx_haircut_addon",
@@ -11079,7 +11430,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_765a4643a287f5eb4b9d/properties/num_constituents"
         ],
@@ -11139,6 +11492,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -11224,7 +11581,9 @@
         ],
         "tuple": ["#/$defs/d_765a4643a287f5eb4b9d/properties/upfront"],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint16": [
@@ -11318,6 +11677,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -11507,7 +11868,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -11573,6 +11936,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -11624,7 +11991,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -11722,6 +12091,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -11907,7 +12278,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -11965,6 +12338,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -12029,7 +12406,9 @@
         ],
         "tuple": ["#/$defs/d_acd6c3d775d926e416ed/properties/upfront"],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint16": ["#/$defs/d_acd6c3d775d926e416ed/properties/series"],
@@ -12121,6 +12500,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_e106c3fc700775eb2266/properties/local_cap",
           "#/$defs/d_e106c3fc700775eb2266/properties/local_floor",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
@@ -12307,7 +12688,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -12369,6 +12752,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -12419,7 +12806,9 @@
           "#/$defs/d_e106c3fc700775eb2266/properties/past_fixings/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -12506,6 +12895,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -12689,7 +13080,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -12751,6 +13144,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -12826,7 +13223,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -12912,6 +13311,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -13095,7 +13496,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -13153,6 +13556,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -13236,7 +13643,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -13328,6 +13737,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -13518,7 +13929,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -13582,6 +13995,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -13661,7 +14078,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -13910,6 +14329,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -13929,7 +14350,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -13986,6 +14409,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -14036,7 +14463,9 @@
           "#/$defs/d_630fb6613f366870c6aa/properties/past_fixings/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -14278,6 +14707,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -14297,7 +14728,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_d34fe8d294aafaa3e650/properties/settlement_days"
         ],
@@ -14363,6 +14796,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -14422,7 +14859,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -14657,6 +15096,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -14692,7 +15133,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -14752,6 +15195,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -14802,7 +15249,9 @@
           "#/$defs/d_3bc0029016b9f7c8451a/oneOf/1/properties/past_fixings/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -15046,6 +15495,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -15078,7 +15529,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -15138,6 +15591,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -15189,7 +15646,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -15440,6 +15899,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -15462,7 +15923,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -15524,6 +15987,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -15575,7 +16042,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -15823,6 +16292,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -15842,7 +16313,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -15899,6 +16372,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -15946,7 +16423,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -16188,6 +16667,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -16209,7 +16690,9 @@
         ],
         "nullable-integer": [
           "#/$defs/d_6a0b21d7e4dfcb5ae18c/properties/index_lag_days",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -16267,6 +16750,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -16329,7 +16816,9 @@
           "#/$defs/d_6a0b21d7e4dfcb5ae18c/properties/past_fixings/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -16589,6 +17078,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -16606,7 +17097,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -16667,6 +17160,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -16723,7 +17220,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -16838,14 +17337,14 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/ReinvestmentPeriod/properties/amortizing_tranches",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr",
           "#/$defs/AfcSpec/properties/capped_tranches",
           "#/$defs/ShiftingInterestSpec/properties/triggers",
@@ -17117,6 +17616,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -17457,7 +17958,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -17528,7 +18029,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -17809,7 +18310,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
           { "pointer": "#/$defs/FloatingLegCompounding", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
           { "pointer": "#/$defs/MertonBarrierType", "keyword": "oneOf" },
@@ -18026,7 +18526,9 @@
           "#/$defs/Tranche/properties/non_deferrable"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
@@ -18249,6 +18751,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -18314,6 +18820,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -18363,6 +18873,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -19509,6 +20023,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/ConversionSpec/properties/dilution_events",
           "#/$defs/LoanCallSchedule/properties/calls",
@@ -19593,6 +20108,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           },
           {
             "pointer": "#/$defs/ConstituentReference/oneOf/0/properties/value",
@@ -19680,7 +20199,9 @@
           "#/$defs/ExprNode/oneOf/4/properties/call"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/low_paths",
           "#/$defs/MertonMcCalibrationSpec/properties/max_iterations",
@@ -19773,7 +20294,6 @@
           { "pointer": "#/$defs/d_b556bbeb1ecf96c44c5a", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
@@ -19986,6 +20506,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -20011,7 +20533,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_cdd9cb6ed505205e6ebe", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_3d3908223688cf141275", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_976448d34c87c31ecb4f", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_e25099d894855568a222", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_b60f4edf58b86395bec0", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_d77f713d18ae6c94da1a", "keyword": "oneOf" },
@@ -20188,7 +20709,9 @@
         ],
         "nullable-integer": [
           "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/amortization_periods",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_5d5c46a56f1a2114a2ed/properties/settlement_days"
         ],
@@ -20261,6 +20784,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_14e8725a09f7b41c7021/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_14e8725a09f7b41c7021/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -20318,6 +20845,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -20402,7 +20933,9 @@
           "#/$defs/d_e25099d894855568a222/oneOf/6/properties/custom_principal/properties/items/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -20679,6 +21212,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_f94493549cb5ab005e8c/properties/default_haircut",
           "#/$defs/d_b5178cc49c8596696df6/properties/concentration_limit",
           "#/$defs/d_b5178cc49c8596696df6/properties/fx_haircut_addon",
@@ -20878,7 +21413,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -20941,6 +21478,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -21027,7 +21568,9 @@
         ],
         "tuple": ["#/$defs/d_8af4c7b7cd300c5c83f1/properties/upfront"],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint16": [
@@ -21146,6 +21689,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -21329,7 +21874,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -21394,6 +21941,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -21441,7 +21992,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -21680,6 +22233,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -21886,7 +22441,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -21945,6 +22502,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -22012,7 +22573,9 @@
           "#/$defs/d_05fc0451dee1e185f517/properties/flows/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -22079,6 +22642,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -22278,7 +22843,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -22343,6 +22910,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -22402,7 +22973,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -22638,6 +23211,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -22657,7 +23232,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -22720,6 +23297,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -22774,7 +23355,9 @@
           "#/$defs/d_a39cc24b914a22260377/properties/discrete_dividends/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -23002,6 +23585,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -23033,7 +23618,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -23096,6 +23683,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -23154,7 +23745,9 @@
           "#/$defs/d_692ed7bfacfc146cc47b/properties/discrete_dividends/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -23398,6 +23991,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -23430,7 +24025,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -23490,6 +24087,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -23541,7 +24142,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -23794,6 +24397,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -23816,7 +24421,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -23881,6 +24488,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -23931,7 +24542,9 @@
           "#/$defs/d_2f5d441d7c3b7cd29f67/properties/discrete_dividends/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -24178,6 +24791,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -24208,7 +24823,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -24267,6 +24884,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -24314,7 +24935,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -24409,6 +25032,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -24594,7 +25219,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -24664,6 +25291,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -24711,7 +25342,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -24959,6 +25592,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -25151,7 +25786,9 @@
           "#/$defs/d_9f54e6f1a3c511f443a0/properties/observed_barrier_breached"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -25209,6 +25846,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -25271,7 +25912,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -25519,6 +26162,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -25703,7 +26348,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -25760,6 +26407,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -25807,7 +26458,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -26042,6 +26695,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -26233,7 +26888,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -26296,6 +26953,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -26347,7 +27008,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -26574,6 +27237,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -26605,7 +27270,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -26665,6 +27332,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -26712,7 +27383,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -26956,6 +27629,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -26988,7 +27663,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -27048,6 +27725,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -27099,7 +27780,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -27348,6 +28031,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -27545,7 +28230,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -27602,6 +28289,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -27649,7 +28340,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -27884,6 +28577,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -28068,7 +28763,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_81828a2fc42ad3c4ad70/properties/settlement_days"
         ],
@@ -28135,6 +28832,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -28190,7 +28891,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -28423,6 +29126,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -28607,7 +29312,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -28670,6 +29377,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -28721,7 +29432,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -28966,6 +29679,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -29150,7 +29865,9 @@
           "#/$defs/d_8ae84003bc844cfaf045/properties/observed_barrier_breached"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -29207,6 +29924,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -29258,7 +29979,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -29515,6 +30238,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -29700,7 +30425,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -29758,6 +30485,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -29829,7 +30560,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -29929,6 +30662,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -30113,7 +30848,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -30171,6 +30908,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -30238,7 +30979,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint16": ["#/$defs/d_c8d5a8dc925586cc9b9d/oneOf/1/properties/days"],
@@ -30342,6 +31085,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -30526,7 +31271,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -30591,6 +31338,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -30647,7 +31398,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint16": ["#/$defs/d_647da623d36ff2b229f7/oneOf/1/properties/days"],
@@ -30750,6 +31503,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -30934,7 +31689,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -30996,6 +31753,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -31051,7 +31812,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint16": ["#/$defs/d_44e203fc4369b4a47168/oneOf/1/properties/days"],
@@ -31306,6 +32069,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -31337,7 +32102,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -31409,6 +32176,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -31468,7 +32239,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -31717,6 +32490,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -31749,7 +32524,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -31809,6 +32586,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -31860,7 +32641,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -32126,6 +32909,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_2918c129fb87f8e8ee6c/properties/default_haircut",
           "#/$defs/d_ca8ee3362062485cfac3/properties/concentration_limit",
           "#/$defs/d_ca8ee3362062485cfac3/properties/fx_haircut_addon",
@@ -32329,7 +33114,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -32400,6 +33187,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -32477,7 +33268,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -32790,6 +33583,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -32943,7 +33738,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
           { "pointer": "#/$defs/FloatingLegCompounding", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
           { "pointer": "#/$defs/MertonBarrierType", "keyword": "oneOf" },
@@ -33134,7 +33928,9 @@
           "#/$defs/DayCountContextState/properties/end_is_termination_date"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
@@ -33220,6 +34016,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -33297,6 +34097,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -33346,6 +34150,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -33512,6 +34320,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/LoanCallSchedule/properties/calls",
           "#/$defs/TermLoanCovenantEvents/properties/cash_sweeps",
@@ -33554,6 +34363,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           }
         ],
         "tenor": [
@@ -33578,7 +34391,9 @@
           "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/low_paths",
           "#/$defs/MertonMcCalibrationSpec/properties/max_iterations",
@@ -33623,7 +34438,6 @@
             "pointer": "#/$defs/RealEstateValuationMethod",
             "keyword": "oneOf"
           },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_41e4cae128a1dd3269e5", "keyword": "oneOf" },
@@ -33879,6 +34693,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -33907,7 +34723,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -33972,6 +34790,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -34019,7 +34841,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -34253,6 +35077,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -34439,7 +35265,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -34512,6 +35340,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -34563,7 +35395,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -34810,6 +35644,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -35000,7 +35836,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -35063,6 +35901,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -35120,7 +35962,9 @@
           "#/$defs/d_efbdfcaec74cc53cfacb"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -35369,6 +36213,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -35555,7 +36401,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -35626,6 +36474,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -35673,7 +36525,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -35921,6 +36775,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_c3cfabdd5d36e6a2dfa1/properties/lower_bound",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
@@ -36107,7 +36963,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_c3cfabdd5d36e6a2dfa1/properties/past_observations_in_range",
           "#/$defs/d_c3cfabdd5d36e6a2dfa1/properties/total_past_observations"
@@ -36182,6 +37040,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -36246,7 +37108,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_c3cfabdd5d36e6a2dfa1/properties/past_observations_in_range",
           "#/$defs/d_c3cfabdd5d36e6a2dfa1/properties/total_past_observations"
@@ -36502,6 +37366,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -36692,7 +37558,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -36756,6 +37624,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -36830,7 +37702,9 @@
           "#/$defs/d_f056a252f953016e9606/properties/noi_schedule/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -36930,6 +37804,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_b32008096bd7f5db3ef6/properties/default_haircut",
           "#/$defs/d_c44cc3f74a1b6d1912ff/properties/concentration_limit",
           "#/$defs/d_c44cc3f74a1b6d1912ff/properties/fx_haircut_addon",
@@ -37123,7 +37999,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -37191,6 +38069,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -37253,7 +38135,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -37385,6 +38269,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1685c9a6350e6066f7fa/properties/fee_bp",
           "#/$defs/d_1685c9a6350e6066f7fa/properties/fronting_fee_bp",
           "#/$defs/d_1685c9a6350e6066f7fa/properties/leq",
@@ -37425,7 +38311,6 @@
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_301810df3ed02630df07", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_553b276d4726518cb3ad", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_8a16d1e28595b063e4d2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_2944ef422bb3b06c3ff8", "keyword": "oneOf" }
         ],
         "money": [
@@ -37602,7 +38487,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/amortization_periods"
         ],
@@ -37692,6 +38579,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -37753,6 +38644,10 @@
           },
           {
             "pointer": "#/$defs/d_879c942d15cfcad2445b/properties/index_cap_bp",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_879c942d15cfcad2445b/properties/index_day_count",
             "keyword": "anyOf"
           },
           {
@@ -37837,7 +38732,9 @@
           "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6/properties/custom_principal/properties/items/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -37941,6 +38838,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -38124,7 +39023,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -38190,6 +39091,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -38250,7 +39155,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -38289,7 +39196,7 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -38313,7 +39220,7 @@
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr",
           "#/$defs/AfcSpec/properties/capped_tranches",
           "#/$defs/ShiftingInterestSpec/properties/triggers",
@@ -38554,7 +39461,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -38596,6 +39503,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/EligibleCollateralSchedule/properties/default_haircut",
           "#/$defs/CollateralEligibility/properties/concentration_limit",
           "#/$defs/CollateralEligibility/properties/fx_haircut_addon",
@@ -38763,7 +39672,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -38955,7 +39864,6 @@
           { "pointer": "#/$defs/ClearingStatus", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
           { "pointer": "#/$defs/MertonBarrierType", "keyword": "oneOf" },
@@ -39153,7 +40061,9 @@
         "nullable-integer": [
           "#/$defs/CallAssumption/properties/after_early_amortization_months",
           "#/$defs/EligibilityRule/properties/max_days_past_due",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/PoolAsset/properties/amortization_term_months",
           "#/$defs/PoolAsset/properties/io_months",
@@ -39364,6 +40274,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -39518,6 +40432,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -39567,6 +40485,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -39872,6 +40794,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
@@ -39930,6 +40853,10 @@
             "ref": "#/$defs/CashflowSpec"
           },
           {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
+          },
+          {
             "pointer": "#/$defs/ReserveTarget/oneOf/3/properties/max/prefixItems/0",
             "ref": "#/$defs/ReserveTarget"
           },
@@ -39959,7 +40886,9 @@
           "#/$defs/ReserveTarget/oneOf/3/properties/max"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/low_paths",
           "#/$defs/MertonMcCalibrationSpec/properties/max_iterations",
@@ -40039,7 +40968,6 @@
           { "pointer": "#/$defs/LossAllocationPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/LossRecognition", "keyword": "oneOf" },
           { "pointer": "#/$defs/CreditRating", "keyword": "oneOf" },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_41e4cae128a1dd3269e5", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_8e27f171215cebb9cdba", "keyword": "oneOf" },
           {
@@ -40086,7 +41014,7 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -40110,7 +41038,7 @@
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr",
           "#/$defs/AfcSpec/properties/capped_tranches",
           "#/$defs/ShiftingInterestSpec/properties/triggers",
@@ -40351,7 +41279,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -40393,6 +41321,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/EligibleCollateralSchedule/properties/default_haircut",
           "#/$defs/CollateralEligibility/properties/concentration_limit",
           "#/$defs/CollateralEligibility/properties/fx_haircut_addon",
@@ -40560,7 +41490,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -40752,7 +41682,6 @@
           { "pointer": "#/$defs/ClearingStatus", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
           { "pointer": "#/$defs/MertonBarrierType", "keyword": "oneOf" },
@@ -40950,7 +41879,9 @@
         "nullable-integer": [
           "#/$defs/CallAssumption/properties/after_early_amortization_months",
           "#/$defs/EligibilityRule/properties/max_days_past_due",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/PoolAsset/properties/amortization_term_months",
           "#/$defs/PoolAsset/properties/io_months",
@@ -41161,6 +42092,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -41315,6 +42250,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -41364,6 +42303,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -41669,6 +42612,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
@@ -41727,6 +42671,10 @@
             "ref": "#/$defs/CashflowSpec"
           },
           {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
+          },
+          {
             "pointer": "#/$defs/ReserveTarget/oneOf/3/properties/max/prefixItems/0",
             "ref": "#/$defs/ReserveTarget"
           },
@@ -41756,7 +42704,9 @@
           "#/$defs/ReserveTarget/oneOf/3/properties/max"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/low_paths",
           "#/$defs/MertonMcCalibrationSpec/properties/max_iterations",
@@ -41836,7 +42786,6 @@
           { "pointer": "#/$defs/LossAllocationPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/LossRecognition", "keyword": "oneOf" },
           { "pointer": "#/$defs/CreditRating", "keyword": "oneOf" },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_41e4cae128a1dd3269e5", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_8e27f171215cebb9cdba", "keyword": "oneOf" },
           {
@@ -41943,6 +42892,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -42137,7 +43088,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -42192,6 +43145,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -42267,7 +43224,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -42362,6 +43321,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -42546,7 +43507,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -42600,6 +43563,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -42663,7 +43630,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -42934,6 +43903,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -42958,8 +43929,7 @@
           { "pointer": "#/$defs/d_c35eb82ebede5e9fd461", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_3c96817dfc7700fe5865", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_7ce89bf77e1734d78fe6", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_48b450a5545cd94d698f", "keyword": "oneOf" }
+          { "pointer": "#/$defs/d_7ce89bf77e1734d78fe6", "keyword": "oneOf" }
         ],
         "money": [
           "#/$defs/d_4ba43030fede59fe5993",
@@ -43133,7 +44103,9 @@
         "nullable-integer": [
           "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_408513ed68cfdda67ead/properties/reinvestment_window_days",
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -43250,6 +44222,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -43310,6 +44286,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_082c9df57e6f2f432594/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_082c9df57e6f2f432594/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -43362,7 +44342,9 @@
           "#/$defs/d_a7fceb51ed4391c22730/oneOf/6/properties/custom_principal/properties/items/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -43643,6 +44625,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_034592f0aa2133cc6603/properties/default_haircut",
           "#/$defs/d_cd306119063790bb5790/properties/concentration_limit",
           "#/$defs/d_cd306119063790bb5790/properties/fx_haircut_addon",
@@ -43843,7 +44827,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -43903,6 +44889,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -43988,7 +44978,9 @@
           "#/$defs/d_785f04c4ffd82f89f1ab/properties/past_fixings/items"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -44270,6 +45262,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_a3c7e8a7d8ac959e6c3d/properties/default_haircut",
           "#/$defs/d_6c21eb710465cd65057e/properties/concentration_limit",
           "#/$defs/d_6c21eb710465cd65057e/properties/fx_haircut_addon",
@@ -44469,7 +45463,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -44530,6 +45526,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -44615,7 +45615,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -44726,6 +45728,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -44911,7 +45915,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -44973,6 +45979,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -45040,7 +46050,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -45273,6 +46285,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -45303,7 +46317,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -45362,6 +46378,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -45409,7 +46429,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -45653,6 +46675,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -45685,7 +46709,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -45745,6 +46771,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
             "keyword": "anyOf"
           },
@@ -45796,7 +46826,9 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -46060,6 +47092,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -46249,7 +47283,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -46303,6 +47339,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -46370,7 +47410,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
@@ -46475,6 +47517,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+          "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -46659,7 +47703,9 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "nullable-number": [
@@ -46718,6 +47764,10 @@
           },
           {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_sigma_schedule",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
             "keyword": "anyOf"
           },
           {
@@ -46785,7 +47835,9 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
         ],
         "uint": [
+          "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint16": ["#/$defs/d_af2460f03219a318a4c9/oneOf/1/properties/days"],

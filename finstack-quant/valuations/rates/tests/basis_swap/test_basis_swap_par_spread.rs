@@ -210,15 +210,14 @@ fn par_spread_preserves_end_of_month_on_sloped_curves() {
 fn par_spread_preserves_separate_fixing_calendar() {
     use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 
-    // May 26 is a holiday in the payment calendar but a business day in the
-    // explicitly selected fixing calendar. Both exact observations are present
-    // so silently dropping the fixing calendar causes a measurable wrong price.
-    let as_of = d(2025, 5, 27);
+    // SOFR publishes on Boxing Day, but London is closed. A Monday reset with
+    // one fixing day's lag selects Wednesday in London and Friday in New York.
+    let as_of = d(2025, 12, 29);
     let ctx = market()
         .insert_series(
             ScalarTimeSeries::new(
                 "FIXING:USD-SOFR-3M",
-                vec![(d(2025, 5, 23), 0.01), (d(2025, 5, 26), 0.04)],
+                vec![(d(2025, 12, 24), 0.04), (d(2025, 12, 26), 0.01)],
                 None,
                 finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
                 finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -228,7 +227,7 @@ fn par_spread_preserves_separate_fixing_calendar() {
         .insert_series(
             ScalarTimeSeries::new(
                 "FIXING:USD-SOFR-1M",
-                vec![(d(2025, 5, 23), 0.03)],
+                vec![(d(2025, 12, 26), 0.03)],
                 None,
                 finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
                 finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -238,14 +237,14 @@ fn par_spread_preserves_separate_fixing_calendar() {
     let mut swap = BasisSwap::example().unwrap();
     for leg in [&mut swap.primary_leg, &mut swap.reference_leg] {
         leg.start = as_of;
-        leg.end = d(2025, 8, 27);
+        leg.end = d(2026, 3, 29);
         leg.frequency = Tenor::quarterly();
         leg.day_count = DayCount::Act360;
         leg.calendar_id = Some(CALENDAR_ID.into());
         leg.reset_lag_days = 1;
         leg.spread_bp = Decimal::ZERO;
     }
-    swap.primary_leg.fixing_calendar_id = Some("weekends_only".into());
+    swap.primary_leg.fixing_calendar_id = Some("gblo".into());
     let result = swap
         .price_with_metrics(&ctx, as_of, &[MetricId::BasisParSpread], Default::default())
         .unwrap();
@@ -254,10 +253,7 @@ fn par_spread_preserves_separate_fixing_calendar() {
     assert!((par + 100.0).abs() < 1e-9, "par spread: {par}");
     swap.primary_leg.spread_bp = Decimal::try_from(par).unwrap();
     assert!(swap.value(&ctx, as_of).unwrap().amount().abs() < 1e-7);
-    assert_eq!(
-        swap.primary_leg.fixing_calendar_id.as_deref(),
-        Some("weekends_only")
-    );
+    assert_eq!(swap.primary_leg.fixing_calendar_id.as_deref(), Some("gblo"));
 }
 
 #[test]
@@ -1077,4 +1073,46 @@ fn zero_notional_par_spread_is_rejected_at_construction() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn native_cashflow_export_uses_the_owning_basis_leg_curve() {
+    let origin = d(2025, 1, 2);
+    let market = market()
+        .insert(
+            DiscountCurve::builder("USD-REFERENCE")
+                .base_date(origin)
+                .knots([(0.0, 1.0), (3.0, 0.75)])
+                .interp(InterpStyle::LogLinear)
+                .day_count(DayCount::Act365F)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
+    let mut swap = BasisSwap::example().unwrap();
+    for leg in [&mut swap.primary_leg, &mut swap.reference_leg] {
+        leg.start = d(2025, 2, 3);
+        leg.end = d(2026, 2, 3);
+    }
+    swap.reference_leg.discount_curve_id = "USD-REFERENCE".into();
+    let envelope =
+        finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows(
+            &swap,
+            &market,
+            "2025-01-02",
+            "discounting",
+        )
+        .expect("basis legs with distinct USD discount curves");
+    assert!(envelope.flows.iter().any(|r| r.amount > 0.0));
+    assert!(envelope.flows.iter().any(|r| r.amount < 0.0));
+    for row in &envelope.flows {
+        let expected = if row.amount < 0.0 {
+            "USD-REFERENCE"
+        } else {
+            "USD-OIS"
+        };
+        assert_eq!(row.discount_curve_id.as_str(), expected);
+    }
+    assert!((swap.value(&market, origin).unwrap().amount() - envelope.total_pv).abs() < 1e-5);
 }

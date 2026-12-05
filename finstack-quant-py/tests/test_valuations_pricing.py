@@ -557,7 +557,7 @@ def test_callable_range_accrual_json_prices_with_hull_white_mc() -> None:
 
     assert result.price > 0
     assert result.get_metric("mc_num_paths") == 8  # mc_paths estimators
-    assert result.get_metric("mc_num_simulated_paths") == 16  # x 2 antithetic mirrors
+    assert result.get_metric("mc_num_simulated_paths") == 32  # eight training and eight pricing groups, two legs each
 
 
 def test_cms_spread_option_json_prices_with_static_replication() -> None:

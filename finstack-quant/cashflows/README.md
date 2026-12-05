@@ -21,7 +21,7 @@ umbrella crate as `finstack_quant::cashflows`.
 | Module | Contents |
 |--------|----------|
 | [`builder`](src/builder/mod.rs) | `CashFlowSchedule`, `CashFlowBuilder`, and every spec type (`ScheduleParams`, coupon/fee/amortization/credit specs) |
-| [`accrual`](src/accrual.rs) | `accrued_interest_amount`, `AccrualIndex`, `AccrualConfig`, `AccrualMethod`, `ExCouponRule` |
+| [`accrual`](src/accrual.rs) | `accrued_interest_amount`, `AccrualIndex`, `AccrualConfig`, `ExCouponRule` |
 | [`aggregation`](src/aggregation.rs) | Period bucketing, currency-checked totals, credit-adjusted PV, calendar-year ladders, the Act/365F WAL kernel |
 | [`fixings`](src/fixings.rs) | `ProjectedFixing` raw index observations retained for realized-forward scenario rolls |
 | [`schema`](src/schema.rs) | The JSON Schema registry (`ARTIFACTS`) and the `jsonschema` resources rendered from it |
@@ -92,7 +92,7 @@ adjustment, and the roll rule (standard or CDS IMM grids). Named presets cover
 the common desks:
 
 `quarterly_act360`, `semiannual_30360`, `annual_actact`, `usd_sofr_swap`,
-`usd_corporate_bond`, `usd_treasury`, `eur_estr_swap`, `eur_gov_bond`,
+`usd_corporate_bond`, `eur_estr_swap`, `eur_gov_bond`,
 `gbp_sonia_swap`, `jpy_tona_swap`.
 
 Accrual boundaries are left unadjusted by default (bond/ICMA convention); the
@@ -102,8 +102,11 @@ the bond case. Every coupon- or payment-window boundary (a fixed-to-float
 switch, margin step or PIK toggle) cuts the horizon, and each piece gets its
 own schedule: with the default front stub, coupon dates before an off-cycle
 boundary roll back from it rather than from issue. Snap such dates onto the
-accrual grid when the coupon dates must not move. `annual_actact()` is ISDA Act/Act, not ICMA (use
-`eur_gov_bond` / `usd_treasury` for government bonds).
+accrual grid when the coupon dates must not move. The actual accrual end and
+start of adjoining windows must coincide after each window's adjustments.
+For US Treasury schedules, specify semiannual ACT/ACT ICMA and set
+`end_of_month` from the offering terms. Month-end notes roll to the last
+calendar day, while mid-month issues retain their stated day.
 
 ## Accrual
 
@@ -111,18 +114,15 @@ accrual grid when the coupon dates must not move. `annual_actact()` is ISDA Act/
 one date in the schedule's coupon currency (defaulting to
 `schedule.notional.initial.currency()` when no selected coupon flows exist).
 For many dates on the same schedule, build an `AccrualIndex` once and call
-`accrued_at` repeatedly — it precomputes coupon periods and the
-outstanding-notional path (`get_currency()` returns its resolved currency).
+`accrued_at` repeatedly. The index stores the original cash coupon and its
+contractual day-count period. Each quoted amount equals the full coupon in its
+native currency times the elapsed fraction of that period.
 
-`AccrualMethod::Linear` (the default) is the ICMA Rule 251.1 convention.
-`AccrualMethod::Compounded` uses true exponential compounding
-(`N × expm1(f × ln1p(r))`) and should not be cited as ICMA-style; it exists for
-instruments that genuinely compound inside a coupon period. `ExCouponRule`
-counts backward to the ex-coupon date (`ex_date`). Settlement on or after
-that date and strictly before payment trades ex-coupon, with accrued interest
-equal to the negative rebate of the remaining stub. By default,
-`AccrualConfig::default()` sets `include_pik: false` so only cash-paying
-coupon flows accrue; set `include_pik: true` when accruing PIK coupons.
+`ExCouponRule::ex_date` gives the first ex-dividend settlement date. From that
+date until payment the buyer forfeits the coupon, so quoted accrued interest
+deducts the whole cash coupon. A gilt's record date is its last cum-dividend
+settlement date. Loan exercise claims use the loan's own observation and balance
+history, including any earned PIK.
 
 ## Aggregation
 
@@ -136,28 +136,12 @@ sorted and non-overlapping; the public entry points validate this and return
 | `aggregate_by_period(flows, periods)` | `IndexMap<PeriodId, IndexMap<Currency, Money>>`; unsorted input is sorted first |
 | `aggregate_cashflows_checked(flows, target)` | Single `Money`; every flow must already be in `target`, otherwise `Error::CurrencyMismatch` |
 | `calendar_year_ladder(dates, kind_labels, amounts, pvs)` | `Vec<CalendarYearLadderRow>` keyed by calendar year |
-| `credit_adjusted_cashflow_pvs(cashflows, discount_curves, hazard, recovery_rate, as_of)` | Native-currency row PVs as `Vec<f64>`, using the complete stream to identify funded principal |
+| `repayment_life(principal, as_of, currency, include_as_of)` | ACT/365F average time to product-qualified, nonnegative principal repayments, or `None` for no eligible weight |
 
-Nominal per-currency totals in `aggregate_by_period` and
-`aggregate_cashflows_checked` sum exact `Decimal` amounts via
-`Money::checked_add`; `pv_by_period` accumulates `f64` present values through a
-Neumaier-compensated sum before materializing `Money`, with no per-flow ISO-4217
-rounding during accumulation. PV aggregation assigns **zero PV** to flows dated on
-or before the valuation base date, while plain amount aggregation still counts
-them.
-
-`credit_adjusted_cashflow_pvs` integrates default-time recovery along monthly
-steps and interior hazard-curve knots, weighting each interval's default mass by
-its midpoint relative discount factor on the row's discount curve. Recovery
-begins only when principal is funded or PIK is capitalized; repayments consume
-funding in FIFO order, separately per currency. Explicit principal deltas
-determine recovery face amounts independently of cash settlement prices. After
-the economic principal reduction has passed, an unpaid settlement is valued as a
-cash receivable, consistently before and after schedule normalization.
-Already-paid economic replay rows carry no recovery. A final PIK coupon paid
-before capitalization carries no funded-principal recovery before payment.
-`as_of` is the valuation date. Survival is conditional on it, flows on or
-before it have zero PV, and discount curves are supplied per row.
+The period aggregator sums currency-tagged `Money` amounts. To report PV by
+period, use the instrument pricer's `InstrumentCashflowEnvelope::native_pv_by_period`.
+The pricer supplies native cash and default recovery with the instrument's
+discount curves, entitlement convention and funded exposure.
 
 ## Conventions
 

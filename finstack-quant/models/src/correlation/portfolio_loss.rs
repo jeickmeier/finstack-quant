@@ -54,6 +54,10 @@ pub struct PortfolioLossConfig {
     pub confidence: f64,
     /// Gaussian or Student-t copula specification.
     pub copula: CopulaSpec,
+    /// Zero-based coordinate in the unscaled common Gaussian vector for stochastic
+    /// recovery with nonzero systematic loading. All other severities omit it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery_factor_index: Option<usize>,
 }
 
 /// Portfolio credit-loss distribution and tail statistics.
@@ -484,18 +488,17 @@ impl PortfolioLossResult {
 /// `config.seed` and path indexing make the result reproducible across native
 /// serial and parallel execution for the same inputs.
 ///
-/// With a `recovery` specification, the recovery model's conditional LGD is
-/// evaluated on the first systematic factor (the one-factor
-/// recovery/correlation convention) and replaces each defaulted exposure's
-/// stored `lgd`; every exposure must then carry exactly one factor loading.
+/// With a `recovery` specification, sampled recovery replaces the stored LGD.
+/// Systematic recovery uses the raw Gaussian factor at `config.recovery_factor_index`
+/// on each path. Student-t mixing scales only the default latent variables.
 ///
 /// # Errors
 ///
 /// Returns an error if the simulation configuration is invalid (including a
 /// zero or excessive path count, invalid confidence, or unsupported copula),
 /// any exposure has invalid/heterogeneous factor loadings, probability, LGD,
-/// notional, or identifier data, an exposure does not have exactly one factor
-/// loading while `recovery` is supplied, copula thresholds cannot be
+/// notional, or identifier data, the recovery factor index is missing, extraneous,
+/// or outside a nonempty portfolio's factor vector, copula thresholds cannot be
 /// calculated, allocation fails, or a path loss overflows. No partial loss
 /// distribution is returned.
 ///
@@ -505,9 +508,9 @@ impl PortfolioLossResult {
 ///   LGDs, notionals, and factor loadings used for every simulated path.
 /// * `config` - Copula, confidence, path count, random seed, and simulation
 ///   policy; its seed produces deterministic path-indexed streams.
-/// * `recovery` - Optional conditional recovery/LGD specification evaluated
-///   against the first systematic factor on each path. `None` uses each
-///   exposure's stored `lgd`.
+/// * `recovery` - Optional common recovery specification sampled for each name.
+///   Supply the zero-based factor coordinate for stochastic recovery with nonzero
+///   systematic loading. `None` uses each exposure's stored `lgd`.
 pub fn simulate_portfolio_loss(
     exposures: &[CreditExposure],
     config: &PortfolioLossConfig,
@@ -522,7 +525,7 @@ fn simulate(
     config: &PortfolioLossConfig,
     recovery: Option<&RecoveryModel>,
 ) -> Result<PortfolioLossResult> {
-    let validated = ValidatedSimulation::new(exposures, config, recovery.is_some())?;
+    let validated = ValidatedSimulation::new(exposures, config, recovery)?;
     let simulate_path =
         |path_index: usize| validated.path_loss(exposures, config.seed, path_index, recovery);
 
@@ -536,6 +539,7 @@ struct ValidatedSimulation {
     thresholds: Vec<f64>,
     loading_norms: Vec<f64>,
     factor_count: usize,
+    recovery_factor_index: Option<usize>,
     is_student_t: bool,
 }
 
@@ -543,7 +547,7 @@ impl ValidatedSimulation {
     fn new(
         exposures: &[CreditExposure],
         config: &PortfolioLossConfig,
-        uses_recovery_model: bool,
+        recovery: Option<&RecoveryModel>,
     ) -> Result<Self> {
         if config.num_paths == 0 {
             return Err(invalid_input("portfolio loss num_paths must be positive"));
@@ -563,7 +567,25 @@ impl ValidatedSimulation {
         let factor_count = exposures
             .first()
             .map_or(0, |exposure| exposure.factor_loadings.len());
-        let _ = uses_recovery_model;
+        let systematic_recovery = matches!(recovery, Some(RecoveryModel::Correlated(model)) if model.uses_systematic_factor());
+        match (systematic_recovery, config.recovery_factor_index) {
+            (true, None) => {
+                return Err(invalid_input(
+                    "systematic recovery requires recovery_factor_index",
+                ));
+            }
+            (false, Some(_)) => {
+                return Err(invalid_input(
+                    "recovery_factor_index requires stochastic recovery with nonzero systematic loading",
+                ));
+            }
+            (true, Some(index)) if !exposures.is_empty() && index >= factor_count => {
+                return Err(invalid_input(format!(
+                    "recovery_factor_index {index} is outside the {factor_count} systematic factors"
+                )));
+            }
+            _ => {}
+        }
 
         let is_student_t = match &config.copula {
             CopulaSpec::Gaussian => false,
@@ -607,6 +629,7 @@ impl ValidatedSimulation {
             thresholds,
             loading_norms,
             factor_count,
+            recovery_factor_index: config.recovery_factor_index,
             is_student_t,
         })
     }
@@ -618,6 +641,9 @@ impl ValidatedSimulation {
         path_index: usize,
         recovery: Option<&RecoveryModel>,
     ) -> Result<f64> {
+        if exposures.is_empty() {
+            return Ok(0.0);
+        }
         let mut rng = PhiloxRng::with_stream(seed, path_index as u64);
         let mixing = if self.is_student_t {
             self.copula.sample_mixing(rng.next_u01())?
@@ -635,6 +661,9 @@ impl ValidatedSimulation {
             })?;
         factors.resize(self.factor_count, 0.0);
         rng.fill_std_normals(&mut factors)?;
+        let recovery_factor = self
+            .recovery_factor_index
+            .map_or(0.0, |index| factors[index]);
 
         let mut total_loss = 0.0;
         for ((exposure, threshold), rho) in exposures
@@ -659,11 +688,6 @@ impl ValidatedSimulation {
                     "portfolio copula produced a non-finite latent default variable",
                 ));
             }
-            let recovery_factor = if rho > 0.0 {
-                systematic
-            } else {
-                factors.first().copied().unwrap_or(0.0)
-            };
             // Consume a separate recovery draw for every name, including
             // survivors, whenever the model has residual dispersion.
             let lgd = if let Some(model) = recovery {
@@ -850,7 +874,7 @@ mod tests {
         exposures: &[CreditExposure],
         config: &PortfolioLossConfig,
     ) -> Result<PortfolioLossResult> {
-        let validated = ValidatedSimulation::new(exposures, config, false)?;
+        let validated = ValidatedSimulation::new(exposures, config, None)?;
         let simulate_path =
             |path_index: usize| validated.path_loss(exposures, config.seed, path_index, None);
         let mut losses = allocate_loss_buffer(config.num_paths)?;
@@ -919,6 +943,7 @@ mod tests {
             seed: 42,
             confidence: 0.99,
             copula: CopulaSpec::student_t(6.0).expect("valid t copula"),
+            recovery_factor_index: None,
         };
 
         let parallel = simulate_portfolio_loss(&exposures, &config, None).expect("parallel");

@@ -72,20 +72,17 @@ Lessons V1 to V3 each add their own market inputs to the base market of lesson 2
 
 ### Add the Treasury and repo curves to the base market
 
-`flat_curve` wraps `DiscountCurve.from_zero_rates` for the two curves this lesson adds: Treasuries at 4% and repo at 4.2%, each a continuously compounded zero rate. The base book is loaded because the hedge exercise sizes the future against its corporate bond.
+`DiscountCurve.flat` builds the two curves this lesson adds: Treasuries at 4% and repo at 4.2%, each a continuously compounded zero rate on ACT/365F. The base book is loaded because the hedge exercise sizes the future against its corporate bond.
 
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-market" role="build" */}
 ```python exec id=v1-market role=build
 from datetime import date
-from decimal import Decimal
 import math
 
 from _shared.analyst_book import build_market, instruments as base_instruments
 import numpy as np
 import pandas as pd
 
-from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
-from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
@@ -98,24 +95,12 @@ from finstack_quant.valuations.instruments import (
 AS_OF = date(2025, 1, 15)
 
 
-def flat_curve(curve_id: str, zero_rate: float) -> DiscountCurve:
-    """A flat zero curve: continuous compounding on ACT/365F, with pillars out to 20 years."""
-    return DiscountCurve.from_zero_rates(
-        curve_id,
-        AS_OF,
-        [(t, zero_rate) for t in (1.0, 5.0, 10.0, 20.0)],
-        "continuous",
-        "act_365f",
-        "monotone_convex",
-        "extend",
-    )
-
-
-# The base market of lesson 2.5 plus this lesson's two inputs: Treasuries at 4% and repo at
-# 4.2%. The base book supplies the bond that the hedge exercise uses.
+# The base market of lesson 2.5 plus this lesson's two inputs: Treasuries flat at 4% and repo flat
+# at 4.2%, as continuously compounded zero rates on ACT/365F. The base book supplies the bond
+# that the hedge exercise uses.
 market = build_market("base")
-market.insert(flat_curve("USD-TREASURY", 0.04))
-market.insert(flat_curve("USD-REPO", 0.042))
+market.insert(DiscountCurve.flat("USD-TREASURY", AS_OF, 0.04, "act_365f"))
+market.insert(DiscountCurve.flat("USD-REPO", AS_OF, 0.042, "act_365f"))
 base_book = base_instruments("base")
 
 print({"as_of": AS_OF.isoformat(), "base_positions": list(base_book)})
@@ -132,40 +117,23 @@ print({
 
 ### Build the delivery basket
 
-`deliverable_bond` builds each Treasury with `Bond.builder()`: USD 100,000 of face, a semiannual 30/360 coupon and the Treasury curve for discounting. The basket pairs each bond with its conversion factor.
+`deliverable_bond` builds each Treasury with `Bond.with_convention`: USD 100,000 of face on the `us_treasury` convention, which sets semiannual Act/Act coupons on the SIFMA calendar and T+1 settlement, discounted on the Treasury curve. The basket pairs each bond with its conversion factor.
 
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-deliverables" role="build" */}
 ```python exec id=v1-deliverables role=build
-def deliverable_bond(bond_id: str, coupon: str, maturity: date) -> Bond:
-    """USD 100,000 face with semiannual 30/360 coupons, discounted on the Treasury curve."""
-    schedule = ScheduleParams(
-        frequency=Tenor.parse("6M"),
-        day_count=DayCount.THIRTY_360,
-        business_day_convention="following",
-        calendar_id="weekends_only",
-        stub="none",
-    )
-
-    return (
-        Bond
-        .builder()
-        .id(bond_id)
-        .notional(Money(100_000, "USD"))
-        .issue_date(date(2024, 2, 15))
-        .maturity(maturity)
-        .cashflow_spec({"fixed": FixedCouponSpec(Decimal(coupon), schedule)})
-        .quote_compounding("semi_annual")
-        .settlement_convention({"settlement_days": 1, "ex_coupon_days": 0})
-        .discount_curve_id("USD-TREASURY")
-        .attributes({"tags": ["fixed-income"], "meta": {"sector": "IG"}})
-        .build()
+def deliverable_bond(bond_id: str, coupon: float, maturity: date) -> Bond:
+    """USD 100,000 of face on US Treasury conventions, discounted on the Treasury curve."""
+    face, issued = Money(100_000, "USD"), date(2024, 2, 15)
+    return Bond.with_convention(
+        bond_id, face, coupon, issued, maturity, "us_treasury", "USD-TREASURY"
     )
 
 
-# The two bonds the short may deliver, each with a synthetic conversion factor.
+# The two bonds the short may deliver, each with a synthetic conversion factor. The convention
+# sets semiannual Act/Act coupons on the SIFMA calendar and T+1 settlement.
 deliverables = {
-    "UST-DELIVERABLE-A": deliverable_bond("UST-DELIVERABLE-A", "0.025", date(2032, 2, 15)),
-    "UST-DELIVERABLE-B": deliverable_bond("UST-DELIVERABLE-B", "0.045", date(2034, 2, 15)),
+    "UST-DELIVERABLE-A": deliverable_bond("UST-DELIVERABLE-A", 0.025, date(2032, 2, 15)),
+    "UST-DELIVERABLE-B": deliverable_bond("UST-DELIVERABLE-B", 0.045, date(2034, 2, 15)),
 }
 basket = [
     {"bond_id": "UST-DELIVERABLE-A", "conversion_factor": 0.845},
@@ -231,7 +199,7 @@ print({
 rows = []
 for rate in [0.04, 0.055]:
     scenario_market = market.copy()
-    scenario_market.insert(flat_curve("USD-TREASURY", rate))
+    scenario_market.insert(DiscountCurve.flat("USD-TREASURY", AS_OF, rate, "act_365f"))
 
     for iid, bond in deliverables.items():
         future = base_future.to_builder().ctd_bond_id(iid).ctd_bond(bond).build()
@@ -368,18 +336,10 @@ ir_future = (
 convexity_rows = []
 for normal_vol in [0.0, 0.005, 0.01]:
     m = market.copy()
-    # The futures convexity adjustment reads absolute (normal) rate vols; the surface must be
-    # tagged as such, because the default quote type is Black lognormal and is rejected here.
+    # The futures convexity adjustment reads absolute (normal) rate vols, so the surface is
+    # quoted as normal. A Black lognormal surface is rejected here.
     m.insert(
-        VolSurface(
-            "IR-NORMAL-VOL",
-            [0.25, 0.5, 1.0, 2.0],
-            [0.0, 0.03, 0.10],
-            [[normal_vol] * 3] * 4,
-            secondary_axis="strike",
-            quote_type="normal",
-            interpolation_mode="vol",
-        )
+        VolSurface.flat("IR-NORMAL-VOL", normal_vol, secondary_axis="strike", quote_type="normal")
     )
     future_result = price_instrument(
         ir_future, m, AS_OF, metrics=["futures_price", "implied_forward", "convexity_adjustment"]
@@ -430,6 +390,7 @@ for name, future, entry, contracts, multiplier in [
     carry_results[name] = {
         "fair_future": result.metrics["futures_price"],
         "mark_usd": result.value.amount,
+        "mark_by_hand_usd": expected,
     }
 print(pd.DataFrame(carry_results).T)
 ```

@@ -15,8 +15,8 @@
             "currency": "USD"
           },
           "premium_leg": {
-            "business_day_convention": "modified_following",
-            "calendar_id": "nyse",
+            "business_day_convention": "following",
+            "calendar_id": "usny",
             "coupon_bp": "100",
             "date_regime": "standard",
             "day_count": "act_360",
@@ -797,6 +797,15 @@
           ],
           "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nWhen supplied, this replaces the scalar [`Self::hw1f_sigma`] override.\nThe schedule is left-continuous, starts at time zero, and carries\nabsolute annual short-rate volatilities."
         },
+        "hw1f_training_groups": {
+          "description": "Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "lmm_base_vol": {
           "description": "Pre-calibrated flat LMM forward-rate volatility loading scale.\n\nThis is the positive annualized decimal scale applied to the Bermudan\nLMM loading shape. Obtain it from the top-level calibration helper;\npricing never reads or fits a volatility surface.",
           "format": "double",
@@ -849,6 +858,17 @@
             "null"
           ]
         },
+        "rough_heston_fourier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_98ec6b0c5b5145da8182"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -882,8 +902,17 @@
           ],
           "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). `None` selects Hull-White."
         },
+        "tree_node_budget": {
+          "description": "Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "tree_steps": {
-          "description": "Number of time steps for tree-based pricing (e.g., 100).",
+          "description": "Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -1108,7 +1137,7 @@
     },
     "d_8af4c7b7cd300c5c83f1": {
       "additionalProperties": false,
-      "description": "Credit Default Swap instrument.\n\n# Market Standards & Citations (Week 5)\n\n## ISDA Standards\n\nThis implementation follows the **ISDA 2014 Credit Derivatives Definitions**:\n- **Section 1.1:** General Terms and Credit Events\n- **Section 3.2:** Fixed Payments (Premium Leg)\n- **Section 3.3:** Floating Payments (Protection Leg)\n- **Section 7.1:** Settlement Terms\n\n## ISDA CDS Standard Model\n\nThe pricing engine implements the **ISDA CDS Standard Model (2009)**:\n- Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)\n- ACT/360 day count\n- Modified Following business day convention\n- Accrual-on-default included in premium leg\n- Settlement: T+3 (North America), T+1 (Europe post-2009)\n\n## Integration Method\n\nProtection and accrual-on-default legs use one piecewise-analytical\nintegration engine. Hazard- and discount-curve knots are mandatory\nboundaries; configurable intra-knot substeps control the additional\nresolution between those boundaries.\n\n## References\n\n- ISDA 2014 Credit Derivatives Definitions `docs/REFERENCES.md#isda-2014-credit-definitions`\n- \"Modelling Single-name and Multi-name Credit Derivatives\" by O'Kane (2008) `docs/REFERENCES.md#o-kane-2008`\n- ISDA CDS Standard Model Implementation (Markit, 2009) `docs/REFERENCES.md#isda-cds-standard-model`\n- Bloomberg CDSW / *The Bloomberg CDS Model* (DOCS 2057273)\n  `docs/REFERENCES.md#bloomberg-cds-model`\n\nSee unit tests and `examples/` for usage.",
+      "description": "Credit Default Swap instrument.\n\n# Market Standards & Citations (Week 5)\n\n## ISDA Standards\n\nThis implementation follows the **ISDA 2014 Credit Derivatives Definitions**:\n- **Section 1.1:** General Terms and Credit Events\n- **Section 3.2:** Fixed Payments (Premium Leg)\n- **Section 3.3:** Floating Payments (Protection Leg)\n- **Section 7.1:** Settlement Terms\n\n## ISDA CDS Standard Model\n\nThe pricing engine implements the **ISDA CDS Standard Model (2009)**:\n- Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)\n- ACT/360 day count\n- Business-day rule and payment calendar from the region's record in the\n  CDS convention registry (North America: Following on `usny`)\n- Accrual-on-default included in premium leg\n- Settlement: T+3 (North America), T+1 (Europe post-2009)\n\n## Integration Method\n\nProtection and accrual-on-default legs use one piecewise-analytical\nintegration engine. Hazard- and discount-curve knots are mandatory\nboundaries; configurable intra-knot substeps control the additional\nresolution between those boundaries.\n\n## References\n\n- ISDA 2014 Credit Derivatives Definitions `docs/REFERENCES.md#isda-2014-credit-definitions`\n- \"Modelling Single-name and Multi-name Credit Derivatives\" by O'Kane (2008) `docs/REFERENCES.md#o-kane-2008`\n- ISDA CDS Standard Model Implementation (Markit, 2009) `docs/REFERENCES.md#isda-cds-standard-model`\n- Bloomberg CDSW / *The Bloomberg CDS Model* (DOCS 2057273)\n  `docs/REFERENCES.md#bloomberg-cds-model`\n\nSee unit tests and `examples/` for usage.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/d_2c88e4d1e2e4f7c22e02",
@@ -1301,6 +1330,30 @@
         "response_deadline_hours",
         "dispute_resolution_days",
         "delivery_grace_days"
+      ],
+      "type": "object"
+    },
+    "d_98ec6b0c5b5145da8182": {
+      "additionalProperties": false,
+      "description": "Explicit error controls for a discounted rough Heston premium.",
+      "properties": {
+        "price_abs_tol": {
+          "description": "Positive absolute tolerance in discounted premium per unit.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance strictly between zero and one, applied to time value.",
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "price_abs_tol",
+        "price_rel_tol"
       ],
       "type": "object"
     },

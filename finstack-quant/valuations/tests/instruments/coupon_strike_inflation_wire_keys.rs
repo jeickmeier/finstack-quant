@@ -127,7 +127,7 @@ fn contractual_rate_reference(
 ) -> f64 {
     use finstack_quant_cashflows::builder::RollRule;
     use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
-    use finstack_quant_core::dates::{DayCount, DayCountContext};
+    use finstack_quant_core::dates::{DateExt, DayCount, DayCountContext, calendar_by_id_strict};
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_core::types::IndexId;
     use finstack_quant_models::closed_form::black_call;
@@ -200,20 +200,26 @@ fn contractual_rate_reference(
     let convention = registry
         .require_rate_index(&IndexId::new(cap.forward_curve_id.as_str()))
         .expect("term-index convention");
+    assert_eq!(cap.forward_curve_id.as_str(), "USD-SOFR-3M");
+    let schedule_calendar_id = cap
+        .calendar_id
+        .as_deref()
+        .unwrap_or(&convention.market_calendar_id);
+    let fixing_calendar = calendar_by_id_strict(&format!("{schedule_calendar_id}+sofr"))
+        .expect("joint contractual and SOFR publication calendar");
+    let index_calendar = calendar_by_id_strict("sofr").expect("SOFR deposit calendar");
+    let index_tenor = convention.tenor.expect("published term tenor");
     let periods = build_periods(BuildPeriodsParams {
         start: cap.start_date,
         end: cap.maturity,
         frequency: cap.frequency,
         stub: cap.stub,
         business_day_convention: cap.business_day_convention,
-        calendar_id: cap
-            .calendar_id
-            .as_deref()
-            .unwrap_or(&convention.market_calendar_id),
+        calendar_id: schedule_calendar_id,
         end_of_month: false,
         day_count: cap.day_count,
         payment_lag_days: convention.default_payment_lag_days,
-        reset_lag_days: Some(convention.default_reset_lag_days),
+        reset_lag_days: None,
         adjust_accrual_dates: false,
         roll_rule: RollRule::None,
     })
@@ -223,17 +229,31 @@ fn contractual_rate_reference(
     periods
         .iter()
         .map(|period| {
-            let fixing = period.reset_date.expect("term fixing");
+            let fixing = period
+                .accrual_start
+                .add_business_days(-convention.default_reset_lag_days, fixing_calendar)
+                .expect("term fixing");
             assert!(fixing >= as_of, "reference covers future fixings");
             let expiry = DayCount::Act365F
                 .year_fraction(as_of, fixing, DayCountContext::default())
                 .expect("option time");
-            let forward = index_rate(
-                &curve,
-                period.accrual_start,
-                period.accrual_end,
-                period.accrual_year_fraction,
-            );
+            // CME three-month Term SOFR is quoted for a T+2 spot deposit.
+            // ACT/360 annualizes that deposit, while the caplet pays on coupon accrual.
+            let spot = fixing
+                .add_business_days(2, index_calendar)
+                .expect("index spot");
+            let maturity = index_tenor
+                .add_to_date(
+                    spot,
+                    Some(index_calendar),
+                    convention.market_business_day_convention,
+                )
+                .expect("index maturity");
+            let index_alpha = convention
+                .day_count
+                .year_fraction(spot, maturity, DayCountContext::default())
+                .expect("index accrual");
+            let forward = index_rate(&curve, spot, maturity, index_alpha);
             discount
                 .df_between_dates(as_of, period.payment_date)
                 .expect("payment DF")

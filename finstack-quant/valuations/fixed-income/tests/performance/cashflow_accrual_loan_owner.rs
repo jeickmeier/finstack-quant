@@ -48,7 +48,7 @@ fn actual_callable_loan_record() -> Value {
         let date = dates[step];
         assert!(date < loan.maturity);
         let (outstanding, accrued) = claims.at(date).expect("actual ExerciseClaims::at");
-        let expected_ai = support::expected_linear(&valuator.schedule, date, false);
+        let expected_ai = support::expected_linear(&valuator.schedule, date);
         support::close(accrued, expected_ai, support::AI_BOUND_USD);
         support::close(outstanding, 10_000_000.0, support::AI_BOUND_USD);
         assert_eq!(outstanding.to_bits(), valuator.call_outstanding_vec[step].expect("stored call outstanding").to_bits());

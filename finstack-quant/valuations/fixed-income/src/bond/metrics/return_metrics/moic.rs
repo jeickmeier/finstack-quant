@@ -63,13 +63,14 @@ pub(crate) fn cost_basis(
 pub(crate) fn lifetime_dated_cashflows(
     bond: &Bond,
     curves: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
 ) -> finstack_quant_core::Result<
     Vec<(
         finstack_quant_core::dates::Date,
         finstack_quant_core::money::Money,
     )>,
 > {
-    let schedule = bond.full_cashflow_schedule(curves)?;
+    let schedule = bond.full_cashflow_schedule(curves, as_of)?;
     Ok(schedule
         .into_flows()
         .into_iter()
@@ -128,8 +129,8 @@ pub(crate) fn exit_paths(ctx: &MetricContext) -> finstack_quant_core::Result<Exi
 
     // Lower any return-floor into call_put before enumerating exit paths.
     let eff = bond.effective_for_pricing(&ctx.curves, ctx.as_of)?;
-    let flows = lifetime_dated_cashflows(&eff, &ctx.curves)?;
-    let schedule = eff.full_cashflow_schedule(&ctx.curves)?;
+    let flows = lifetime_dated_cashflows(&eff, &ctx.curves, ctx.as_of)?;
+    let schedule = eff.full_cashflow_schedule(&ctx.curves, ctx.as_of)?;
     let basis = crate::bond::pricing::quote_conversions::RedemptionBasis::new(
         &schedule,
         &eff.accrual_config(),
@@ -179,7 +180,7 @@ impl MetricCalculator for MoicCalculator {
     fn calculate(&self, ctx: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = ctx.instrument_as()?;
         let (t0, v0) = cost_basis(bond)?;
-        let flows = lifetime_dated_cashflows(bond, &ctx.curves)?;
+        let flows = lifetime_dated_cashflows(bond, &ctx.curves, ctx.as_of)?;
         Ok(held_to_maturity_moic(&flows, t0, v0))
     }
 }
@@ -357,7 +358,7 @@ mod tests {
         let curves = Arc::new(MarketContext::new());
         let mut bond = Bond::example_amortizing().expect("amortizing bond");
         let schedule = bond
-            .full_cashflow_schedule(&curves)
+            .full_cashflow_schedule(&curves, bond.issue_date)
             .expect("cashflow schedule");
         let call_date = schedule
             .get_flows()
@@ -379,7 +380,7 @@ mod tests {
         bond.validate().expect("valid callable bond");
 
         let schedule = bond
-            .full_cashflow_schedule(&curves)
+            .full_cashflow_schedule(&curves, bond.issue_date)
             .expect("cashflow schedule");
         let amortized: f64 = schedule
             .get_flows()
@@ -394,7 +395,7 @@ mod tests {
         let outstanding = bond.notional.amount() - amortized;
         assert!(outstanding < bond.notional.amount());
 
-        let distributions: f64 = lifetime_dated_cashflows(&bond, &curves)
+        let distributions: f64 = lifetime_dated_cashflows(&bond, &curves, bond.issue_date)
             .expect("lifetime flows")
             .into_iter()
             .filter(|(date, _)| *date > bond.issue_date && *date <= call_date)

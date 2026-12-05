@@ -22,6 +22,10 @@ impl Discounting for DiscountCurve {
     }
 
     #[inline]
+    fn source_base_date(&self) -> Date {
+        DiscountCurve::source_base_date(self)
+    }
+
     fn day_count(&self) -> DayCount {
         self.core.day_count
     }

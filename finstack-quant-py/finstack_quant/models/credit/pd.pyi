@@ -1,6 +1,6 @@
 """
 Probability of default: PiT/TtC conversion, central-tendency calibration,
-the Basel IRB floor, and rating master scales.
+and rating master scales.
 
 This submodule shadows the ``import pandas as pd`` alias; import it as
 ``from finstack_quant.models.credit import pd as pdm``.
@@ -25,18 +25,13 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.credit import scoring
 
 __all__ = [
-    "BASEL_IRB_PD_FLOOR",
     "MasterScale",
     "MasterScaleGrade",
     "MasterScaleResult",
-    "apply_basel_irb_pd_floor",
     "central_tendency",
     "pit_to_ttc",
     "ttc_to_pit",
 ]
-
-BASEL_IRB_PD_FLOOR: float
-"""Basel IRB corporate PD floor, ``0.0003`` (3 bp) as a decimal."""
 
 class MasterScaleGrade:
     """
@@ -856,31 +851,5 @@ def central_tendency(annual_default_rates: list[float]) -> float:
     >>> from finstack_quant.models.credit import pd as pdm
     >>> pdm.central_tendency([0.01, 0.02, 0.03])
     0.02
-    """
-    ...
-
-def apply_basel_irb_pd_floor(pd: float) -> float:
-    """
-    Apply the Basel IRB corporate PD floor: ``max(pd, BASEL_IRB_PD_FLOOR)``.
-
-    Parameters
-    ----------
-    pd : float
-        Probability of default as a decimal.
-
-    Returns
-    -------
-    float
-        The floored PD (``0.0003`` when ``pd`` is below 3 bp).
-
-    Notes
-    -----
-    This function does not raise.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.credit import pd as pdm
-    >>> pdm.apply_basel_irb_pd_floor(0.0001)
-    0.0003
     """
     ...

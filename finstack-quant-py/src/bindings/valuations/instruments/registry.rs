@@ -1,10 +1,34 @@
 //! Typed instrument classes and their native extraction dispatch.
 
+use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use pyo3::PyTypeInfo;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// The Rust type a typed class stores, read from its one-field constructor.
+fn stored_type<W, I: 'static>(_: fn(I) -> W) -> TypeId {
+    TypeId::of::<I>()
+}
+
+/// Wrap `value` in the class `make` builds, when `value` is the type it stores.
+fn wrap_stored<W, I>(
+    py: Python<'_>,
+    value: &dyn Any,
+    make: fn(I) -> W,
+) -> PyResult<Option<Py<PyAny>>>
+where
+    W: pyo3::PyClass + Into<pyo3::PyClassInitializer<W>>,
+    I: Clone + 'static,
+{
+    value
+        .downcast_ref::<I>()
+        .map(|inner| Py::new(py, make(inner.clone())).map(Py::into_any))
+        .transpose()
+}
 
 /// Share the typed class inventory between registration and argument dispatch.
 macro_rules! with_typed_instruments {
@@ -77,6 +101,45 @@ macro_rules! with_typed_instruments {
                 .get(&(obj.get_type().as_ptr() as usize))
                 .map(|extract| extract(obj))
                 .transpose()
+        }
+
+        /// Wrap a held instrument in a new object of its typed class.
+        ///
+        /// The reverse of [`extract_typed_instrument`], over the same class
+        /// list: the instrument's concrete Rust type selects the class, and
+        /// the object stores a clone. `None` means no registered class stores
+        /// that type.
+        pub(crate) fn typed_instrument_to_py(
+            py: Python<'_>,
+            instrument: &dyn Instrument,
+        ) -> PyResult<Option<Py<PyAny>>> {
+            type Wrap = for<'py> fn(Python<'py>, &dyn Any) -> PyResult<Option<Py<PyAny>>>;
+            static DISPATCH: OnceLock<HashMap<TypeId, Wrap>> = OnceLock::new();
+
+            let dispatch = DISPATCH.get_or_init(|| {
+                macro_rules! entry {
+                    ($wrapper:ty) => {{
+                        // Every registered class is one `inner` field over
+                        // its Rust instrument, so the literal names the type.
+                        type Wrapper = $wrapper;
+                        fn wrap(py: Python<'_>, value: &dyn Any) -> PyResult<Option<Py<PyAny>>> {
+                            wrap_stored(py, value, |inner| Wrapper { inner })
+                        }
+                        (stored_type(|inner| Wrapper { inner }), wrap as Wrap)
+                    }};
+                }
+
+                HashMap::<TypeId, Wrap>::from([
+                    entry!($external_instrument),
+                    $($(entry!(super::$module::$instrument),)+)+
+                ])
+            });
+            // The id of the value behind the trait object, not of the reference.
+            let value = instrument.as_any();
+            match dispatch.get(&(*value).type_id()) {
+                Some(wrap) => wrap(py, value),
+                None => Ok(None),
+            }
         }
     };
 }

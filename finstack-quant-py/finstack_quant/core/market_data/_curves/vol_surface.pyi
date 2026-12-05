@@ -17,6 +17,9 @@ class VolSurface:
     stored row-major by expiry. The secondary axis is a strike, tenor or
     moneyness coordinate depending on ``secondary_axis``.
 
+    A grid answers a checked lookup only inside its nodes. :meth:`flat` builds
+    the one surface that answers everywhere: a single level, marked flat.
+
     Examples
     --------
     >>> from finstack_quant.core.market_data import VolSurface
@@ -101,6 +104,73 @@ class VolSurface:
         ...     interpolation_mode="vol",
         ... ).secondary_values
         [90.0, 100.0]
+
+        """
+        ...
+
+    @staticmethod
+    def flat(
+        id: str,
+        vol: float,
+        *,
+        secondary_axis: str,
+        quote_type: Literal["black_lognormal", "normal"],
+    ) -> VolSurface:
+        """
+        Construct a surface that quotes one volatility at every expiry and every strike or tenor.
+
+        The level is stored at a single node (expiry ``1.0``, secondary
+        coordinate ``1.0``) whose coordinates carry no market meaning, and the
+        surface is marked flat (:attr:`is_flat`). Pricers and
+        :func:`~finstack_quant.models.volatility.get_surface_vol` read the level
+        at any finite coordinate with a positive expiry, where a grid is refused
+        outside its nodes. Views that list nodes (:meth:`to_pandas`, bucketed
+        vega) show the one node, which stands for the whole surface: bucketed
+        vega reports the whole vega in one bucket keyed by that node (``1y``,
+        ``1``), and the key says nothing about where the option's vega sits.
+
+        Use the grid constructor where the nodes matter. A variance-swap
+        replication and a local-volatility extraction need a strike grid and
+        refuse a flat surface. A flat surface takes a parallel volatility shock
+        and refuses a bucketed one.
+
+        Parameters
+        ----------
+        id : str
+            Unique surface identifier; market-data containers key on it exactly.
+        vol : float
+            Annualised volatility in the units of ``quote_type``: a decimal
+            Black volatility (``0.20`` is 20%), or a normal volatility in
+            underlying units per square-root year. Finite and non-negative.
+        secondary_axis : str
+            ``"strike"`` or ``"tenor"``: the coordinate pricers read the surface
+            by. A pricer that requires the other axis refuses the surface.
+        quote_type : str
+            ``"black_lognormal"`` or ``"normal"``. ``"shifted_black_lognormal"``
+            is refused, because a displacement belongs to an expiry row of a grid.
+
+        Returns
+        -------
+        VolSurface
+            A flat surface: ``is_flat`` is true and ``grid_shape`` is ``(1, 1)``.
+
+        Raises
+        ------
+        ValueError
+            If ``id`` is blank, ``vol`` is non-finite or negative, a label is
+            unknown, or ``quote_type`` is ``"shifted_black_lognormal"``.
+        TypeError
+            If ``secondary_axis`` or ``quote_type`` is missing or not a string.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import VolSurface
+        >>> from finstack_quant.models.volatility import get_surface_vol
+        >>> surface = VolSurface.flat("EQ-VOL", 0.20, secondary_axis="strike", quote_type="black_lognormal")
+        >>> surface.is_flat
+        True
+        >>> get_surface_vol(surface, 0.75, 4200.0)
+        0.2
 
         """
         ...
@@ -337,6 +407,24 @@ class VolSurface:
         Notes
         -----
         This accessor does not raise; it returns the stored metadata.
+        """
+        ...
+
+    @property
+    def is_flat(self) -> bool:
+        """
+        Whether the surface quotes one level at every expiry and secondary coordinate.
+
+        Returns
+        -------
+        bool
+            ``True`` only for a surface built by :meth:`flat` or restored from
+            its JSON. A grid is never flat by shape: a one-node grid without the
+            mark answers a checked lookup only at its own node.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 

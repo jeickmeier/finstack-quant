@@ -1656,3 +1656,17 @@ def test_apply_lower_triangular_many_keeps_non_square_draw_axes() -> None:
     np.testing.assert_allclose(result, [[1.0, 0.5], [-2.0, 2.0], [2.0, 7.0]])
     with pytest.raises(ValueError, match="row"):
         linalg.apply_lower_triangular_many(lower, np.ones((2, 3)))
+
+
+def test_same_day_fixing_publication_snapshot() -> None:
+    release = date(2025, 7, 15)
+    market = MarketContext()
+    marked = market.with_published_fixings(release, ["USD-SOFR"])
+    assert not market.get_fixing_published("USD-SOFR", release)
+    assert marked.get_fixing_published("USD-SOFR", release)
+    assert not marked.get_fixing_published("USD-SOFR", "2025-07-16")
+    assert not marked.get_fixing_published("GBP-SONIA", release)
+    assert not marked.with_published_fixings(release, []).get_fixing_published("USD-SOFR", release)
+    assert MarketContext.from_json(marked.to_json()).get_fixing_published("USD-SOFR", release)
+    with pytest.raises(ValueError, match="prefix"):
+        marked.with_published_fixings(release, ["FIXING:USD-SOFR"])

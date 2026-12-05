@@ -1077,3 +1077,19 @@ test('dated hazard and inflation curves preserve distinct origins and quote unit
     inflation.free();
   }
 });
+
+test('same-day fixing publication is date-specific and survives a market round trip', () => {
+  const release = '2025-07-15';
+  const market = new core.MarketContext();
+  const marked = market.withPublishedFixings(release, ['USD-SOFR']);
+  const cleared = marked.withPublishedFixings(release, []);
+  const restored = core.MarketContext.fromJson(marked.toJson());
+  assert.equal(market.getFixingPublished('USD-SOFR', release), false);
+  assert.equal(marked.getFixingPublished('USD-SOFR', release), true);
+  assert.equal(marked.getFixingPublished('USD-SOFR', '2025-07-16'), false);
+  assert.equal(marked.getFixingPublished('GBP-SONIA', release), false);
+  assert.equal(cleared.getFixingPublished('USD-SOFR', release), false);
+  assert.equal(restored.getFixingPublished('USD-SOFR', release), true);
+  assert.throws(() => marked.withPublishedFixings(release, ['FIXING:USD-SOFR']), /prefix/);
+  for (const context of [market, marked, cleared, restored]) context.free();
+});

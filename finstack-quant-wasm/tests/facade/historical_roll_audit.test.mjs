@@ -117,25 +117,47 @@ test('overnight time roll records daily raw observations across a weekend', () =
       { kind: 'time_roll_forward', period: '5D', apply_shocks: false, roll_mode: 'calendar_days' },
     ],
   };
-  const result = scenarios.applyScenario(
-    JSON.stringify(scenario),
-    JSON.stringify(f.market),
-    f.as_of,
-    undefined,
-    JSON.stringify([instrument])
-  );
-  assert.deepEqual(result.report.time_roll.failed_instruments, []);
-  const observations = result.market.series.find(
-    (series) => series.id === 'FIXING:USD-OIS'
-  ).observations;
-  const friday = observations.find(([date]) => date === '2025-01-03')[1];
-  const expected = Math.expm1((0.04 * 3) / 365) / (3 / 365);
-  assert.ok(Math.abs(friday - expected) < 1e-11, `${friday} versus ${expected}`);
-  assert.ok(friday < 0.041, 'the 100bp coupon spread must not enter daily fixings');
-  assert.deepEqual(
-    observations.map(([date]) => date),
-    ['2025-01-02', '2025-01-03', '2025-01-06']
-  );
+  for (const afterRelease of [false, true]) {
+    const market = structuredClone(f.market);
+    if (afterRelease) market.published_fixings = { 'USD-OIS': f.as_of };
+    const result = scenarios.applyScenario(
+      JSON.stringify(scenario),
+      JSON.stringify(market),
+      f.as_of,
+      undefined,
+      JSON.stringify([instrument])
+    );
+    assert.deepEqual(result.report.time_roll.failed_instruments, []);
+    assert.equal(result.report.time_roll.new_date, '2025-01-06');
+    const observations = result.market.series.find(
+      (series) => series.id === 'FIXING:USD-OIS'
+    ).observations;
+    const friday = observations.find(([date]) => date === '2025-01-03')[1];
+    const expected = Math.expm1((0.04 * 3) / 365) / (3 / 365);
+    assert.ok(Math.abs(friday - expected) < 1e-11, `${friday} versus ${expected}`);
+    assert.ok(friday < 0.041, 'the 100bp coupon spread must not enter daily fixings');
+    // USD-OIS uses a same-day release. Monday's rate is available after that release.
+    const dates = afterRelease
+      ? ['2025-01-02', '2025-01-03', '2025-01-06']
+      : ['2025-01-02', '2025-01-03'];
+    assert.deepEqual(
+      observations.map(([date]) => date),
+      dates
+    );
+    const horizon = scenarios.computeHorizonReturn(
+      JSON.stringify(instrument),
+      JSON.stringify(market),
+      f.as_of,
+      JSON.stringify(scenario),
+      'parallel'
+    );
+    const closing = valuations.instruments.priceInstrument(
+      JSON.stringify(instrument),
+      JSON.stringify(result.market),
+      result.report.time_roll.new_date
+    ).value;
+    assert.deepEqual(horizon.terminal_value, closing);
+  }
 });
 
 function swapExample(name) {

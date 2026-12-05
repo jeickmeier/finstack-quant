@@ -98,33 +98,31 @@ fn an_isma_bond_accrues_its_contractual_coupon_mid_period() {
     );
 }
 
-fn term_loan() -> FinancialStatementInstrument {
-    FinancialStatementInstrument::TermLoan(
-        TermLoan::builder()
-            .id("TL".into())
-            .currency(Currency::USD)
-            .notional_limit(usd(10_000_000.0))
-            .issue_date(date(2025, Month::January, 1))
-            .maturity(date(2030, Month::January, 1))
-            .rate(RateSpec::Fixed { rate: 0.05 })
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations::metrics::returns::YieldBasis::Act360)
-            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
-            .calendar_id_opt(None)
-            .stub(StubKind::None)
-            .discount_curve_id(CurveId::from("USD-OIS"))
-            .amortization(AmortizationSpec::None)
-            .coupon_type(CouponType::Cash)
-            .upfront_fee_opt(None)
-            .ddtl_opt(None)
-            .covenants_opt(None)
-            .instrument_pricing_overrides(Default::default())
-            .attributes(Default::default())
-            .build()
-            .expect("valid term loan"),
-    )
+fn term_loan() -> TermLoan {
+    TermLoan::builder()
+        .id("TL".into())
+        .currency(Currency::USD)
+        .notional_limit(usd(10_000_000.0))
+        .issue_date(date(2025, Month::January, 1))
+        .maturity(date(2030, Month::January, 1))
+        .rate(RateSpec::Fixed { rate: 0.05 })
+        .frequency(Tenor::quarterly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .day_count(DayCount::Act360)
+        .yield_basis(finstack_quant_valuations::metrics::returns::YieldBasis::Act360)
+        .business_day_convention(BusinessDayConvention::ModifiedFollowing)
+        .calendar_id_opt(None)
+        .stub(StubKind::None)
+        .discount_curve_id(CurveId::from("USD-OIS"))
+        .amortization(AmortizationSpec::None)
+        .coupon_type(CouponType::Cash)
+        .upfront_fee_opt(None)
+        .ddtl_opt(None)
+        .covenants_opt(None)
+        .instrument_pricing_overrides(Default::default())
+        .attributes(Default::default())
+        .build()
+        .expect("valid term loan")
 }
 
 /// Interest earned and not yet due is accrued. On its due date an unpaid
@@ -152,7 +150,7 @@ fn an_unpaid_coupon_moves_from_accrued_to_arrears_at_its_due_date() {
     builder
         .compute("paid", "cs.interest_expense_cash.TL")
         .expect("formula");
-    builder.add_debt("TL", term_loan());
+    builder.add_debt("TL", FinancialStatementInstrument::TermLoan(term_loan()));
     builder.waterfall(WaterfallSpec {
         priority_of_payments: vec![
             PaymentPriority::Fees,
@@ -240,7 +238,8 @@ fn new_funding_and_redraws_close_on_balance_dates_not_cash_dates() {
             issue_date: Some(issue),
             ..Default::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
     let instrument = ScheduleInstrument::new(schedule.clone());
     let periods = build_periods("2025Q1..Q2", None)
         .expect("periods")
@@ -320,7 +319,8 @@ fn principal_cash_and_face_are_reported_on_their_own_dates() {
             issue_date: Some(date(2024, Month::January, 1)),
             ..Default::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
     let instrument = ScheduleInstrument::new(schedule);
     let periods = build_periods("2025M3..M4", None)
         .expect("periods")
@@ -375,7 +375,7 @@ fn a_pool_that_reads_its_own_payment_through_an_alias_is_rejected() {
         builder.compute("paid", paid_formula).expect("formula");
         builder.compute("net", "ebitda - paid").expect("formula");
         builder.compute("cash", "net").expect("formula");
-        builder.add_debt("TL", term_loan());
+        builder.add_debt("TL", FinancialStatementInstrument::TermLoan(term_loan()));
         builder.waterfall(WaterfallSpec {
             available_cash_node: "cash".into(),
             ..Default::default()
@@ -397,4 +397,60 @@ fn a_pool_that_reads_its_own_payment_through_an_alias_is_rejected() {
     .to_string();
     assert!(error.contains("cs.interest_expense_cash.TL"), "{error}");
     assert!(error.contains("cash -> net -> paid"), "{error}");
+}
+
+#[test]
+fn sofr_loan_reporting_excludes_rates_after_the_period_close() {
+    use finstack_quant_cashflows::builder::FloatingRateSpec;
+    use finstack_quant_core::dates::Period;
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use time::macros::date;
+
+    let mut loan = term_loan();
+    loan.issue_date = date!(2025 - 03 - 03);
+    loan.maturity = date!(2025 - 03 - 31);
+    loan.frequency = Tenor::monthly();
+    loan.stub = StubKind::ShortBack;
+    let mut spec = FloatingRateSpec::sofr(0.into());
+    spec.reset_frequency = loan.frequency;
+    loan.rate = RateSpec::Floating(spec);
+    loan.notional_limit = usd(100_000_000.0);
+    let cutoff = date!(2025 - 03 - 17);
+    let period = Period {
+        id: PeriodId::month(2025, 3).expect("March"),
+        start: cutoff,
+        end: date!(2025 - 03 - 18),
+        is_actual: false,
+    };
+    let history = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        (0..14)
+            .map(|n| (loan.issue_date + time::Duration::days(n), 0.02))
+            .collect(),
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("SOFR history");
+    for future in [0.06, 0.14] {
+        let market = MarketContext::new()
+            .insert(
+                ForwardCurve::flat("USD-SOFR", cutoff, future, DayCount::Act360).expect("forward"),
+            )
+            .expect("market")
+            .insert_series(history.clone())
+            .with_published_fixings(cutoff, vec!["USD-SOFR".into()])
+            .expect("publication");
+        let (flows, _, _) =
+            calculate_period_flows(&loan, &period, loan.notional_limit, &market, cutoff, None)
+                .expect("March 17 period close");
+        assert!(
+            (flows.accrued_interest.amount() - 77_804.02).abs() < 0.005,
+            "earned {} at forward {future}",
+            flows.accrued_interest
+        );
+    }
 }

@@ -91,6 +91,10 @@ it.each([
         } as OptionCalculatorRequest),
       ).price;
     const { greeks } = value(`${model}_price`);
+    if (greeks === null)
+      throw new Error(
+        `Expected Greeks at positive expiry and volatility for ${model}`,
+      );
     const spot = base[underlying]!;
     const bump = spot / 10000;
     const delta =
@@ -112,7 +116,7 @@ it.each([
 it("passes a theta denominator to Rust and leaves an omitted one unset", () => {
   const theta = (name: string) => {
     const { greeks } = value(name);
-    if (greeks.kind !== "black_scholes")
+    if (greeks?.kind !== "black_scholes")
       throw new Error("Black-Scholes Greeks expected");
     return greeks.theta;
   };
@@ -247,7 +251,7 @@ it("lists Black-Scholes Greeks in Rust's order with their units", () => {
   const greeks = screen.getByRole("region", { name: "Greeks" });
   const rows = within(greeks).getAllByRole("row");
   expect(rows).toHaveLength(7);
-  expect(rows[1]!.textContent).toContain(String(result.greeks.delta));
+  expect(rows[1]!.textContent).toContain(String(result.greeks?.delta));
   expect(greeks.textContent).toContain("per 1% move");
 });
 it("shows an implied volatility under the model's own name", () => {
@@ -266,18 +270,20 @@ it("shows an implied volatility under the model's own name", () => {
     sixPlaces(value("bachelier_inversion").implied_vol),
   );
 });
-it("fails the whole calculation when Rust rejects the Greeks at zero volatility", () => {
-  const { envelope } = cases.zero_vol_rejects_greeks!;
-  if (envelope.ok) throw new Error("Rust should reject these Greeks");
+it("retains the deterministic premium and explains unavailable Greeks", () => {
+  const name = "zero_vol_unavailable_greeks";
+  const result = value(name);
+  expect(result.greeks).toBeNull();
   render(
     <OptionCalculator
-      defaultRequest={cases.zero_vol_rejects_greeks!.request}
+      defaultRequest={cases[name]!.request}
       onSubmit={() => undefined}
-      result={null}
-      error={envelope.error.message}
+      result={result}
     />,
   );
-  expect(screen.getByRole("alert").textContent).toBe(envelope.error.message);
+  expect(screen.getByRole("region", { name: "Greeks" }).textContent).toContain(
+    "unavailable",
+  );
 });
 it("surfaces the native error of a price below intrinsic value, untouched", () => {
   const { envelope } = cases.below_intrinsic!;

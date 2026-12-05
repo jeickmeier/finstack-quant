@@ -1,12 +1,11 @@
 use super::merge::*;
 use super::ordering::*;
 use super::types::*;
-use crate::aggregation::weighted_average_life_from_principal;
 use crate::builder::Notional;
 use finstack_quant_core::cashflow::CashFlowAccrual;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::money::Money;
 use time::Month;
 
@@ -49,7 +48,8 @@ fn assert_every_row_order_is_canonical(rows: Vec<CashFlow>) {
             Notional::par(1_000.0, Currency::USD).expect("notional"),
             DayCount::Act360,
             CashFlowMeta::default(),
-        );
+        )
+        .expect("valid schedule fixture");
         serde_json::to_string(schedule.get_flows()).expect("serializable rows")
     }
     fn visit(rows: &mut [CashFlow], index: usize, expected: &str) {
@@ -74,6 +74,7 @@ fn assert_every_row_order_is_canonical(rows: Vec<CashFlow>) {
                 DayCount::Act360,
                 CashFlowMeta::default(),
             )
+            .expect("valid schedule fixture")
         })
         .collect();
     for order in [schedules.clone(), schedules.into_iter().rev().collect()] {
@@ -81,7 +82,8 @@ fn assert_every_row_order_is_canonical(rows: Vec<CashFlow>) {
             order,
             Notional::par(1_000.0, Currency::USD).expect("notional"),
             DayCount::Act360,
-        );
+        )
+        .expect("valid schedule fixture");
         assert_eq!(
             serde_json::to_string(merged.get_flows()).expect("serializable merge"),
             expected
@@ -221,7 +223,8 @@ fn invalid_rows_never_become_schedule_flows() {
         notional,
         DayCount::Act360,
         CashFlowMeta::default(),
-    );
+    )
+    .expect("valid schedule fixture");
     assert_eq!(ok.get_flows().len(), 1);
 }
 
@@ -250,6 +253,7 @@ fn public_normalization_preserves_funding_and_pik_balances() {
             ..Default::default()
         },
     )
+    .expect("valid schedule fixture")
     .normalize_public(issue.add_months(1).expect("valid date shift"))
     .expect("normalize");
     schedule.validate().expect("preserved principal");
@@ -310,25 +314,13 @@ fn normalized_pik_preserves_accrual_but_is_not_settlement_cash() {
             issue_date: Some(issue),
             ..Default::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
     let normalized = raw.clone().normalize_public(as_of).expect("normalize");
     let wire = serde_json::to_string(&normalized).expect("serialize schedule");
     let normalized: CashFlowSchedule = serde_json::from_str(&wire).expect("roundtrip");
     for schedule in [&raw, &normalized] {
         schedule.validate().expect("valid PIK state");
-        assert_eq!(
-            crate::accrual::accrued_interest_amount(
-                schedule,
-                as_of,
-                &crate::accrual::AccrualConfig {
-                    include_pik: true,
-                    ..Default::default()
-                }
-            )
-            .expect("PIK accrued")
-            .amount(),
-            3.0
-        );
         assert_eq!(
             crate::accrual::accrued_interest_amount(
                 schedule,
@@ -398,35 +390,7 @@ fn normalized_amortizing_schedule_keeps_only_resolved_remaining_principal() {
 }
 
 #[test]
-fn scale_amounts_restores_canonical_order_under_sign_flip() {
-    let date = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
-    let schedule = CashFlowSchedule::from_flows(
-        vec![
-            flow(date, 100.0, CFKind::Amortization),
-            flow(date, 200.0, CFKind::Amortization),
-        ],
-        Notional::par(1000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
-    );
-    assert_eq!(schedule.flows[0].get_amount().amount(), 100.0);
-    assert_eq!(schedule.flows[1].get_amount().amount(), 200.0);
-
-    let scaled = schedule.scale_amounts(-1.0).expect("finite scale");
-
-    assert_eq!(scaled.flows[0].get_amount().amount(), -200.0);
-    assert_eq!(scaled.flows[1].get_amount().amount(), -100.0);
-    assert!(
-        scaled
-            .flows
-            .windows(2)
-            .all(|w| compare_flows(&w[0], &w[1]) != std::cmp::Ordering::Greater),
-        "scale_amounts must leave flows in canonical compare_flows order"
-    );
-}
-
-#[test]
-fn from_flows_unchecked_sorts_by_date_then_kind_rank() {
+fn from_flows_sorts_by_date_then_kind_rank() {
     let date = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
     let schedule = CashFlowSchedule::from_flows(
         vec![
@@ -438,7 +402,8 @@ fn from_flows_unchecked_sorts_by_date_then_kind_rank() {
         Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
         CashFlowMeta::default(),
-    );
+    )
+    .expect("valid schedule fixture");
 
     assert_eq!(schedule.flows[0].get_kind(), CFKind::Fixed);
     assert_eq!(schedule.flows[1].get_kind(), CFKind::Amortization);
@@ -447,40 +412,178 @@ fn from_flows_unchecked_sorts_by_date_then_kind_rank() {
 }
 
 #[test]
-fn validate_rejects_over_amortization() {
+fn admission_nets_same_day_events_before_testing_representable_closing_stock() {
     let date = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
-
+    let amount = Money::from_decimal(rust_decimal::Decimal::MAX, Currency::USD);
+    let deltas = [amount, amount.checked_neg()];
+    let flows = deltas
+        .into_iter()
+        .map(|delta| {
+            CashFlowParams::new(
+                date,
+                None,
+                Money::zero(Currency::USD),
+                CFKind::Notional,
+                0.0,
+                None,
+            )
+            .with_principal_delta(delta)
+            .with_principal_date(date)
+            .build()
+            .expect("principal movement")
+        })
+        .collect();
     let schedule = CashFlowSchedule::from_flows(
-        vec![flow(date, 150.0, CFKind::Amortization)],
-        Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
+        flows,
+        Notional {
+            initial: amount,
+            amort: crate::builder::AmortizationSpec::None,
+        },
+        DayCount::Act360,
         CashFlowMeta::default(),
-    );
-
-    assert!(
-        schedule.validate().is_err(),
-        "validated construction must reject over-amortization"
+    )
+    .expect("representable net closing stock");
+    assert_eq!(
+        schedule
+            .outstanding_by_date()
+            .expect("same-day net closing"),
+        vec![(date, amount)]
     );
 }
 
 #[test]
-fn serde_is_structural_and_requires_explicit_economic_validation() {
-    let date = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
-    let unvalidated = CashFlowSchedule::from_flows(
-        vec![flow(date, 150.0, CFKind::Amortization)],
-        Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
+fn row_balances_keep_exact_closing_stock_after_unrepresentable_intraday_movements() {
+    let date = time::macros::date!(2025 - 01 - 15);
+    let next = date.next_day().unwrap();
+    let fee_date = next.next_day().unwrap();
+    let max = Money::from_decimal(rust_decimal::Decimal::MAX, Currency::USD);
+    let zero = Money::zero(Currency::USD);
+    let moves = [(date, max), (next, max.checked_neg())];
+    let mut flows: Vec<_> = moves
+        .into_iter()
+        .map(|(payment, delta)| {
+            CashFlowParams::new(payment, None, zero, CFKind::Notional, 0.0, None)
+                .with_principal_delta(delta)
+                .with_principal_date(date)
+                .build()
+                .unwrap()
+        })
+        .collect();
+    flows.push(flow(date, 1.0, CFKind::Fee));
+    flows.push(flow(fee_date, 1.0, CFKind::Fee));
+    let schedule = CashFlowSchedule::from_flows(
+        flows,
+        Notional {
+            initial: max,
+            amort: crate::builder::AmortizationSpec::None,
+        },
+        DayCount::Act360,
         CashFlowMeta::default(),
+    )
+    .unwrap();
+    assert_eq!(schedule.outstanding_by_date().unwrap(), [(date, max)]);
+    let pairs = schedule.balances_by_flow().unwrap();
+    for (row, pair) in schedule.get_flows().iter().zip(pairs) {
+        if row.get_date() == fee_date {
+            assert_eq!(pair, Some((max, max)));
+        } else {
+            assert_eq!(pair, None);
+        }
+    }
+}
+
+#[test]
+fn subcent_principal_remains_visible_on_fee_rows() {
+    let date = time::macros::date!(2025 - 01 - 15);
+    let initial = Money::from((100_i64, Currency::USD));
+    let residual = Money::from_decimal(rust_decimal_macros::dec!(0.001), Currency::USD);
+    let repayment = initial.checked_sub(residual).unwrap();
+    let schedule = CashFlowSchedule::from_flows(
+        vec![
+            CashFlowParams::new(date, None, repayment, CFKind::Amortization, 0.0, None)
+                .with_principal_delta(repayment.checked_neg())
+                .with_principal_date(date)
+                .build()
+                .unwrap(),
+            flow(date.next_day().unwrap(), 1.0, CFKind::Fee),
+        ],
+        Notional {
+            initial,
+            amort: crate::builder::AmortizationSpec::None,
+        },
+        DayCount::Act360,
+        CashFlowMeta::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        schedule.balances_by_flow().unwrap(),
+        [Some((initial, residual)), Some((residual, residual))]
     );
-    let wire = serde_json::to_value(unvalidated).expect("serialize schedule");
+}
 
-    let decoded: CashFlowSchedule =
-        serde_json::from_value(wire).expect("serde validates structure only");
-
+#[test]
+fn constructor_and_wire_reject_over_amortization() {
+    let date = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
+    let foreign = Money::from((10_i64, Currency::EUR));
+    let placeholder = Money::zero(Currency::EUR);
+    let rows = vec![
+        flow(date, 150.0, CFKind::Amortization),
+        CashFlowParams::new(date, None, foreign, CFKind::Fee, 0.0, None)
+            .build()
+            .expect("foreign fee"),
+        CashFlowParams::new(date, None, placeholder, CFKind::Notional, 0.0, None)
+            .with_principal_delta(placeholder)
+            .with_principal_date(date)
+            .build()
+            .expect("zero foreign principal"),
+    ];
+    let notional = Notional::par(100.0, Currency::USD).expect("valid notional");
+    let wire = serde_json::json!({
+        "flows": rows, "notional": notional, "day_count": DayCount::Act365F, "meta": CashFlowMeta::default()
+    });
     assert!(
-        decoded.validate().is_err(),
-        "economic validation remains explicit for direct serde consumers",
+        CashFlowSchedule::from_flows(rows, notional, DayCount::Act365F, CashFlowMeta::default())
+            .is_err()
     );
+    assert!(serde_json::from_value::<CashFlowSchedule>(wire).is_err());
+}
+
+#[test]
+fn failed_row_mutations_preserve_the_admitted_principal_path() {
+    let start = time::macros::date!(2025 - 01 - 15);
+    let end = time::macros::date!(2025 - 04 - 15);
+    let mut schedule = CashFlowSchedule::from_flows(
+        vec![
+            flow(start, -100.0, CFKind::Notional),
+            flow(end, 100.0, CFKind::Amortization),
+        ],
+        Notional::par(0.0, Currency::USD).expect("notional"),
+        DayCount::Act360,
+        CashFlowMeta::default(),
+    )
+    .expect("funded redemption");
+    let admitted = schedule.get_flows().to_vec();
+    assert!(
+        schedule
+            .retain_flows(|row| row.get_date() != start)
+            .is_err()
+    );
+    assert!(
+        schedule
+            .push_flow(flow(end, 1.0, CFKind::Amortization))
+            .is_err()
+    );
+    assert!(
+        schedule
+            .update_flows(|row| {
+                if row.date == end {
+                    row.principal_delta = Some(Money::from((-101_i64, Currency::USD)));
+                }
+                Ok(())
+            })
+            .is_err()
+    );
+    assert_eq!(schedule.get_flows(), admitted);
 }
 
 #[test]
@@ -513,6 +616,8 @@ fn merge_cashflow_schedules_merges_meta_and_resorts() {
         Notional::par(50.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
         CashFlowMeta {
+            overnight_coupons: Vec::new(),
+            untracked_principal: false,
             projected_fixings: Vec::new(),
             representation: CashflowRepresentation::Projected,
             calendar_ids: vec!["nyc".to_string()],
@@ -520,7 +625,8 @@ fn merge_cashflow_schedules_merges_meta_and_resorts() {
             issue_date: Some(d1),
             maturity: None,
         },
-    );
+    )
+    .expect("valid schedule fixture");
     let right = CashFlowSchedule::from_flows(
         vec![
             flow_params(d1, 10.0, CFKind::Amortization)
@@ -547,6 +653,8 @@ fn merge_cashflow_schedules_merges_meta_and_resorts() {
         Notional::par(50.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
         CashFlowMeta {
+            overnight_coupons: Vec::new(),
+            untracked_principal: false,
             projected_fixings: Vec::new(),
             representation: CashflowRepresentation::Projected,
             calendar_ids: vec!["lon".to_string(), "nyc".to_string()],
@@ -554,13 +662,15 @@ fn merge_cashflow_schedules_merges_meta_and_resorts() {
             issue_date: Some(d1),
             maturity: None,
         },
-    );
+    )
+    .expect("valid schedule fixture");
 
     let merged = merge_cashflow_schedules(
         vec![left, right],
         Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
-    );
+    )
+    .expect("valid schedule fixture");
 
     assert_eq!(merged.flows.len(), 2);
     assert_eq!(merged.flows[0].get_date(), d1);
@@ -596,8 +706,12 @@ fn merge_cashflow_schedules_preserves_mixed_currency_rows() {
         vec![flow(date, 100.0, CFKind::Notional)],
         Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
-        CashFlowMeta::default(),
-    );
+        CashFlowMeta {
+            untracked_principal: true,
+            ..Default::default()
+        },
+    )
+    .expect("valid schedule fixture");
     let eur = CashFlowSchedule::from_flows(
         vec![{
             let cash = Money::from((-90_i64, Currency::EUR));
@@ -609,14 +723,19 @@ fn merge_cashflow_schedules_preserves_mixed_currency_rows() {
         }],
         Notional::par(90.0, Currency::EUR).expect("valid notional fixture"),
         DayCount::Act365F,
-        CashFlowMeta::default(),
-    );
+        CashFlowMeta {
+            untracked_principal: true,
+            ..Default::default()
+        },
+    )
+    .expect("valid schedule fixture");
 
     let merged = merge_cashflow_schedules(
         [usd, eur],
         Notional::par(0.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
-    );
+    )
+    .expect("valid schedule fixture");
 
     assert_eq!(merged.flows.len(), 2);
     assert!(
@@ -641,7 +760,8 @@ fn merge_cashflow_schedules_marks_mixed_projection_as_projected() {
         Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
         CashFlowMeta::default(),
-    );
+    )
+    .expect("valid schedule fixture");
     let projected = CashFlowSchedule::from_flows(
         vec![flow(date, 1.0, CFKind::Floating)],
         Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
@@ -650,13 +770,15 @@ fn merge_cashflow_schedules_marks_mixed_projection_as_projected() {
             representation: CashflowRepresentation::Projected,
             ..Default::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
 
     let merged = merge_cashflow_schedules(
         [contractual, projected],
         Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
-    );
+    )
+    .expect("valid schedule fixture");
 
     assert_eq!(
         merged.meta.representation,
@@ -679,7 +801,8 @@ fn validation_counts_delayed_funding_before_amortization() {
             issue_date: Some(issue),
             ..Default::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
 
     schedule
         .validate()
@@ -694,7 +817,8 @@ fn retired_accrual_sidecars_are_rejected() {
         Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
         CashFlowMeta::default(),
-    );
+    )
+    .expect("valid schedule fixture");
     let mut retired = serde_json::to_value(&schedule).expect("serialize schedule");
     let meta = retired["meta"].as_object_mut().expect("meta object");
     meta.insert(
@@ -719,7 +843,8 @@ fn deserialization_routes_unsorted_flows_through_canonical_constructor() {
         Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
         CashFlowMeta::default(),
-    );
+    )
+    .expect("valid schedule fixture");
     let mut wire = serde_json::to_value(schedule).expect("serialize schedule");
     wire["flows"].as_array_mut().expect("flows array").reverse();
 
@@ -752,146 +877,12 @@ fn filtering_and_sorting_keep_owned_accrual_metadata() {
         DayCount::Act365F,
         CashFlowMeta::default(),
     )
+    .expect("valid schedule fixture")
     .normalize_public(d2)
     .expect("valid balance replay");
 
     assert_eq!(schedule.flows.len(), 1);
     assert_eq!(schedule.flows[0].get_accrual(), &Some(accrual));
-}
-
-#[test]
-fn wal_uses_act365f_regardless_of_schedule_day_count() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let d1 = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
-    let d2 = Date::from_calendar_date(2027, Month::January, 1).expect("valid date");
-
-    let schedule = CashFlowSchedule::from_flows(
-        vec![
-            flow(d1, 500_000.0, CFKind::Amortization),
-            flow(d2, 500_000.0, CFKind::Amortization),
-        ],
-        Notional::par(1_000_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Thirty360, // schedule uses 30/360 but WAL should use Act/365F
-        CashFlowMeta::default(),
-    );
-
-    let wal = schedule.wal(as_of).expect("WAL succeeds");
-
-    let t1 = DayCount::Act365F
-        .year_fraction(as_of, d1, DayCountContext::default())
-        .unwrap();
-    let t2 = DayCount::Act365F
-        .year_fraction(as_of, d2, DayCountContext::default())
-        .unwrap();
-    let expected = (500_000.0 * t1 + 500_000.0 * t2) / 1_000_000.0;
-
-    assert!(
-        (wal - expected).abs() < 1e-10,
-        "WAL should match Act/365F calculation: expected {}, got {}",
-        expected,
-        wal
-    );
-
-    let t30_360_1 = DayCount::Thirty360
-        .year_fraction(as_of, d1, DayCountContext::default())
-        .unwrap();
-    let t30_360_2 = DayCount::Thirty360
-        .year_fraction(as_of, d2, DayCountContext::default())
-        .unwrap();
-    let wal_30360 = (500_000.0 * t30_360_1 + 500_000.0 * t30_360_2) / 1_000_000.0;
-
-    assert!(
-        (wal - expected).abs() < (wal - wal_30360).abs() || (wal - expected).abs() < 1e-10,
-        "WAL should be closer to Act/365F value than 30/360 value"
-    );
-}
-
-#[test]
-fn wal_kernel_combines_same_date_principal() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let payment = Date::from_calendar_date(2026, Month::July, 1).expect("valid date");
-    let expected = DayCount::Act365F
-        .year_fraction(as_of, payment, DayCountContext::default())
-        .expect("year fraction");
-
-    let wal = weighted_average_life_from_principal(
-        [
-            (payment, Money::from((40_i64, Currency::USD))),
-            (payment, Money::from((60_i64, Currency::USD))),
-        ],
-        as_of,
-    )
-    .expect("WAL succeeds");
-
-    assert!((wal - expected).abs() < 1e-12);
-}
-
-#[test]
-fn wal_kernel_rejects_mixed_currencies() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let first = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
-    let second = Date::from_calendar_date(2027, Month::January, 1).expect("valid date");
-
-    let error = weighted_average_life_from_principal(
-        [
-            (first, Money::from((40_i64, Currency::USD))),
-            (second, Money::from((60_i64, Currency::EUR))),
-        ],
-        as_of,
-    )
-    .expect_err("mixed currencies must fail");
-
-    assert!(matches!(
-        error,
-        finstack_quant_core::Error::CurrencyMismatch {
-            expected: Currency::USD,
-            actual: Currency::EUR,
-        }
-    ));
-}
-
-#[test]
-fn wal_kernel_returns_zero_without_future_principal() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let past = Date::from_calendar_date(2024, Month::January, 1).expect("valid date");
-
-    let wal = weighted_average_life_from_principal(
-        [
-            (past, Money::from((100_i64, Currency::USD))),
-            (as_of, Money::from((100_i64, Currency::USD))),
-        ],
-        as_of,
-    )
-    .expect("WAL succeeds");
-
-    assert_eq!(wal, 0.0);
-}
-
-#[test]
-fn finite_scaling_overflow_returns_an_error_for_cash_and_principal() {
-    let date = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    for (amount, delta, scale) in [
-        (1.0, None, 1e30),
-        (1.0, None, 1e100),
-        (1e28, None, 10.0),
-        (0.0, Some(1.0), 1e30),
-        (0.0, Some(1e28), 10.0),
-    ] {
-        let row = match delta {
-            None => flow(date, amount, CFKind::Fixed),
-            Some(value) => flow_params(date, amount, CFKind::Notional)
-                .with_principal_delta(Money::new(value, Currency::USD).expect("money"))
-                .build()
-                .expect("valid cashflow"),
-        };
-        let schedule = CashFlowSchedule::from_flows(
-            vec![row],
-            Notional::par(0.0, Currency::USD).expect("notional"),
-            DayCount::Act365F,
-            CashFlowMeta::default(),
-        );
-        assert!(schedule.scale_amounts(scale).is_err());
-    }
 }
 
 fn shifted_principal_schedule(payment: Date, economic: Date) -> CashFlowSchedule {
@@ -916,6 +907,7 @@ fn shifted_principal_schedule(payment: Date, economic: Date) -> CashFlowSchedule
             ..Default::default()
         },
     )
+    .expect("valid schedule fixture")
 }
 
 #[test]
@@ -1038,23 +1030,6 @@ fn bulk_balance_queries_use_economic_dates_and_preserve_query_order() {
 }
 
 #[test]
-fn wal_counts_revolving_repayments() {
-    let issue = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    let maturity = Date::from_calendar_date(2026, Month::January, 1).expect("date");
-    let schedule = CashFlowSchedule::from_flows(
-        vec![flow(maturity, 100.0, CFKind::RevolvingRepayment)],
-        Notional::par(100.0, Currency::USD).expect("notional"),
-        DayCount::Thirty360,
-        CashFlowMeta {
-            issue_date: Some(issue),
-            ..Default::default()
-        },
-    );
-    schedule.validate().expect("valid revolving repayment");
-    assert_eq!(schedule.wal(issue).expect("wal"), 1.0);
-}
-
-#[test]
 fn calendar_year_ladder_rejects_native_amounts_in_different_currencies() {
     let date = Date::from_calendar_date(2026, Month::January, 1).expect("date");
     let usd = flow(date, 100.0, CFKind::Fixed);
@@ -1069,7 +1044,8 @@ fn calendar_year_ladder_rejects_native_amounts_in_different_currencies() {
         Notional::par(100.0, Currency::USD).expect("notional"),
         DayCount::Act365F,
         CashFlowMeta::default(),
-    );
+    )
+    .expect("valid schedule fixture");
     schedule
         .validate()
         .expect("mixed-currency coupon rows allowed");
@@ -1077,43 +1053,6 @@ fn calendar_year_ladder_rejects_native_amounts_in_different_currencies() {
         schedule.calendar_year_ladder(&[90.0, 80.0]),
         Err(finstack_quant_core::Error::CurrencyMismatch { .. })
     ));
-}
-
-#[test]
-fn wal_uses_par_principal_delta_and_balance_date() {
-    let issue = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    let economic = Date::from_calendar_date(2025, Month::July, 1).expect("date");
-    let payment = Date::from_calendar_date(2025, Month::July, 3).expect("date");
-    let maturity = Date::from_calendar_date(2026, Month::January, 1).expect("date");
-    let redemption = flow_params(payment, 52.5, CFKind::Amortization)
-        .with_principal_delta(Money::new(-50.0, Currency::USD).expect("money"))
-        .with_principal_date(economic)
-        .build()
-        .expect("valid cashflow");
-    let schedule = CashFlowSchedule::from_flows(
-        vec![
-            flow_params(issue, -100.0, CFKind::Notional)
-                .with_principal_delta(Money::zero(Currency::USD))
-                .build()
-                .expect("valid cashflow"),
-            redemption,
-            flow(maturity, 50.0, CFKind::Notional),
-        ],
-        Notional::par(100.0, Currency::USD).expect("notional"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            issue_date: Some(issue),
-            ..Default::default()
-        },
-    );
-    let t_econ = DayCount::Act365F
-        .year_fraction(issue, economic, DayCountContext::default())
-        .expect("yf");
-    let t_mat = DayCount::Act365F
-        .year_fraction(issue, maturity, DayCountContext::default())
-        .expect("yf");
-    let expected = 0.5 * t_econ + 0.5 * t_mat;
-    assert!((schedule.wal(issue).expect("wal") - expected).abs() < 1e-12);
 }
 
 #[test]
@@ -1138,8 +1077,12 @@ fn normalization_allows_multi_currency_composite_pay_leg_rebase() {
         ],
         Notional::par(0.0, Currency::EUR).expect("notional"),
         DayCount::Act360,
-        CashFlowMeta::default(),
-    );
+        CashFlowMeta {
+            untracked_principal: true,
+            ..Default::default()
+        },
+    )
+    .expect("valid schedule fixture");
     let usd_leg = CashFlowSchedule::from_flows(
         vec![
             notional_row(start, 100.0, Currency::USD),
@@ -1147,14 +1090,19 @@ fn normalization_allows_multi_currency_composite_pay_leg_rebase() {
         ],
         Notional::par(0.0, Currency::USD).expect("notional"),
         DayCount::Act360,
-        CashFlowMeta::default(),
-    );
+        CashFlowMeta {
+            untracked_principal: true,
+            ..Default::default()
+        },
+    )
+    .expect("valid schedule fixture");
 
     let normalized = merge_cashflow_schedules(
         [eur_leg, usd_leg],
         Notional::par(0.0, Currency::USD).expect("notional"),
         DayCount::Act360,
     )
+    .expect("valid schedule fixture")
     .normalize_public(as_of)
     .expect("multi-currency composite pay leg should rebase");
 
@@ -1186,11 +1134,10 @@ fn normalization_allows_multi_currency_composite_pay_leg_rebase() {
         CashFlowMeta::default(),
     );
     let err = single_principal_with_fx_coupon
-        .normalize_public(as_of)
         .expect_err("single-currency negative rebased balance must fail");
     assert!(
         err.to_string()
-            .contains("principal repayments exceed rebased outstanding"),
+            .contains("principal repayments exceed outstanding"),
         "unexpected error: {err}"
     );
 }

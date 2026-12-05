@@ -7,7 +7,7 @@ use crate::closed_form::d1_d2;
 use crate::trees::tree_framework::NodeState;
 use crate::types::{OptionMarketParams, OptionType};
 use finstack_quant_core::FxHashSet;
-use finstack_quant_core::math::time_grid::map_exercise_dates_to_steps;
+
 use finstack_quant_core::validation::validate_f64_positive;
 use finstack_quant_core::{Error, Result};
 
@@ -25,20 +25,31 @@ pub enum TreeType {
     LeisenReimer,
 }
 
-/// Vanilla / Bermudan option valuator for the binomial recombining engine.
-///
-/// With `exercise_steps = None` the valuator behaves like a pure European;
-/// otherwise it applies American/Bermudan early exercise at the requested step
-/// indices. For an escrowed stock process with known cash dividends,
-/// `remaining_dividend_values[step]` holds the value of the dividends still to
-/// be paid at that step: the lattice evolves the ex-dividend component and the
-/// exercise decision compares against the full pre-dividend spot.
+/// Exercise entitlement relative to the stock going ex-dividend at a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DividendPhase {
+    /// Exercise before the entitlement transfers.
+    Cum,
+    /// Exercise after the entitlement transfers.
+    Ex,
+}
+
+/// Early-exercise rights on a prepared uniform lattice.
+pub enum LatticeExercise<'a> {
+    /// All interior nodes; both sides of an interior dividend transfer are eligible.
+    American,
+    /// Only the specified node and phase, in contractual chronological order.
+    Bermudan(&'a [(usize, DividendPhase)]),
+}
+
+/// Option exercise on either side of a scheduled dividend transfer.
 struct OptionValuator {
     strike: f64,
     option_type: OptionType,
-    exercise_steps: Option<FxHashSet<usize>>,
-    ex_dividend_values: Option<Vec<f64>>,
-    cum_dividend_values: Option<Vec<f64>>,
+    ex_rights: FxHashSet<usize>,
+    cum_rights: FxHashSet<usize>,
+    ex_dividend_values: Vec<f64>,
+    cum_dividend_values: Vec<f64>,
 }
 
 impl OptionValuator {
@@ -46,49 +57,55 @@ impl OptionValuator {
         let spot = state
             .spot
             .ok_or_else(|| Error::Internal("option node state missing spot".into()))?;
-        match &self.ex_dividend_values {
-            None => Ok(spot),
-            Some(remaining) => remaining
-                .get(state.step)
-                .map(|value| spot + value)
-                .ok_or_else(|| Error::Internal("missing discrete-dividend tree step".into())),
-        }
+        self.ex_dividend_values
+            .get(state.step)
+            .map(|reserve| spot + reserve)
+            .ok_or_else(|| Error::Internal("missing ex-dividend tree step".into()))
     }
 
     fn cum_spot(&self, state: &NodeState) -> Result<f64> {
         let spot = state
             .spot
             .ok_or_else(|| Error::Internal("option node state missing spot".into()))?;
-        match &self.cum_dividend_values {
-            None => Ok(spot),
-            Some(remaining) => remaining
-                .get(state.step)
-                .map(|value| spot + value)
-                .ok_or_else(|| Error::Internal("missing discrete-dividend tree step".into())),
-        }
+        self.cum_dividend_values
+            .get(state.step)
+            .map(|reserve| spot + reserve)
+            .ok_or_else(|| Error::Internal("missing cum-dividend tree step".into()))
     }
 }
 
 impl TreeValuator for OptionValuator {
     fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
-        Ok(self
+        let ex = self
             .option_type
-            .intrinsic(self.ex_spot(state)?, self.strike))
+            .intrinsic(self.ex_spot(state)?, self.strike);
+        if self.cum_rights.contains(&state.step) {
+            Ok(ex.max(
+                self.option_type
+                    .intrinsic(self.cum_spot(state)?, self.strike),
+            ))
+        } else {
+            Ok(ex)
+        }
     }
 
-    fn value_at_node(&self, state: &NodeState, continuation_value: f64, _dt: f64) -> Result<f64> {
-        if self
-            .exercise_steps
-            .as_ref()
-            .is_some_and(|steps| steps.contains(&state.step))
-        {
-            let ex_exercise = self
-                .option_type
-                .intrinsic(self.ex_spot(state)?, self.strike);
-            let cum_exercise = self
-                .option_type
-                .intrinsic(self.cum_spot(state)?, self.strike);
-            return Ok(continuation_value.max(ex_exercise).max(cum_exercise));
+    fn value_at_node(
+        &self,
+        state: &NodeState,
+        mut continuation_value: f64,
+        _dt: f64,
+    ) -> Result<f64> {
+        if self.ex_rights.contains(&state.step) {
+            continuation_value = continuation_value.max(
+                self.option_type
+                    .intrinsic(self.ex_spot(state)?, self.strike),
+            );
+        }
+        if self.cum_rights.contains(&state.step) {
+            continuation_value = continuation_value.max(
+                self.option_type
+                    .intrinsic(self.cum_spot(state)?, self.strike),
+            );
         }
         Ok(continuation_value)
     }
@@ -104,19 +121,13 @@ pub struct BinomialTree {
 }
 
 impl BinomialTree {
-    /// Create a binomial tree, rounding positive even LR step counts upward.
+    /// Create a fixed-size binomial lattice. Invalid configurations fail on pricing.
     ///
     /// # Arguments
     ///
-    /// * `steps` - Requested positive interval count; LR uses the next odd count.
-    ///   Zero remains invalid and is rejected on pricing.
-    /// * `tree_type` - CRR moment construction or strike-centered Leisen-Reimer construction.
+    /// * `steps` - Literal positive interval count. Leisen–Reimer requires an odd count.
+    /// * `tree_type` - CRR moment construction or strike-centered Leisen–Reimer construction.
     pub fn new(steps: usize, tree_type: TreeType) -> Self {
-        let steps = if tree_type == TreeType::LeisenReimer && steps > 0 && steps.is_multiple_of(2) {
-            steps + 1
-        } else {
-            steps
-        };
         Self { steps, tree_type }
     }
 
@@ -238,80 +249,109 @@ impl BinomialTree {
         })
     }
 
-    /// Internal unified pricer supporting European, American, and Bermudan styles
-    /// via an optional list of exercise steps.
-    fn price_with_exercise(
-        &self,
-        market_params: &OptionMarketParams,
-        exercise_steps: Option<&[usize]>,
-    ) -> Result<f64> {
-        validate_f64_positive(market_params.spot, "OptionMarketParams.spot")?;
-        validate_f64_positive(market_params.strike, "OptionMarketParams.strike")?;
-        let factors = self.calculate_parameters(
-            market_params.spot,
-            market_params.strike,
-            market_params.rate,
-            market_params.volatility,
-            market_params.time_to_expiry,
-            market_params.dividend_yield,
-        )?;
-
-        let valuator = OptionValuator {
-            strike: market_params.strike,
-            option_type: market_params.option_type,
-            exercise_steps: exercise_steps.map(|steps| steps.iter().copied().collect()),
-            ex_dividend_values: None,
-            cum_dividend_values: None,
-        };
-
-        self.induct(
-            factors,
-            market_params.spot,
-            market_params.time_to_expiry,
-            market_params.rate,
-            &valuator,
-        )
+    fn exact_node(&self, time: f64, horizon: f64) -> Result<usize> {
+        if !time.is_finite()
+            || !horizon.is_finite()
+            || horizon <= 0.0
+            || !(0.0..=horizon).contains(&time)
+            || self.steps == 0
+        {
+            return Err(Error::Validation(format!(
+                "invalid lattice event time {time} on horizon {horizon}"
+            )));
+        }
+        let step = ((time / horizon) * self.steps as f64).round() as usize;
+        if (horizon * (step as f64 / self.steps as f64))
+            .total_cmp(&time)
+            .is_ne()
+        {
+            return Err(Error::Validation(format!(
+                "event time {time} is off the {0}-step lattice with horizon {horizon}",
+                self.steps
+            )));
+        }
+        Ok(step)
     }
 
-    fn price_with_discrete_dividends(
+    fn dividend_nodes(&self, horizon: f64, dividends: &[(f64, f64)]) -> Result<Vec<(usize, f64)>> {
+        dividends
+            .iter()
+            .map(|&(time, amount)| Ok((self.exact_node(time, horizon)?, amount)))
+            .collect()
+    }
+
+    /// Price a vanilla option on explicitly prepared exercise and ex-dividend nodes.
+    /// The terminal payoff uses ex-dividend spot. A terminal cum right is exercised separately.
+    ///
+    /// # Arguments
+    ///
+    /// * `market_params` - Positive spot and strike, nonnegative annual volatility, flat continuous annual discount and dividend rates, and option expiry in years.
+    /// * `exercise` - Permitted nodes and their contractual phases, or continuous American eligibility.
+    /// * `dividends` - Sorted live ex-dividend node indices and positive ex-claim amounts per share.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if events, lattice inputs, or the opening ex-dividend component are invalid.
+    pub fn price_at_nodes(
         &self,
         market_params: &OptionMarketParams,
-        exercise_steps: Option<&[usize]>,
-        dividends: &[(f64, f64)],
+        exercise: LatticeExercise<'_>,
+        dividends: &[(usize, f64)],
     ) -> Result<f64> {
+        if self.steps == 0
+            || self.steps == usize::MAX
+            || (self.tree_type == TreeType::LeisenReimer && self.steps.is_multiple_of(2))
+        {
+            return Err(Error::Validation(
+                "a positive step count and odd Leisen–Reimer grid are required".into(),
+            ));
+        }
+        market_params.validate_allow_zero_vol()?;
         validate_f64_positive(market_params.spot, "OptionMarketParams.spot")?;
         validate_f64_positive(market_params.strike, "OptionMarketParams.strike")?;
-        if dividends.is_empty() {
-            return self.price_with_exercise(market_params, exercise_steps);
+        if dividends.iter().any(|&(step, amount)| {
+            step == 0 || step > self.steps || !amount.is_finite() || amount <= 0.0
+        }) || dividends.windows(2).any(|p| p[0].0 > p[1].0)
+        {
+            return Err(Error::Validation("discrete-dividend tree requires ordered positive finite dividends on live lattice nodes".into()));
         }
-        if self.steps == 0 || market_params.time_to_expiry <= 0.0 {
-            return Err(Error::Validation(
-                "Discrete-dividend tree requires positive steps and time to expiry".to_string(),
-            ));
+        let (mut ex_rights, mut cum_rights) = (FxHashSet::default(), FxHashSet::default());
+        match exercise {
+            LatticeExercise::American => {
+                ex_rights.extend(0..self.steps);
+                cum_rights.extend(
+                    dividends
+                        .iter()
+                        .filter(|(step, _)| *step < self.steps)
+                        .map(|&(step, _)| step),
+                );
+            }
+            LatticeExercise::Bermudan(rights) => {
+                let mut previous = None;
+                for &(step, phase) in rights {
+                    let key = (step, phase == DividendPhase::Ex);
+                    if step > self.steps || previous.is_some_and(|p| p >= key) {
+                        return Err(Error::Validation("exercise opportunities must be strictly ordered by lattice node and cum/ex phase".into()));
+                    }
+                    previous = Some(key);
+                    match phase {
+                        DividendPhase::Cum => cum_rights.insert(step),
+                        DividendPhase::Ex => ex_rights.insert(step),
+                    };
+                }
+            }
         }
-        if dividends.iter().any(|(time, amount)| {
-            !time.is_finite()
-                || *time <= 0.0
-                || *time > market_params.time_to_expiry
-                || !amount.is_finite()
-                || *amount <= 0.0
-        }) {
-            return Err(Error::Validation(
-                "Discrete-dividend tree requires positive finite dividends within option life"
-                    .to_string(),
-            ));
-        }
-
-        let dt = market_params.time_to_expiry / self.steps as f64;
-        let mapped_dividends = dividends
+        let mapped_dividends: Vec<_> = dividends
             .iter()
-            .map(|(time, amount)| {
-                let step = ((*time / market_params.time_to_expiry) * self.steps as f64)
-                    .round()
-                    .clamp(1.0, self.steps as f64) as usize;
-                (step, *time, *amount)
+            .map(|&(step, amount)| {
+                (
+                    step,
+                    market_params.time_to_expiry * (step as f64 / self.steps as f64),
+                    amount,
+                )
             })
-            .collect::<Vec<_>>();
+            .collect();
+        let dt = market_params.time_to_expiry / self.steps as f64;
         // Escrow the scheduled cash payments at the same carry as the full
         // stock. With S = X + reserve and dS = (r-q)S dt + diffusion between
         // ex-dates, reserve' = (r-q)reserve makes dX = (r-q)X dt + diffusion.
@@ -338,37 +378,37 @@ impl BinomialTree {
             market_params.time_to_expiry,
             market_params.dividend_yield,
         )?;
-        let ex_dividend_values = (0..=self.steps)
-            .map(|step| {
-                let node_time = step as f64 * dt;
-                mapped_dividends
-                    .iter()
-                    .filter(|(dividend_step, _, _)| *dividend_step > step)
-                    .map(|(_, dividend_time, amount)| {
-                        amount * (-carry * (dividend_time - node_time).max(0.0)).exp()
-                    })
-                    .sum()
-            })
-            .collect();
-        let cum_dividend_values = (0..=self.steps)
-            .map(|step| {
-                let node_time = step as f64 * dt;
-                mapped_dividends
-                    .iter()
-                    .filter(|(dividend_step, _, _)| *dividend_step >= step)
-                    .map(|(_, dividend_time, amount)| {
-                        amount * (-carry * (dividend_time - node_time).max(0.0)).exp()
-                    })
-                    .sum()
-            })
-            .collect();
+        let mut ex_dividend_values = vec![0.0; self.steps + 1];
+        let mut cum_dividend_values = vec![0.0; self.steps + 1];
+        for &(step, amount) in dividends {
+            cum_dividend_values[step] += amount;
+        }
+        let reserve_discount = (-carry * dt).exp();
+        for step in (0..self.steps).rev() {
+            ex_dividend_values[step] = cum_dividend_values[step + 1] * reserve_discount;
+            cum_dividend_values[step] += ex_dividend_values[step];
+        }
         let valuator = OptionValuator {
             strike: market_params.strike,
             option_type: market_params.option_type,
-            exercise_steps: exercise_steps.map(|steps| steps.iter().copied().collect()),
-            ex_dividend_values: Some(ex_dividend_values),
-            cum_dividend_values: Some(cum_dividend_values),
+            ex_rights,
+            cum_rights,
+            ex_dividend_values,
+            cum_dividend_values,
         };
+        if market_params.volatility == 0.0 {
+            let node = |step| NodeState {
+                step,
+                spot: Some(escrowed_spot * (carry * (step as f64 * dt)).exp()),
+                ..Default::default()
+            };
+            let mut pv = valuator.value_at_maturity(&node(self.steps))?;
+            let discount = (-market_params.rate * dt).exp();
+            for step in (0..self.steps).rev() {
+                pv = valuator.value_at_node(&node(step), pv * discount, dt)?;
+            }
+            return Ok(pv);
+        }
         self.induct(
             factors,
             escrowed_spot,
@@ -400,14 +440,18 @@ impl BinomialTree {
         market_params: &OptionMarketParams,
         dividends: &[(f64, f64)],
     ) -> Result<f64> {
-        let all_steps: Vec<usize> = (0..self.steps).collect();
-        self.price_with_discrete_dividends(market_params, Some(&all_steps), dividends)
+        let nodes = self.dividend_nodes(market_params.time_to_expiry, dividends)?;
+        self.price_at_nodes(market_params, LatticeExercise::American, &nodes)
     }
 
-    /// Price European option using binomial tree (for validation)
+    /// Price a European option with terminal ex-dividend settlement.
+    ///
+    /// # Arguments
+    ///
+    /// * `market_params` - Positive spot and strike, continuous annual discount and dividend rates, nonnegative annual volatility, option side and expiry in years.
     #[must_use = "pricing result should not be discarded"]
     pub fn price_european(&self, market_params: &OptionMarketParams) -> Result<f64> {
-        self.price_with_exercise(market_params, None)
+        self.price_at_nodes(market_params, LatticeExercise::Bermudan(&[]), &[])
     }
 
     /// Price a Bermudan option, optionally with known cash dividends.
@@ -434,11 +478,17 @@ impl BinomialTree {
         exercise_dates: &[f64],
         dividends: &[(f64, f64)],
     ) -> Result<f64> {
-        let mut steps =
-            map_exercise_dates_to_steps(exercise_dates, market_params.time_to_expiry, self.steps);
-        steps.sort();
-        steps.dedup();
-        self.price_with_discrete_dividends(market_params, Some(&steps), dividends)
+        let nodes = self.dividend_nodes(market_params.time_to_expiry, dividends)?;
+        let rights = exercise_dates
+            .iter()
+            .map(|&time| {
+                Ok((
+                    self.exact_node(time, market_params.time_to_expiry)?,
+                    DividendPhase::Ex,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.price_at_nodes(market_params, LatticeExercise::Bermudan(&rights), &nodes)
     }
 }
 
@@ -475,9 +525,9 @@ mod tests {
             BinomialTree::new(51, crate::trees::binomial_tree::TreeType::LeisenReimer)
                 .price_european(&call),
             BinomialTree::new(51, crate::trees::binomial_tree::TreeType::LeisenReimer)
-                .price_bermudan(&put, &[0.25, 0.5, 0.75], &[]),
+                .price_bermudan(&put, &[13.0 / 51.0, 26.0 / 51.0, 38.0 / 51.0], &[]),
             BinomialTree::new(40, crate::trees::binomial_tree::TreeType::CRR)
-                .price_american(&call, &[(0.3, 2.0)]),
+                .price_american(&call, &[(0.75 * (16.0 / 40.0), 2.0)]),
             BinomialTree::new(40, crate::trees::binomial_tree::TreeType::CRR).price_bermudan(
                 &put,
                 &[0.5],
@@ -545,11 +595,13 @@ mod tests {
                         dividend_yield: yield_rate,
                         option_type,
                     };
+                    let cash_time = 50.0 / tree.steps as f64;
                     let actual = tree
-                        .price_bermudan(&params, &[], &[(0.5, 2.0)])
+                        .price_bermudan(&params, &[], &[(cash_time, 2.0)])
                         .expect("deterministic cash dividend and continuous carry");
                     let carry = params.rate - params.dividend_yield;
-                    let terminal_spot = params.spot * carry.exp() - 2.0 * (carry * 0.5).exp();
+                    let terminal_spot =
+                        params.spot * carry.exp() - 2.0 * (carry * (1.0 - cash_time)).exp();
                     let expected =
                         option_type.intrinsic(terminal_spot, params.strike) * (-params.rate).exp();
                     assert!(
@@ -579,7 +631,7 @@ mod tests {
         ] {
             let without_cash = tree.price_american(&params, &[]).expect("continuous yield");
             let with_cash = tree
-                .price_american(&params, &[(0.5, 1e-8)])
+                .price_american(&params, &[(50.0 / tree.steps as f64, 1e-8)])
                 .expect("vanishing cash dividend");
             assert!(
                 (with_cash - without_cash).abs() < 1e-6,
@@ -770,7 +822,7 @@ mod tests {
             option_type: crate::types::OptionType::Put,
         };
 
-        let tree = BinomialTree::new(100, crate::trees::binomial_tree::TreeType::LeisenReimer);
+        let tree = BinomialTree::new(100, crate::trees::binomial_tree::TreeType::CRR);
 
         // Exercise allowed quarterly
         let exercise_dates = vec![0.25, 0.5, 0.75, 1.0];
@@ -789,29 +841,51 @@ mod tests {
     }
 
     #[test]
-    fn test_exercise_schedule_mapping() {
-        // Map quarterly exercise dates over 1Y with 4 steps
-        let dates = vec![0.0, 0.25, 0.5, 0.75, 1.0];
-        let steps = map_exercise_dates_to_steps(&dates, 1.0, 4);
-        assert_eq!(steps, vec![0, 1, 2, 3, 4]);
+    fn cum_and_ex_dividend_rights_give_distinct_call_values() {
+        let params = OptionMarketParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.05,
+            dividend_yield: 0.02,
+            volatility: 0.2,
+            time_to_expiry: 1.0,
+            option_type: OptionType::Call,
+        };
+        let tree = BinomialTree::new(2, TreeType::CRR);
+        for (phase, expected) in [
+            (DividendPhase::Cum, 7.12941962904),
+            (DividendPhase::Ex, 5.67366622620),
+        ] {
+            let pv = tree
+                .price_at_nodes(
+                    &params,
+                    LatticeExercise::Bermudan(&[(1, phase)]),
+                    &[(1, 8.0)],
+                )
+                .expect("phase-specific value");
+            assert!(
+                (pv - expected).abs() < 1e-10,
+                "{phase:?}: {pv} vs {expected}"
+            );
+        }
+    }
 
-        // Irregular dates should round to nearest step
-        let dates2 = vec![0.12, 0.37, 0.62, 0.88];
-        let steps2 = map_exercise_dates_to_steps(&dates2, 1.0, 4);
-        assert_eq!(steps2, vec![0, 1, 2, 4]);
+    #[test]
+    fn raw_bermudan_events_must_be_exact_nodes() {
+        let tree = BinomialTree::new(201, TreeType::LeisenReimer);
+        assert!(tree.exact_node(181.0 / 365.0, 1.0).is_err());
+        assert!(tree.exact_node(182.0 / 365.0, 1.0).is_err());
+        assert_eq!(tree.exact_node(99.0 / 201.0, 1.0).expect("node"), 99);
     }
 
     #[test]
     fn test_leisen_reimer_helper() {
-        // Test that leisen_reimer rounds to nearest odd
-        let tree_even = BinomialTree::new(100, crate::trees::binomial_tree::TreeType::LeisenReimer);
-        assert_eq!(tree_even.steps, 101, "Even steps should round up to odd");
-
-        let tree_odd = BinomialTree::new(99, crate::trees::binomial_tree::TreeType::LeisenReimer);
-        assert_eq!(tree_odd.steps, 99, "Odd steps should stay as-is");
-
-        let tree_200 = BinomialTree::new(200, crate::trees::binomial_tree::TreeType::LeisenReimer);
-        assert_eq!(tree_200.steps, 201, "200 should become 201");
+        let tree = BinomialTree::new(100, TreeType::LeisenReimer);
+        assert_eq!(tree.steps, 100);
+        assert!(
+            tree.calculate_parameters(100.0, 100.0, 0.05, 0.2, 1.0, 0.0)
+                .is_err()
+        );
     }
 
     /// Golden test: CRR ATM call vs Black-Scholes analytical value
@@ -864,8 +938,8 @@ mod tests {
         let bs_analytical = 10.4506;
 
         // LR with odd steps (101) should be within 1 cent of BS
-        let lr_tree = BinomialTree::new(100, crate::trees::binomial_tree::TreeType::LeisenReimer);
-        assert_eq!(lr_tree.steps, 101, "Should be rounded to odd");
+        let lr_tree = BinomialTree::new(101, crate::trees::binomial_tree::TreeType::LeisenReimer);
+        assert_eq!(lr_tree.steps, 101, "literal odd size");
 
         let lr_price = lr_tree
             .price_european(&market_params)

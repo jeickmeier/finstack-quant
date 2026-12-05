@@ -291,15 +291,11 @@ fn count_pricing_preserves_explicit_common_weight_and_zero_weight_exclusion() {
 }
 
 #[test]
-fn count_route_leaves_true_sub_tolerance_pd_dispersion_homogeneous() {
+fn full_pool_preserves_each_authored_pd_even_below_the_old_homogeneity_tolerance() {
     let data = index(&[0.1, 0.1 + 5e-10], &[0.5; 2], &[0.4; 2]).expect("pool");
-    let pricer = CdsTranchePricer::new();
-    let probability = 1.0 - data.index_credit_curve().sp(1.0).expect("sp");
-    for exposure in [PoolExposure::Loss, PoolExposure::Recovery] {
-        let expected = pricer
-            .homogeneous_capped_expectation(1.0, 2, probability, 0.4, 0.25, exposure)
-            .expect("existing homogeneous policy");
-        assert_eq!(capped(&data, exposure), expected);
+    let mean_pd = 0.1 + 2.5e-10;
+    for (exposure, amount) in [(PoolExposure::Loss, 0.6), (PoolExposure::Recovery, 0.4)] {
+        assert!((capped(&data, exposure) - amount * mean_pd).abs() < 1e-15);
     }
 }
 

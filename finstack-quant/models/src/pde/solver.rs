@@ -148,9 +148,7 @@ impl Solver1D {
     /// - [`Error::Validation`] if `maturity <= 0`, the stepper has zero time
     ///   steps, a `Degenerate` boundary is supplied on a 1D edge, a Bermudan
     ///   exercise time is invalid or unaligned, or a step width is non-positive.
-    /// - [`Error::Internal`] if an explicit / under-damped (`theta < 0.5`)
-    ///   scheme violates the CFL stability condition or a tridiagonal solve
-    ///   encounters a degenerate pivot.
+    /// - [`Error::Internal`] if a tridiagonal solve encounters a degenerate pivot.
     pub fn solve(&self, problem: &dyn PdeProblem1D, maturity: f64) -> Result<PdeSolution> {
         // Validate maturity / step count up front — a non-positive or
         // non-finite maturity, or zero steps, would otherwise yield a

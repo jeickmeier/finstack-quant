@@ -13,8 +13,8 @@
 
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowBuilder, CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec,
-    FloatingCouponSpec, FloatingRateFallback, FloatingRateSpec,
-    OvernightIndexConstraintApplication, ScheduleParams, StepUpCouponSpec,
+    FloatingCouponSpec, FloatingRateSpec, OvernightIndexConstraintApplication, ScheduleParams,
+    StepUpCouponSpec,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -826,7 +826,7 @@ fn order_independence_float_spec() -> FloatingCouponSpec {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::SpreadOnly,
+            index_day_count: None,
         },
         coupon_type: CouponType::Cash,
         schedule: finstack_quant_cashflows::builder::ScheduleParams {
@@ -860,8 +860,14 @@ fn assert_program_order_independent<F>(
     let _ = second.principal(principal, issue, maturity);
 
     assert_eq!(
-        first.build(None).unwrap().get_flows(),
-        second.build(None).unwrap().get_flows()
+        first
+            .build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))
+            .unwrap()
+            .get_flows(),
+        second
+            .build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))
+            .unwrap()
+            .get_flows()
     );
 }
 
@@ -982,7 +988,7 @@ fn principal_does_not_clear_the_first_builder_error() {
 // Floating margin steps are effective-from
 
 /// Float coupon amounts, in date order, for a 1M loan 2025-01-15 → 2026-01-15
-/// (quarterly Act/360, unadjusted accrual, spread-only projection).
+/// (quarterly Act/360, unadjusted accrual, a flat zero index curve).
 fn margin_step_coupons(steps: &[(Date, Decimal)]) -> finstack_quant_core::Result<Vec<f64>> {
     let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
@@ -994,7 +1000,7 @@ fn margin_step_coupons(steps: &[(Date, Decimal)]) -> finstack_quant_core::Result
             maturity,
         )
         .float_margin_steps(steps, order_independence_float_spec());
-    let schedule = builder.build(None)?;
+    let schedule = builder.build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))?;
     let mut flows: Vec<_> = schedule
         .get_flows()
         .iter()
@@ -1005,8 +1011,7 @@ fn margin_step_coupons(steps: &[(Date, Decimal)]) -> finstack_quant_core::Result
     Ok(flows.into_iter().map(|(_, amount)| amount).collect())
 }
 
-/// Hand-computed coupon: 1M x spread x days / 360 (spread-only fallback, so
-/// the index is zero and gearing 1 applies to the spread alone).
+/// Hand-computed coupon for a zero index curve: 1M x spread x days / 360.
 fn act360_coupon(spread_bp: f64, days: f64) -> f64 {
     1_000_000.0 * spread_bp / 10_000.0 * days / 360.0
 }

@@ -19,7 +19,12 @@ use super::sabr::SabrParameters;
 /// Concrete computational view over the core volatility artifacts.
 #[derive(Clone, Debug)]
 pub enum VolSource {
-    /// Strike- or tenor-grid implied-volatility observations.
+    /// Strike- or tenor-grid implied-volatility observations, or a flat surface.
+    ///
+    /// A flat surface (`VolSurface::flat`) answers every checked lookup below
+    /// with its level, at any finite coordinate with a positive expiry; see
+    /// [`get_surface_vol`]. The out-of-grid refusals the methods document apply
+    /// to observed grids.
     Surface(Arc<VolSurface>),
     /// SABR parameter and forward nodes on an expiry-tenor grid.
     Cube(Arc<VolCube>),
@@ -440,20 +445,52 @@ pub(super) fn bilinear(q00: f64, q10: f64, q01: f64, q11: f64, t: f64, u: f64) -
 
 /// Evaluate a core surface with checked coordinates.
 ///
+/// An observed grid answers only inside its stored axes; a coordinate outside
+/// them is refused, never extrapolated. A flat surface (`VolSurface::flat`)
+/// is the one exception: it returns its level at any finite coordinate with a
+/// positive expiry. The exception follows the surface's own mark
+/// (`VolSurface::is_flat`), not its shape, so a one-node observed grid is
+/// still refused away from its node.
+///
 /// # Arguments
 ///
-/// * `surface` - Structurally validated observed volatility grid.
-/// * `expiry` - Option expiry in years within the stored expiry axis.
-/// * `strike` - Secondary-axis coordinate within the stored grid.
+/// * `surface` - Structurally validated observed volatility grid, or a flat surface.
+/// * `expiry` - Option expiry in years: within the stored expiry axis of a grid,
+///   or any positive value on a flat surface.
+/// * `strike` - Secondary-axis coordinate (strike or tenor, as the surface
+///   declares): within the stored grid, or any finite value on a flat surface.
 ///
 /// # Errors
 ///
-/// Returns an input error for non-finite or out-of-grid coordinates and a
+/// Returns an input error for a non-finite coordinate, for a coordinate outside
+/// the axes of a grid, and for a non-positive expiry on a flat surface; and a
 /// validation error if total-variance interpolation is invalid.
 pub fn get_surface_vol(surface: &VolSurface, expiry: f64, strike: f64) -> Result<f64> {
+    if surface.is_flat() {
+        return flat_surface_level(surface, expiry, strike);
+    }
     let (e0, e1, t) = segment(surface.expiries(), expiry)?;
     let (s0, s1, u) = segment(surface.secondary_values(), strike)?;
     interpolate_surface(surface, expiry, (e0, e1, t), (s0, s1, u))
+}
+
+/// The level of a flat surface at any finite coordinate with a positive expiry.
+fn flat_surface_level(surface: &VolSurface, expiry: f64, secondary: f64) -> Result<f64> {
+    if !expiry.is_finite() || !secondary.is_finite() {
+        return Err(Error::Validation(format!(
+            "volatility coordinates must be finite, got expiry {expiry} and secondary coordinate {secondary}"
+        )));
+    }
+    if expiry <= 0.0 {
+        return Err(Error::Validation(format!(
+            "volatility expiry must be positive, got {expiry}"
+        )));
+    }
+    surface
+        .vols()
+        .first()
+        .copied()
+        .ok_or_else(|| InputError::TooFewPoints.into())
 }
 
 /// Evaluate a core surface after clamping finite coordinates to its axes.

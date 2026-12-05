@@ -520,3 +520,130 @@ fn test_bond_metrics_based_on_unreplayable_hazard_curve() {
         "{error}"
     );
 }
+
+#[test]
+fn fixing_publication_moves_the_surprise_to_rates_at_the_closing_cutoff() {
+    use finstack_quant_core::dates::{DayCount, Tenor};
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_valuations::instruments::fixed_income::bond::{
+        CashflowSpec, FloatingBondParams,
+    };
+    use time::macros::date;
+
+    let origin = date!(2025 - 01 - 02);
+    let index = "USD-SOFR-3M";
+    let base = MarketContext::new()
+        .insert(flat_curve("USD-OIS", origin, 0.04))
+        .unwrap()
+        .insert(ForwardCurve::flat(index, origin, 0.03, DayCount::Act360).unwrap())
+        .unwrap();
+    let config = FinstackConfig::default();
+
+    for reset in [origin, date!(2025 - 01 - 03)] {
+        let mut bond = Bond::floating(FloatingBondParams {
+            id: "RESET-RELEASE".into(),
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            forward_curve_id: index.into(),
+            spread_bp: 0.into(),
+            issue_date: reset,
+            maturity: date!(2026 - 01 - 02),
+            frequency: Tenor::quarterly(),
+            quote_compounding: Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        })
+        .unwrap();
+        let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
+            unreachable!()
+        };
+        spec.rate_spec.reset_lag_days = 0;
+        let instrument: Arc<dyn Instrument> = Arc::new(bond);
+        let with_observation = |rate| {
+            let mut market = base.clone();
+            market
+                .insert_fixing(
+                    index,
+                    ScalarTimeSeries::new(
+                        "FIXING:USD-SOFR-3M",
+                        vec![(reset, rate)],
+                        None,
+                        SeriesInterpolation::Step,
+                        SeriesExtrapolation::Error,
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+            market
+        };
+        let forecast = instrument
+            .cashflow_schedule(&base, origin)
+            .unwrap()
+            .get_meta()
+            .projected_fixings
+            .iter()
+            .find(|quote| quote.date == reset)
+            .and_then(|quote| quote.value)
+            .unwrap();
+        let preloaded = with_observation(0.075);
+        let published = preloaded
+            .clone()
+            .with_published_fixings(reset, vec![index.into()])
+            .unwrap();
+        let expected = with_observation(forecast);
+        let expected_release = expected
+            .clone()
+            .with_published_fixings(reset, vec![index.into()])
+            .unwrap();
+        let projected_pv = instrument.value(&base, reset).unwrap();
+        assert_eq!(instrument.value(&preloaded, reset).unwrap(), projected_pv);
+        let surprise = instrument
+            .value(&published, reset)
+            .unwrap()
+            .checked_sub(projected_pv)
+            .unwrap()
+            .amount();
+        assert!(surprise > 10_000.0);
+        for method in [
+            AttributionMethod::Parallel,
+            AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
+            AttributionMethod::Taylor(Default::default()),
+        ] {
+            let attribute = |opening, closing| {
+                attribute_pnl(
+                    &method,
+                    &AttributionRequest::new(&instrument, opening, closing, origin, reset, &config),
+                )
+                .unwrap()
+            };
+            let before = attribute(&base, &preloaded);
+            assert!(
+                before.rates_curves_pnl.amount().abs() < 1e-6,
+                "{method} before release"
+            );
+            let no_surprise = attribute(&expected, &expected_release);
+            assert!(
+                no_surprise.rates_curves_pnl.amount().abs() < 1e-6,
+                "{method} expected release"
+            );
+            assert_eq!(no_surprise.carry, before.carry, "{method} expected release");
+            for opening in [&base, &preloaded] {
+                let after = attribute(opening, &published);
+                assert!(
+                    (after.rates_curves_pnl.amount() - surprise).abs() < 1e-6,
+                    "{method} rates on {reset}: {:?}, expected {surprise}",
+                    after.rates_curves_pnl
+                );
+                assert_eq!(after.carry, before.carry, "{method} carry on {reset}");
+                assert!(
+                    after.residual.amount().abs() < 1e-6,
+                    "{method} residual on {reset}: {:?}",
+                    after.residual
+                );
+            }
+        }
+    }
+}

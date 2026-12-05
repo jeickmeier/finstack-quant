@@ -134,7 +134,7 @@ impl Bond {
     /// - **Day Count:** ACT/ACT ICMA
     /// - **Tenor:** Semi-annual
     /// - **Settlement:** T+1
-    /// - **Ex-coupon:** 7 business days
+    /// - **Coupon record date:** 7 business days before payment, with first ex-dividend settlement on the next business day
     /// - **Calendar:** UK (London holidays)
     ///
     /// ## Europe (use `BondConvention::GermanBund` or `BondConvention::FrenchOat`)
@@ -768,10 +768,10 @@ impl Bond {
             .and_then(|c| c.ex_coupon_calendar_id.as_deref())
     }
 
-    /// Build accrual configuration from bond's accrual method and ex-coupon convention.
+    /// Resolve the bond's first ex-dividend settlement cutoff and quotation frequency.
     ///
-    /// Creates the generic `AccrualConfig` needed by the cashflow accrual engine,
-    /// incorporating both the accrual method and ex-coupon rules.
+    /// The gilts convention counts back to the last cum-dividend record date.
+    /// Quotation and coupon entitlement both begin the ex period on its next business day.
     ///
     /// # Examples
     ///
@@ -783,17 +783,19 @@ impl Bond {
     /// ```
     pub fn accrual_config(&self) -> finstack_quant_cashflows::accrual::AccrualConfig {
         finstack_quant_cashflows::accrual::AccrualConfig {
-            method: self.accrual_method.clone(),
-            ex_coupon: self.ex_coupon_days().map(|d| {
-                finstack_quant_cashflows::accrual::ExCouponRule {
-                    days_before_coupon: d,
-                    calendar_id: self
-                        .settlement_convention
-                        .as_ref()
-                        .and_then(|c| c.ex_coupon_calendar_id.clone()),
-                }
-            }),
-            include_pik: false,
+            ex_coupon: self
+                .settlement_convention
+                .as_ref()
+                .filter(|convention| convention.ex_coupon_days > 0)
+                .map(
+                    |convention| finstack_quant_cashflows::accrual::ExCouponRule {
+                        // The record-date holder receives the payment. On the same
+                        // settlement calendar the first ex-date is one day closer.
+                        days_before_coupon: convention.ex_coupon_days
+                            - u32::from(convention.ex_coupon_after_record),
+                        calendar_id: convention.ex_coupon_calendar_id.clone(),
+                    },
+                ),
             frequency: Some(self.cashflow_spec.frequency()),
         }
     }
@@ -811,7 +813,9 @@ impl Bond {
     ///
     /// # Arguments
     ///
-    /// * `curves` - Market context containing discount and forward curves
+    /// * `curves` - Market snapshot holding any required exact benchmark observations and
+    ///   projection curves for coupons with unpublished fixings.
+    /// * `as_of` - Valuation date for applying the snapshot's benchmark publication cutoff.
     ///
     /// # Returns
     ///
@@ -825,6 +829,7 @@ impl Bond {
     pub(crate) fn full_cashflow_schedule(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
     ) -> Result<CashFlowSchedule> {
         use finstack_quant_cashflows::builder::CashFlowSchedule;
 
@@ -840,7 +845,7 @@ impl Bond {
         self.cashflow_spec.add_to_builder(&mut b)?;
 
         // Build the schedule with market curves for floating rate computation
-        b.build(Some(curves))
+        b.build_as_of(curves, as_of)
     }
 
     /// Create an example floating-rate note (FRN) for testing and documentation.
@@ -874,7 +879,7 @@ impl Bond {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
             coupon_type: CouponType::Cash,
             schedule: finstack_quant_cashflows::builder::ScheduleParams {
@@ -1117,6 +1122,7 @@ fn convention_settlement(convention: crate::BondConvention) -> BondSettlementCon
             _ => None,
         },
         ex_coupon_days: convention.ex_coupon_days().unwrap_or(0),
+        ex_coupon_after_record: convention == crate::BondConvention::UkGilt,
         ex_coupon_calendar_id: convention.calendar_id().map(Into::into),
     }
 }

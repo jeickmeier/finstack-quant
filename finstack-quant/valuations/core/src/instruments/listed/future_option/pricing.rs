@@ -4,6 +4,7 @@ use super::types::{
     FutureOptionExercise, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement,
     FutureOptionTerms,
 };
+use crate::instruments::pricing_overrides::ModelConfig;
 use crate::instruments::{OptionGreekKind, OptionGreeks, OptionGreeksRequest};
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -182,7 +183,8 @@ impl FutureOptionTerms {
         as_of: Date,
         futures_price: f64,
         volatility: f64,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
+        default_steps: usize,
     ) -> finstack_quant_core::Result<f64> {
         let t = self.time_to_expiry(as_of)?;
         let df = self.pricing_discount_factor(market, as_of)?;
@@ -204,7 +206,6 @@ impl FutureOptionTerms {
         } else {
             crate::instruments::pricing::discounting::zero_rate_from_df(df, t, "FutureOptionTerms")?
         };
-        let steps = tree_steps.unwrap_or(OFFICIAL_TREE_STEPS);
         match self.model {
             FutureOptionModel::Black76 => {
                 let params = OptionMarketParams {
@@ -217,6 +218,16 @@ impl FutureOptionTerms {
                     option_type: self.option_type,
                 };
                 params.validate()?;
+                // The dated option owns the work target; the raw LR tree takes a literal odd count.
+                let (steps, _) = crate::instruments::pricing::equity_lattice::aligned_lr_nodes(
+                    model_config,
+                    default_steps,
+                    as_of,
+                    self.expiry,
+                    self.day_count,
+                    &[],
+                    false,
+                )?;
                 BinomialTree::new(
                     steps,
                     finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer,
@@ -224,6 +235,7 @@ impl FutureOptionTerms {
                 .price_american(&params, &[])
             }
             FutureOptionModel::Normal => {
+                let steps = model_config.tree_steps.unwrap_or(default_steps);
                 self.additive_american_unit_price(futures_price, volatility, t, rate, steps)
             }
         }
@@ -371,8 +383,9 @@ impl FutureOptionTerms {
     /// # Arguments
     ///
     /// * `instrument_id` - Concrete asset-class instrument identifier used in lifecycle errors.
-    /// * `tree_steps` - Optional lattice step count for American future
-    ///   delivery; defaults to 401. Fixed-date cash settlement is analytic.
+    /// * `model_config` - American delivery lattice settings. The default step target is 401.
+    ///   Black-76 uses the first odd count at or above the target and enforces
+    ///   `tree_node_budget` (default 10,000,000 visited nodes). Fixed-date cash settlement is analytic.
     /// * `implied_volatility` - Flat option volatility from
     ///   `instrument_pricing_overrides.market_quotes.implied_volatility`: decimal
     ///   lognormal for Black-76, futures-price points per square-root year for
@@ -383,7 +396,7 @@ impl FutureOptionTerms {
     pub fn npv_raw(
         &self,
         instrument_id: &InstrumentId,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
@@ -401,7 +414,8 @@ impl FutureOptionTerms {
                     as_of,
                     self.futures_price,
                     volatility,
-                    tree_steps,
+                    model_config,
+                    OFFICIAL_TREE_STEPS,
                 )?;
                 self.position_value_from_unit_quote(unit_quote)
             }
@@ -410,7 +424,7 @@ impl FutureOptionTerms {
 
     fn cash_delta_with_bump(
         &self,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
@@ -451,20 +465,21 @@ impl FutureOptionTerms {
                 let rel_bump = relative_spot_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let bump = self.finite_difference_bump(rel_bump, rel_bump.min(1e-4));
-                let steps = Some(tree_steps.unwrap_or(RISK_TREE_STEPS));
                 let up = self.live_unit_price(
                     market,
                     as_of,
                     self.futures_price + bump,
                     volatility,
-                    steps,
+                    model_config,
+                    RISK_TREE_STEPS,
                 )?;
                 let down = self.live_unit_price(
                     market,
                     as_of,
                     self.futures_price - bump,
                     volatility,
-                    steps,
+                    model_config,
+                    RISK_TREE_STEPS,
                 )?;
                 finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (up - down) / (2.0 * bump),
@@ -482,26 +497,26 @@ impl FutureOptionTerms {
     ///
     /// # Arguments
     ///
-    /// * `tree_steps` - Optional American lattice step count; defaults to 201
-    ///   for greeks and 401 for official PV.
+    /// * `model_config` - American delivery lattice settings. Each Greek reprice defaults to
+    ///   201 steps and uses the instrument's Black-76 node-evaluation budget (default 10,000,000).
     /// * `implied_volatility` - Flat option volatility from
     ///   `instrument_pricing_overrides.market_quotes.implied_volatility`, in the
     ///   model's units; required while the option is live.
     /// * `market` - Market context containing the settlement discount curve.
-    /// * `as_of` - Valuation date.
+    /// * `as_of` - Valuation date for the base position and its remaining exercise horizon.
     pub fn cash_delta(
         &self,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        self.cash_delta_with_bump(tree_steps, implied_volatility, market, as_of, 1e-4)
+        self.cash_delta_with_bump(model_config, implied_volatility, market, as_of, 1e-4)
     }
 
     fn cash_gamma_with_bump(
         &self,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
@@ -518,22 +533,29 @@ impl FutureOptionTerms {
                 let rel_bump = relative_spot_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let bump = self.finite_difference_bump(rel_bump, rel_bump.min(1e-3));
-                let steps = Some(tree_steps.unwrap_or(RISK_TREE_STEPS));
-                let base =
-                    self.live_unit_price(market, as_of, self.futures_price, volatility, steps)?;
+                let base = self.live_unit_price(
+                    market,
+                    as_of,
+                    self.futures_price,
+                    volatility,
+                    model_config,
+                    RISK_TREE_STEPS,
+                )?;
                 let up = self.live_unit_price(
                     market,
                     as_of,
                     self.futures_price + bump,
                     volatility,
-                    steps,
+                    model_config,
+                    RISK_TREE_STEPS,
                 )?;
                 let down = self.live_unit_price(
                     market,
                     as_of,
                     self.futures_price - bump,
                     volatility,
-                    steps,
+                    model_config,
+                    RISK_TREE_STEPS,
                 )?;
                 finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (up - 2.0 * base + down) / (bump * bump),
@@ -547,26 +569,26 @@ impl FutureOptionTerms {
     ///
     /// # Arguments
     ///
-    /// * `tree_steps` - Optional American lattice step count; defaults to 201
-    ///   for greeks and 401 for official PV.
+    /// * `model_config` - American delivery lattice settings. Each Greek reprice defaults to
+    ///   201 steps and uses the instrument's Black-76 node-evaluation budget (default 10,000,000).
     /// * `implied_volatility` - Flat option volatility from
     ///   `instrument_pricing_overrides.market_quotes.implied_volatility`, in the
     ///   model's units; required while the option is live.
     /// * `market` - Market context containing the settlement discount curve.
-    /// * `as_of` - Valuation date.
+    /// * `as_of` - Valuation date for the base position and its remaining exercise horizon.
     pub fn cash_gamma(
         &self,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        self.cash_gamma_with_bump(tree_steps, implied_volatility, market, as_of, 1e-3)
+        self.cash_gamma_with_bump(model_config, implied_volatility, market, as_of, 1e-3)
     }
 
     fn cash_vega_with_bump(
         &self,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
@@ -582,15 +604,21 @@ impl FutureOptionTerms {
                 )?;
                 let bump = vol_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
-                let steps = Some(tree_steps.unwrap_or(RISK_TREE_STEPS));
-                let base =
-                    self.live_unit_price(market, as_of, self.futures_price, volatility, steps)?;
+                let base = self.live_unit_price(
+                    market,
+                    as_of,
+                    self.futures_price,
+                    volatility,
+                    model_config,
+                    RISK_TREE_STEPS,
+                )?;
                 let up = self.live_unit_price(
                     market,
                     as_of,
                     self.futures_price,
                     volatility + bump,
-                    steps,
+                    model_config,
+                    RISK_TREE_STEPS,
                 )?;
                 finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (up - base) * (0.01 / bump),
@@ -608,37 +636,37 @@ impl FutureOptionTerms {
     ///
     /// # Arguments
     ///
-    /// * `tree_steps` - Optional American lattice step count; defaults to 201
-    ///   for greeks and 401 for official PV.
+    /// * `model_config` - American delivery lattice settings. Each Greek reprice defaults to
+    ///   201 steps and uses the instrument's Black-76 node-evaluation budget (default 10,000,000).
     /// * `implied_volatility` - Flat option volatility from
     ///   `instrument_pricing_overrides.market_quotes.implied_volatility`, in the
     ///   model's units; required while the option is live.
     /// * `market` - Market context containing the settlement discount curve.
-    /// * `as_of` - Valuation date.
+    /// * `as_of` - Valuation date for the base position and its remaining exercise horizon.
     pub fn cash_vega(
         &self,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        self.cash_vega_with_bump(tree_steps, implied_volatility, market, as_of, 0.01)
+        self.cash_vega_with_bump(model_config, implied_volatility, market, as_of, 0.01)
     }
 
     /// One-calendar-day theta with market quotes held fixed.
     ///
     /// # Arguments
     ///
-    /// * `tree_steps` - Optional American lattice step count; defaults to 201
-    ///   for greeks and 401 for official PV.
+    /// * `model_config` - American delivery lattice settings. Each Greek reprice defaults to
+    ///   201 steps and uses the instrument's Black-76 node-evaluation budget (default 10,000,000).
     /// * `implied_volatility` - Flat option volatility from
     ///   `instrument_pricing_overrides.market_quotes.implied_volatility`, in the
     ///   model's units; required while the option is live.
     /// * `market` - Market context containing the settlement discount curve.
-    /// * `as_of` - Valuation date.
+    /// * `as_of` - Valuation date for the base position and its remaining exercise horizon.
     pub fn cash_theta(
         &self,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
@@ -649,11 +677,22 @@ impl FutureOptionTerms {
             OptionLifecycleState::Live => {
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let next_date = (as_of + time::Duration::days(1)).min(self.expiry);
-                let steps = Some(tree_steps.unwrap_or(RISK_TREE_STEPS));
-                let base =
-                    self.live_unit_price(market, as_of, self.futures_price, volatility, steps)?;
-                let next =
-                    self.live_unit_price(market, next_date, self.futures_price, volatility, steps)?;
+                let base = self.live_unit_price(
+                    market,
+                    as_of,
+                    self.futures_price,
+                    volatility,
+                    model_config,
+                    RISK_TREE_STEPS,
+                )?;
+                let next = self.live_unit_price(
+                    market,
+                    next_date,
+                    self.futures_price,
+                    volatility,
+                    model_config,
+                    RISK_TREE_STEPS,
+                )?;
                 finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (next - base),
                     "FutureOptionTerms theta",
@@ -666,17 +705,18 @@ impl FutureOptionTerms {
     ///
     /// # Arguments
     ///
-    /// * `tree_steps` - Optional American lattice step count; defaults to 201.
+    /// * `model_config` - American delivery lattice settings. Each Greek reprice defaults to
+    ///   201 steps and uses the instrument's Black-76 node-evaluation budget (default 10,000,000).
     /// * `implied_volatility` - Flat option volatility from
     ///   `instrument_pricing_overrides.market_quotes.implied_volatility`, in the
     ///   model's units; required while the option is live.
     /// * `market` - Market context containing the settlement discount curve.
-    /// * `as_of` - Valuation date.
+    /// * `as_of` - Valuation date for the base position and its remaining exercise horizon.
     /// * `request` - Metric request carrying the target [`OptionGreekKind`] and
     ///   finite-difference bump sizes.
     pub fn option_greeks(
         &self,
-        tree_steps: Option<usize>,
+        model_config: &ModelConfig,
         implied_volatility: Option<f64>,
         market: &MarketContext,
         as_of: Date,
@@ -686,7 +726,7 @@ impl FutureOptionTerms {
         match request.greek {
             OptionGreekKind::Delta => {
                 greeks.delta = Some(self.cash_delta_with_bump(
-                    tree_steps,
+                    model_config,
                     implied_volatility,
                     market,
                     as_of,
@@ -695,7 +735,7 @@ impl FutureOptionTerms {
             }
             OptionGreekKind::Gamma => {
                 greeks.gamma = Some(self.cash_gamma_with_bump(
-                    tree_steps,
+                    model_config,
                     implied_volatility,
                     market,
                     as_of,
@@ -704,7 +744,7 @@ impl FutureOptionTerms {
             }
             OptionGreekKind::Vega => {
                 greeks.vega = Some(self.cash_vega_with_bump(
-                    tree_steps,
+                    model_config,
                     implied_volatility,
                     market,
                     as_of,
@@ -713,7 +753,7 @@ impl FutureOptionTerms {
             }
             OptionGreekKind::Theta => {
                 greeks.theta =
-                    Some(self.cash_theta(tree_steps, implied_volatility, market, as_of)?);
+                    Some(self.cash_theta(model_config, implied_volatility, market, as_of)?);
             }
             _ => {}
         }

@@ -138,6 +138,7 @@ pub enum OptionGreeks {
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature="json-schema", schemars(extend("required"=["price","implied_vol","greeks"])))]
 pub struct OptionCalculationResult {
     /// Option price per unit: computed for a price solve, the supplied price
     /// for an implied-volatility solve.
@@ -145,8 +146,9 @@ pub struct OptionCalculationResult {
     /// Volatility the price and Greeks are at: the supplied vol for a price
     /// solve, the solved implied volatility otherwise.
     pub implied_vol: f64,
-    /// Greeks at `implied_vol`.
-    pub greeks: OptionGreeks,
+    /// Greeks at the solved or supplied volatility, absent at zero volatility or expiry.
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    pub greeks: Option<OptionGreeks>,
 }
 
 /// Price an option or invert its price, then evaluate the Greeks at the
@@ -250,7 +252,7 @@ fn implied_vol_of(model: &OptionModel, price: f64) -> Result<f64> {
     }
 }
 
-fn greeks_at(model: &OptionModel, vol: f64) -> Result<OptionGreeks> {
+fn greeks_at(model: &OptionModel, vol: f64) -> Result<Option<OptionGreeks>> {
     match *model {
         OptionModel::BlackScholes {
             spot,
@@ -272,7 +274,7 @@ fn greeks_at(model: &OptionModel, vol: f64) -> Result<OptionGreeks> {
             },
             theta_days_per_year.unwrap_or(DEFAULT_THETA_DAYS_PER_YEAR),
         )
-        .map(OptionGreeks::BlackScholes),
+        .map(|greeks| greeks.map(OptionGreeks::BlackScholes)),
         OptionModel::Black76 {
             forward,
             strike,
@@ -280,14 +282,14 @@ fn greeks_at(model: &OptionModel, vol: f64) -> Result<OptionGreeks> {
             is_call,
             ..
         } => black76_greeks(forward, strike, vol, expiry, OptionType::from(is_call))
-            .map(OptionGreeks::Forward),
+            .map(|greeks| greeks.map(OptionGreeks::Forward)),
         OptionModel::Bachelier {
             forward,
             strike,
             expiry,
             is_call,
         } => bachelier_greeks(forward, strike, vol, expiry, OptionType::from(is_call))
-            .map(OptionGreeks::Forward),
+            .map(|greeks| greeks.map(OptionGreeks::Forward)),
     }
 }
 
@@ -329,7 +331,7 @@ mod tests {
         assert_eq!(result.implied_vol, 0.25);
         assert_eq!(
             result.greeks,
-            OptionGreeks::BlackScholes(bs_greeks(
+            bs_greeks(
                 &OptionMarketParams {
                     spot: 100.0,
                     strike: 105.0,
@@ -340,9 +342,25 @@ mod tests {
                     option_type: put
                 },
                 DEFAULT_THETA_DAYS_PER_YEAR
-            )?)
+            )?
+            .map(OptionGreeks::BlackScholes)
         );
         Ok(())
+    }
+
+    #[test]
+    fn singular_result_wire_requires_explicit_null_greeks() {
+        let valid = r#"{"price":0.0,"implied_vol":0.0,"greeks":null}"#;
+        assert!(
+            serde_json::from_str::<OptionCalculationResult>(valid)
+                .unwrap()
+                .greeks
+                .is_none()
+        );
+        assert!(
+            serde_json::from_str::<OptionCalculationResult>(r#"{"price":0.0,"implied_vol":0.0}"#)
+                .is_err()
+        );
     }
 
     #[test]

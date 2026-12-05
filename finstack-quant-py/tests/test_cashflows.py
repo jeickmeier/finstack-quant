@@ -212,8 +212,7 @@ def test_cashflows_builds_step_up_with_payment_program() -> None:
 
 def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
     floating = json.loads(_floating_cashflow_spec())["coupon_program"][0]["spec"]
-    floating["rate_spec"]["forward_curve_id"] = "TEST-INDEX"
-    floating["rate_spec"]["fallback"] = "spread_only"
+    market = _floating_market_json()
     schedule = {
         key: floating[key]
         for key in (
@@ -246,7 +245,7 @@ def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
             }
         ],
     }
-    built = json.loads(_schedule_json(json.dumps(fixed_to_float)))
+    built = json.loads(_schedule_json(json.dumps(fixed_to_float), market))
     assert {flow["kind"] for flow in built["flows"]} >= {"fixed", "floating"}
 
     explicit_windows = {
@@ -266,7 +265,7 @@ def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
             },
         ],
     }
-    built = json.loads(_schedule_json(json.dumps(explicit_windows)))
+    built = json.loads(_schedule_json(json.dumps(explicit_windows), market))
     assert {flow["kind"] for flow in built["flows"]} >= {"fixed", "floating"}
 
 
@@ -297,8 +296,6 @@ def test_cashflows_accrued_interest_accepts_config_json() -> None:
     schedule_json = _schedule_json(_cashflow_spec())
 
     config_json = json.dumps({
-        "method": "linear",
-        "include_pik": True,
         "frequency": {"count": 12, "unit": "months"},
     })
 
@@ -308,8 +305,6 @@ def test_cashflows_accrued_interest_accepts_config_json() -> None:
 def test_cashflows_accrued_interest_rejects_unknown_config_json_fields() -> None:
     schedule_json = _schedule_json(_cashflow_spec())
     config_json = json.dumps({
-        "method": "linear",
-        "include_pik": True,
         "strict_issue_date": True,
     })
 
@@ -419,9 +414,7 @@ def test_accrual_retains_contractual_day_count_context(
     )
     raw = CashFlowSchedule.from_json(_schedule_json(json.dumps(spec))).to_json()
     cfg = json.dumps({
-        "method": "linear",
         "ex_coupon": None,
-        "include_pik": True,
         "frequency": {"count": 6, "unit": "months"},
     })
     assert accrued_interest(raw, as_of, cfg) == pytest.approx(expected, abs=1e-8)
@@ -439,9 +432,7 @@ def test_icma_long_back_stub_preserves_february_roll_day_accrual() -> None:
     )
     raw = CashFlowSchedule.from_json(_schedule_json(json.dumps(spec))).to_json()
     cfg = json.dumps({
-        "method": "linear",
         "ex_coupon": None,
-        "include_pik": True,
         "frequency": {"count": 1, "unit": "months"},
     })
     # [2025-01-30, 2025-02-28) = 1/12 year -> 10,000; [2025-02-28, 2025-03-15) inside

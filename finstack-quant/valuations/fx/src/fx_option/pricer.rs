@@ -9,7 +9,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{bs_greeks_unchecked, bs_price_unchecked};
+use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
 const STRIKE_ZERO_TOL: f64 = 1e-12;
@@ -168,6 +168,33 @@ pub(crate) fn compute_greeks(
         return Ok(FxOptionGreeks::default());
     }
     inst.validate()?;
+    if as_of == inst.expiry && inst.delivery == crate::fx_option::FxOptionDelivery::CashAtExpiry {
+        // The cash payoff is due today. Use the midpoint of its two slopes at the strike.
+        let spot = input_request(inst, curves, as_of).spot()?;
+        let call_slope = match spot.total_cmp(&inst.strike) {
+            std::cmp::Ordering::Less => 0.0,
+            std::cmp::Ordering::Equal => 0.5,
+            std::cmp::Ordering::Greater => 1.0,
+        };
+        let slope = match inst.option_type {
+            OptionType::Call => call_slope,
+            OptionType::Put => call_slope - 1.0,
+        };
+        let delta = slope * inst.notional.amount();
+        let adjusted =
+            if inst.delta_convention.premium_currency == inst.base_currency && slope != 0.0 {
+                inst.strike / spot * delta
+            } else {
+                delta
+            };
+        return Ok(FxOptionGreeks {
+            delta,
+            delta_forward: delta,
+            delta_premium_adjusted_spot: adjusted,
+            delta_premium_adjusted_forward: adjusted,
+            ..FxOptionGreeks::default()
+        });
+    }
     let FxOptionInputs {
         spot,
         r_domestic: r_d,
@@ -177,16 +204,14 @@ pub(crate) fn compute_greeks(
         spot_conversion,
         ..
     } = collect_fx_option_inputs(input_request(inst, curves, as_of))?;
-    if t <= 0.0 || inst.strike.abs() < STRIKE_ZERO_TOL {
-        // At the expiry kink use half of each one-sided delta, consistently
-        // across all four quoting conventions. Zero-strike puts are worthless.
-        let call_probability = if t > 0.0 || spot > inst.strike {
-            1.0
-        } else if spot < inst.strike {
-            0.0
-        } else {
-            0.5
-        };
+    if t == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "live FX option Greeks are unavailable at zero expiry".into(),
+        ));
+    }
+    if inst.strike.abs() < STRIKE_ZERO_TOL {
+        // A positive-time zero-strike call receives the underlying.
+        let call_probability = 1.0;
         let signed_probability = if inst.option_type == OptionType::Call {
             call_probability
         } else {
@@ -198,11 +223,7 @@ pub(crate) fn compute_greeks(
         let forward = spot * foreign_df / domestic_df;
         let premium_in_base = inst.delta_convention.premium_currency == inst.base_currency;
         let scale = inst.notional.amount() * inst.delivery.position_sign();
-        let pv = if t > 0.0 {
-            scale * spot * foreign_df * signed_probability
-        } else {
-            0.0
-        };
+        let pv = scale * spot * foreign_df * signed_probability;
         return Ok(FxOptionGreeks {
             delta: delta * scale * spot_conversion,
             delta_forward: signed_probability * scale,
@@ -222,7 +243,7 @@ pub(crate) fn compute_greeks(
         });
     }
 
-    let greeks_unit = bs_greeks_unchecked(
+    let greeks_unit = bs_greeks(
         &OptionMarketParams {
             spot,
             strike: inst.strike,
@@ -233,7 +254,12 @@ pub(crate) fn compute_greeks(
             option_type: inst.option_type,
         },
         inst.metric_pricing_overrides.theta_days_per_year(),
-    );
+    )?
+    .ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "live FX option Greeks are unavailable at zero volatility or expiry".into(),
+        )
+    })?;
     let (d1, d2) = finstack_quant_models::closed_form::d1_d2(spot, inst.strike, r_d, sigma, t, r_f);
     let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1)?;
     let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)?;
@@ -555,6 +581,28 @@ mod delegation_tests {
             .expect("post-expiry option must be extinguished");
         assert_eq!(pv.amount(), 0.0);
     }
+    #[test]
+    fn terminal_atm_cash_delta_is_the_payoff_midpoint_and_live_zero_vol_risk_is_unavailable() {
+        let as_of = date!(2025 - 01 - 01);
+        let market = build_market(as_of);
+        let mut option = build_option(as_of);
+        option.strike = 1.2;
+        option
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(0.0);
+        for (side, expected) in [(OptionType::Call, 500_000.0), (OptionType::Put, -500_000.0)] {
+            option.option_type = side;
+            let greeks = compute_greeks(&option, &market, as_of).expect("terminal cash risk");
+            assert_eq!(greeks.delta, expected);
+            assert_eq!(greeks.delta_forward, expected);
+            assert_eq!(greeks.vega, 0.0);
+        }
+        option.expiry = date!(2025 - 07 - 01);
+        let err = compute_greeks(&option, &market, as_of).expect_err("live zero-vol model risk");
+        assert!(err.to_string().contains("unavailable at zero volatility"));
+    }
+
     #[test]
     fn limiting_payoffs_populate_all_delta_conventions_and_foreign_rho() {
         let as_of = date!(2025 - 01 - 01);

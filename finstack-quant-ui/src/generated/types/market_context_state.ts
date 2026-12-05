@@ -896,6 +896,12 @@ export interface MarketContextStateWire {
     [k: string]: DCcdcf39725B3A38D5E6E;
   };
   /**
+   * Exact benchmark IDs whose scheduled publication was available on the recorded date.
+   */
+  published_fixings?: {
+    [k: string]: D_42Ed66Bb80D77E9Fa456;
+  };
+  /**
    * Required schema version. Only version `1` is accepted.
    */
   schema_version: number;
@@ -2636,6 +2642,12 @@ export interface D_9D04Eee9F565B9C40882 {
    * Optional calibration clock mapping calendar dates to source expiry year fractions.
    */
   expiry_clock?: DD7C93A9D6D6Ba5Ccd0Ac | null;
+  /**
+   * Marks a flat surface: its one stored node (expiry 1, secondary
+   * coordinate 1) is the volatility at every expiry and every strike or
+   * tenor. Written only when true; a surface without it is an observed grid.
+   */
+  flat?: boolean;
   /**
    * Surface identifier.
    */

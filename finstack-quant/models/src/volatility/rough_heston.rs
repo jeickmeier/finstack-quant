@@ -55,11 +55,6 @@ use std::f64::consts::PI;
 
 use finstack_quant_core::math::special_functions::ln_gamma;
 
-use super::heston::HestonParams;
-
-/// Maximum real part of exponents to avoid overflow in `exp()`.
-const EXPONENT_REAL_LIMIT: f64 = 700.0;
-
 /// Solves the fractional Riccati ODE with implicit fractional Adams-Moulton steps.
 ///
 /// Product integration on a uniform time grid gives a quadratic equation for
@@ -74,11 +69,13 @@ const EXPONENT_REAL_LIMIT: f64 = 700.0;
 ///
 /// is reformulated as a Volterra integral equation and solved with product
 /// integration weights.
-pub struct FractionalRiccatiSolver {
+struct FractionalRiccatiSolver {
     /// Integral order 1 − α = 0.5 − H, positive even when α rounds to one.
-    integral_order: f64,
-    /// Reciprocal Gamma normalization of the fractional integral.
-    inv_integral_gamma: f64,
+    terminal_weights: Vec<f64>,
+    /// Coefficient of the final D(T) in the fractional terminal integral.
+    terminal_endpoint: f64,
+    /// Coefficient of D(0) in the terminal fractional integral.
+    terminal_initial: f64,
     /// Number of time discretization steps.
     num_steps: usize,
     /// Uniform step size h = T / num_steps.
@@ -89,6 +86,51 @@ pub struct FractionalRiccatiSolver {
     initial_weights: Vec<f64>,
     /// Coefficient of the implicit endpoint contribution.
     endpoint_weight: f64,
+}
+
+// Interior second difference of x^(1+order) centered at lag+1.
+// The even binomial terms are positive; subsequent ratios are bounded by d².
+fn interior_weight(order: f64, lag: usize) -> f64 {
+    if lag == 0 {
+        return 2.0 * (order * std::f64::consts::LN_2).exp_m1();
+    }
+    let x = (lag + 1) as f64;
+    let d2 = 1.0 / (x * x);
+    let p = 1.0 + order;
+    let mut term = 1.0;
+    let mut acc = 1.0;
+    for k in (2..128).step_by(2) {
+        let k = k as f64;
+        term *= (p - k) * (p - k - 1.0) * d2 / ((k + 1.0) * (k + 2.0));
+        acc += term;
+        if term * d2 / (1.0 - d2) <= f64::EPSILON * 0.25 * acc {
+            break;
+        }
+    }
+    p * order * x.powf(order - 1.0) * acc
+}
+
+// Coefficient of the initial endpoint. Subtract the linear terms before
+// multiplication so the small positive weight survives near the classical limit.
+fn initial_weight(order: f64, lag: usize) -> f64 {
+    if lag == 0 {
+        return order;
+    }
+    let j = lag as f64;
+    let x = 1.0 / j;
+    let log = x.ln_1p();
+    let log_remainder = if x < 1e-3 {
+        x * x * (-0.5 + x * (1.0 / 3.0 + x * (-0.25 + x * (0.2 - x / 6.0))))
+    } else {
+        log - x
+    };
+    let z = -order * log;
+    let exp_remainder = if z.abs() < 1e-3 {
+        z * z * (0.5 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z * (1.0 / 120.0 + z / 720.0))))
+    } else {
+        z.exp_m1() - z
+    };
+    (j + 1.0).powf(order) * j * (exp_remainder - order * log_remainder)
 }
 
 impl FractionalRiccatiSolver {
@@ -123,21 +165,24 @@ impl FractionalRiccatiSolver {
             ));
         }
         let integral_order = 0.5 - hurst;
-        let inv_integral_gamma = (-ln_gamma(integral_order)?).exp();
+        let terminal_endpoint =
+            step_size.powf(integral_order) / ln_gamma(integral_order + 2.0)?.exp();
+        let mut terminal_weights = Vec::new();
         let mut history_weights = Vec::new();
         let mut initial_weights = Vec::new();
-        for weights in [&mut history_weights, &mut initial_weights] {
+        for weights in [
+            &mut history_weights,
+            &mut initial_weights,
+            &mut terminal_weights,
+        ] {
             weights
                 .try_reserve_exact(num_steps)
                 .map_err(|err| Error::Internal(format!("Riccati grid allocation failed: {err}")))?;
         }
         for index in 0..num_steps {
-            let j = index as f64;
-            let history = ((j + 2.0).powf(alpha + 1.0) + j.powf(alpha + 1.0)
-                - 2.0 * (j + 1.0).powf(alpha + 1.0))
-                * endpoint_weight;
-            let initial =
-                (j.powf(alpha + 1.0) - (j - alpha) * (j + 1.0).powf(alpha)) * endpoint_weight;
+            let history = interior_weight(alpha, index) * endpoint_weight;
+            terminal_weights.push(interior_weight(integral_order, index) * terminal_endpoint);
+            let initial = initial_weight(alpha, index) * endpoint_weight;
             if !history.is_finite() || !initial.is_finite() {
                 return Err(Error::Internal(
                     "non-finite Riccati integration weight".into(),
@@ -147,8 +192,9 @@ impl FractionalRiccatiSolver {
             initial_weights.push(initial);
         }
         Ok(Self {
-            integral_order,
-            inv_integral_gamma,
+            terminal_weights,
+            terminal_endpoint,
+            terminal_initial: initial_weight(integral_order, num_steps - 1) * terminal_endpoint,
             num_steps,
             step_size,
             history_weights,
@@ -172,7 +218,13 @@ impl FractionalRiccatiSolver {
     /// * `kappa` - Mean-reversion speed of the stochastic volatility or short-rate factor
     /// * `sigma` - Diffusion volatility of the process in decimal annual units
     /// * `rho` - Instantaneous correlation between Brownian drivers, in `[-1, 1]`
-    pub fn solve_d(&self, u: Complex64, kappa: f64, sigma: f64, rho: f64) -> Vec<Complex64> {
+    pub fn solve_d(
+        &self,
+        u: Complex64,
+        kappa: f64,
+        sigma: f64,
+        rho: f64,
+    ) -> finstack_quant_core::Result<Vec<Complex64>> {
         let n = self.num_steps;
 
         // Riccati coefficients: F(D) = a + b*D + c*D^2
@@ -181,7 +233,11 @@ impl FractionalRiccatiSolver {
         // The constant term satisfies a(−i) = 0, which makes D(−i, ·) ≡ 0 and
         // enforces the martingale condition ψ(−i) = 1 .
         let iu = Complex64::i() * u;
-        let a = -0.5 * (u * u + iu);
+        let a = if u.im.to_bits() == (-0.5_f64).to_bits() {
+            Complex64::new(-0.5 * (u.re * u.re + 0.25), 0.0)
+        } else {
+            -0.5 * (u * u + iu)
+        };
         let b = iu * rho * sigma - kappa;
         let c = Complex64::new(0.5 * sigma * sigma, 0.0);
 
@@ -197,22 +253,48 @@ impl FractionalRiccatiSolver {
         // the quadratic formula avoids cancellation as vol-of-vol tends to 0.
         let minus_linear = Complex64::new(1.0, 0.0) - b * self.endpoint_weight;
         let quadratic = c * self.endpoint_weight;
+        if sigma > 0.0 && (quadratic.re == 0.0 || !quadratic.is_finite()) {
+            return Err(finstack_quant_core::Error::Internal(
+                "unrepresentable positive Riccati quadratic coefficient".into(),
+            ));
+        }
         for step in 0..n {
+            let mut correction = Complex64::default();
             let mut history = f_vals[0] * self.initial_weights[step];
             for (j, f_j) in f_vals[1..=step].iter().enumerate() {
-                history += f_j * self.history_weights[step - j - 1];
+                let addend = f_j * self.history_weights[step - j - 1] - correction;
+                let next = history + addend;
+                correction = (next - history) - addend;
+                history = next;
             }
             let constant = history + a * self.endpoint_weight;
-            let discriminant = minus_linear * minus_linear - 4.0 * quadratic * constant;
-            d[step + 1] = 2.0 * constant / (minus_linear + discriminant.sqrt());
-            f_vals[step + 1] = f(d[step + 1]);
+            let chi = 4.0 * quadratic * constant / (minus_linear * minus_linear);
+            if !chi.is_finite() || minus_linear.re <= 0.0 || (chi.im == 0.0 && chi.re >= 1.0) {
+                return Err(finstack_quant_core::Error::Internal(format!(
+                    "rough Heston Riccati root or trajectory unresolved at frequency {u}, step {step}"
+                )));
+            }
+            d[step + 1] = (2.0 * constant / minus_linear) / (1.0 + (1.0 - chi).sqrt());
+            let endpoint = d[step + 1];
+            let linear = (b * self.endpoint_weight) * endpoint;
+            let quadratic_term = (quadratic * endpoint) * endpoint;
+            let residual = (endpoint - (constant + linear + quadratic_term)).norm();
+            let scale = endpoint.norm() + constant.norm() + linear.norm() + quadratic_term.norm();
+            if !residual.is_finite() || !scale.is_finite() || residual > 64.0 * f64::EPSILON * scale
+            {
+                return Err(finstack_quant_core::Error::Internal(format!(
+                    "rough Heston implicit residual unresolved at frequency {u}, step {step}"
+                )));
+            }
+            f_vals[step + 1] = f(endpoint);
             if !d[step + 1].is_finite() || !f_vals[step + 1].is_finite() {
-                d[step + 1..].fill(Complex64::new(f64::NAN, f64::NAN));
-                break;
+                return Err(finstack_quant_core::Error::Internal(format!(
+                    "rough Heston Riccati root or trajectory unresolved at frequency {u}, step {step}"
+                )));
             }
         }
 
-        d
+        Ok(d)
     }
 
     /// Compute C(u, T) = κθ · ∫₀ᵀ D(u, s) ds via the trapezoidal rule.
@@ -253,32 +335,15 @@ impl FractionalRiccatiSolver {
     ///
     /// * `d_trajectory` - D values at each grid point (from [`solve_d`](Self::solve_d))
     pub fn fractional_integral_d(&self, d_trajectory: &[Complex64]) -> Complex64 {
-        let n = d_trajectory.len().saturating_sub(1);
-        if n == 0 {
-            return Complex64::new(0.0, 0.0);
+        let Some((&last, earlier)) = d_trajectory.split_last() else {
+            return Complex64::default();
+        };
+        let mut sum = last * self.terminal_endpoint
+            + earlier.first().copied().unwrap_or_default() * self.terminal_initial;
+        for (&value, &weight) in earlier.iter().skip(1).rev().zip(&self.terminal_weights) {
+            sum += value * weight;
         }
-        let h = self.step_size;
-        // 1−α ∈ (0, ½) for H ∈ (0, ½), so both exponents below are positive
-        // and the kernel τ^{−α} is integrable.
-        let e0 = self.integral_order;
-        let e1 = 1.0 + e0;
-
-        // Segment j spans s ∈ [t_j, t_{j+1}]; substitute τ = T − s so that
-        // τ ∈ [(m−1)h, mh] with m = n − j. With D piecewise-linear,
-        //   ∫ τ^{−α} D(s) ds = D_j·(M0 − c1) + D_{j+1}·c1
-        // where M0 = ∫ τ^{−α} dτ, M1 = ∫ τ^{1−α} dτ, c1 = m·M0 − M1/h.
-        let mut integral = Complex64::new(0.0, 0.0);
-        for (j, pair) in d_trajectory.windows(2).enumerate() {
-            let m = (n - j) as f64;
-            let hi = m * h;
-            let lo = (m - 1.0) * h;
-            let m0 = (hi.powf(e0) - lo.powf(e0)) / e0;
-            let m1 = (hi.powf(e1) - lo.powf(e1)) / e1;
-            let c1 = m * m0 - m1 / h;
-            integral += pair[0] * (m0 - c1) + pair[1] * c1;
-        }
-
-        integral * self.inv_integral_gamma
+        sum
     }
 }
 
@@ -301,28 +366,36 @@ impl FractionalRiccatiSolver {
 /// use finstack_quant_models::volatility::rough_heston::RoughHestonFourierParams;
 ///
 /// let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).unwrap();
-/// let call = params.price_european(100.0, 100.0, 0.05, 0.0, 1.0, true);
+/// let contract = finstack_quant_models::types::OptionContractParams {
+///     spot: 100.0, strike: 100.0, rate: 0.05, dividend_yield: 0.0,
+///     time_to_expiry: 1.0, option_type: finstack_quant_models::types::OptionType::Call,
+/// };
+/// let controls = finstack_quant_models::volatility::rough_heston::RoughHestonControls::new(0.001, 0.001).unwrap();
+/// let call = params.price_european(&contract, &controls).unwrap();
 /// assert!(call > 0.0 && call < 100.0);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "RawRoughHestonFourierParams")]
 pub struct RoughHestonFourierParams {
-    /// Variance-process parameters (v₀, κ, θ, σᵥ, ρ), the canonical Heston
-    /// block shared with the Monte Carlo `RoughHestonParams`; ρ ∈ (−1, 1)
-    /// keeps the correlation matrix non-singular for the characteristic
-    /// function.
-    #[serde(flatten)]
-    pub model: HestonParams,
+    /// Positive initial variance.
+    v0: f64,
+    /// Positive annual speed of mean reversion.
+    kappa: f64,
+    /// Positive long-run variance.
+    theta: f64,
+    /// Positive annual volatility of variance.
+    vol_of_vol: f64,
+    /// Instantaneous spot–variance correlation in (−1, 1).
+    rho: f64,
     /// Hurst exponent (0 < H < 0.5 for rough regime).
-    pub hurst: f64,
+    hurst: f64,
 }
 
 /// Raw deserialization state of [`RoughHestonFourierParams`].
 ///
 /// Mirrors the serialized (flat) field layout exactly; conversion runs
-/// [`RoughHestonFourierParams::new`] validation. Flat rather than a flattened
-/// [`HestonParams`] because serde's `flatten` ignores unknown fields.
+/// [`RoughHestonFourierParams::new`] validation, including the strictly positive rough-model variance domain.
 #[derive(Debug, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -356,26 +429,60 @@ impl TryFrom<RawRoughHestonFourierParams> for RoughHestonFourierParams {
     }
 }
 
-/// Initial resolution used before checking convergence by step doubling.
+/// Explicit error controls for a discounted rough Heston premium.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(try_from = "RawControls")]
+#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+pub struct RoughHestonControls {
+    /// Positive absolute tolerance in discounted premium per unit.
+    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0)))]
+    price_abs_tol: f64,
+    /// Relative tolerance strictly between zero and one, applied to time value.
+    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0, "exclusiveMaximum"=1.0)))]
+    price_rel_tol: f64,
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawControls {
+    price_abs_tol: f64,
+    price_rel_tol: f64,
+}
+impl TryFrom<RawControls> for RoughHestonControls {
+    type Error = finstack_quant_core::Error;
+    fn try_from(raw: RawControls) -> finstack_quant_core::Result<Self> {
+        Self::new(raw.price_abs_tol, raw.price_rel_tol)
+    }
+}
+impl RoughHestonControls {
+    /// Construct validated premium tolerances.
+    ///
+    /// # Arguments
+    /// * `price_abs_tol` - Finite positive tolerance in discounted premium units.
+    /// * `price_rel_tol` - Fraction of positive time value, strictly between zero and one.
+    pub fn new(price_abs_tol: f64, price_rel_tol: f64) -> finstack_quant_core::Result<Self> {
+        if !price_abs_tol.is_finite()
+            || price_abs_tol <= 0.0
+            || !(price_rel_tol > 0.0 && price_rel_tol < 1.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "rough Heston requires positive finite absolute and (0,1) relative tolerance"
+                    .into(),
+            ));
+        }
+        Ok(Self {
+            price_abs_tol,
+            price_rel_tol,
+        })
+    }
+}
+
+#[cfg(test)]
 const INITIAL_RICCATI_STEPS: usize = 200;
-/// Maximum resolution; unresolved calculations return NaN rather than a price.
-const MAX_RICCATI_STEPS: usize = 1600;
-/// Single-frequency queries can afford one more refinement than an entire
-/// pricing integral. At u=10 the ordinary H=0.1 case needs 3,200 steps to
-/// meet the same absolute characteristic-function tolerance.
+#[cfg(test)]
 const MAX_CHARACTERISTIC_STEPS: usize = 3200;
-/// Absolute tolerance after normalizing the premium by its spot/strike scale.
-const PRICE_SCALE_TOLERANCE: f64 = 1e-6;
-/// Absolute tolerance for characteristic-function convergence.
+#[cfg(test)]
 const CHARACTERISTIC_TOLERANCE: f64 = 1e-6;
-
-/// Default upper integration limit for Fourier inversion.
-const DEFAULT_UPPER_LIMIT: f64 = 200.0;
-
-/// Number of Gauss-Legendre panels for Fourier integration.
-const GL_PANELS: usize = 16;
-
-/// Gauss-Legendre quadrature order per panel.
 const GL_ORDER: usize = 16;
 
 impl RoughHestonFourierParams {
@@ -407,13 +514,38 @@ impl RoughHestonFourierParams {
         rho: f64,
         hurst: f64,
     ) -> finstack_quant_core::Result<Self> {
-        let model = HestonParams::new(v0, kappa, theta, vol_of_vol, rho)?;
-        if hurst <= 0.0 || hurst >= 0.5 || !hurst.is_finite() {
+        let params = Self {
+            v0,
+            kappa,
+            theta,
+            vol_of_vol,
+            rho,
+            hurst,
+        };
+        params.validate()?;
+        Ok(params)
+    }
+
+    fn validate(&self) -> finstack_quant_core::Result<()> {
+        for (name, value) in [
+            ("v0", self.v0),
+            ("kappa", self.kappa),
+            ("theta", self.theta),
+            ("vol_of_vol", self.vol_of_vol),
+        ] {
+            if !value.is_finite() || value <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "rough Heston Fourier {name} must be strictly positive and finite, got {value}"
+                )));
+            }
+        }
+        if !(self.rho > -1.0 && self.rho < 1.0 && self.hurst > 0.0 && self.hurst < 0.5) {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "RoughHeston hurst must be in (0, 0.5), got {hurst}"
+                "rough Heston Fourier requires rho in (-1, 1) and hurst in (0, 0.5), got {} and {}",
+                self.rho, self.hurst
             )));
         }
-        Ok(Self { model, hurst })
+        Ok(())
     }
 
     /// Compute the risk-neutral characteristic function φ(u, T).
@@ -439,7 +571,8 @@ impl RoughHestonFourierParams {
     /// The characteristic function, or complex NaN when inputs are invalid,
     /// any solver value is non-finite, or step refinement does not converge
     /// within 3,200 steps at absolute tolerance `1e-6`.
-    pub fn char_func(&self, u: Complex64, r: f64, q: f64, t: f64) -> Complex64 {
+    #[cfg(test)]
+    fn char_func(&self, u: Complex64, r: f64, q: f64, t: f64) -> Complex64 {
         if !u.is_finite() || !r.is_finite() || !q.is_finite() || !t.is_finite() || t < 0.0 {
             return Complex64::new(f64::NAN, f64::NAN);
         }
@@ -455,6 +588,7 @@ impl RoughHestonFourierParams {
             };
             let value = self
                 .demeaned_char_func(&solver, u)
+                .ok()
                 .map(|value| value * drift.exp());
             if let (Some(current), Some(prior)) = (value, previous)
                 && (current - prior).norm() <= CHARACTERISTIC_TOLERANCE
@@ -472,201 +606,265 @@ impl RoughHestonFourierParams {
         &self,
         solver: &FractionalRiccatiSolver,
         u: Complex64,
-    ) -> Option<Complex64> {
-        let trajectory = solver.solve_d(u, self.model.kappa, self.model.vol_of_vol, self.model.rho);
-        let exponent = solver.solve_c(&trajectory, self.model.kappa, self.model.theta)
-            + solver.fractional_integral_d(&trajectory) * self.model.v0;
-        if !exponent.is_finite() || exponent.re > EXPONENT_REAL_LIMIT {
-            return None;
+    ) -> finstack_quant_core::Result<Complex64> {
+        let trajectory = solver.solve_d(u, self.kappa, self.vol_of_vol, self.rho)?;
+        let exponent = solver.solve_c(&trajectory, self.kappa, self.theta)
+            + solver.fractional_integral_d(&trajectory) * self.v0;
+        if !exponent.is_finite() || (u.im.to_bits() == (-0.5_f64).to_bits() && exponent.re > 0.0) {
+            return Err(finstack_quant_core::Error::Internal(format!(
+                "rough Heston half-contour exponent unresolved at frequency {u}"
+            )));
         }
         let value = exponent.exp();
-        value.is_finite().then_some(value)
+        if value.is_finite() {
+            Ok(value)
+        } else {
+            Err(finstack_quant_core::Error::Internal(format!(
+                "rough Heston transform outside range at frequency {u}"
+            )))
+        }
     }
 
-    /// Price a European option using the Lewis (2000) single-integral formula.
-    ///
-    /// Uses the demeaned characteristic function ψ(u) of X = ln(S_T/F):
-    ///
-    /// ```text
-    /// Call = S e^{−qT} − (K e^{−rT} / π) ∫₀^∞ Re[e^{iwx} ψ(w)] / (u²+¼) du
-    /// ```
-    ///
-    /// where x = ln(F/K), F = S e^{(r−q)T}, w = u − i/2, and
-    /// ψ(w) = exp(C(w) + I^{1−α}D(w)·v₀). The contour phase is e^{iwx}
-    /// = e^{x/2}·e^{iux} — the e^{x/2} factor comes from evaluating on the
-    /// Lewis contour Im(w) = −½ . The drift terms cancel
-    /// analytically. Puts use put-call parity.
+    /// Price a European option with separate Lewis-tail, quadrature, and time-discretization checks.
     ///
     /// # Arguments
+    /// * `contract` - Positive spot and strike, annual continuous rates, expiry in model years and payoff side.
+    /// * `controls` - Absolute premium and relative time-value tolerances, checked before native rounding.
     ///
-    /// * `spot` - Current spot price
-    /// * `strike` - Strike price
-    /// * `r` - Risk-free rate (continuous compounding)
-    /// * `q` - Dividend yield (continuous compounding)
-    /// * `t` - Time to expiry in years
-    /// * `is_call` - `true` for call, `false` for put
-    ///
-    /// # Returns
-    ///
-    /// Option price after convergence of the fractional time discretization.
-    /// Returns NaN for invalid inputs, failed Fourier nodes, unresolved time
-    /// refinement, or material violations of the call-price bounds. Prices
-    /// are not clamped: tiny quadrature noise remains visible. Time refinement
-    /// uses a tolerance of `1e-6` times the larger discounted spot/strike and
-    /// at most 1,600 steps; Fourier integration uses the fixed documented grid.
-    ///
-    /// # References
-    ///
-    /// - Lewis, A. L. (2001). "A Simple Option Formula for General Jump-Diffusion
-    ///   and Other Exponential Lévy Processes." `docs/REFERENCES.md#merton-1976-jump`
-    /// - Cui, Y., Del Baño Rollin, S. & Germano, G. (2017). "Full and fast
-    ///   calibration of the Heston stochastic volatility model." *European Journal
-    ///   of Operational Research*, 263(2), 625–638.
-    #[must_use]
+    /// # Errors
+    /// Returns an error for invalid inputs, unresolved payoff bounds, or exhaustion of the
+    /// 8,192-step, 65,536-node or cumulative 2^32 Riccati-operation budget.
     pub fn price_european(
         &self,
-        spot: f64,
-        strike: f64,
-        r: f64,
-        q: f64,
-        t: f64,
-        is_call: bool,
-    ) -> f64 {
-        if t <= 0.0 {
-            if !spot.is_finite() || !strike.is_finite() {
-                return f64::NAN;
+        contract: &crate::types::OptionContractParams,
+        controls: &RoughHestonControls,
+    ) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_core::{Error, InputError};
+        use std::collections::BTreeMap;
+        contract.validate()?;
+        self.validate()?;
+        let t = contract.time_to_expiry;
+        if t == 0.0 {
+            return Ok(contract
+                .option_type
+                .intrinsic(contract.spot, contract.strike));
+        }
+        let relative = (contract.spot - contract.strike) / contract.strike;
+        let log_ratio = if relative.abs() < 0.5 {
+            relative.ln_1p()
+        } else {
+            contract.spot.ln() - contract.strike.ln()
+        };
+        let m = log_ratio + (contract.rate - contract.dividend_yield) * t;
+        let (large, large_rate) = if m >= 0.0 {
+            (contract.spot, contract.dividend_yield)
+        } else {
+            (contract.strike, contract.rate)
+        };
+        let scale = if large_rate == 0.0 {
+            large
+        } else {
+            (large.ln() - large_rate * t).exp()
+        };
+        let small = (-m.abs()).exp();
+        let cross = (-0.5 * m.abs()).exp();
+        if !m.is_finite() || !scale.is_finite() || scale <= 0.0 || small <= 0.0 {
+            return Err(Error::Internal(
+                "rough Heston discounted payoff geometry is unresolved".into(),
+            ));
+        }
+        let tau = (controls.price_abs_tol / scale).next_down();
+        let mut cutoff: f64 = 8.0;
+        let mut nodes = 0_u64;
+        let mut work = 0_u64;
+        let mut steps = 128_usize;
+        let mut panels = 1_usize;
+        let failure = |gate: &str, nodes: u64, err: f64, cutoff: f64| {
+            Error::from(InputError::SolverConvergenceFailed {
+                iterations: nodes as usize,
+                residual: err,
+                last_x: cutoff,
+                reason: format!("rough Heston {gate}"),
+            })
+        };
+        for _ in 0..64 {
+            let tail = self.tail_bound(t, cutoff, cross)?;
+            if tail > tau / 8.0 {
+                cutoff *= 2.0;
+                continue;
             }
-            return if is_call {
-                (spot - strike).max(0.0)
-            } else {
-                (strike - spot).max(0.0)
-            };
-        }
-        if !spot.is_finite()
-            || !strike.is_finite()
-            || !r.is_finite()
-            || !q.is_finite()
-            || !t.is_finite()
-            || spot <= 0.0
-            || strike <= 0.0
-        {
-            return f64::NAN;
-        }
-
-        let forward = spot * ((r - q) * t).exp();
-        let x = (forward / strike).ln(); // log-forward-moneyness ln(F/K)
-
-        let spot_pv = spot * (-q * t).exp();
-        let strike_pv = strike * (-r * t).exp();
-        if !spot_pv.is_finite() || !strike_pv.is_finite() || !x.is_finite() {
-            return f64::NAN;
-        }
-        let price_tolerance = PRICE_SCALE_TOLERANCE * spot_pv.max(strike_pv);
-        let lower_bound = (spot_pv - strike_pv).max(0.0);
-        let mut previous: Option<f64> = None;
-        let mut steps = INITIAL_RICCATI_STEPS;
-        while steps <= MAX_RICCATI_STEPS {
-            let current = self
-                .lewis_integral(t, x, steps)
-                .map(|integral| spot_pv - strike_pv * integral / PI);
-            if let (Some(call), Some(prior)) = (current, previous)
-                && (call - prior).abs() <= price_tolerance
-                && call >= lower_bound - price_tolerance
-                && call <= spot_pv + price_tolerance
-            {
-                return if is_call {
-                    call
+            let mut cache = BTreeMap::new();
+            loop {
+                let mut values = [[0.0; 3]; 3];
+                let mut time_error = 0.0_f64;
+                let mut mesh_error = 0.0_f64;
+                let mut mass = 0.0;
+                let mut in_bounds = true;
+                let mut near_bounds = true;
+                for (i, time_level) in [steps, 2 * steps, 4 * steps].into_iter().enumerate() {
+                    for (j, mesh_level) in [panels, 2 * panels, 4 * panels].into_iter().enumerate()
+                    {
+                        let pair = (time_level, mesh_level);
+                        let (value, absolute_mass) = if let Some(&cached) = cache.get(&pair) {
+                            cached
+                        } else {
+                            let count = 3 * GL_ORDER as u64 * mesh_level as u64;
+                            let n = time_level as u64;
+                            let operations = count * (n * (n + 1) / 2 + n);
+                            if time_level > 8192
+                                || nodes + count > 65536
+                                || operations > (1_u64 << 32) - work
+                            {
+                                return Err(failure(
+                                    "exhausted joint time/mesh work budget",
+                                    nodes,
+                                    tail,
+                                    cutoff,
+                                ));
+                            }
+                            nodes += count;
+                            work += operations;
+                            let (sum, abs_sum) =
+                                self.lewis_grid(t, m, time_level, mesh_level, cutoff)?;
+                            let result = (small - cross * sum / PI, small + cross * abs_sum / PI);
+                            cache.insert(pair, result);
+                            result
+                        };
+                        values[i][j] = value;
+                        mass = absolute_mass;
+                        in_bounds &= value > 0.0 && value < small;
+                        near_bounds &= value >= -tail && value <= small + tail;
+                        if i > 0 {
+                            time_error = time_error.max((value - values[i - 1][j]).abs());
+                        }
+                        if j > 0 {
+                            mesh_error = mesh_error.max((value - values[i][j - 1]).abs());
+                        }
+                    }
+                }
+                let time_value = values[2][2];
+                let error = tail + time_error + mesh_error + 64.0 * f64::EPSILON * mass;
+                if in_bounds
+                    && error <= tau.min(controls.price_rel_tol * time_value)
+                    && error < small - time_value
+                {
+                    let itm = (contract.option_type == crate::types::OptionType::Call) == (m > 0.0);
+                    let intrinsic = if itm { -(-m.abs()).exp_m1() } else { 0.0 };
+                    let result = scale * (intrinsic + time_value);
+                    if result.is_finite() && result > 0.0 {
+                        return Ok(result);
+                    }
+                    return Err(Error::Internal(
+                        "rough Heston native premium out of range".into(),
+                    ));
+                }
+                if tail > time_error && tail > mesh_error && near_bounds {
+                    cutoff *= 2.0;
+                    break;
+                }
+                if time_error >= mesh_error {
+                    steps *= 2;
                 } else {
-                    call - spot_pv + strike_pv
-                };
+                    panels *= 2;
+                }
             }
-            previous = current;
-            steps *= 2;
         }
-        // A failed node, lack of convergence, or a material no-arbitrage
-        // violation is a pricing failure, never a zero Fourier contribution.
-        f64::NAN
+        Err(failure(
+            "omitted frequency tail unresolved",
+            nodes,
+            f64::INFINITY,
+            cutoff,
+        ))
     }
 
-    /// Integrate the Lewis contour at one time resolution, propagating failed nodes.
-    fn lewis_integral(&self, t: f64, x: f64, steps: usize) -> Option<f64> {
-        let solver = FractionalRiccatiSolver::new(self.hurst, t, steps).ok()?;
-        // The Lewis denominator has poles at ±i/2. Resolve the origin on
-        // short panels: a uniform 12.5-wide first panel leaves a persistent
-        // premium bias even when the Riccati time grid has converged.
-        let mut grid =
-            finstack_quant_core::math::integration::gauss_legendre_grid(1e-8, 1.0, GL_ORDER, 1)
-                .ok()?;
-        grid.extend(
-            finstack_quant_core::math::integration::gauss_legendre_grid(1.0, 5.0, GL_ORDER, 1)
-                .ok()?,
-        );
-        grid.extend(
-            finstack_quant_core::math::integration::gauss_legendre_grid(
-                5.0,
-                DEFAULT_UPPER_LIMIT,
-                GL_ORDER,
-                GL_PANELS,
-            )
-            .ok()?,
-        );
-        let mut integral = 0.0;
-        for (frequency, weight) in grid {
-            let u = Complex64::new(frequency, -0.5);
-            let characteristic = self.demeaned_char_func(&solver, u)?;
-            let phase = Complex64::new(0.5 * x, frequency * x).exp();
-            let value = (phase * characteristic).re / (frequency * frequency + 0.25);
-            if !value.is_finite() {
-                return None;
-            }
-            integral += weight * value;
+    /// Comparison bound on the normalized Lewis premium beyond the cutoff.
+    /// The scalar fractional Riccati comparison gives `-Re(log φ(x-i/2)) ≥ G(x)`
+    /// with `G(x)/x` increasing. For `x ≥ u` the modulus is therefore at most
+    /// `exp(-G(u) x/u)`. Integrating this exponential with denominator bounded
+    /// by `1/u²` gives `cross exp(-G(u))/(π u G(u))`.
+    /// See `docs/decisions/financial/models-analytic/rough-heston-riccati.md`, decisions 16–17.
+    fn tail_bound(&self, t: f64, u: f64, cross: f64) -> finstack_quant_core::Result<f64> {
+        let bt = t.max(t.sqrt());
+        let ct = t * t.min(t.sqrt());
+        let bu = self.kappa + self.rho.abs() * self.vol_of_vol / 2.0 + self.vol_of_vol * u;
+        let s = (1.0 - self.rho) * (1.0 + self.rho) * u * u / 2.0;
+        let g = (s * (self.v0 * t + self.kappa * self.theta * ct / 2.0) / (1.0 + 2.0 * bu * bt)
+            * (1.0 - 32.0 * f64::EPSILON))
+            .next_down();
+        if !g.is_finite() || g <= 0.0 {
+            return Err(finstack_quant_core::Error::Internal(
+                "rough Heston tail enclosure unresolved".into(),
+            ));
         }
-        integral.is_finite().then_some(integral)
+        let power = (10.0 * g / 7.0).next_down().floor().clamp(0.0, 1022.0) as i32;
+        Ok(
+            (cross.next_up() * 2.0_f64.powi(-power) / (3.0 * u * g) * (1.0 + 16.0 * f64::EPSILON))
+                .next_up(),
+        )
     }
 
-    /// Extract the Black-76 implied volatility from the rough Heston price.
-    ///
-    /// Returns `None` if the price cannot be inverted (e.g., deep OTM with
-    /// near-zero premium).
-    ///
-    /// # Arguments
-    ///
-    /// * `spot` - Current spot price
-    /// * `strike` - Strike price
-    /// * `r` - Risk-free rate
-    /// * `q` - Dividend yield
-    /// * `t` - Time to expiry
-    /// * `is_call` - `true` for call, `false` for put
-    pub fn implied_vol(
+    fn lewis_grid(
         &self,
-        spot: f64,
-        strike: f64,
-        r: f64,
-        q: f64,
         t: f64,
-        is_call: bool,
-    ) -> Option<f64> {
-        let price = self.price_european(spot, strike, r, q, t, is_call);
-        if !price.is_finite() || price <= 0.0 {
-            return None;
+        m: f64,
+        steps: usize,
+        panels: usize,
+        cutoff: f64,
+    ) -> finstack_quant_core::Result<(f64, f64)> {
+        use finstack_quant_core::math::{
+            integration::gauss_legendre_grid, summation::NeumaierAccumulator,
+        };
+        let solver = FractionalRiccatiSolver::new(self.hurst, t, steps)?;
+        let mut sum = NeumaierAccumulator::new();
+        let mut mass = NeumaierAccumulator::new();
+        for (lo, hi) in [(0.0, 1.0), (1.0, 5.0), (5.0, cutoff)] {
+            for (u, w) in gauss_legendre_grid(lo, hi, GL_ORDER, panels)? {
+                let cf = self.demeaned_char_func(&solver, Complex64::new(u, -0.5))?;
+                if !(u * m).is_finite() || (u * m).abs() > 1.0 / f64::EPSILON {
+                    return Err(finstack_quant_core::Error::Internal(
+                        "rough Heston oscillatory phase unresolved".into(),
+                    ));
+                }
+                let term = w * (Complex64::from_polar(1.0, u * m) * cf).re / (u * u + 0.25);
+                sum.add(term)?;
+                mass.add(term.abs())?;
+            }
         }
-        let forward = spot * ((r - q) * t).exp();
-        let df = (-r * t).exp();
-        // implied_vol_black expects undiscounted price (forward measure)
-        let undiscounted = price / df;
-        crate::volatility::implied_vol_black(undiscounted, forward, strike, t, is_call).ok()
+        Ok((sum.get_total()?, mass.get_total()?))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn price(
+        params: &RoughHestonFourierParams,
+        spot: f64,
+        strike: f64,
+        rate: f64,
+        dividend_yield: f64,
+        time_to_expiry: f64,
+        call: bool,
+    ) -> f64 {
+        let contract = crate::types::OptionContractParams {
+            spot,
+            strike,
+            rate,
+            dividend_yield,
+            time_to_expiry,
+            option_type: crate::types::OptionType::from(call),
+        };
+        let controls = RoughHestonControls::new(1e-3, 1e-3).unwrap();
+        params.price_european(&contract, &controls).unwrap()
+    }
 
     #[test]
     fn implicit_riccati_is_finite_across_stiff_lewis_contour() {
         let solver = FractionalRiccatiSolver::new(0.1, 10.0, 200).expect("valid Riccati grid");
         for frequency in [0.1, 1.0, 10.0, 50.0, 100.0, 200.0] {
-            let trajectory = solver.solve_d(Complex64::new(frequency, -0.5), 10.0, 0.3, -0.7);
+            let trajectory = solver
+                .solve_d(Complex64::new(frequency, -0.5), 10.0, 0.3, -0.7)
+                .unwrap();
             assert!(trajectory.iter().all(|value| value.is_finite()));
         }
     }
@@ -675,16 +873,11 @@ mod tests {
     fn stiff_rough_heston_price_matches_refined_native_solver() {
         let params = RoughHestonFourierParams::new(0.04, 10.0, 0.04, 0.3, -0.7, 0.1)
             .expect("valid stiff parameters");
-        let price = params.price_european(100.0, 100.0, 0.0, 0.0, 10.0, true);
-        let refined = 100.0
-            - 100.0
-                * params
-                    .lewis_integral(10.0, 0.0, 1600)
-                    .expect("all refined Fourier nodes converge")
-                / PI;
+        let price = price(&params, 100.0, 100.0, 0.0, 0.0, 10.0, true);
+        let refined = 100.0 - 100.0 * params.lewis_grid(10.0, 0.0, 1600, 16, 256.0).unwrap().0 / PI;
         assert!(price > 20.0 && price < 30.0, "stiff ATM call: {price}");
         assert!(
-            (price - refined).abs() < 1e-4,
+            (price - refined).abs() < 1e-3,
             "price={price}, refined={refined}"
         );
     }
@@ -701,7 +894,7 @@ mod tests {
             (actual - gaussian).norm() < 2e-6,
             "actual={actual}, gaussian={gaussian}"
         );
-        let price = params.price_european(100.0, 100.0, 0.0, 0.0, 10.0, true);
+        let price = price(&params, 100.0, 100.0, 0.0, 0.0, 10.0, true);
         let black = crate::closed_form::black_call(100.0, 100.0, 0.2, 10.0);
         assert!((price - black).abs() < 1e-4, "rough={price}, Black={black}");
     }
@@ -711,26 +904,21 @@ mod tests {
         let base = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1)
             .expect("valid base parameters");
         let params = RoughHestonFourierParams {
-            model: HestonParams {
-                vol_of_vol: f64::INFINITY,
-                ..base.model
-            },
+            vol_of_vol: f64::INFINITY,
             ..base
+        };
+        let contract = crate::types::OptionContractParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            time_to_expiry: 1.0,
+            option_type: crate::types::OptionType::Call,
         };
         assert!(
             params
-                .price_european(100.0, 100.0, 0.0, 0.0, 1.0, true)
-                .is_nan()
-        );
-        assert!(
-            !params
-                .char_func(Complex64::new(1.0, 0.0), 0.0, 0.0, 1.0)
-                .is_finite()
-        );
-        assert!(
-            params
-                .implied_vol(100.0, 100.0, 0.0, 0.0, 1.0, true)
-                .is_none()
+                .price_european(&contract, &RoughHestonControls::new(1e-4, 1e-4).unwrap())
+                .is_err()
         );
     }
 
@@ -820,7 +1008,7 @@ mod tests {
     fn riccati_initial_condition() {
         let solver = FractionalRiccatiSolver::new(0.1, 1.0, 100).expect("valid Riccati grid");
         let u = Complex64::new(1.0, 0.0);
-        let d = solver.solve_d(u, 2.0, 0.3, -0.7);
+        let d = solver.solve_d(u, 2.0, 0.3, -0.7).unwrap();
         assert_eq!(d[0], Complex64::new(0.0, 0.0), "D(0) must be zero");
     }
 
@@ -829,7 +1017,7 @@ mod tests {
         let n = 50;
         let solver = FractionalRiccatiSolver::new(0.1, 1.0, n).expect("valid Riccati grid");
         let u = Complex64::new(1.0, 0.0);
-        let d = solver.solve_d(u, 2.0, 0.3, -0.7);
+        let d = solver.solve_d(u, 2.0, 0.3, -0.7).unwrap();
         assert_eq!(d.len(), n + 1);
     }
 
@@ -837,7 +1025,7 @@ mod tests {
     fn riccati_values_finite() {
         let solver = FractionalRiccatiSolver::new(0.1, 1.0, 200).expect("valid Riccati grid");
         let u = Complex64::new(5.0, 0.0);
-        let d = solver.solve_d(u, 2.0, 0.3, -0.7);
+        let d = solver.solve_d(u, 2.0, 0.3, -0.7).unwrap();
         for (j, val) in d.iter().enumerate() {
             assert!(val.is_finite(), "D[{j}] is not finite: {val}");
         }
@@ -857,7 +1045,9 @@ mod tests {
     #[test]
     fn riccati_martingale_condition_d_at_minus_i_is_zero() {
         let solver = FractionalRiccatiSolver::new(0.1, 1.0, 200).expect("valid Riccati grid");
-        let d = solver.solve_d(Complex64::new(0.0, -1.0), 2.0, 0.3, -0.7);
+        let d = solver
+            .solve_d(Complex64::new(0.0, -1.0), 2.0, 0.3, -0.7)
+            .unwrap();
         for (j, val) in d.iter().enumerate() {
             assert!(
                 val.norm() < 1e-12,
@@ -953,7 +1143,7 @@ mod tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn call_price_positive_and_bounded() {
         let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-        let call = params.price_european(100.0, 100.0, 0.05, 0.0, 1.0, true);
+        let call = price(&params, 100.0, 100.0, 0.05, 0.0, 1.0, true);
         assert!(call > 0.0, "Call should be positive, got {call}");
         assert!(call < 100.0, "Call should be < spot, got {call}");
     }
@@ -962,7 +1152,7 @@ mod tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn put_price_positive_and_bounded() {
         let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-        let put = params.price_european(100.0, 100.0, 0.05, 0.0, 1.0, false);
+        let put = price(&params, 100.0, 100.0, 0.05, 0.0, 1.0, false);
         assert!(put > 0.0, "Put should be positive, got {put}");
         assert!(put < 100.0, "Put should be < strike, got {put}");
     }
@@ -977,8 +1167,8 @@ mod tests {
         let q = 0.02;
         let t = 1.0;
 
-        let call = params.price_european(s, k, r, q, t, true);
-        let put = params.price_european(s, k, r, q, t, false);
+        let call = price(&params, s, k, r, q, t, true);
+        let put = price(&params, s, k, r, q, t, false);
 
         let lhs = call - put;
         let rhs = s * (-q * t).exp() - k * (-r * t).exp();
@@ -993,9 +1183,9 @@ mod tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn moneyness_ordering() {
         let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-        let itm = params.price_european(100.0, 90.0, 0.05, 0.0, 1.0, true);
-        let atm = params.price_european(100.0, 100.0, 0.05, 0.0, 1.0, true);
-        let otm = params.price_european(100.0, 110.0, 0.05, 0.0, 1.0, true);
+        let itm = price(&params, 100.0, 90.0, 0.05, 0.0, 1.0, true);
+        let atm = price(&params, 100.0, 100.0, 0.05, 0.0, 1.0, true);
+        let otm = price(&params, 100.0, 110.0, 0.05, 0.0, 1.0, true);
 
         assert!(itm > atm, "ITM > ATM: {itm:.4} vs {atm:.4}");
         assert!(atm > otm, "ATM > OTM: {atm:.4} vs {otm:.4}");
@@ -1006,8 +1196,8 @@ mod tests {
     fn prices_non_negative() {
         let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
         for &k in &[80.0, 90.0, 100.0, 110.0, 120.0] {
-            let call = params.price_european(100.0, k, 0.05, 0.0, 1.0, true);
-            let put = params.price_european(100.0, k, 0.05, 0.0, 1.0, false);
+            let call = price(&params, 100.0, k, 0.05, 0.0, 1.0, true);
+            let put = price(&params, 100.0, k, 0.05, 0.0, 1.0, false);
             assert!(call >= 0.0, "Negative call for K={k}: {call}");
             assert!(put >= 0.0, "Negative put for K={k}: {put}");
         }
@@ -1016,12 +1206,12 @@ mod tests {
     #[test]
     fn expired_option() {
         let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-        let itm_call = params.price_european(100.0, 90.0, 0.05, 0.0, 0.0, true);
+        let itm_call = price(&params, 100.0, 90.0, 0.05, 0.0, 0.0, true);
         assert!(
             (itm_call - 10.0).abs() < 1e-10,
             "Expired ITM call: {itm_call}"
         );
-        let otm_call = params.price_european(100.0, 110.0, 0.05, 0.0, 0.0, true);
+        let otm_call = price(&params, 100.0, 110.0, 0.05, 0.0, 0.0, true);
         assert!(otm_call.abs() < 1e-10, "Expired OTM call: {otm_call}");
     }
 
@@ -1048,7 +1238,7 @@ mod tests {
         // limit. The pre-fix pricer was off by 10-40% here; the implicit time
         // solver and origin-resolved Fourier grid also remove its later bias.
         for &strike in &[80.0, 100.0, 120.0] {
-            let rough = params.price_european(spot, strike, r, q, t, true);
+            let rough = price(&params, spot, strike, r, q, t, true);
             let bs = df * crate::closed_form::black_call(forward, strike, vol, t);
             let abs_err = (rough - bs).abs();
             let rel = abs_err / bs;
@@ -1076,7 +1266,7 @@ mod tests {
         let df = (-r * t).exp();
 
         for &strike in &[80.0, 100.0, 120.0] {
-            let rough = params.price_european(spot, strike, r, q, t, false);
+            let rough = price(&params, spot, strike, r, q, t, false);
             let bs = df * crate::closed_form::black_put(forward, strike, vol, t);
             let abs_err = (rough - bs).abs();
             let rel = abs_err / bs;
@@ -1115,7 +1305,7 @@ mod tests {
         let t = 1.0;
 
         for &strike in &[80.0, 90.0, 100.0, 110.0, 120.0] {
-            let rough_price = rough.price_european(spot, strike, r, q, t, true);
+            let rough_price = price(&rough, spot, strike, r, q, t, true);
             let heston_price = {
                 let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
                     r,
@@ -1152,12 +1342,12 @@ mod tests {
         let base = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.2, -0.7, 0.3).expect("valid");
         let high = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.6, -0.7, 0.3).expect("valid");
 
-        let base_price = base.price_european(100.0, 100.0, 0.05, 0.0, 1.0, true);
-        let high_price = high.price_european(100.0, 100.0, 0.05, 0.0, 1.0, true);
+        let base_price = price(&base, 100.0, 100.0, 0.05, 0.0, 1.0, true);
+        let high_price = price(&high, 100.0, 100.0, 0.05, 0.0, 1.0, true);
 
         // For OTM puts, vol-of-vol effect is clearly visible
-        let base_otm = base.price_european(100.0, 80.0, 0.05, 0.0, 1.0, false);
-        let high_otm = high.price_european(100.0, 80.0, 0.05, 0.0, 1.0, false);
+        let base_otm = price(&base, 100.0, 80.0, 0.05, 0.0, 1.0, false);
+        let high_otm = price(&high, 100.0, 80.0, 0.05, 0.0, 1.0, false);
 
         assert!(
             high_otm > base_otm,
@@ -1178,8 +1368,8 @@ mod tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn price_increases_with_time() {
         let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-        let short_t = params.price_european(100.0, 100.0, 0.05, 0.0, 0.25, true);
-        let long_t = params.price_european(100.0, 100.0, 0.05, 0.0, 1.0, true);
+        let short_t = price(&params, 100.0, 100.0, 0.05, 0.0, 0.25, true);
+        let long_t = price(&params, 100.0, 100.0, 0.05, 0.0, 1.0, true);
 
         assert!(
             long_t > short_t,
@@ -1188,39 +1378,44 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn implied_vol_produces_valid_result() {
-        let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-        let iv = params.implied_vol(100.0, 100.0, 0.05, 0.0, 1.0, true);
-        assert!(iv.is_some(), "Should produce valid implied vol");
-        let vol = iv.expect("checked above");
+    fn finite_roughness_matches_independent_fractional_reference() {
+        // Independent fractional product-integration refinement benchmark,
+        // MODELS-ANALYTIC rough-Heston record, unit ATM with finite vol-of-vol.
+        let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).unwrap();
+        let contract = crate::types::OptionContractParams {
+            spot: 1.0,
+            strike: 1.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            time_to_expiry: 1.0,
+            option_type: crate::types::OptionType::Call,
+        };
+        let tol = RoughHestonControls::new(1e-6, 1e-4).unwrap();
+        let value = params.price_european(&contract, &tol).unwrap();
         assert!(
-            vol > 0.0 && vol < 2.0,
-            "Implied vol should be reasonable: {vol}"
+            (value - 0.075750688498).abs() < 1e-6,
+            "finite-H premium {value}"
         );
     }
 
     #[test]
-    #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn implied_vol_round_trip() {
-        let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-        let spot = 100.0;
-        let strike = 100.0;
-        let r = 0.05;
-        let q = 0.0;
-        let t = 1.0;
-
-        let price = params.price_european(spot, strike, r, q, t, true);
-        let iv = params.implied_vol(spot, strike, r, q, t, true);
-        assert!(iv.is_some(), "Should produce valid implied vol");
-
-        let vol = iv.expect("checked above");
-        let forward = spot * ((r - q) * t).exp();
-        let repriced = (-r * t).exp() * crate::closed_form::black_call(forward, strike, vol, t);
-
-        assert!(
-            (repriced - price).abs() < 0.01,
-            "Round-trip: original={price:.6}, repriced={repriced:.6}"
-        );
+    fn short_expiry_frequency_truncation_cannot_hide_behind_time_convergence() {
+        let params = RoughHestonFourierParams::new(0.01, 2.0, 0.01, 1e-8, 0.0, 0.1).unwrap();
+        let c = crate::types::OptionContractParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            time_to_expiry: 1.0 / 365.0,
+            option_type: crate::types::OptionType::Call,
+        };
+        let result = params.price_european(&c, &RoughHestonControls::new(1e-4, 1e-3).unwrap());
+        match result {
+            Ok(p) => assert!((p - 0.2088157).abs() < 1e-4),
+            Err(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::SolverConvergenceFailed { .. },
+            )) => (),
+            Err(other) => panic!("unexpected error: {other}"),
+        }
     }
 }

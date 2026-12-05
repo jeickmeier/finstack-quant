@@ -258,7 +258,7 @@ impl FxSwap {
         } else {
             vec![(payment_date, amount)]
         };
-        Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows
                 .into_iter()
                 .map(
@@ -291,9 +291,12 @@ impl FxSwap {
             finstack_quant_core::dates::DayCount::Act365F,
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: Some(Money::new(amount.amount().abs(), amount.currency())?),
-                ..Default::default()
+                meta: finstack_quant_cashflows::builder::CashFlowMeta {
+                    untracked_principal: true,
+                    ..Default::default()
+                },
             },
-        ))
+        )
     }
 }
 
@@ -449,7 +452,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSwap {
             ],
             Notional::par(0.0, self.base_currency)?,
             finstack_quant_core::dates::DayCount::Act365F,
-        )
+        )?
         .with_representation(finstack_quant_cashflows::builder::CashflowRepresentation::Projected))
     }
 }

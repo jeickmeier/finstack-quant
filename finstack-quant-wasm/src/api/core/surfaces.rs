@@ -743,10 +743,85 @@ impl JsVolSurface {
         .map_err(to_js_err)
     }
 
+    /// Construct a surface that quotes one volatility at every expiry and
+    /// every strike or tenor (Rust `VolSurface::flat`).
+    ///
+    /// The level is stored at a single node (expiry `1`, secondary coordinate
+    /// `1`) whose coordinates carry no market meaning, and the surface is
+    /// marked flat (`isFlat`). Pricers and `models.volatility.getSurfaceVol`
+    /// read the level at any finite coordinate with a positive expiry, where a
+    /// grid is rejected outside its nodes. Use the grid constructor where the
+    /// nodes matter: a variance-swap replication and a local-volatility
+    /// extraction need a strike grid and reject a flat surface, and a flat
+    /// surface takes a parallel volatility shock but rejects a bucketed one.
+    /// Bucketed vega reports the whole vega in one bucket keyed by the stored
+    /// node (`1y`, `1`); the key says nothing about where the option's vega sits.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Surface identifier, the `MarketContext` lookup key.
+    /// * `vol` - Annualised volatility in the units of `quote_type`: a decimal
+    ///   Black volatility (`0.20` is 20%) or a normal volatility in underlying
+    ///   units per square-root year. Finite and non-negative.
+    /// * `secondary_axis` - `"strike"` or `"tenor"`: the coordinate pricers
+    ///   read the surface by.
+    /// * `quote_type` - `"black_lognormal"` or `"normal"`;
+    ///   `"shifted_black_lognormal"` is rejected, because a displacement
+    ///   belongs to an expiry row of a grid.
+    ///
+    /// @returns A flat `VolSurface`: `isFlat` is `true` and `gridShape` is `[1, 1]`.
+    /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
+    /// `FinstackError` (kind `validation`) for a blank `id`, a negative or
+    /// non-finite `vol`, an unknown axis or quote-type name, or a shifted Black
+    /// quote type.
+    /// @param id - Surface identifier, the `MarketContext` lookup key.
+    /// @param vol - Annualised volatility in the units of `quoteType` (`0.20` is 20% Black volatility), finite and non-negative.
+    /// @param secondaryAxis - `"strike"` or `"tenor"`: the coordinate pricers read the surface by.
+    /// @param quoteType - `"black_lognormal"` or `"normal"`; `"shifted_black_lognormal"` is rejected.
+    ///
+    /// @example
+    /// ```typescript
+    /// import init, { core, models } from "finstack-quant-wasm";
+    /// await init();
+    /// const surface = core.VolSurface.flat("EQ-VOL", 0.2, "strike", "black_lognormal");
+    /// surface.isFlat; // true
+    /// models.volatility.getSurfaceVol(surface, 0.75, 4200); // 0.2
+    /// ```
+    #[wasm_bindgen(js_name = flat)]
+    pub fn flat(
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] vol: JsValue,
+        #[wasm_bindgen(js_name = "secondaryAxis", unchecked_param_type = "string")]
+        secondary_axis: JsValue,
+        #[wasm_bindgen(js_name = "quoteType", unchecked_param_type = "string")] quote_type: JsValue,
+    ) -> Result<JsVolSurface, JsValue> {
+        let id = js_string(&id, "id")?;
+        let vol = js_f64(&vol, "vol")?;
+        let secondary_axis =
+            parse_label::<VolSurfaceAxis>(&js_string(&secondary_axis, "secondaryAxis")?)?;
+        let quote_type = js_string(&quote_type, "quoteType")?
+            .parse::<VolQuoteType>()
+            .map_err(to_js_err)?;
+        RustVolSurface::flat(id, vol, secondary_axis, quote_type)
+            .map(|surface| Self::from_inner(Arc::new(surface)))
+            .map_err(to_js_err)
+    }
+
     /// Surface identifier (the `MarketContext` lookup key).
     #[wasm_bindgen(getter, js_name = id)]
     pub fn id(&self) -> String {
         self.inner.id().as_str().to_string()
+    }
+
+    /// Whether the surface quotes one level at every expiry and secondary
+    /// coordinate (Rust `VolSurface::is_flat`).
+    ///
+    /// @returns `true` only for a surface built by `VolSurface.flat` or
+    /// restored from its JSON. A grid is never flat by shape: a one-node grid
+    /// without the mark answers a checked lookup only at its own node.
+    #[wasm_bindgen(getter, js_name = isFlat)]
+    pub fn is_flat(&self) -> bool {
+        self.inner.is_flat()
     }
 
     /// Expiry axis in years, strictly increasing.

@@ -1343,7 +1343,8 @@ export type CalibrationStep =
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
-       * `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+       * Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+       * smaller than the upper bound. A typical range is `(2.1, 50.0)`.
        *
        * @minItems 2
        * @maxItems 2
@@ -2075,6 +2076,12 @@ export type PriorMarketObject =
        */
       expiry_clock?: VolatilityClock | null;
       /**
+       * Marks a flat surface: its one stored node (expiry 1, secondary
+       * coordinate 1) is the volatility at every expiry and every strike or
+       * tenor. Written only when true; a surface without it is an observed grid.
+       */
+      flat?: boolean;
+      /**
        * Surface identifier.
        */
       id: string;
@@ -2335,9 +2342,8 @@ export type TraceEntry =
       /**
        * Conditional survival probability to the payment date, `S(date) / S(as_of)`.
        *
-       * Present only for credit-risky valuations. `pv_amount` then also
-       * includes the recovery leg, so it is not `cashflow_amount ×
-       * discount_factor × survival_probability`.
+       * Present for credit-risky valuations. Model default recovery is
+       * attributed separately from the promised contractual payment.
        */
       survival_probability?: number | null;
     }
@@ -3926,7 +3932,8 @@ export type StepParams =
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
-       * `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+       * Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+       * smaller than the upper bound. A typical range is `(2.1, 50.0)`.
        *
        * @minItems 2
        * @maxItems 2
@@ -5761,6 +5768,12 @@ export interface MarketContextState {
     [k: string]: MarketScalar;
   };
   /**
+   * Exact benchmark IDs whose scheduled publication was available on the recorded date.
+   */
+  published_fixings?: {
+    [k: string]: valuations.DateWire;
+  };
+  /**
    * Required schema version. Only version `1` is accepted.
    */
   schema_version: SchemaVersion;
@@ -6030,6 +6043,12 @@ export interface VolSurface {
    * Optional calibration clock mapping calendar dates to source expiry year fractions.
    */
   expiry_clock?: VolatilityClock | null;
+  /**
+   * Marks a flat surface: its one stored node (expiry 1, secondary
+   * coordinate 1) is the volatility at every expiry and every strike or
+   * tenor. Written only when true; a surface without it is an observed grid.
+   */
+  flat?: boolean;
   /**
    * Surface identifier.
    */

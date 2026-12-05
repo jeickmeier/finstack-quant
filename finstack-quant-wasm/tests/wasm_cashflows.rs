@@ -162,11 +162,10 @@ fn canonical_schedule_params_json() -> serde_json::Value {
 fn canonical_floating_coupon_json() -> serde_json::Value {
     serde_json::json!({
         "rate_spec": {
-            "index_id": "TEST-INDEX", "forward_curve_id": "TEST-INDEX",
+            "index_id": "USD-SOFR-3M", "forward_curve_id": "USD-SOFR-3M",
             "spread_bp": "150",
             "reset_frequency": {"count": 3, "unit": "months"},
             "reset_lag_days": 0,
-            "fallback": "spread_only",
         },
         "coupon_type": "cash",
         "frequency": {"count": 3, "unit": "months"},
@@ -361,8 +360,9 @@ fn cashflows_json_bridge_builds_fixed_to_float_and_explicit_windows() {
         }]),
         serde_json::json!([]),
     );
-    let schedule =
-        build_schedule_json(&fixed_to_float, None, None).expect("fixed-to-float schedule builds");
+    let market = floating_market_context_json();
+    let schedule = build_schedule_json(&fixed_to_float, Some(&market), None)
+        .expect("fixed-to-float schedule builds");
     let schedule: serde_json::Value = serde_json::from_str(&schedule).expect("schedule parses");
     let kinds: std::collections::HashSet<_> = schedule["flows"]
         .as_array()
@@ -398,7 +398,7 @@ fn cashflows_json_bridge_builds_fixed_to_float_and_explicit_windows() {
         ]),
         serde_json::json!([]),
     );
-    build_schedule_json(&explicit_windows, None, None)
+    build_schedule_json(&explicit_windows, Some(&market), None)
         .expect("explicit fixed/floating windows build");
 }
 
@@ -442,8 +442,6 @@ fn cashflows_json_bridge_accepts_config_and_missing_quoted_clean_price_pct() {
     let schedule_json =
         build_schedule_json(&cashflow_spec_json(), None, None).expect("schedule should build");
     let config_json = serde_json::json!({
-        "method": "linear",
-        "include_pik": true,
         "frequency": {"count": 12, "unit": "months"},
     })
     .to_string();

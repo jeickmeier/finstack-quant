@@ -118,37 +118,20 @@ impl RevolvingCreditPricer {
             )));
         }
 
-        // Discounting: static curve by default; pathwise bank account when
-        // the path carries a genuinely stochastic short rate (HW σ > 0).
-        // With stochastic rates the path's coupons are driven by the
-        // simulated r — discounting them on the static curve would erase
-        // every rate-level/rate-correlation effect on PV through the
-        // numeraire. DF(as_of→t) = exp(−∫ r ds) along the path; when rate
-        // vol is zero the static-curve mode is retained exactly as before.
-        let pathwise_rates = path_schedule
+        let path_discounts = path_schedule
             .path_data
             .as_ref()
-            .filter(|p| p.stochastic_rates);
-        // Signed so pre-commitment valuation dates do not error; only the
-        // pathwise branch consumes this.
-        let t_asof_path = crate::revolving_credit::MC_CLOCK_DAY_COUNT.signed_year_fraction(
-            facility.issue_date,
-            as_of,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
+            .and_then(|p| p.bank_discounts.as_deref());
         let df_asof_to = |date: Date| -> Result<f64> {
-            if let Some(p) = pathwise_rates {
-                let t = crate::revolving_credit::MC_CLOCK_DAY_COUNT.signed_year_fraction(
-                    facility.issue_date,
-                    date,
-                    finstack_quant_core::dates::DayCountContext::default(),
-                )?;
-                Ok(Self::pathwise_bank_account_df(
-                    &p.time_points,
-                    &p.short_rate_path,
-                    t_asof_path,
-                    t,
-                ))
+            if let Some(points) = path_discounts {
+                let index = points
+                    .binary_search_by_key(&date, |point| point.0)
+                    .map_err(|_| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "missing fitted bank discount at {date}"
+                        ))
+                    })?;
+                Ok(points[index].1)
             } else {
                 disc_curve.df_between_dates(as_of, date)
             }
@@ -193,8 +176,14 @@ impl RevolvingCreditPricer {
         let lc_leq = facility.lc.as_ref().map_or(0.0, |lc| lc.leq);
         let integration_start = as_of.max(facility.issue_date);
         if facility.recovery_rate > 0.0 || facility.leq > 0.0 || lc_leq > 0.0 {
-            let future_grid =
-                Self::build_recovery_grid(facility, integration_start, &path_schedule)?;
+            let future_grid = Self::build_recovery_grid(
+                facility,
+                integration_start,
+                path_schedule
+                    .path_data
+                    .as_ref()
+                    .map(|p| p.payment_dates.as_slice()),
+            )?;
 
             if !future_grid.is_empty() {
                 let (prev_sp, survival_at_grid) =
@@ -488,17 +477,23 @@ impl RevolvingCreditPricer {
     /// Merges monthly dates with payment dates and deterministic draw/repay event
     /// dates, then filters to `(as_of, maturity]`. This gives much better accuracy
     /// than relying solely on the (potentially quarterly/annual) payment schedule.
-    fn build_recovery_grid(
+    ///
+    /// # Arguments
+    ///
+    /// * `facility` - Facility whose maturity and draw events bound the recovery integration.
+    /// * `as_of` - Starting date of the live recovery integration interval.
+    /// * `observation_dates` - Optional path observation dates to include in the recovery grid.
+    pub(super) fn build_recovery_grid(
         facility: &RevolvingCredit,
         as_of: Date,
-        path_schedule: &PathAwareCashflowSchedule,
+        observation_dates: Option<&[Date]>,
     ) -> Result<Vec<Date>> {
         use std::collections::BTreeSet;
         let mut dates = BTreeSet::new();
 
         // Seed with payment dates
-        if let Some(ref path_data) = path_schedule.path_data {
-            dates.extend(path_data.payment_dates.iter().copied());
+        if let Some(observations) = observation_dates {
+            dates.extend(observations.iter().copied());
         } else {
             dates.extend(
                 crate::revolving_credit::schedule_projection::build_payment_dates(facility)?,
@@ -572,52 +567,6 @@ impl RevolvingCreditPricer {
                 })
                 .collect()
         }
-    }
-
-    /// Pathwise bank-account discount factor `exp(−∫_{t_a}^{t_b} r ds)` along
-    /// the simulated short-rate path.
-    ///
-    /// The short rate is linearly interpolated between the recorded path
-    /// points (flat extrapolation beyond the grid) and the integral is taken
-    /// exactly on the resulting piecewise-linear rate (trapezoidal on each
-    /// sub-interval). Returns 1.0 when `t_b <= t_a`.
-    fn pathwise_bank_account_df(
-        time_points: &[f64],
-        short_rates: &[f64],
-        t_a: f64,
-        t_b: f64,
-    ) -> f64 {
-        if t_b <= t_a || time_points.is_empty() || short_rates.len() != time_points.len() {
-            return 1.0;
-        }
-        let rate_at = |t: f64| -> f64 {
-            let n = time_points.len();
-            if t <= time_points[0] {
-                return short_rates[0];
-            }
-            if t >= time_points[n - 1] {
-                return short_rates[n - 1];
-            }
-            let idx = time_points.partition_point(|&tp| tp <= t);
-            let i = idx.saturating_sub(1);
-            let alpha = (t - time_points[i]) / (time_points[i + 1] - time_points[i]).max(1e-12);
-            short_rates[i] + alpha * (short_rates[i + 1] - short_rates[i])
-        };
-
-        // Integration breakpoints: t_a, every interior grid point, t_b.
-        let mut integral = 0.0;
-        let mut prev_t = t_a;
-        let mut prev_r = rate_at(t_a);
-        for &tp in time_points.iter().filter(|&&tp| tp > t_a && tp < t_b) {
-            let r = rate_at(tp);
-            integral += 0.5 * (prev_r + r) * (tp - prev_t);
-            prev_t = tp;
-            prev_r = r;
-        }
-        let r_b = rate_at(t_b);
-        integral += 0.5 * (prev_r + r_b) * (t_b - prev_t);
-
-        (-integral).exp()
     }
 
     /// Linearly interpolate utilization from the MC path at a given calendar date.

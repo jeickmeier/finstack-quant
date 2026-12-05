@@ -245,7 +245,7 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
     rate_calibration: null,
     fx_policy: null,
   });
-  const market = JSON.stringify(state);
+  const originalMarket = JSON.stringify(state);
   const spec = JSON.stringify(
     scenarios.parseScenarioSpec({
       id: 'crossed-reset',
@@ -259,7 +259,25 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
       ],
     })
   );
-  for (const issueDate of [origin, '2025-01-03']) {
+  for (const [issueDate, afterRelease] of [
+    [origin, false],
+    ['2025-01-03', false],
+    [origin, true],
+    ['2025-01-06', false],
+    ['2025-01-06', true],
+  ]) {
+    const snapshot = structuredClone(state);
+    if (afterRelease) {
+      snapshot.published_fixings = { 'USD-SOFR-3M': origin };
+      snapshot.series.push({
+        id: 'FIXING:USD-SOFR-3M',
+        currency: 'USD',
+        observations: [[origin, 0.075]],
+        interpolation: 'step',
+        extrapolation: 'error',
+      });
+    }
+    const market = JSON.stringify(snapshot);
     const bond = valuations.instruments.Bond.floating({
       id: 'HORIZON-FRN',
       notional: { amount: '1000000', currency: 'USD' },
@@ -284,6 +302,14 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
       undefined,
       JSON.stringify([envelope])
     );
+    const rolledSeries = rolled.market.series.find((series) => series.id === 'FIXING:USD-SOFR-3M');
+    const fixing = rolledSeries?.observations.find(([date]) => date === issueDate);
+    assert.equal(Boolean(fixing), issueDate < rolled.report.time_roll.new_date || afterRelease);
+    if (afterRelease && issueDate === origin) {
+      assert.equal(fixing[1], 0.075);
+    } else if (fixing) {
+      assert.ok(fixing[1] > 0.029 && fixing[1] < 0.031, 'crossed reset uses the 3% forward');
+    }
     const closing = valuations.instruments.priceInstrument(
       JSON.stringify(rolled.instruments[0]),
       JSON.stringify(rolled.market),
@@ -298,11 +324,14 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
       assert.equal(result.horizon_days, 4);
       assert.ok(Number.isFinite(result.summary.total_return));
       assert.deepEqual(result.scenario_report.warnings, []);
+      assert.ok(
+        !result.attribution.meta.notes.some((note) => note.includes('theta factor failed'))
+      );
     }
     assert.equal(bond.toJson(), original);
     assert.equal(JSON.stringify(envelope), instrument);
   }
-  assert.equal(JSON.stringify(state), market);
+  assert.equal(JSON.stringify(state), originalMarket);
 });
 
 test('scenario facade returns reusable shocked instrument copies', () => {

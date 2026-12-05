@@ -533,7 +533,7 @@ fn create_high_hazard_homogeneous_market() -> MarketContext {
 }
 
 fn create_student_t_equal_market() -> MarketContext {
-    create_market_with_issuers(50)
+    create_market_with_issuers(4)
 }
 
 fn bench_cds_tranche_npv(c: &mut Criterion) {
@@ -713,10 +713,10 @@ fn bench_cds_tranche_par_spread(c: &mut Criterion) {
 fn bench_cds_tranche_student_t_npv(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_tranche_student_t_npv");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    group.bench_function("junior_mezz_3_7_df6", |b| {
+    group.bench_function("junior_mezz_3_7_df48", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::with_copula(CopulaSpec::student_t(6.0).unwrap()).unwrap();
+        let pricer = CdsTranchePricer::with_copula(CopulaSpec::student_t(48.0).unwrap()).unwrap();
         support::bench(
             b,
             || {
@@ -728,7 +728,7 @@ fn bench_cds_tranche_student_t_npv(c: &mut Criterion) {
                 validate_price(value);
                 capture_case(
                     CaptureSpec {
-                        case_id: "cds_tranche_student_t_npv/junior_mezz_3_7_df6",
+                        case_id: "cds_tranche_student_t_npv/junior_mezz_3_7_df48",
                         entry_point: "CdsTranchePricer::price_tranche",
                         requested_metrics: &[],
                     },
@@ -899,13 +899,13 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             exact_equal_exposure: true,
         },
         TrancheControl {
-            name: "student_t_equal_exposure_50_3_7_df6",
+            name: "student_t_equal_exposure_4_3_7_df48",
             market: create_student_t_equal_market,
             attach_pct: 3.0,
             detach_pct: 7.0,
             coupon_bp: 500.0,
-            copula: CopulaSpec::student_t(6.0).expect("Student-t control"),
-            names: 50,
+            copula: CopulaSpec::student_t(48.0).expect("Student-t control"),
+            names: 4,
             exact_equal_exposure: true,
         },
     ];

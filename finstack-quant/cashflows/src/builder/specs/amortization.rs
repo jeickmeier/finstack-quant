@@ -113,11 +113,10 @@ pub enum AmortizationSpec {
         /// 0.025 = 2.5%), in `[0, 1]`.
         pct: f64,
     },
-    /// Equal principal installments on coupon accrual boundaries in `(start, end]`.
-    /// The installment is fixed from outstanding after all start-date movements,
-    /// including PIK and explicit principal events. Each subsequent funded draw
-    /// adds equal installments over the remaining boundaries after its draw date.
-    /// The final installment pays the live remaining balance, including subsequent PIK.
+    /// Pay the current outstanding principal in equal installments over the
+    /// remaining coupon accrual boundaries in `(start, end]`. Each boundary
+    /// uses the balance after that date's PIK, draws, and explicit repayments.
+    /// The final installment pays the remaining principal in full.
     /// Principal changes economically on each accrual boundary; cash settles on
     /// that coupon's adjusted, lagged payment date.
     LinearBetween {

@@ -3,6 +3,7 @@
 import copy
 import math
 import pickle
+import statistics
 
 import pytest
 
@@ -53,14 +54,28 @@ def test_cos_and_closed_form_share_the_checked_option_contract() -> None:
     assert market.contract() == contract
     expected = 100.0 * math.exp(-0.02) - 85.0 * math.exp(-0.05)
     assert bs_price(market) == pytest.approx(expected, abs=1e-12)
-    with pytest.raises(ValueError, match="volatility"):
-        bs_cos_price(market)
+    assert bs_cos_price(market, {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8}) == pytest.approx(
+        expected, abs=1e-12
+    )
     market_with_vol = contract.with_volatility(0.2)
-    assert bs_cos_price(market_with_vol) == pytest.approx(bs_price(market_with_vol), abs=1e-8)
+    assert bs_cos_price(
+        market_with_vol, {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8}
+    ) == pytest.approx(bs_price(market_with_vol), abs=1e-8)
+
+
+@pytest.mark.parametrize("strike", [101.0, 102.0])
+def test_one_day_merton_refuses_unresolved_window(strike: float) -> None:
+    contract = OptionContractParams(
+        spot=100.0, strike=strike, rate=0.0, dividend_yield=0.0, time_to_expiry=1.0 / 365.0, option_type="call"
+    )
+    with pytest.raises(RuntimeError, match="window"):
+        merton_jump_cos_price(
+            contract, 0.1, -0.2, 0.2, 1.0, {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8}
+        )
 
 
 def test_cos_rejects_zero_terms() -> None:
-    with pytest.raises(ValueError, match="num_terms"):
+    with pytest.raises(ValueError, match="initial_terms"):
         bs_cos_price(
             {
                 "spot": 100.0,
@@ -71,7 +86,7 @@ def test_cos_rejects_zero_terms() -> None:
                 "option_type": "call",
                 "volatility": 0.2,
             },
-            n_terms=0,
+            {"initial_terms": 0, "initial_l": 10.0, "price_abs_tol": 1e-8},
         )
 
 
@@ -81,25 +96,31 @@ def test_cos_invalid_prices_raise_value_error(invalid: float, is_call: bool) -> 
     # A non-finite float has no JSON form, so the `market` object itself is rejected.
     finite = math.isfinite(invalid)
     with pytest.raises(ValueError, match="spot" if finite else "invalid OptionMarketParams"):
-        bs_cos_price({
-            "spot": invalid,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "time_to_expiry": 1.0,
-            "option_type": "call" if is_call else "put",
-            "volatility": 0.2,
-        })
+        bs_cos_price(
+            {
+                "spot": invalid,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "time_to_expiry": 1.0,
+                "option_type": "call" if is_call else "put",
+                "volatility": 0.2,
+            },
+            {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
+        )
     with pytest.raises(ValueError, match="strike" if finite else "invalid OptionMarketParams"):
-        bs_cos_price({
-            "spot": 100.0,
-            "strike": invalid,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "time_to_expiry": 1.0,
-            "option_type": "call" if is_call else "put",
-            "volatility": 0.2,
-        })
+        bs_cos_price(
+            {
+                "spot": 100.0,
+                "strike": invalid,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "time_to_expiry": 1.0,
+                "option_type": "call" if is_call else "put",
+                "volatility": 0.2,
+            },
+            {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
+        )
 
 
 def test_cos_rejects_invalid_process_parameters() -> None:
@@ -116,6 +137,7 @@ def test_cos_rejects_invalid_process_parameters() -> None:
             -0.2,
             -0.1,
             0.2,
+            {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
         )
     with pytest.raises(ValueError, match="lambda"):
         merton_jump_cos_price(
@@ -131,17 +153,33 @@ def test_cos_rejects_invalid_process_parameters() -> None:
             -0.1,
             0.1,
             -0.1,
+            {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
         )
 
 
 def test_sabr_diagnostics_accept_uneven_strike_spacing() -> None:
     smile = SabrSmile(SabrParameters(0.2, 1.0, 0.0, 0.0), 100.0, 1.0, "black_lognormal")
-    # Rust `SabrSmile::validate_no_arbitrage(strikes, r)`, the twin of WASM `validateNoArbitrage`.
     result = smile.validate_no_arbitrage([99.0, 100.0, 120.0], 0.0)
-    assert result.passed
+    assert result.status == "passed"
     assert result.violations == []
     with pytest.raises(ValueError, match="ascending"):
         smile.validate_no_arbitrage([100.0, 99.0, 120.0], 0.0)
+
+
+def test_sabr_repair_enforces_maximum_spread_payoff() -> None:
+    smile = SabrSmile(SabrParameters(0.10, 1.0, 1.0, -0.25), 100.0, 10.0, "black_lognormal")
+    strikes = [80.0, 85.0, 90.0]
+    assert smile.validate_no_arbitrage(strikes, 1e-8).status == "failed"
+    with pytest.raises(ValueError, match="max_abs_reduction"):
+        smile.repair_arbitrage(strikes, 1e-8, 0.01)
+    vols = smile.repair_arbitrage(strikes, 1e-8, 10.0)
+    normal = statistics.NormalDist()
+    calls = []
+    for strike, vol in zip(strikes, vols, strict=True):
+        w = vol * math.sqrt(10.0)
+        d1 = math.log(100.0 / strike) / w + w / 2
+        calls.append(100.0 * normal.cdf(d1) - strike * normal.cdf(d1 - w))
+    assert 0 <= calls[0] - calls[1] <= 5.0 + 1e-8
 
 
 @pytest.mark.parametrize("forward", [0.0, -100.0, math.nan, math.inf])
@@ -224,7 +262,7 @@ def test_sabr_smile_delta_strike_and_arbitrage_methods() -> None:
     with pytest.raises(ValueError, match="between zero and one"):
         smile.strike_from_delta(1.0, True)
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
-    assert smile.validate_no_arbitrage(strikes, 0.0).passed
+    assert smile.validate_no_arbitrage(strikes, 0.0).status == "passed"
     with pytest.raises(ValueError, match="strictly ascending"):
         smile.validate_no_arbitrage([120.0, 100.0, 80.0], 0.0)
     assert smile.repair_arbitrage(strikes, 0.0, 10) == smile.generate_smile(strikes)

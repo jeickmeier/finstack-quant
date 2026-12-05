@@ -1,23 +1,33 @@
 {
   "$id": "https://finstack_quant.dev/schemas/models/1/cos_config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "COS method configuration.",
   "properties": {
-    "num_terms": {
-      "description": "Number of cosine terms in `1..=`[`CosConfig::MAX_TERMS`] (default: 128).\nMore terms = higher accuracy for non-smooth or heavy-tailed densities.",
+    "initial_l": {
+      "description": "Positive initial multiplier on the cumulant width.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "initial_terms": {
+      "description": "Initial number of cosine terms, from 2 through 65,536.",
       "format": "uint",
-      "minimum": 0,
+      "maximum": 65536,
+      "minimum": 2,
       "type": "integer"
     },
-    "truncation_l": {
-      "description": "Finite positive truncation range multiplier L (default: 10.0).\nIntegration domain is [c1 - L*sqrt(c2 + sqrt(|c4|)), c1 + L*sqrt(c2 + sqrt(|c4|))].",
+    "price_abs_tol": {
+      "description": "Positive absolute tolerance in discounted premium units per underlying.",
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     }
   },
   "required": [
-    "num_terms",
-    "truncation_l"
+    "initial_terms",
+    "initial_l",
+    "price_abs_tol"
   ],
   "title": "CosConfig",
   "type": "object"

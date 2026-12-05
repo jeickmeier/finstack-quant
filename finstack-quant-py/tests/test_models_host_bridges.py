@@ -233,7 +233,7 @@ def test_exposure_json_cannot_bypass_checked_construction() -> None:
 
 
 def test_option_market_params_share_the_checked_greeks_pipeline() -> None:
-    from finstack_quant.models import OptionMarketParams, bs_greeks
+    from finstack_quant.models import OptionMarketParams, bs_greeks, bs_greeks_many
 
     inputs = {
         "spot": 101.0,
@@ -267,8 +267,8 @@ def test_option_market_params_share_the_checked_greeks_pipeline() -> None:
         option_type="put",
     )
     assert zero_vol.volatility == 0.0
-    with pytest.raises(ValueError, match="positive vol"):
-        bs_greeks(zero_vol)
+    assert bs_greeks(zero_vol) is None
+    assert bs_greeks_many(zero_vol, spots=[95.0, 105.0]) == [None, None]
     with pytest.raises(ValueError, match="volatility"):
         OptionMarketParams(
             spot=101.0,

@@ -16,7 +16,49 @@ use finstack_quant_models::volatility::local_vol::LocalVolSurface;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
-/// Extract Dupire local volatility from an implied volatility surface.
+/// Calibrate tenor-bucket local volatility to original Black vanilla premiums from time zero.
+/// @param surface - Unshifted Black implied volatility on cash strikes and positive expiry years.
+/// @param spot - Finite positive inception spot in the units of the strikes.
+/// @param forwards - Positive outright forward at each surface expiry, log-linearly interpolated from spot.
+/// @param discountFactors - One finite positive domestic discount factor from inception to each expiry.
+/// @param premiumTolerance - Positive maximum discounted premium error per underlying unit.
+/// @returns The calibrated grid for simulation, constant in each tenor interval and linear in cash strike.
+/// @throws A validation or numerical error for invalid inputs, negative forward variance or unresolved original premiums.
+/// @example
+/// ```typescript
+/// import init, { core, models } from "finstack-quant-wasm";
+/// await init();
+/// const market = new core.VolSurface("TERM", [1, 2], [90, 100, 110],
+///   [0.2, 0.2, 0.2, 0.15, 0.15, 0.15],
+///   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" });
+/// const local = models.volatility.calibrateLocalVol(market, 100, [100, 100], [0.98, 0.95], 1e-10);
+/// console.log(models.volatility.localVolValue(local, 0, 100)); // 0.2
+/// ```
+#[wasm_bindgen(js_name = calibrateLocalVol, unchecked_return_type = "generated.models.LocalVolSurface")]
+pub fn calibrate_local_vol(
+    surface: &JsVolSurface,
+    #[wasm_bindgen(unchecked_param_type = "number")] spot: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] forwards: JsValue,
+    #[wasm_bindgen(js_name = discountFactors, unchecked_param_type = "NumericArray")]
+    discount_factors: JsValue,
+    #[wasm_bindgen(js_name = premiumTolerance, unchecked_param_type = "number")] premium_tolerance: JsValue,
+) -> Result<JsValue, JsValue> {
+    let forwards = js_f64_seq(&forwards, "forwards")?;
+    let discount_factors = js_f64_seq(&discount_factors, "discountFactors")?;
+    let spot = js_f64(&spot, "spot")?;
+    let premium_tolerance = js_f64(&premium_tolerance, "premiumTolerance")?;
+    let local = LocalVolSurface::calibrate(
+        &surface.inner,
+        spot,
+        &forwards,
+        &discount_factors,
+        premium_tolerance,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&local)
+}
+
+/// Extract pointwise Dupire diagnostic values from an implied volatility surface.
 ///
 /// Twin of the Rust and Python `LocalVolSurface.from_implied_vol`. The local
 /// variance at each node of the implied grid is `(dw/dT) / g` in total
@@ -105,8 +147,7 @@ pub fn local_vol_from_implied_vol_smoothed(
     to_js_value(&local)
 }
 
-/// Evaluate a local volatility surface: bilinear inside its grid, flat
-/// outside it.
+/// Evaluate a local volatility surface using its time buckets or bilinear pointwise grid and flat strike extrapolation.
 ///
 /// Twin of the Rust and Python `LocalVolSurface.value`.
 /// @param localVol - `LocalVolSurface` object or JSON (`expiries`, `strikes`, `local_vols`), validated on decode.
@@ -118,7 +159,7 @@ pub fn local_vol_from_implied_vol_smoothed(
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const local = { expiries: [1, 2], strikes: [100, 200], local_vols: [0.1, 0.2, 0.3, 0.4] };
+/// const local = { kind: "explicit" as const, expiries: [1, 2], strikes: [100, 200], local_vols: [0.1, 0.2, 0.3, 0.4] };
 /// console.log(models.volatility.localVolValue(local, 1.5, 150)); // 0.25
 /// console.log(models.volatility.localVolValue(local, 9, 50)); // 0.3
 /// ```
@@ -244,7 +285,7 @@ arbitrage_grid_check!(
     /// @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
     /// @param forwardPrices - One forward price to broadcast, or one per expiry.
     /// @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-    /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `passed`, `counts_by_type`, `counts_by_severity`).
+    /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `status`, `coverage`, `counts_by_type`).
     ///
     /// # Errors
     ///
@@ -261,8 +302,8 @@ arbitrage_grid_check!(
 /// or strict later-row overlap probes. The latter and the call-price checks require one positive
 /// finite forward per expiry. Other forward-dependent checks can broadcast one forward.
 /// An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
-/// non-negative `tolerance` and `min_severity` set the comparison and report thresholds.
-/// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `passed`, `counts_by_type`, `counts_by_severity`).
+/// non-negative `tolerance` sets the comparison threshold. Every breach determines the native verdict.
+/// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` in evaluation order, `status`, `coverage`, `counts_by_type`).
 ///
 /// # Errors
 ///
@@ -282,14 +323,20 @@ pub fn check_surface(
 }
 
 /// Interpolate a volatility surface; coordinates outside the grid are rejected.
-/// @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result.
-/// @param expiry - Option expiry in years, within the surface grid.
-/// @param strike - Strike in the surface's own units, within the surface grid.
-/// @returns The interpolated volatility, as a decimal.
+///
+/// A flat surface (`core.VolSurface.flat`) is the exception: it returns its
+/// level at any finite coordinate with a positive expiry. The exception follows
+/// the surface's `isFlat` mark, not its shape, so a one-node grid is still
+/// rejected away from its node.
+/// @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result, or a flat surface.
+/// @param expiry - Option expiry in years, within the surface grid; any positive value on a flat surface.
+/// @param strike - Strike (or tenor) in the surface's own units, within the surface grid; any finite value on a flat surface.
+/// @returns The interpolated volatility, as a decimal, or the level of a flat surface.
 ///
 /// # Errors
 ///
-/// Throws a `validation` error if a coordinate is outside the grid.
+/// Throws a `validation` error if a coordinate is non-finite, is outside the
+/// nodes of a grid, or is a non-positive expiry on a flat surface.
 #[wasm_bindgen(js_name = getSurfaceVol)]
 pub fn get_surface_vol(
     surface: &JsVolSurface,

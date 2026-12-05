@@ -278,15 +278,13 @@ fn test_swap_seasoned() {
         .build()
         .unwrap();
 
-    // Flat forward curve based at the trade date: seasoned resets strictly
-    // before the curve base now error under the default FloatingRateFallback.
     let fwd_curve = ForwardCurve::flat("USD-SOFR-3M", start, 0.06, DayCount::Act360).unwrap();
 
     // Provide fixings for past reset dates (quarterly from Jan through Apr)
     let fixings = finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
         vec![
-            (date!(2024 - 01 - 01), 0.04), // Q1 reset at 4% (old rate)
+            (date!(2024 - 01 - 02), 0.04), // First SOFR publication after New Year's Day
             (date!(2024 - 04 - 01), 0.05), // Q2 reset at 5% (rate started rising)
         ],
         None,
@@ -356,12 +354,14 @@ fn test_swap_seasoned() {
 
 #[test]
 fn test_swap_risk_attribution() {
-    // Test that risks are correctly attributed
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
+    // Spot-start on a publication day so the supplied fixing locks the first coupon.
+    let as_of = date!(2024 - 01 - 02);
+    let end = date!(2029 - 01 - 02);
 
     let swap = create_swap(as_of, end, 0.05, PayReceive::Receive);
-    let market = build_flat_curves(0.05, 0.06, as_of);
+    let market = build_flat_curves(0.05, 0.06, as_of)
+        .with_published_fixings(as_of, vec!["USD-SOFR-3M".into()])
+        .expect("post-publication spot market");
 
     let result = swap
         .price_with_metrics(

@@ -132,7 +132,8 @@ fn declared_swap_kind_nets_negative_rates_and_zero_fixed_legs() {
             raw.get_notional().clone(),
             raw.get_day_count(),
             dated_meta,
-        );
+        )
+        .expect("valid schedule fixture");
         let (_, closing, funding) = calculate_period_flows(
             &swap,
             &period,
@@ -433,7 +434,10 @@ fn oid_loan(issue: Date, oid_bp: u32) -> TermLoan {
 
 use crate::support::ScheduleInstrument;
 
-fn no_funding_schedule(initial: f64, issue: Date) -> ScheduleInstrument {
+fn no_funding_schedule(
+    initial: f64,
+    issue: Date,
+) -> finstack_quant_core::Result<ScheduleInstrument> {
     let flows = if initial > 0.0 {
         vec![{
             let cash = Money::new(initial, Currency::USD).expect("valid redemption principal");
@@ -453,15 +457,16 @@ fn no_funding_schedule(initial: f64, issue: Date) -> ScheduleInstrument {
     } else {
         vec![]
     };
-    ScheduleInstrument::new(CashFlowSchedule::from_flows(
+    CashFlowSchedule::from_flows(
         flows,
-        Notional::par(initial, Currency::USD).expect("valid decimal principal"),
+        Notional::par(initial, Currency::USD)?,
         DayCount::Act365F,
         CashFlowMeta {
             issue_date: Some(issue),
             ..Default::default()
         },
-    ))
+    )
+    .map(ScheduleInstrument::new)
 }
 
 fn empty_debt_context() -> (
@@ -912,7 +917,8 @@ fn oid_funding_preserves_custom_bond_face_with_separate_cash_dates() {
                     issue_date: Some(issue),
                     ..Default::default()
                 },
-            );
+            )
+            .expect("valid schedule fixture");
             let bond = Bond::fixed(
                 InstrumentId::new("BOND"),
                 Money::from((100_i64, Currency::USD)),
@@ -999,7 +1005,7 @@ fn schedule_without_funding_books_issuance_once_and_does_not_resurrect_paid_debt
         date!(2025 - 01 - 01),
         date!(2025 - 01 - 15),
     ] {
-        let instrument = no_funding_schedule(100.0, issue);
+        let instrument = no_funding_schedule(100.0, issue).expect("valid principal schedule");
         for waterfall in [false, true] {
             let opening = if issue <= periods[0].start {
                 Money::from((100_i64, Currency::USD))
@@ -1068,18 +1074,13 @@ fn implicit_issuance_rejects_negative_principal_and_keeps_zero_at_zero() {
         .remove(0);
     let market = MarketContext::new();
     let zero = Money::from((0_i64, Currency::USD));
-    let error = calculate_period_flows(
-        &no_funding_schedule(-100.0, date!(2025 - 01 - 15)),
-        &period,
-        zero,
-        &market,
-        period.start,
-        None,
-    )
-    .expect_err("negative principal cannot imply a funding receipt");
-    assert!(error.to_string().contains("nonnegative initial principal"));
+    assert!(
+        no_funding_schedule(-100.0, date!(2025 - 01 - 15)).is_err_and(|error| error
+            .to_string()
+            .contains("initial notional must be non-negative"))
+    );
     let (_, closing, funding) = calculate_period_flows(
-        &no_funding_schedule(0.0, date!(2025 - 01 - 15)),
+        &no_funding_schedule(0.0, date!(2025 - 01 - 15)).expect("valid zero principal"),
         &period,
         zero,
         &market,
@@ -1468,15 +1469,18 @@ fn newly_funded_balance_capitalizes_pik_on_its_effective_date() {
             .expect("valid cashflow")
         },
     ];
-    let instrument = ScheduleInstrument::new(CashFlowSchedule::from_flows(
-        flows,
-        Notional::par(100.0, Currency::USD).expect("valid decimal principal"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            issue_date: Some(issue),
-            ..Default::default()
-        },
-    ));
+    let instrument = ScheduleInstrument::new(
+        CashFlowSchedule::from_flows(
+            flows,
+            Notional::par(100.0, Currency::USD).expect("valid decimal principal"),
+            DayCount::Act365F,
+            CashFlowMeta {
+                issue_date: Some(issue),
+                ..Default::default()
+            },
+        )
+        .expect("valid schedule fixture"),
+    );
     let market = MarketContext::new();
     let close = |opening: i64| {
         calculate_period_flows(

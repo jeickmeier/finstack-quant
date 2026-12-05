@@ -1,30 +1,5 @@
 {
   "$defs": {
-    "ArbitrageSeverity": {
-      "description": "Categorical severity of an arbitrage violation.\n\nSeverity is a *function of magnitude relative to tolerance*, not of\narbitrage type. The same `Butterfly` violation can be `Negligible` (a\nrounding artifact at deep wings) or `Critical` (negative density at ATM).\nUse the `Ord` derive to filter or sort: `Negligible` < `Minor` < `Major`\n< `Critical`.",
-      "oneOf": [
-        {
-          "const": "negligible",
-          "description": "Violation is within numerical noise (< tolerance).\nLikely a finite-difference artifact, not a real arbitrage.",
-          "type": "string"
-        },
-        {
-          "const": "minor",
-          "description": "Small violation that may not be exploitable in practice\ngiven bid-ask spreads, but indicates surface quality issues.",
-          "type": "string"
-        },
-        {
-          "const": "major",
-          "description": "Material violation that would produce negative density or\nnegative local vol in a region with meaningful option liquidity.",
-          "type": "string"
-        },
-        {
-          "const": "critical",
-          "description": "Severe violation: negative prices, negative total variance,\nor local vol density failure at ATM strikes.",
-          "type": "string"
-        }
-      ]
-    },
     "CalendarProbeScope": {
       "description": "Strike probes used for the fixed-forward-moneyness calendar check.",
       "oneOf": [
@@ -91,11 +66,6 @@
         "number",
         "null"
       ]
-    },
-    "min_severity": {
-      "$ref": "#/$defs/ArbitrageSeverity",
-      "default": "negligible",
-      "description": "Minimum severity to include in the report.\nViolations below this severity are filtered out."
     },
     "tolerance": {
       "default": 1e-10,

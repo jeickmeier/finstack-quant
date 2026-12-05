@@ -90,7 +90,7 @@ impl MetricCalculator for YtwCalculator {
         // schedule before scanning workouts. Contractual cashflows are
         // unchanged, while floor-only bonds gain their admissible early exits.
         let effective_bond = bond.effective_for_pricing(&context.curves, context.as_of)?;
-        let schedule = effective_bond.full_cashflow_schedule(&context.curves)?;
+        let schedule = effective_bond.full_cashflow_schedule(&context.curves, context.as_of)?;
 
         // Delegate candidate scanning and YTM solving to shared helper.
         // Use quote_date as the time origin to match market convention.

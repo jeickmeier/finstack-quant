@@ -19,12 +19,13 @@ use time::Month;
 /// Verify that all CDS convention calendar IDs resolve to valid calendars.
 #[test]
 fn test_cds_convention_calendars_resolve() {
-    // North American convention should resolve to NYSE calendar
+    // North American convention names the New York bank-holiday calendar
     let na_calendar_id = CdsConvention::IsdaNa
         .get_spec()
         .expect("CDS registry")
         .calendar_id
         .as_str();
+    assert_eq!(na_calendar_id, "usny");
     let na_calendar = calendar_by_id_strict(na_calendar_id);
     assert!(
         na_calendar.is_ok(),
@@ -134,10 +135,11 @@ fn test_cds_day_count_conventions() {
     );
 }
 
-/// Verify that the NYSE calendar correctly identifies US market holidays.
+/// Verify that the North American CDS calendar (`usny`) is the New York
+/// bank-holiday calendar, not the stock-exchange one.
 #[test]
-fn test_nyse_calendar_holidays() {
-    let calendar = calendar_by_id_strict("nyse").expect("NYSE calendar should exist");
+fn test_usny_calendar_holidays() {
+    let calendar = calendar_by_id_strict("usny").expect("usny calendar should exist");
 
     // US Independence Day (July 4th)
     let independence_day = Date::from_calendar_date(2025, Month::July, 4).unwrap();
@@ -145,21 +147,35 @@ fn test_nyse_calendar_holidays() {
         calendar
             .is_holiday(independence_day)
             .expect("calendar lookup"),
-        "July 4th should be a NYSE holiday"
+        "July 4th should be a usny holiday"
     );
 
     // Christmas Day
     let christmas = Date::from_calendar_date(2025, Month::December, 25).unwrap();
     assert!(
         calendar.is_holiday(christmas).expect("calendar lookup"),
-        "December 25th should be a NYSE holiday"
+        "December 25th should be a usny holiday"
+    );
+
+    // Columbus Day: banks close, the exchange trades
+    let columbus_day = Date::from_calendar_date(2025, Month::October, 13).unwrap();
+    assert!(
+        calendar.is_holiday(columbus_day).expect("calendar lookup"),
+        "Columbus Day should be a usny holiday"
+    );
+
+    // Good Friday: the exchange closes, banks open
+    let good_friday = Date::from_calendar_date(2025, Month::April, 18).unwrap();
+    assert!(
+        !calendar.is_holiday(good_friday).expect("calendar lookup"),
+        "Good Friday should not be a usny holiday"
     );
 
     // Regular business day
     let regular_day = Date::from_calendar_date(2025, Month::March, 10).unwrap();
     assert!(
         !calendar.is_holiday(regular_day).expect("calendar lookup"),
-        "March 10, 2025 (Monday) should not be a NYSE holiday"
+        "March 10, 2025 (Monday) should not be a usny holiday"
     );
 }
 
@@ -227,10 +243,18 @@ fn test_tokyo_calendar_holidays() {
 /// Verify all CDS conventions have consistent settings.
 #[test]
 fn test_cds_conventions_consistency() {
-    for convention in [
-        CdsConvention::IsdaNa,
-        CdsConvention::IsdaEu,
-        CdsConvention::IsdaAs,
+    use finstack_quant_core::dates::BusinessDayConvention;
+
+    for (convention, expected_business_day_convention) in [
+        (CdsConvention::IsdaNa, BusinessDayConvention::Following),
+        (
+            CdsConvention::IsdaEu,
+            BusinessDayConvention::ModifiedFollowing,
+        ),
+        (
+            CdsConvention::IsdaAs,
+            BusinessDayConvention::ModifiedFollowing,
+        ),
     ] {
         // All conventions should have quarterly payment frequency
         let frequency = convention.get_spec().expect("CDS registry").frequency;
@@ -241,15 +265,16 @@ fn test_cds_conventions_consistency() {
             convention
         );
 
-        // All conventions should use Modified Following BDC
+        // North America rolls Following; the other regional records carry
+        // Modified Following. Standard CDS dates are 20ths, so the two rules
+        // give the same coupon dates.
         let business_day_convention = convention
             .get_spec()
             .expect("CDS registry")
             .business_day_convention;
         assert_eq!(
-            business_day_convention,
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            "{:?} should use Modified Following business day convention",
+            business_day_convention, expected_business_day_convention,
+            "{:?} business day convention",
             convention
         );
 
@@ -310,4 +335,117 @@ fn test_cds_convention_currency_detection() {
         CdsConvention::detect_from_currency(Currency::SGD).expect("CDS registry"),
         CdsConvention::IsdaAs
     );
+}
+
+/// `CreditDefaultSwap::from_convention` builds both legs from the convention's
+/// own registry record, whatever the currency of the notional.
+#[test]
+fn test_from_convention_reads_the_conventions_own_record() {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::BusinessDayConvention;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::{CurveId, InstrumentId};
+    use finstack_quant_valuations_core::instruments::PayReceive;
+    use finstack_quant_valuations_credit::CdsDateRegime;
+    use finstack_quant_valuations_credit::cds::{CdsTradeParams, CreditDefaultSwap};
+    use rust_decimal::Decimal;
+    use time::macros::date;
+
+    let build = |convention: CdsConvention, currency: Currency| {
+        CreditDefaultSwap::from_convention(
+            convention,
+            Decimal::from(100),
+            CdsTradeParams {
+                include_valuation_date_cashflows: false,
+                id: InstrumentId::new("CDS-FROM-CONVENTION"),
+                notional: Money::from((10_000_000_i64, currency)),
+                side: PayReceive::Pay,
+                start: date!(2025 - 03 - 20),
+                end: date!(2030 - 06 - 20),
+                recovery_rate: 0.40,
+                discount_curve_id: CurveId::new("OIS"),
+                credit_curve_id: CurveId::new("HAZARD"),
+            },
+        )
+        .expect("the convention constructor builds a valid CDS")
+    };
+
+    // (convention, notional currency, calendar, rule, settlement lag)
+    let cases = [
+        (
+            CdsConvention::IsdaNa,
+            Currency::USD,
+            "usny",
+            BusinessDayConvention::Following,
+            3,
+        ),
+        (
+            CdsConvention::IsdaEu,
+            Currency::EUR,
+            "target2",
+            BusinessDayConvention::ModifiedFollowing,
+            1,
+        ),
+        (
+            CdsConvention::IsdaAs,
+            Currency::JPY,
+            "jpto",
+            BusinessDayConvention::ModifiedFollowing,
+            3,
+        ),
+        // The Asian family's own record is Tokyo. The registry's AUD record
+        // (`auce`) is reached only by the currency-aware lookup, not here.
+        (
+            CdsConvention::IsdaAs,
+            Currency::AUD,
+            "jpto",
+            BusinessDayConvention::ModifiedFollowing,
+            3,
+        ),
+        (
+            CdsConvention::Custom,
+            Currency::USD,
+            "nyse",
+            BusinessDayConvention::ModifiedFollowing,
+            3,
+        ),
+    ];
+    for (convention, currency, calendar, rule, lag) in cases {
+        let cds = build(convention, currency);
+        let spec = convention.get_spec().expect("CDS registry");
+
+        assert_eq!(cds.convention, convention);
+        assert_eq!(cds.premium_leg.date_regime, CdsDateRegime::Standard);
+        assert_eq!(
+            cds.premium_leg.calendar_id.as_ref().map(|id| id.as_str()),
+            Some(calendar)
+        );
+        assert_eq!(cds.premium_leg.business_day_convention, rule);
+        assert_eq!(cds.premium_leg.day_count, spec.day_count);
+        assert_eq!(cds.premium_leg.frequency, spec.frequency);
+        assert_eq!(cds.premium_leg.stub, spec.stub);
+        assert_eq!(cds.premium_leg.coupon_bp, Decimal::from(100));
+        assert_eq!(cds.protection_leg.settlement_delay, lag);
+        assert_eq!(cds.upfront, None);
+        assert_eq!(cds.doc_clause, None);
+        assert_eq!(cds.protection_effective_date, None);
+    }
+
+    // The trade terms are validated: recovery outside [0, 1] is refused.
+    let invalid = CreditDefaultSwap::from_convention(
+        CdsConvention::IsdaNa,
+        Decimal::from(100),
+        CdsTradeParams {
+            include_valuation_date_cashflows: false,
+            id: InstrumentId::new("CDS-BAD-RECOVERY"),
+            notional: Money::from((10_000_000_i64, Currency::USD)),
+            side: PayReceive::Pay,
+            start: date!(2025 - 03 - 20),
+            end: date!(2030 - 06 - 20),
+            recovery_rate: 1.5,
+            discount_curve_id: CurveId::new("OIS"),
+            credit_curve_id: CurveId::new("HAZARD"),
+        },
+    );
+    assert!(invalid.is_err());
 }

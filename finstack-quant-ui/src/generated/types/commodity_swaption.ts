@@ -487,9 +487,9 @@ export interface D_630447734299C7A44378 {
  * - Annuity factor captures the present value of a unit payment stream
  *
  * Analytical delta measures currency per unit change in the annuity-weighted
- * forward price, holding rates and volatility fixed. At zero volatility or
- * expiry, delta uses the intrinsic-payoff derivative and is defined as zero
- * exactly at the strike, where that derivative does not exist.
+ * forward price, holding rates and volatility fixed. The live Black-76 Greek
+ * bundle is unavailable at zero volatility or zero time to expiry. The price
+ * still reflects the intrinsic payoff scaled by the swap annuity.
  *
  * # Examples
  *
@@ -798,6 +798,10 @@ export interface D_572Ad1Befb7D94914652 {
    */
   hw1f_sigma_schedule?: DCdb8Fddc0106047270C4 | null;
   /**
+   * Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
+   */
+  hw1f_training_groups?: number | null;
+  /**
    * Pre-calibrated flat LMM forward-rate volatility loading scale.
    *
    * This is the positive annualized decimal scale applied to the Bermudan
@@ -869,6 +873,10 @@ export interface D_572Ad1Befb7D94914652 {
    */
   rate_credit_correlation?: number | null;
   /**
+   * Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
+   */
+  rough_heston_fourier?: D_98Ec6B0C5B5145Da8182 | null;
+  /**
    * Pool-granularity policy for structured-credit copula default models.
    *
    * When set, overrides the default
@@ -893,7 +901,11 @@ export interface D_572Ad1Befb7D94914652 {
    */
   tree_model?: D_948Cdc4Db846A21357A4 | null;
   /**
-   * Number of time steps for tree-based pricing (e.g., 100).
+   * Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+   */
+  tree_node_budget?: number | null;
+  /**
+   * Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
    */
   tree_steps?: number | null;
   /**
@@ -913,6 +925,19 @@ export interface DCdb8Fddc0106047270C4 {
    * @minItems 1
    */
   values: [number, ...number[]];
+}
+/**
+ * Explicit error controls for a discounted rough Heston premium.
+ */
+export interface D_98Ec6B0C5B5145Da8182 {
+  /**
+   * Positive absolute tolerance in discounted premium per unit.
+   */
+  price_abs_tol: number;
+  /**
+   * Relative tolerance strictly between zero and one, applied to time value.
+   */
+  price_rel_tol: number;
 }
 /**
  * Metric-time pricing configuration.

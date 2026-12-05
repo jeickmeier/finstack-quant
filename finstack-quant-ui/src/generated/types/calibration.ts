@@ -410,7 +410,8 @@ export type Local2 =
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
-       * `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+       * Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+       * smaller than the upper bound. A typical range is `(2.1, 50.0)`.
        *
        * @minItems 2
        * @maxItems 2
@@ -3142,6 +3143,12 @@ export type Local75 =
        * Optional calibration clock mapping calendar dates to source expiry year fractions.
        */
       expiry_clock?: Local1 | null;
+      /**
+       * Marks a flat surface: its one stored node (expiry 1, secondary
+       * coordinate 1) is the volatility at every expiry and every strike or
+       * tenor. Written only when true; a surface without it is an observed grid.
+       */
+      flat?: boolean;
       /**
        * Surface identifier.
        */

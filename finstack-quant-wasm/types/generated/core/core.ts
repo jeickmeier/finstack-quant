@@ -1932,6 +1932,12 @@ export interface MarketContextState {
     [k: string]: MarketScalar;
   };
   /**
+   * Exact benchmark IDs whose scheduled publication was available on the recorded date.
+   */
+  published_fixings?: {
+    [k: string]: DateWire;
+  };
+  /**
    * Required schema version. Only version `1` is accepted.
    */
   schema_version: SchemaVersion;
@@ -2028,6 +2034,12 @@ export interface VolSurface {
    * Optional calibration clock mapping calendar dates to source expiry year fractions.
    */
   expiry_clock?: VolatilityClock | null;
+  /**
+   * Marks a flat surface: its one stored node (expiry 1, secondary
+   * coordinate 1) is the volatility at every expiry and every strike or
+   * tenor. Written only when true; a surface without it is an observed grid.
+   */
+  flat?: boolean;
   /**
    * Surface identifier.
    */

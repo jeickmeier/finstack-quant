@@ -193,10 +193,6 @@ export type Id4 = string;
  */
 export type Decimal6 = string;
 /**
- * Opaque string identifier.
- */
-export type Id5 = string;
-/**
  * Day-count convention.
  */
 export type DayCount2 =
@@ -214,6 +210,10 @@ export type DayCount2 =
   | "act_act_isma"
   | "act_act_afb"
   | "bus_252";
+/**
+ * Opaque string identifier.
+ */
+export type Id5 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -1221,20 +1221,6 @@ export interface D_14E8725A09F7B41C7021 {
    */
   compounding?: D_3D3908223688Cf141275 | null;
   /**
-   * Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-   * for when it applies and what it replaces.
-   *
-   * Defaults to `Error`, which surfaces projection failures.
-   * Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-   * to use a fixed index rate.
-   */
-  fallback?:
-    | "error"
-    | "spread_only"
-    | {
-        fixed_rate: Decimal5;
-      };
-  /**
    * Optional calendar for rate fixing (reset lag).
    *
    * If not provided, defaults to the coupon schedule calendar.
@@ -1254,6 +1240,12 @@ export interface D_14E8725A09F7B41C7021 {
    */
   index_cap_bp?: Decimal5 | null;
   /**
+   * Annualization convention for a custom term benchmark. Registered indices
+   * require the registered day count if this is supplied. When the custom
+   * index value period differs from the coupon period this field is required.
+   */
+  index_day_count?: DayCount2 | null;
+  /**
    * Floor on index rate in basis points (applied to index component).
    *
    * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
@@ -1261,16 +1253,10 @@ export interface D_14E8725A09F7B41C7021 {
   index_floor_bp?: Decimal5 | null;
   index_id: Id5;
   /**
-   * Expected term-index tenor, checked against the resolved forward curve.
-   *
-   * The named forward curve is already the term index (for example a 3M
-   * EURIBOR curve) and owns the quoted tenor. Projection is
-   * `fwd.rate(reset_date)`, not a FRA-style average over
-   * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-   * reject schedules when it disagrees with the resolved curve's tenor by
-   * more than 10%; the curve remains authoritative. Ignored for
-   * overnight-compounded legs.
+   * Contractual term-index tenor. Registered indices derive this from the
+   * benchmark conventions. An explicit tenor must match both the registry
+   * and any tenor on the resolved curve. A custom index without a specified
+   * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
   index_tenor?: Tenor2 | null;
   /**
@@ -2131,6 +2117,10 @@ export interface D_572Ad1Befb7D94914652 {
    */
   hw1f_sigma_schedule?: DCdb8Fddc0106047270C4 | null;
   /**
+   * Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
+   */
+  hw1f_training_groups?: number | null;
+  /**
    * Pre-calibrated flat LMM forward-rate volatility loading scale.
    *
    * This is the positive annualized decimal scale applied to the Bermudan
@@ -2202,6 +2192,10 @@ export interface D_572Ad1Befb7D94914652 {
    */
   rate_credit_correlation?: number | null;
   /**
+   * Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
+   */
+  rough_heston_fourier?: D_98Ec6B0C5B5145Da8182 | null;
+  /**
    * Pool-granularity policy for structured-credit copula default models.
    *
    * When set, overrides the default
@@ -2226,7 +2220,11 @@ export interface D_572Ad1Befb7D94914652 {
    */
   tree_model?: D_948Cdc4Db846A21357A4 | null;
   /**
-   * Number of time steps for tree-based pricing (e.g., 100).
+   * Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+   */
+  tree_node_budget?: number | null;
+  /**
+   * Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
    */
   tree_steps?: number | null;
   /**
@@ -2246,6 +2244,19 @@ export interface DCdb8Fddc0106047270C4 {
    * @minItems 1
    */
   values: [number, ...number[]];
+}
+/**
+ * Explicit error controls for a discounted rough Heston premium.
+ */
+export interface D_98Ec6B0C5B5145Da8182 {
+  /**
+   * Positive absolute tolerance in discounted premium per unit.
+   */
+  price_abs_tol: number;
+  /**
+   * Relative tolerance strictly between zero and one, applied to time value.
+   */
+  price_rel_tol: number;
 }
 /**
  * Metric-time pricing configuration.

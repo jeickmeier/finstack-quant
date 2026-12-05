@@ -298,7 +298,7 @@ impl Bond {
             finstack_quant_core::money::Money,
         )>,
     > {
-        let schedule = self.full_cashflow_schedule(curves)?;
+        let schedule = self.full_cashflow_schedule(curves, as_of)?;
         self.pricing_dated_cashflows_from_schedule(&schedule, as_of, entitlement_date)
     }
 
@@ -371,18 +371,30 @@ impl Bond {
         let mut flows = Vec::with_capacity(schedule.get_flows().len());
         for cf in schedule.get_flows() {
             let after_boundary = cf.get_date() > as_of || (include_as_of && cf.get_date() == as_of);
-            if !(after_boundary && Self::is_holder_cashflow(cf)) {
-                continue;
-            }
-            if cf.get_kind().is_coupon()
-                && let Some(rule) = &ex_coupon
-                && rule.is_ex_coupon(cf.get_date(), entitlement_date)?
+            if !after_boundary
+                || !Self::entitled_cashflow(cf, ex_coupon.as_ref(), entitlement_date)?
             {
                 continue;
             }
             flows.push((cf.get_date(), cf.get_amount()));
         }
         Ok(flows)
+    }
+
+    pub(crate) fn entitled_cashflow(
+        flow: &finstack_quant_core::cashflow::CashFlow,
+        ex_coupon: Option<&finstack_quant_cashflows::accrual::ExCouponRule>,
+        entitlement_date: finstack_quant_core::dates::Date,
+    ) -> Result<bool> {
+        if !Self::is_holder_cashflow(flow) {
+            return Ok(false);
+        }
+        if flow.get_kind().is_coupon()
+            && let Some(rule) = ex_coupon
+        {
+            return Ok(!rule.is_ex_coupon(flow.get_date(), entitlement_date)?);
+        }
+        Ok(true)
     }
 
     /// Validate all bond parameters.
@@ -599,27 +611,65 @@ mod tests {
 
     #[test]
     fn gilt_record_date_keeps_coupon_in_pricing_and_model_grid() {
-        let mut bond = ex_coupon_bond();
-        bond.settlement_convention
-            .as_mut()
-            .expect("settlement convention")
-            .ex_coupon_calendar_id = Some("gblo".into());
-        let market = MarketContext::new();
-        let payment = date!(2025 - 07 - 01);
-        let last_cum_settlement = date!(2025 - 06 - 19);
-        let first_ex_settlement = date!(2025 - 06 - 20);
+        let bond = Bond::with_convention(
+            "1% Treasury Gilt 2032",
+            Money::from((100_000_000_i64, Currency::GBP)),
+            finstack_quant_core::types::Rate::from_percent(1.0).expect("gilt coupon"),
+            date!(2024 - 07 - 31),
+            date!(2032 - 01 - 31),
+            crate::BondConvention::UkGilt,
+            "GBP-SONIA",
+        )
+        .expect("gilt");
+        let as_of = date!(2025 - 01 - 21);
+        let discount = DiscountCurve::flat(
+            "GBP-SONIA",
+            as_of,
+            0.0,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("flat discount curve");
+        let market = MarketContext::new().insert(discount).expect("market");
+        let payment = date!(2025 - 01 - 31);
+        let last_cum_settlement = date!(2025 - 01 - 22);
+        let first_ex_settlement = date!(2025 - 01 - 23);
         for (settlement, entitled) in [(last_cum_settlement, true), (first_ex_settlement, false)] {
             let flows = bond
                 .pricing_dated_cashflows(&market, settlement)
                 .expect("pricing flows");
             assert_eq!(flows.iter().any(|(date, _)| *date == payment), entitled);
+            let carried = crate::bond::pricing::settlement::model_dirty_at_quote_date(
+                &bond,
+                &market,
+                as_of,
+                settlement,
+                100_500_000.0,
+            )
+            .expect("carry to settlement");
+            assert_eq!(
+                carried,
+                if entitled {
+                    100_500_000.0
+                } else {
+                    100_000_000.0
+                }
+            );
             let model = crate::bond::pricing::time_basis::bond_model_schedule(&bond, settlement)
                 .expect("model grid");
             assert_eq!(
                 model.coupons.iter().any(|(_, _, date)| *date == payment),
                 entitled
             );
-            assert_eq!(model.accrued > 0.0, entitled);
+            let expected = if entitled {
+                500_000.0 * 175.0 / 184.0
+            } else {
+                -500_000.0 * 8.0 / 184.0
+            };
+            assert!(
+                (model.accrued - expected).abs() < 0.01,
+                "settlement {settlement}: {}",
+                model.accrued
+            );
         }
     }
 

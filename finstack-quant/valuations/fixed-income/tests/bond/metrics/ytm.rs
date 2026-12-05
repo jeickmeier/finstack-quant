@@ -116,6 +116,7 @@ fn test_ytm_floating_bond_is_finite_from_price() {
         .build()
         .unwrap();
     let market = MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2024 - 12 - 30), 0.03))
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)

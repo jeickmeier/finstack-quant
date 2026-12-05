@@ -114,7 +114,7 @@ def test_fixed_ndf_exports_only_settlement_cash() -> None:
     assert row.get("principal_delta") is None
     assert row.get("principal_date") is None
     pv = price_instrument(instrument, loaded, "2025-03-14", "discounting", [])
-    assert row["native_pv"] == pytest.approx(pv.value.amount)
+    assert float(row["native_pv"]["amount"]) == pytest.approx(pv.value.amount)
 
 
 def test_variance_settlement_includes_preceding_close() -> None:

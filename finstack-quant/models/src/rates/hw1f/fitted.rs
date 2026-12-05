@@ -1,0 +1,328 @@
+//! Joint Gaussian Hull–White endpoint and integrated short-rate transitions.
+
+use std::sync::Arc;
+
+use crate::rates::clock::ModelDiscountCurve;
+use crate::rates::hull_white::{HullWhiteParams, hw_b};
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::{Error, Result};
+
+/// Hull–White dynamics fitted to a dated discount curve on the ACT/365F clock.
+#[derive(Clone)]
+pub struct FittedHullWhite {
+    params: HullWhiteParams,
+    curve: Arc<dyn Discounting>,
+    as_of: Date,
+}
+
+impl FittedHullWhite {
+    /// Fit the centered Gaussian model to the discount curve at the valuation date.
+    ///
+    /// # Arguments
+    ///
+    /// * `model` - Mean reversion in inverse years and the short-rate volatility schedule.
+    /// * `curve` - Initial discount curve, rebased at the valuation date using its native day count.
+    /// * `as_of` - Valuation date and origin of the centered state and log bank account.
+    pub fn new(model: HullWhiteParams, curve: Arc<dyn Discounting>, as_of: Date) -> Result<Self> {
+        if !model.kappa.is_finite() || model.kappa < 0.0 {
+            return Err(Error::Validation(
+                "fitted Hull–White mean reversion must be finite and nonnegative".into(),
+            ));
+        }
+        ModelDiscountCurve::new(curve.as_ref(), as_of)?;
+        Ok(Self {
+            params: model,
+            curve,
+            as_of,
+        })
+    }
+
+    /// Get the model-clock instantaneous forward at time zero in annual decimal rate units.
+    pub fn get_initial_rate(&self) -> Result<f64> {
+        let curve = ModelDiscountCurve::new(self.curve.as_ref(), self.as_of)?;
+        let rate = curve.instantaneous_forward(0.0)?;
+        if !rate.is_finite() {
+            return Err(Error::Validation(
+                "non-finite initial Hull–White forward".into(),
+            ));
+        }
+        Ok(rate)
+    }
+
+    /// Prepare independent joint endpoint/integral innovations on consecutive grid intervals.
+    ///
+    /// # Arguments
+    ///
+    /// * `grid` - Actual event and observation nodes in ACT/365F years since the valuation date.
+    pub fn prepare_grid(&self, grid: &TimeGrid) -> Result<Vec<FittedHullWhiteStep>> {
+        let curve = ModelDiscountCurve::new(self.curve.as_ref(), self.as_of)?;
+        let kappa = self.params.kappa;
+        let mut state_variance = 0.0;
+        let mut state_integral_covariance = 0.0;
+        let mut log_df = 0.0;
+        let mut steps = Vec::with_capacity(grid.num_steps());
+        for pair in grid.times().windows(2) {
+            let (start, end) = (pair[0], pair[1]);
+            let decay = (-kappa * (end - start)).exp();
+            let b = hw_b(kappa, start, end);
+            let root = self.interval_root(start, end)?;
+            let next_log_df = curve.get_df(end)?.ln();
+            // Half the increment in unconditional integrated-state variance,
+            // including its covariance with the preceding integrated path.
+            let integral_shift = log_df - next_log_df
+                + b * state_integral_covariance
+                + 0.5
+                    * (b * b * state_variance
+                        + root.integral_state.powi(2)
+                        + root.integral_independent.powi(2));
+            state_integral_covariance = decay * (state_integral_covariance + b * state_variance)
+                + root.state * root.integral_state;
+            state_variance = decay.powi(2) * state_variance + root.state.powi(2);
+            let endpoint_shift = curve.instantaneous_forward(end)? + state_integral_covariance;
+            if ![
+                integral_shift,
+                state_integral_covariance,
+                state_variance,
+                endpoint_shift,
+            ]
+            .iter()
+            .all(|v| v.is_finite())
+            {
+                return Err(Error::Internal(format!(
+                    "Hull–White coefficients out of range on [{start}, {end}]"
+                )));
+            }
+            steps.push(FittedHullWhiteStep {
+                decay,
+                b,
+                root,
+                integral_shift,
+                endpoint_shift,
+            });
+            log_df = next_log_df;
+        }
+        Ok(steps)
+    }
+
+    fn interval_root(&self, start: f64, end: f64) -> Result<JointRoot> {
+        let times = self.params.get_times();
+        let mut index = times.partition_point(|&t| t <= start) - 1;
+        let mut left = start;
+        let mut root = JointRoot::default();
+        while left < end {
+            let right = times.get(index + 1).copied().unwrap_or(end).min(end);
+            let h = right - left;
+            let sigma = self.params.get_values()[index];
+            let kappa = self.params.kappa;
+            let z = kappa * h;
+            let b = hw_b(kappa, left, right);
+            let variance_time = if z == 0.0 {
+                h
+            } else {
+                -(-2.0 * z).exp_m1() * 0.5 / kappa
+            };
+            let state = sigma * variance_time.sqrt();
+            let integral_state = if sigma == 0.0 {
+                0.0
+            } else {
+                0.5 * sigma * b * (b / variance_time.sqrt())
+            };
+            let integral_independent = if z < 0.03 {
+                let ratio = 1.0 / 12.0 + z * z * (-1.0 / 120.0 + z * z * (17.0 / 20160.0));
+                sigma * h.sqrt() * h * f64::sqrt(ratio)
+            } else {
+                sigma * h.sqrt() / kappa * (1.0 - (z * 0.5).tanh() / (z * 0.5)).sqrt()
+            };
+            let old_state = (-z).exp() * root.state;
+            let old_integral = b * root.state + root.integral_state;
+            let combined_state = old_state.hypot(state);
+            if combined_state > 0.0 {
+                let u = old_state / combined_state;
+                let w = state / combined_state;
+                root = JointRoot {
+                    state: combined_state,
+                    integral_state: u * old_integral + w * integral_state,
+                    integral_independent: root
+                        .integral_independent
+                        .hypot(integral_independent)
+                        .hypot(u * integral_state - w * old_integral),
+                };
+            } else {
+                root = JointRoot {
+                    state: 0.0,
+                    integral_state: 0.0,
+                    integral_independent: root.integral_independent.hypot(old_integral),
+                };
+            }
+            if ![root.state, root.integral_state, root.integral_independent]
+                .iter()
+                .all(|v| v.is_finite())
+            {
+                return Err(Error::Internal(format!(
+                    "Hull–White covariance root out of range on [{left}, {right}]"
+                )));
+            }
+            left = right;
+            index += 1;
+        }
+        Ok(root)
+    }
+}
+
+#[derive(Debug, Copy, Clone, Default)]
+struct JointRoot {
+    state: f64,
+    integral_state: f64,
+    integral_independent: f64,
+}
+
+/// Prepared Hull–White transition from the preceding to the receiving grid node.
+#[derive(Debug, Copy, Clone)]
+pub struct FittedHullWhiteStep {
+    decay: f64,
+    b: f64,
+    root: JointRoot,
+    integral_shift: f64,
+    endpoint_shift: f64,
+}
+
+impl FittedHullWhiteStep {
+    /// Return the new centered state and increment to the path's log bank account.
+    ///
+    /// # Arguments
+    ///
+    /// * `centered_state` - Previous centered short rate in annual decimal units, zero at origin.
+    /// * `z_state` - Standard normal innovation for the endpoint.
+    /// * `z_bank` - Independent standard normal innovation for the conditional integral.
+    pub fn advance(&self, centered_state: f64, z_state: f64, z_bank: f64) -> Result<(f64, f64)> {
+        let next = self.decay * centered_state + self.root.state * z_state;
+        let log_bank_increment = self.b * centered_state
+            + self.integral_shift
+            + self.root.integral_state * z_state
+            + self.root.integral_independent * z_bank;
+        if !next.is_finite() || !log_bank_increment.is_finite() {
+            return Err(Error::Internal(
+                "non-finite Hull–White path transition".into(),
+            ));
+        }
+        Ok((next, log_bank_increment))
+    }
+
+    /// Recover the annual decimal short rate at the receiving endpoint.
+    ///
+    /// # Arguments
+    ///
+    /// * `centered_state` - Centered rate at the receiving node, as returned by `advance`.
+    #[must_use]
+    pub fn short_rate(&self, centered_state: f64) -> f64 {
+        self.endpoint_shift + centered_state
+    }
+}
+
+#[cfg(test)]
+pub(super) fn test_model(kappa: f64, sigma: f64, rate: f64) -> FittedHullWhite {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("FLAT")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots([(0.0, 1.0), (10.0, (-10.0 * rate).exp())])
+        .build()
+        .expect("flat curve");
+    FittedHullWhite::new(
+        HullWhiteParams::constant(kappa, sigma).expect("valid params"),
+        Arc::new(curve),
+        as_of,
+    )
+    .expect("fitted model")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ho_lee_five_year_bank_and_state_have_the_exact_joint_law() {
+        let model = test_model(0.0, 0.02, 0.03);
+        let step = model
+            .prepare_grid(&TimeGrid::uniform(5.0, 1).unwrap())
+            .unwrap()[0];
+        let q = step.root.integral_state.powi(2) + step.root.integral_independent.powi(2);
+        assert!((q - 0.02_f64.powi(2) * 125.0 / 3.0).abs() < 1e-14);
+        assert!((step.root.state * step.root.integral_state - 0.005).abs() < 1e-14);
+        assert!(((-step.integral_shift + q / 2.0).exp() - 0.8607079764250578).abs() < 1e-13);
+        assert!(step.root.integral_independent > 0.0);
+    }
+
+    #[test]
+    fn fitted_bus252_uses_conditioned_curves_calendar_at_exact_dates() {
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::math::interp::InterpStyle;
+        let base = time::macros::date!(2025 - 01 - 06);
+        let origin = time::macros::date!(2025 - 01 - 17);
+        let end = time::macros::date!(2025 - 02 - 03);
+        let curve = DiscountCurve::builder("BRL")
+            .base_date(base)
+            .day_count(finstack_quant_core::dates::DayCount::Bus252)
+            .calendar_id("brbd")
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0.0, 1.0), (1.0, 0.9)])
+            .build()
+            .unwrap()
+            .condition(time::macros::date!(2025 - 01 - 13))
+            .unwrap();
+        let expected = curve.df_between_dates(origin, end).unwrap();
+        let fitted = FittedHullWhite::new(
+            HullWhiteParams::constant(0.03, 0.0).unwrap(),
+            Arc::new(curve),
+            origin,
+        )
+        .unwrap();
+        let grid = TimeGrid::uniform(crate::rates::clock::model_time(origin, end), 1).unwrap();
+        let step = fitted.prepare_grid(&grid).unwrap()[0];
+        assert!(((-step.advance(0.0, 1.0, 1.0).unwrap().1).exp() - expected).abs() < 1e-14);
+    }
+
+    #[test]
+    fn discount_fit_uses_the_area_under_a_kinked_forward_curve() {
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::math::interp::InterpStyle;
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let curve = DiscountCurve::builder("KINK")
+            .base_date(as_of)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([
+                (0.0, 1.0),
+                (0.25, (-0.0075_f64).exp()),
+                (0.75, (-0.0325_f64).exp()),
+                (1.0, (-0.04_f64).exp()),
+            ])
+            .build()
+            .unwrap();
+        let params =
+            HullWhiteParams::piecewise(0.15, vec![0.0, 0.3, 0.8], vec![0.01, 0.02, 0.0]).unwrap();
+        let model = FittedHullWhite::new(params, Arc::new(curve), as_of).unwrap();
+        let whole = model
+            .prepare_grid(&TimeGrid::uniform(1.0, 1).unwrap())
+            .unwrap()[0];
+        let split = model
+            .prepare_grid(&TimeGrid::from_times(vec![0.0, 0.3, 0.8, 1.0]).unwrap())
+            .unwrap();
+        let q = whole.root.integral_state.powi(2) + whole.root.integral_independent.powi(2);
+        assert!(((-whole.integral_shift + 0.5 * q).exp() - 0.9607894391523232).abs() < 1e-13);
+        assert!(
+            (whole.integral_shift - split.iter().map(|s| s.integral_shift).sum::<f64>()).abs()
+                < 1e-13
+        );
+        assert!((whole.endpoint_shift - split[2].endpoint_shift).abs() < 1e-13);
+    }
+}

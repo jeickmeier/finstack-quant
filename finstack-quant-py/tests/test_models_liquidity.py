@@ -11,7 +11,7 @@ from finstack_quant.models.liquidity import (
     LiquidityProfile,
     LvarBangiaScalar,
     TradeParams,
-    kyle_lambda,
+    kyle_volume_proxy,
     liquidity_tier,
     lvar_bangia,
 )
@@ -61,10 +61,11 @@ def test_lvar_bangia_returns_typed_scalar() -> None:
     assert pickle.loads(pickle.dumps(result)) == result  # noqa: S301
 
 
-def test_kyle_lambda_uses_reference_price() -> None:
+def test_kyle_volume_proxy_uses_reference_price() -> None:
     """Kyle lambda is calibrated in price space with ``(returns, volumes)`` order."""
-    assert kyle_lambda([0.01, -0.02], [100.0, 200.0], 50.0) == pytest.approx(0.005)
-    assert kyle_lambda([0.01], [100.0], 0.0) is None
+    assert kyle_volume_proxy([0.01, -0.02], [100.0, 200.0], 50.0) == pytest.approx(0.005)
+    with pytest.raises(ValueError, match="reference price"):
+        kyle_volume_proxy([0.01], [100.0], 0.0)
 
 
 def test_liquidity_tier_accepts_custom_thresholds() -> None:
@@ -97,9 +98,10 @@ def test_impact_models_round_trip_and_trade() -> None:
     params = TradeParams(10_000.0, 2.0, 0.02, profile)
     assert params.effective_reference_price == 100.0
 
-    kyle = KyleLambdaModel.from_amihud(0.0001, 50.0)
-    assert kyle.lambda_ == pytest.approx(0.005)
-    trajectory = kyle.optimal_trajectory(params, 4)
+    kyle = KyleLambdaModel(kyle_volume_proxy([0.01], [10_000.0], 100.0))
+    assert kyle.lambda_ == pytest.approx(0.0001)
+    assert kyle.estimate_cost(params).total_cost == pytest.approx(5000.0)
+    trajectory = kyle.uniform_trajectory(params, 4)
     frame = trajectory.to_pandas()
     assert frame.columns.tolist() == ["t", "holdings", "trade"]
     assert len(frame) == 5
@@ -110,7 +112,7 @@ def test_impact_models_round_trip_and_trade() -> None:
     assert model.estimate_cost(params).total_cost > 0.0
     assert AlmgrenChrissModel.from_json(model.to_json()) == model
     with pytest.raises(ValueError, match="delta = 1"):
-        model.optimal_trajectory(params, 4)
+        model.optimal_trajectory(params, 4, 1e-6)
 
 
 def test_liquidity_moved_without_portfolio_aliases() -> None:
@@ -118,4 +120,4 @@ def test_liquidity_moved_without_portfolio_aliases() -> None:
     from finstack_quant import portfolio
 
     assert not hasattr(portfolio, "AlmgrenChrissModel")
-    assert not hasattr(portfolio, "kyle_lambda")
+    assert not hasattr(portfolio, "kyle_volume_proxy")

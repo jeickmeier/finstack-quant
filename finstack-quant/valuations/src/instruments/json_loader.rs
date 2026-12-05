@@ -855,7 +855,7 @@ mod tests {
                     "discount_curve_id": "USD-OIS",
                     "credit_curve_id": null,
                     "call_put": null,
-                    "accrual_method": "linear",
+
                     "attributes": { "tags": [], "meta": {} },
                     "settlement_days": null,
                     "ex_coupon_days": null
@@ -1626,7 +1626,7 @@ mod tests {
                     "discount_curve_id": "USD-OIS",
                     "credit_curve_id": null,
                     "call_put": null,
-                    "accrual_method": "linear",
+
                     "attributes": { "tags": [], "meta": {} },
                     "settlement_days": null,
                     "ex_coupon_days": null

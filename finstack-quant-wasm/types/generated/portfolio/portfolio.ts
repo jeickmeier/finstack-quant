@@ -1587,6 +1587,10 @@ export type ProcessSpec =
       type: "cheyette_rough";
       [k: string]: unknown;
     });
+/**
+ * Origin and time interpretation of a local volatility grid.
+ */
+export type LocalVolGridKind = "explicit" | "pointwise" | "calibrated";
 export type Interpolation = "linear" | "constant_intervals";
 /**
  * Time-discretization scheme used to advance the process.
@@ -4112,10 +4116,9 @@ export interface PiecewiseConstantCurve {
 }
 /**
  * Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
- * grid, extracted from an implied volatility surface via the Dupire formula.
- *
- * Off-grid queries are interpolated bilinearly; outside the grid the nearest
- * boundary value applies (flat extrapolation).
+ * grid. Explicit and pointwise grids interpolate bilinearly. Premium-calibrated
+ * rows are constant across each preceding tenor interval and linear in strike.
+ * Outside the grid the nearest boundary value applies.
  *
  * # Invariants
  *
@@ -4128,9 +4131,17 @@ export interface PiecewiseConstantCurve {
  */
 export interface LocalVolSurface {
   /**
+   * Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
+   */
+  calibration_forwards?: number[] | null;
+  /**
    * Expiry axis in years, strictly increasing and non-negative.
    */
   expiries: number[];
+  /**
+   * Source and time interpolation policy.
+   */
+  kind: LocalVolGridKind;
   /**
    * Local volatilities as annualized decimals, finite and non-negative,
    * row-major: `local_vols[expiry_index * strikes.len() + strike_index]`.

@@ -73,6 +73,7 @@ mod fx;
 pub mod heston;
 mod implied;
 pub mod local_vol;
+mod local_vol_calibration;
 pub mod rough_heston;
 pub mod sabr;
 mod source;

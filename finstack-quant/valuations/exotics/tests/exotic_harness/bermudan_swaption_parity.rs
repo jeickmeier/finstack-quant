@@ -24,12 +24,13 @@
 #![allow(clippy::unwrap_used)]
 
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff};
 use finstack_quant_models::rates::hw1f::Hw1fLsmcPricer;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_models::rates::hw1f::{ExerciseBoundaryPayoff, ShortRateBasis};
+use finstack_quant_models::rates::{hull_white::HullWhiteParams, hw1f::FittedHullWhite};
 
 /// Simplified swaption-proxy payoff: records no path-dependent cashflows
 /// (deterministic PV = 0) and exposes a receiver-style intrinsic via the
@@ -67,17 +68,32 @@ impl ExerciseBoundaryPayoff for SwaptionProxy {
             ccy,
         )
     }
-    fn continuation_basis(&self, _idx: usize, t_years: f64, short_rate: f64) -> Vec<f64> {
-        ShortRateBasis::new(2).row(t_years, short_rate)
+    fn continuation_basis(&self, _idx: usize, _t_years: f64, short_rate: f64) -> Vec<f64> {
+        ShortRateBasis::new(2).expect("valid basis").row(short_rate)
     }
 }
 
 #[test]
 fn lsmc_proxy_price_is_nonnegative_and_stable() {
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("FLAT")
+        .base_date(as_of)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 1.0), (10.0, (-0.25_f64).exp())])
+        .build()
+        .expect("flat curve");
     let pricer = Hw1fLsmcPricer {
-        process_params: HullWhite1FParams::new(0.05, 0.012, 0.0)
-            .expect("valid Hull-White parameters"),
-        r0: 0.025,
+        model: FittedHullWhite::new(
+            HullWhiteParams::constant(0.05, 0.012).expect("params"),
+            std::sync::Arc::new(curve),
+            as_of,
+        )
+        .expect("model"),
+        training_groups: 1000,
+        rank_tolerance: 1e-12,
+        svd_iterations: 1000,
         event_times: vec![1.0, 2.0, 3.0, 4.0],
         exercise_times: vec![1.0, 2.0, 3.0, 4.0],
         config: Hw1fMcConfig {

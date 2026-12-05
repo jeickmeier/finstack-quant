@@ -295,7 +295,7 @@ pub fn bond_workout_ladder(
     })?;
 
     let effective_bond = bond.effective_for_pricing(market, as_of)?;
-    let schedule = effective_bond.full_cashflow_schedule(market)?;
+    let schedule = effective_bond.full_cashflow_schedule(market, as_of)?;
     let dirty_price = Money::from_model_value(dirty, currency)?;
     let (exits, worst) = solve_workout_exits(
         &effective_bond,

@@ -54,6 +54,7 @@ fn cash_dividend_theta_matches_smooth_calendar_repricing() {
                     },
                     option.metric_pricing_overrides.theta_days_per_year(),
                 )
+                .unwrap()
                 .unwrap();
                 let chain_rule = (base.theta
                     - base.delta * rate * dividend_pv

@@ -58,12 +58,12 @@ it("passes the calibrated surface with a broadcast forward and frees the handle"
     }),
   ).toEqual({ constructed: 1, freed: 1 });
   expect(report).toEqual(direct(request));
-  expect(report).toEqual({
+  expect(report).toMatchObject({
     vol_surface_id: "AAPL-EQUITY-VOL",
     violations: [],
-    passed: true,
+    status: "passed",
     counts_by_type: {},
-    counts_by_severity: {},
+    coverage: expect.any(Array),
   });
   // One forward per expiry is the same check.
   expect(
@@ -82,13 +82,13 @@ it("reports an injected butterfly violation as Rust returns it, with an explicit
   };
   const report = unwrap(await worker.proxy.checkSurface(request));
   expect(report).toEqual(direct(request));
-  expect(report.passed).toBe(false);
+  expect(report.status).toBe("failed");
   expect(report.counts_by_type.butterfly).toBe(1);
   const violation = report.violations.find(
     (v) => v.violation_type === "butterfly",
   )!;
   expect(violation.location).toMatchObject({ strike: 175, expiry: 0.50410959 });
-  expect(violation.severity).toBe("critical");
+  expect(violation.magnitude).toBeGreaterThan(0);
   // The total count matches the returned list.
   expect(Object.values(report.counts_by_type).reduce((a, b) => a + b, 0)).toBe(
     report.violations.length,

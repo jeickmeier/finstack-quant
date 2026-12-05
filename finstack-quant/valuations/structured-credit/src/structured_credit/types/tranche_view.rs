@@ -162,7 +162,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for StructuredCreditTranch
         let flows = (self.deal)
             .tranche_cashflows(&self.tranche_id, context, as_of)?
             .detailed_flows;
-        Ok(schedule_from_classified_flows(
+        schedule_from_classified_flows(
             flows,
             self.deal.deal_type.schedule_day_count(),
             ScheduleBuildOpts {
@@ -173,11 +173,15 @@ impl finstack_quant_cashflows::CashflowScheduleSource for StructuredCreditTranch
                     ..Default::default()
                 },
             },
-        ))
+        )
     }
 }
 
 impl Instrument for StructuredCreditTranche {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.deal.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }

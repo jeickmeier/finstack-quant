@@ -85,7 +85,7 @@ fn spec(application: OvernightIndexConstraintApplication) -> FloatingRateSpec {
         fixing_calendar_id: Some("usny".into()),
         compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
         overnight_basis: Some(DayCount::Act360),
-        fallback: Default::default(),
+        index_day_count: None,
     }
 }
 
@@ -204,7 +204,6 @@ fn daily_floor_pays_more_than_period_floor_when_fixings_straddle_zero() {
 /// so validation rejects them.
 #[test]
 fn revolver_rejects_unsupported_floating_spec_fields() {
-    use finstack_quant_cashflows::builder::FloatingRateFallback;
     use finstack_quant_valuations_core::instruments::Instrument;
 
     let with_spec = |spec: FloatingRateSpec| {
@@ -218,13 +217,6 @@ fn revolver_rejects_unsupported_floating_spec_fields() {
         .validate_invariants()
         .expect_err("index_tenor");
     assert!(err.to_string().contains("index_tenor"), "{err}");
-
-    let mut fallback = spec(OvernightIndexConstraintApplication::Daily);
-    fallback.fallback = FloatingRateFallback::SpreadOnly;
-    let err = with_spec(fallback)
-        .validate_invariants()
-        .expect_err("fallback");
-    assert!(err.to_string().contains("fallback"), "{err}");
 
     // The supported spec validates.
     revolver(OvernightIndexConstraintApplication::Period)

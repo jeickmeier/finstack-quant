@@ -183,19 +183,12 @@ fn pik_loan_record() -> Value {
         let schedule = loan
             .raw_cashflow_schedule(&market, loan.issue_date)
             .expect("full PIK schedule");
-        let mut total_config = loan.accrual_config();
-        total_config.include_pik = true;
         let dates: [Date; 2] = [date!(2025 - 07 - 01), date!(2026 - 01 - 01)];
         let cash = support::queries(&schedule, &loan.accrual_config(), &dates);
-        let total = support::queries(&schedule, &total_config, &dates);
         let midyear_cash = accrued_interest_amount(&schedule, dates[0], &loan.accrual_config())
             .expect("cash AI")
             .amount();
-        let midyear_total = accrued_interest_amount(&schedule, dates[0], &total_config)
-            .expect("total AI")
-            .amount();
         support::close(midyear_cash, 0.0, 0.0);
-        support::close(midyear_total, 5.0, support::AI_BOUND_USD);
         let path = schedule
             .outstanding_by_date()
             .expect("PIK outstanding path");
@@ -212,9 +205,7 @@ fn pik_loan_record() -> Value {
         );
         records.push(json!({
             "amortizing": amortizing, "instrument": loan, "schedule": support::schedule(&schedule),
-            "cash_queries": cash, "total_queries": total,
-            "claim_provenance": "public outstanding and AI reconstruction; actual ExerciseClaims::at is captured owner-locally",
-            "reconstructed_midyear_principal": support::scalar(100.0 + midyear_total - midyear_cash),
+            "cash_queries": cash,
             "anniversary_principal": support::money(anniversary_principal),
             "independent_expected_anniversary_principal": expected_principal,
         }));

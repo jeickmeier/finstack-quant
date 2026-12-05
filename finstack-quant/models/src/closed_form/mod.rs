@@ -105,7 +105,7 @@
 //!     option_type: OptionType::Call,
 //! };
 //!
-//! let greeks = bs_greeks(&market, 365.0)?;
+//! let greeks = bs_greeks(&market, 365.0)?.expect("regular domain");
 //!
 //! assert!((greeks.delta - 0.5).abs() < 0.1);
 //! assert!(greeks.gamma > 0.0);
@@ -198,7 +198,7 @@ pub use lookback::{
 };
 pub use quanto::quanto_price;
 pub use vanilla::{
-    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, ONE_PERCENT, bs_greeks, bs_greeks_many,
-    bs_greeks_unchecked, bs_price, bs_price_many, bs_price_unchecked, checked_closed_form_value,
-    vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
+    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, ONE_PERCENT, bs_greeks, bs_greeks_many, bs_price,
+    bs_price_many, bs_price_unchecked, checked_closed_form_value, vanilla_expiry_payoff,
+    vanilla_expiry_payoff_curve,
 };

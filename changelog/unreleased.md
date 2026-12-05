@@ -2,6 +2,110 @@
 
 ## Itemized changes
 
+### `VolSurface.flat`: a flat volatility surface is one marked level
+
+- New in all three hosts: Rust
+  `VolSurface::flat(id, vol, secondary_axis, quote_type)`, Python
+  `VolSurface.flat(id, vol, *, secondary_axis, quote_type)` and WASM
+  `VolSurface.flat(id, vol, secondaryAxis, quoteType)`, with the accessor
+  `is_flat` (WASM `isFlat`). The surface stores one node and a mark. Every
+  checked and clamped lookup returns the level at any finite coordinate with
+  a positive expiry. A one-node grid without the mark is still refused away
+  from its node.
+- The mark is the wire field `flat`, written only when true. A marked
+  document must be exactly the form `flat` writes: one node at expiry 1 and
+  secondary coordinate 1, volatility interpolation and no displacement. A
+  flat surface therefore has one stored form. Shifted Black quotes are
+  refused.
+- A parallel shock moves the level and keeps the mark. A shock with an
+  expiry or secondary filter is refused, and so is a historical volatility
+  point, because both name coordinates a flat surface does not have.
+- Bucketed vega reports the whole vega in one bucket, keyed by the stored
+  node (`1y`, `1`). The key says nothing about where the option's vega sits.
+- A reader that needs a grid refuses a flat surface as it refuses any
+  one-node grid: variance-swap replication and local volatility.
+- Python and WASM `flat` take no expiry clock, so a pricer that requires the
+  surface's clock (an equity option) refuses a surface built this way. Build
+  a grid with `expiry_clock` for it. In Rust, `with_expiry_clock` on the flat
+  surface keeps the mark. A flat document that carries `expiry_clock` reads
+  back flat, with its clock, through Python `VolSurface.from_json`.
+
+### `Position.instrument`: the held instrument, read back
+
+- A position now exposes the instrument it holds. A book's instruments can be
+  read from the book (`[p.instrument for p in portfolio.positions]`), so a
+  caller no longer has to keep them beside it.
+- Python `Position.instrument` returns the typed class (`Bond`,
+  `CreditDefaultSwap`, ...) whether the position was built from the typed
+  instrument, from an envelope dict or from JSON. Each read is an independent
+  copy. The one instrument type with no typed class, `discounted_cash_flow`,
+  comes back as its envelope dict, the form it is passed in everywhere else.
+- In both hosts the result is what `Position(...)` takes, so
+  `Position(p.position_id, p.instrument, p.quantity)` rebuilds the holding.
+- WASM `Position.instrument` returns the `finstack_quant.instrument/1`
+  envelope as a plain object, the form its constructor takes; pass it to a
+  typed class's `fromJson` for the typed instrument. The hosts differ here
+  because a WASM position is built from the envelope, not from a class
+  handle, and a handle returned from a getter would need `free()` on every
+  read.
+
+### A published schema for the portfolio spec
+
+- `portfolio_spec.schema.json` is published in the portfolio family, with an
+  example. It describes the bare document `Portfolio::from_spec` reads and
+  `Portfolio::to_spec` writes (Python `Portfolio.from_json` / `to_json`, WASM
+  `Portfolio.fromSpec` / `toSpec`). The type was published before only as a
+  definition inside `portfolio_optimization_spec.schema.json`, so a portfolio
+  document could be checked only by loading it. `schema.validate(
+  "portfolio_spec.schema.json", text)` now lists every failure with a pointer,
+  as it does for instruments, scenarios and envelopes.
+
+### `ListedFutureTerms`: a property for every term (Python)
+
+- `ListedFutureTerms` gains read-only properties for its ten wire fields:
+  `contracts`, `multiplier`, `currency`, `entry_price`, `quoted_price`,
+  `settlement_price`, `last_trading_date`, `settlement_date`, `position`
+  and `settlement`. The class had none, so a term could only be read from
+  `to_json()`. In WASM the terms are a plain object and the fields are read
+  directly, so nothing changes there.
+
+### A single-name CDS from its convention
+
+- New in all three hosts: Rust
+  `CreditDefaultSwap::from_convention(convention, coupon_bp, params)`, Python
+  `CreditDefaultSwap.from_convention(convention, coupon_bp, params)` and WASM
+  `CreditDefaultSwap.fromConvention(convention, couponBp, params)`. The
+  convention's registry record supplies the premium day count, frequency,
+  stub rule, business-day rule and calendar and the protection settlement
+  lag; `params` is the `CdsTradeParams` that `CdsIndex.from_preset` takes.
+- The record is the convention's own, whatever the notional's currency:
+  Following on `usny` for `isda_na`, Modified Following on `target2` for
+  `isda_eu`, on the Tokyo calendar `jpto` for `isda_as` and on `nyse` for
+  `custom`. The registry's AUD, NZD, HKD and SGD records are not selected.
+  The builder remains the route to any other terms.
+- Rust: this is the crate-private `CreditDefaultSwap::new_isda` made public
+  under a new name. `CreditDefaultSwap::example` is built with it and is
+  unchanged.
+
+### CDS conventions: North American terms are Following on `usny`
+
+- **Breaking.** The North American CDS convention (`isda_na`: `ANY`, `USD`,
+  `CAD` and `MXN`, and the fallback for an unlisted currency under a 2014
+  clause) adjusts by the Following rule on the `usny` calendar. It was
+  Modified Following on `nyse`. The convention data version is 4.
+- The record is read by hazard calibration from CDS quotes, base-correlation
+  calibration from tranche quotes, `CdsIndex.from_preset`, the synthetic
+  underlying of a CDS option, and the example CDS and CDS index. A leg that
+  states its own rule and calendar keeps them.
+- CDS values move by one to three parts in 100,000. The rule moves no
+  quarterly coupon date from 2020 to 2035; the calendar changes the
+  settlement lag on the days the two calendars differ.
+- A hazard curve stored with its calibration record and solved from North
+  American quotes before this change no longer equals a replay of that
+  record. Quote-space CS01, and every other replay of the record, refuses it
+  with "zero-shock hazard replay ... does not reproduce the stored curve".
+  Calibrate the curve again from its quotes.
+
 ### Core calculations and persisted results
 
 - **Breaking.** ICMA accruals that cross a nominal coupon boundary require
@@ -523,7 +627,7 @@ not `"3M"`; a date a `datetime.date` or an ISO string, not a
 or dict, not JSON text. The params hook now also encodes `decimal.Decimal`
 and the schedule enums (`BusinessDayConvention`, `StubKind`, `RollRule`,
 `FloatingLegCompounding`, `OvernightIndexConstraintApplication`,
-`FloatingRateFallback`, `FeeAccrualBasis`) as their wire forms. Every
+`FeeAccrualBasis`) as their wire forms. Every
 `to_json()` built from the same inputs is unchanged. Rust defaults added:
 `LiquidityProfile.spread_volatility_kind` (`relative`) and `observation_days`
 (20), `CdsTrancheParams.realized_loss` (0.0); `RecoveryClaim` gains
@@ -616,7 +720,7 @@ serde name only (no case or whitespace folding);
 `european` default ids; use `EquityOption.builder()` for others). Instrument
 wire forms and results are unchanged. Old → new:
 
-- Rust `CdsIndex::from_preset(&preset, id, notional, side, start, end, recovery_rate, discount_curve_id, credit_curve_id)` → `CdsIndex::from_preset(&preset, CdsTradeParams { .. })` (new `cds::CdsTradeParams`, shared with the crate-internal `CreditDefaultSwap::new_isda(convention, coupon_bp, params)`)
+- Rust `CdsIndex::from_preset(&preset, id, notional, side, start, end, recovery_rate, discount_curve_id, credit_curve_id)` → `CdsIndex::from_preset(&preset, CdsTradeParams { .. })` (new `cds::CdsTradeParams`, shared with `CreditDefaultSwap::from_convention(convention, coupon_bp, params)`)
 - Rust `Bond::floating(id, notional, forward_curve_id, spread_bp, issue_date, maturity, frequency, day_count, discount_curve_id)` → `Bond::floating(FloatingBondParams { .. })`; `Bond::floating_with_convention(.., convention, discount_curve_id)` → `Bond::floating_with_convention(FloatingBondParams { .. }, convention)`
 - Rust `FxForward::from_trade_date(13 args)` → `FxForward::from_trade_date(FxForwardTradeDateParams { .. })`; `FxSwap::from_trade_date(13 args)` → `FxSwap::from_trade_date(FxSwapTradeDateParams { .. })`; `Ndf::from_trade_date(14 args)` → `Ndf::from_trade_date(NdfTradeDateParams { .. })`; `FxOption::european(9 args)` → `FxOption::european(FxOptionParams { .. })`. The three trade-date structs are separate because their spot conventions differ: `FxForward` defaults `settlement_days` and `business_day_convention` (`Option`), `FxSwap` and `Ndf` require them, and `Ndf` names a `settlement_calendar_id` and adds `fixing_offset_days`.
 - Rust `CapFloor::new(11 args)` → `CapFloor::new(CapFloorParams { .. })` (`frequency` may be omitted on the wire); `CmsSwap::from_schedule(14 args)` → `CmsSwap::from_schedule(CmsSwapScheduleParams { .. })` (`FundingLegSpec` is now serde, tagged by `type`); `BermudanSwaption::new(10 args)` → `BermudanSwaption::new(BermudanSwaptionParams { .. })` (the swap dates are `underlying_start_date` / `underlying_maturity`, as on `BermudanSwaption`; `swap_start` / `swap_end` are retired wire keys)
@@ -730,8 +834,11 @@ calibration diagnostics.
 
 ### Models: option pricers take one market object in Rust, Python and WASM
 
-The option market inputs travel as one object. Rust: `closed_form::bs_greeks`
-and `bs_greeks_unchecked` take `(&OptionMarketParams, theta_days_per_year)`;
+The option market inputs travel as one object. Rust `closed_form::bs_greeks`
+takes `(&OptionMarketParams, theta_days_per_year)`. Zero volatility or expiry
+makes Black–Scholes and forward-model Greek bundles unavailable. A price request
+still returns intrinsic value under the applicable discount convention.
+
 `barrier_option_price`, `asian_option_price`, `lookback_option_price`,
 `quanto_option_price`, `quanto_price`, `geometric_asian_price` and
 `arithmetic_asian_tw_price` take `&OptionMarketParams` plus their product
@@ -748,8 +855,9 @@ volatility, time_to_expiry, option_type` (`"call"`/`"put"`, replacing `is_call`)
 the finite-difference Greek `spec` takes the same keys plus optional
 `num_paths, seed, num_steps, bump_size, currency`. Black–Scholes COS uses
 `OptionMarketParams`. Variance Gamma and Merton COS share
-`OptionContractParams` and take model dynamics separately. COS term counts
-are optional arguments. Heston and rough Heston simulations take only opening
+`OptionContractParams` and take model dynamics separately. All three COS entry points require `config` with `initial_terms`, `initial_l`
+and `price_abs_tol`. Rough Heston Fourier pricing requires absolute premium and
+relative time-value tolerances in `model_config.rough_heston_fourier`. Heston and rough Heston simulations take only opening
 spot in `initial_state`; both derive opening variance from `v0`. Heston
 pricing uses `OptionContractParams` and separate `HestonParams` with
 `v0, kappa, theta, vol_of_vol, rho`. A non-finite number inside one of these objects is rejected
@@ -762,9 +870,9 @@ unchanged. Old → new (WASM: the camelCase twin with the same arguments):
 - `lookback_option_price(spot, strike, rate, div_yield, vol, expiry, extremum, strike_type, is_call)` → `lookback_option_price(market, extremum, strike_type)`
 - `quanto_option_price(spot, strike, expiry, rate_domestic, rate_foreign, div_yield, vol_asset, vol_fx, correlation, is_call)` → `quanto_option_price(market, rate_foreign, vol_fx, correlation)`
 - `heston_price(spot, strike, expiry, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, is_call)` → `heston_price(contract, heston, settings)`
-- `bs_cos_price(spot, strike, rate, div_yield, vol, expiry, is_call, n_terms)` → `bs_cos_price(market, n_terms)`
-- `vg_cos_price(spot, strike, rate, div_yield, sigma, theta, nu, expiry, is_call, n_terms)` → `vg_cos_price(contract, sigma, theta, nu, n_terms)`
-- `merton_jump_cos_price(spot, strike, rate, div_yield, sigma, mu_jump, sigma_jump, lambda_, expiry, is_call, n_terms)` → `merton_jump_cos_price(contract, sigma, mu_jump, sigma_jump, lambda_, n_terms)` (WASM `lambda`)
+- `bs_cos_price(spot, strike, rate, div_yield, vol, expiry, is_call, n_terms)` → `bs_cos_price(market, config)`
+- `vg_cos_price(spot, strike, rate, div_yield, sigma, theta, nu, expiry, is_call, n_terms)` → `vg_cos_price(contract, sigma, theta, nu, config)`
+- `merton_jump_cos_price(spot, strike, rate, div_yield, sigma, mu_jump, sigma_jump, lambda_, expiry, is_call, n_terms)` → `merton_jump_cos_price(contract, sigma, mu_jump, sigma_jump, lambda_, config)` (WASM `lambda`)
 - `monte_carlo.price_heston(spot, strike, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, expiry, is_call, num_paths, seed, num_steps, currency)` → `price_heston(contract, heston, settings)` (`settings`: optional `num_paths`, `seed`, `num_steps`, `currency`)
 - `monte_carlo.finite_diff_delta` / `finite_diff_gamma(spot, strike, rate, div_yield, vol, expiry, is_call, num_paths, seed, num_steps, bump_size, currency)` → `finite_diff_delta(spec)` / `finite_diff_gamma(spec)`
 - `EuropeanPricer.price_gbm`, `PathDependentPricer.price_asian` and `price_with_lrm_greeks(spot, strike, rate, div_yield, vol, expiry, is_call, num_steps, currency)` → `(market, num_steps, currency)`

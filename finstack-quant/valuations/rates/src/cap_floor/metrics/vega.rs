@@ -68,10 +68,7 @@ impl MetricCalculator for HwSigmaVegaCalculator {
 
 /// Caplet vega per 1% (absolute) vol, non-negative for long options.
 ///
-/// At `sigma <= 0` the true vega is zero away from the money and only finite
-/// exactly at-the-money; the closed forms report zero vega for a degenerate
-/// (extrapolated) zero vol rather than the `n(0)` value an ATM-equivalent `d`
-/// would give, which would overstate vega for ITM/OTM strikes.
+/// The live-coupon aggregator requires an available regular-domain quote Greek.
 fn caplet_vega(c: CapletInputs) -> f64 {
     use finstack_quant_models::closed_form::{bachelier_vega, black_vega};
     use finstack_quant_models::volatility::VolatilityConvention;

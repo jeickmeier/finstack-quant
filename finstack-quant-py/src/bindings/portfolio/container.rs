@@ -9,9 +9,12 @@ use crate::bindings::date_utils::date_to_py;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::extract::extract_boxed_instrument;
 use crate::bindings::json_bridge::py_to_serde;
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
+use crate::bindings::valuations::instruments::typed_instrument_to_py;
 use crate::errors::core_to_py;
 use crate::errors::portfolio_to_py;
+use crate::errors::runtime_error;
 use crate::errors::serde_json_to_py;
 use crate::errors::value_error;
 use finstack_quant_portfolio::PortfolioBuilder;
@@ -20,6 +23,8 @@ use finstack_quant_portfolio::position::PositionUnit;
 use finstack_quant_portfolio::types::AttributeValue;
 use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
 use finstack_quant_portfolio::types::Entity;
+use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
+use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
 use indexmap::IndexMap;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
@@ -115,6 +120,26 @@ serde_getters!(
         attributes = &s.inner.attributes;
     }
 );
+py_py_getters!(PyPosition("Position", module = "finstack_quant.portfolio._container") |s, py, 'py| {
+    instrument -> PyResult<Py<PyAny>> = held_instrument_to_py(py, &s.inner);
+});
+
+/// The held instrument in the form `Position` takes it: its typed class, or
+/// the canonical envelope dict for a registered type that has no class.
+fn held_instrument_to_py(py: Python<'_>, position: &Position) -> PyResult<Py<PyAny>> {
+    let instrument = position.instrument.as_ref();
+    if let Some(typed) = typed_instrument_to_py(py, instrument)? {
+        return Ok(typed);
+    }
+    let document = instrument_json_of(instrument).ok_or_else(|| {
+        runtime_error(format!(
+            "instrument `{}` of position `{}` has neither a typed class nor a document form",
+            position.instrument_id,
+            position.position_id.as_str()
+        ))
+    })?;
+    serde_to_py(py, &InstrumentEnvelope::new(document)).map(Bound::unbind)
+}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio")]
 #[pyclass(

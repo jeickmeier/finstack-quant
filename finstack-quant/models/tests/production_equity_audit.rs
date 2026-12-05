@@ -49,14 +49,14 @@ fn b6_lr_matches_quantlib_for_all_exercise_styles() {
 }
 
 #[test]
-fn b6_lr_even_step_request_uses_the_next_odd_grid() {
+fn b6_raw_lr_preserves_the_literal_requested_step_count() {
     assert_eq!(
         BinomialTree::new(
             200,
             finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer
         )
         .steps,
-        201
+        200
     );
 }
 

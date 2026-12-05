@@ -537,19 +537,19 @@
     {
       "name": "vol-cube-slice",
       "type": "registry:component",
-      "docs": "Slices a canonical cube at explicit absolute strikes (initialStrikes, one editable field each, in the given order) through models.volatility.materializeCube{Tenor,Expiry}Slice in the selected convention (\"normal\" or \"lognormal\"), with an explicit interpolationMode for the fixed-tenor surface and a color extent per convention. The node smile uses the selected convention. Black smiles use the node's displacement when supplied. The arbitrage check takes a continuously compounded decimal rate (initialRate) and the repaired line appears only when repairIterations is supplied. Strike ordering and domain are validated natively. Requires FinstackQueryProvider.",
+      "docs": "Slices a canonical cube at explicit absolute strikes (initialStrikes, one editable field each, in the given order) through models.volatility.materializeCube{Tenor,Expiry}Slice in the selected convention (\"normal\" or \"lognormal\"), with an explicit interpolationMode for the fixed-tenor surface and a color extent per convention. The node smile uses the selected convention. Black smiles use the node's displacement when supplied. The arbitrage check takes a nonnegative absolute tolerance in unit-forward premium (initialPriceAbsTol) and the repaired line appears only when maxAbsReduction is supplied. Strike ordering and domain are validated natively. Requires FinstackQueryProvider.",
       "worker": "host"
     },
     {
       "name": "surface-arbitrage-badge",
       "type": "registry:component",
-      "docs": "Runs models.volatility.checkSurface (through useCheckSurface) on a canonical stored surface with a host-supplied Rust ArbitrageCheckConfig (forward_prices one to broadcast or one per expiry, in the surface strike units, never inferred; optional tolerance and check switches). The badge shows Passed, the violation count, Not checked (the native error, such as a normal-quoted, shifted-Black or tenor-axis surface Rust does not check) or Forwards not supplied (no config, so no request is made). The popover lists the returned counts by type and severity and every violation (type, severity, expiry, adjacent expiry, strike, magnitude in total variance, suggested fix, description) in the order Rust returned them. Requires FinstackQueryProvider.",
+      "docs": "Runs models.volatility.checkSurface (through useCheckSurface) on a canonical stored surface with a host-supplied Rust ArbitrageCheckConfig (forward_prices one to broadcast or one per expiry, in the surface strike units, never inferred; optional tolerance and check switches). The badge shows Passed, Incomplete, the violation count, Not checked (the native error, such as a normal-quoted, shifted-Black or tenor-axis surface Rust does not check) or Forwards not supplied (no config, so no request is made). The popover lists coverage by selected check, counts by violation type and every violation (type, expiry, adjacent expiry, strike, magnitude in native check units, description) in the order Rust returned them. Requires FinstackQueryProvider.",
       "worker": "host"
     },
     {
       "name": "vol-cube-explorer",
       "type": "registry:component",
-      "docs": "Checked native volatility cube exploration. Supply canonical cube state, initial absolute strike and explicit normal or Black/lognormal convention, plus color extents for both output units. Original SABR parameters, forwards and shifts remain separate from evaluated samples. Supplying slice (explicit initialStrikes and interpolationMode, optional initialRate and repairIterations) adds vol-cube-slice. Requires FinstackQueryProvider; editing uses market-context-form and native validation.",
+      "docs": "Checked native volatility cube exploration. Supply canonical cube state, initial absolute strike and explicit normal or Black/lognormal convention, plus color extents for both output units. Original SABR parameters, forwards and shifts remain separate from evaluated samples. Supplying slice (explicit initialStrikes and interpolationMode, optional initialPriceAbsTol and maxAbsReduction) adds vol-cube-slice. Requires FinstackQueryProvider; editing uses market-context-form and native validation.",
       "worker": "host"
     },
     {
@@ -1696,11 +1696,11 @@
     },
     {
       "path": "finstack-quant-ui/tests/core/market-browser/cases.json",
-      "sha256": "231ddea779da7395684fad75932ee4026bf65cb512f40a87c1324a86c57b6399"
+      "sha256": "a8222b06b03aef67e5662919c4120d7eb25d0acdeca0a561d8d77a0ccf35d726"
     },
     {
       "path": "finstack-quant-ui/tests/core/curve-query/cases.json",
-      "sha256": "49d3304c1a17880d1dbc93ab6a90dd42e17b0cc251e77407d4997ce7cbc11216"
+      "sha256": "ea53c71d39a3c1807e378567149ac0b608d44cdb66ebc2ad3b26e71746bc23ad"
     },
     {
       "path": "finstack-quant-ui/tests/core/cubes/cases.json",
@@ -1708,43 +1708,43 @@
     },
     {
       "path": "finstack-quant-ui/tests/calibration/cases.json",
-      "sha256": "93f8b3a4b7f14ac176aca5f26771e0e180fb1c73dbac9566a04a0098be253b2b"
+      "sha256": "914224fbb4ed96323fda1481fb46cf27e2ddb99f248eaa467f9d42b82ce232ce"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/cases.json",
-      "sha256": "2ba50aed1d7e7aba623240fb17393e2ab8ab0c537c6e6d7ae9d7d7445b884555"
+      "sha256": "36546de2b01efe49162320c60bf7e7095fe75719bfa1a1556557afcb0709f856"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/tranche-analytics.json",
-      "sha256": "4e4f6c342447796a7a95fdb3330052a058ab8e9a74d7d79c7d98bcf04fb99255"
+      "sha256": "3a5716eb949718e0b891cc1ab9decd93721505075d7d9705b7aad3955b9e7b14"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/pool-report.json",
-      "sha256": "4bd17306638752cd40be06e241c102e84782cbea60e0e0d6403646991553dc1d"
+      "sha256": "625ecb17e49380f134a4aa15de3705a2730f2e7b6f8433b726f93402c85c2d8c"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/waterfall-report.json",
-      "sha256": "843335a47bae39069ae3028e17243867e27ca9b1afcf6d05c339d0f41b996d2d"
+      "sha256": "6cc7b90171aea130132c195dba438bb56c20bba210041ab269ea6983c832e6a9"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/deal-charts.json",
-      "sha256": "bfd7dec6a4a40b1bd6c211cbb1e8f120af85c7207fc64d2aded5218461705fd1"
+      "sha256": "dd821518b12fb99004565a73d3ad20e84ed97167d0aa0b998bb8a4dfb55cc3d5"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/equity-tranche.json",
-      "sha256": "9160932bbe8aeb1241bf77f2402f41e71f68de31dbb180cd0c16be5f53de7699"
+      "sha256": "139eb6577bdd9b0dc13d69a02a9d92ff8b76a5b0ebc8f20ad880b99ddedda9b4"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/cashflows/cases.json",
-      "sha256": "83e5ba2e5ee27081d4a5703319648a4b6b2eddaa3932a62f57cf9be4d80420c0"
+      "sha256": "8f920583fac9d778a90a734abd66be936aacf631f71beabfdd8c6a21ee5636eb"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/loan-yield/cases.json",
-      "sha256": "253ca0e6db40708aa5eeba93c9da0e16822250efa42ddcd3c70682bfff05c6c7"
+      "sha256": "1e17e2a498116b168ba6045981f342bc225459447b82ad3b26dbd39c28622a29"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/bond-credit/cases.json",
-      "sha256": "5bcc3d3771dd75535734ac27c480d20401c7f2b3d6faffaa5f3e2cdb309a8a6c"
+      "sha256": "e11579eff0d3d61a755e20d44b2cd7facfb255e4d564b332c2f6e991a9ce8e0e"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/convertible/cases.json",
@@ -1756,7 +1756,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/quote-converter/cases.json",
-      "sha256": "6efb714ab2664b0c66168c51b03fd5b5d4361fe575c1a0aec29a3b3dd3d35868"
+      "sha256": "35fda8e64d61b74587136a56cf23f0f0790258cb11329ab87c09a7a14b17bbae"
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/application/cases.json",
@@ -1764,7 +1764,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/horizon/cases.json",
-      "sha256": "4238faba28a0a8371b0810fd831e84fa34bb985535ca13187c0c18c1a68501bd"
+      "sha256": "4ca3ca2f6c1e6d6dce3310e97af2217dc3530091f988ee73f76c1b92a00fb55a"
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/templates/cases.json",
@@ -1772,7 +1772,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/attribution/cases.json",
-      "sha256": "f210fb5ee68c73811b76cd55383eeba6d49436048ab78484d0c451255091d1f9"
+      "sha256": "badae06baf9000a8eaa08017b4e157531d9aa415f03b018ca6d0dda7932888c7"
     },
     {
       "path": "finstack-quant-ui/tests/analytics/explicit.json",
@@ -1804,7 +1804,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/models/options/cases.json",
-      "sha256": "07a0d258adb7b2fbe016d4adfe3f9f7d4c2e9e8794959b654b271251f45dcbca"
+      "sha256": "ad517f0ab8bfa5c96c193b639cc8c042d538d76fa6a5ec929697eab950b90a13"
     },
     {
       "path": "finstack-quant-ui/tests/models/liability-management/cases.json",
@@ -1824,7 +1824,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/gallery.json",
-      "sha256": "4bf0eaadf71b5be0c500ee18a914a5579156ef60bb1ad29859522fa5f4268df9"
+      "sha256": "322add4b4cd01c79890919dc3df623198da21c894dca085962c7cb3735111b26"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/scenario-pnl.json",
@@ -1832,19 +1832,19 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-      "sha256": "d44fba96109bdb9712cb4d2e857e7b7bd90143ff80a94617c72b6c1ea4381e5c"
+      "sha256": "badecb225e6209c0491c4ac7954907ab1d45a2f7510dd09fd2329eaac0a75baa"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "54ea19145b031a0d706ce2a130cac73c0980a589fc58a560973e0652354fbc0d"
+      "sha256": "1353ae2b14a406958f9d0294c36d599a898067301ff3b4ef6a2b8370ec0a7d44"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/exposures/cases.json",
-      "sha256": "9c09d716c1e026d52b66242f52ef82392c59416cbfd61bb2b8c791443f391c86"
+      "sha256": "90a04152a3bb1c8cce295d8763720c58b8a65eb589ad78c55b8c55a9d3669d31"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/attribution/cases.json",
-      "sha256": "49a2b534f129f1b7a97f6f6fb9af14e8dde8d42f95c9b6310c04feb6cefca377"
+      "sha256": "2b5da00803a1d9689b72b95bf331d19376f93ca832f6284389951f0eb0683264"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/returns/cases.json",
@@ -1856,7 +1856,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/details/cases.json",
-      "sha256": "fe8502559d99406b3ef93b67ad7a9e9684bbd061259d4716692422ace02f0e49"
+      "sha256": "18d2c45577066723a33d8cb2551103f8469eef1b4d047d1b5ca6dede72faae2c"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -1876,7 +1876,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-result.json",
-      "sha256": "ae84e1fa07311c9081f38c393beb61dc1ec095c538642802946b1b3d1eda2bb5"
+      "sha256": "118554767126f1738c6ab2e1f4f3c98a05307efe21b24cdf040ae9bf08e0bf55"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-check-report.json",
@@ -1916,7 +1916,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-sensitivity.json",
-      "sha256": "9d8096bd7c14693a9abf703fa6121d557f11e6ec06bd0c56734defda89a1b7b3"
+      "sha256": "9e69e8705477e499e948da1166bf9024a9741a8a819a6c99a37761d9a0f25ca2"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-goal-seek-run.json",

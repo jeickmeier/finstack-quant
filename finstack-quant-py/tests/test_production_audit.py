@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,137 @@ from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketConte
 from finstack_quant.core.money import Money
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import Bond, price_instrument
+
+
+def _student_t_fixture(name: str) -> dict:
+    fixtures = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/credit/tests/fixtures"
+    return json.loads((fixtures / name).read_text())
+
+
+def test_student_t_calibration_propagates_unresolved_tranche_marginals() -> None:
+    from finstack_quant.calibration import CalibrationEnvelopeError, calibrate
+
+    with pytest.raises(CalibrationEnvelopeError, match="marginal quadrature unresolved"):
+        calibrate(_student_t_fixture("student_t_unresolved_calibration.json"))
+
+
+def test_student_t_two_name_upfront_matches_bivariate_t_reference() -> None:
+    from finstack_quant.calibration import calibrate
+
+    result = json.loads(calibrate(_student_t_fixture("student_t_two_name_calibration.json")).to_json())["result"]
+    assert result["final_market"]["prices"]["TR1_STUDENT_T_DF"]["unitless"] == 32
+    assert result["step_reports"]["T"]["max_residual"] < 1e-10
+
+
+def _flat_carry_equity() -> dict:
+    path = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/production_equity.json"
+    fixture = json.loads(path.read_text())
+    fixture["market"]["curves"][0]["knot_points"] = [[0, 1], [1, 1]]
+    fixture["market"]["prices"]["DIV"]["unitless"] = 0
+    return fixture
+
+
+def test_bermudan_exercise_after_dividend_uses_ex_dividend_spot() -> None:
+    f = _flat_carry_equity()
+    spec = f["instrument"]["instrument"]["spec"]
+    spec.update(
+        option_type="call",
+        strike=99,
+        exercise_style="bermudan",
+        exercise_dates=["2025-07-02"],
+        discrete_dividends=[["2025-07-01", 3]],
+    )
+    controls = {"tree_steps": 201}
+    spec["instrument_pricing_overrides"] = {"model_config": controls}
+    market = MarketContext.from_json(json.dumps(f["market"]))
+    assert price_instrument(f["instrument"], market, f["as_of"], "black76", []).value.amount == pytest.approx(
+        6.846724486800689, abs=1e-9
+    )
+    controls["tree_node_budget"] = 67160
+    with pytest.raises(RuntimeError, match="node evaluations"):
+        price_instrument(f["instrument"], market, f["as_of"], "black76", [])
+
+
+def test_one_day_rough_heston_premium_requires_resolved_tail() -> None:
+    f = _flat_carry_equity()
+    spec = f["instrument"]["instrument"]["spec"]
+    spec.update(exercise_style="european", option_type="call", expiry="2025-01-02")
+    spec["instrument_pricing_overrides"] = {
+        "model_config": {"rough_heston_fourier": {"price_abs_tol": 1e-4, "price_rel_tol": 1e-3}}
+    }
+    for key, value in {"V0": 0.01, "KAPPA": 2, "THETA": 0.01, "SIGMA_V": 1e-8, "RHO": 0, "HURST": 0.1}.items():
+        f["market"]["prices"][f"ROUGH_HESTON_{key}"] = {"unitless": value}
+    market = MarketContext.from_json(json.dumps(f["market"]))
+    try:
+        premium = price_instrument(f["instrument"], market, f["as_of"], "rough_heston_fourier", []).value.amount
+    except (ValueError, RuntimeError) as error:
+        if not any(label in str(error).lower() for label in ("converg", "frequency tail", "tail enclosure")):
+            raise
+    else:
+        assert premium == pytest.approx(0.2088157, abs=1e-4)
+
+
+@pytest.mark.parametrize(("kind", "model"), [("swaption", "normal"), ("cap_floor", "black76")])
+def test_zero_normal_volatility_preserves_price_and_rejects_live_cash_greeks(kind: str, model: str) -> None:
+    base = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/instruments"
+    market = MarketContext.from_json((base / "pricing-market.json").read_text())
+    trade = json.loads((base / f"json_examples/{kind}.json").read_text())
+    spec = trade["instrument"]["spec"]
+    spec["vol_model" if kind == "swaption" else "vol_type"] = "normal"
+    spec["instrument_pricing_overrides"] = {"market_quotes": {"implied_volatility": 0.0}}
+
+    assert price_instrument(trade, market, "2023-12-28", model, []).value.amount > 0
+    for metric in ("delta", "gamma", "vega"):
+        with pytest.raises(ValueError, match="quote Greeks are unavailable at zero volatility"):
+            price_instrument(trade, market, "2023-12-28", model, [metric])
+
+
+def _callable_range_case() -> tuple[dict, dict, dict]:
+    base = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/instruments"
+    trade = json.loads((base / "json_examples/callable_range_accrual.json").read_text())
+    market = json.loads((base / "pricing-market.json").read_text())
+    controls = {"mc_paths": 32, "mc_seed_scenario": "registry-pr020", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+    trade["instrument"]["spec"]["instrument_pricing_overrides"] = {"model_config": controls}
+    return trade, market, controls
+
+
+def test_callable_hull_white_requires_independent_policy_training_groups() -> None:
+    trade, market_data, controls = _callable_range_case()
+    market = MarketContext.from_json(json.dumps(market_data))
+    for groups, expected in [(1, "training.*(two|2)"), (2, "training groups|decision basis")]:
+        controls["hw1f_training_groups"] = groups
+        with pytest.raises(ValueError, match=expected):
+            price_instrument(trade, market, "2023-12-28", "monte_carlo_hull_white_1f", [])
+    controls["hw1f_training_groups"] = 64
+    result = price_instrument(trade, market, "2023-12-28", "monte_carlo_hull_white_1f", [])
+    assert math.isfinite(result.value.amount)
+
+
+def test_hull_white_unit_redemption_discounts_through_a_seven_day_curve_turn() -> None:
+    trade, market_data, controls = _callable_range_case()
+    as_of = date(2023, 12, 28)
+    dates = [(as_of + timedelta(days=d)).isoformat() for d in (90, 180, 270, 365)]
+
+    def discount(days: int) -> float:
+        return math.exp(-(0.03 * days + 0.02 * min(7, max(0, days - 100))) / 365)
+
+    curve = next(curve for curve in market_data["curves"] if curve["id"] == "USD-OIS")
+    curve["knot_points"] = [[d / 365, discount(d)] for d in (0, 100, 107, 365)]
+    spec = trade["instrument"]["spec"]
+    spec["range_accrual"].update(
+        start_date=as_of.isoformat(),
+        observation_dates=dates,
+        payment_date=dates[-1],
+        coupon_rate=0,
+        notional={"amount": "100", "currency": "USD"},
+    )
+    spec["call_provision"] = {"call_dates": [dates[-1]], "lockout_end": as_of.isoformat(), "price_pct_of_par": 100}
+    controls.update(
+        mc_paths=64, mc_seed_scenario="curve-turn", hw1f_mean_reversion=0.10, hw1f_sigma=1e-6, hw1f_training_groups=8
+    )
+    market = MarketContext.from_json(json.dumps(market_data))
+    result = price_instrument(trade, market, as_of, "monte_carlo_hull_white_1f", [])
+    assert result.value.amount == pytest.approx(100 * discount(365), abs=1e-4)
 
 
 def test_structured_credit_constructor_derives_first_payment() -> None:

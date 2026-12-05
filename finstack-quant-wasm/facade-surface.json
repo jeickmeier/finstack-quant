@@ -390,6 +390,7 @@
       "defaultModelSpecCumulativeDefaultFraction",
       "defaultModelSpecMdr",
       "defaultModelSpecMdrWithSurvival",
+      "defaultModelSpecTiming",
       "defaultModelSpecValidate",
       "exCouponRuleExDate",
       "exCouponRuleIsExCoupon",
@@ -422,7 +423,6 @@
       "scheduleParamsSemiannual30360",
       "scheduleParamsUsdCorporateBond",
       "scheduleParamsUsdSofrSwap",
-      "scheduleParamsUsdTreasury",
       "scheduleParamsValidate",
       "schema",
       "sculptDebt"
@@ -476,11 +476,8 @@
       "getMeta",
       "getNotional",
       "outstandingByDate",
-      "pvByPeriod",
-      "scaleAmounts",
       "toJson",
       "validate",
-      "wal",
       "withNotional",
       "withRepresentation"
     ],
@@ -520,6 +517,9 @@
     "kind": "function"
   },
   "cashflows.defaultModelSpecMdrWithSurvival": {
+    "kind": "function"
+  },
+  "cashflows.defaultModelSpecTiming": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecValidate": {
@@ -618,9 +618,6 @@
   "cashflows.scheduleParamsUsdSofrSwap": {
     "kind": "function"
   },
-  "cashflows.scheduleParamsUsdTreasury": {
-    "kind": "function"
-  },
   "cashflows.scheduleParamsValidate": {
     "kind": "function"
   },
@@ -692,6 +689,7 @@
       "availableCalendars",
       "buildFiscalPeriods",
       "buildPeriods",
+      "cashFlowAccrualWithCouponPeriod",
       "cashFlowGetBalanceDate",
       "cashFlowValidate",
       "cashFlowWithAccrual",
@@ -1456,7 +1454,7 @@
   "core.VolSurface": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson"],
+    "statics": ["flat", "fromJson"],
     "methods": ["free", "toJson"],
     "getters": [
       "displacements",
@@ -1465,6 +1463,7 @@
       "gridShape",
       "id",
       "interpolationMode",
+      "isFlat",
       "quoteType",
       "secondaryAxis",
       "secondaryValues",
@@ -1570,6 +1569,7 @@
       "getBaseCorrelation",
       "getCreditIndex",
       "getDiscount",
+      "getFixingPublished",
       "getForward",
       "getFxDeltaVolSurface",
       "getHazard",
@@ -1592,7 +1592,8 @@
       "len",
       "prices",
       "stats",
-      "toJson"
+      "toJson",
+      "withPublishedFixings"
     ],
     "getters": ["fx"]
   },
@@ -1746,6 +1747,9 @@
     "kind": "function"
   },
   "core.cashFlowValidate": {
+    "kind": "function"
+  },
+  "core.cashFlowAccrualWithCouponPeriod": {
     "kind": "function"
   },
   "core.cashFlowWithAccrual": {
@@ -2642,7 +2646,7 @@
   "models.credit.lgd.EadCalculator": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson", "revolver", "termLoan"],
+    "statics": ["fromJson", "termLoan"],
     "methods": ["free", "leqFromObservedEad", "toJson"],
     "getters": ["ead", "totalCommitment", "utilization"]
   },
@@ -2755,14 +2759,7 @@
   },
   "models.credit.pd": {
     "kind": "namespace",
-    "keys": [
-      "MasterScale",
-      "applyBaselIrbPdFloor",
-      "baselIrbPdFloor",
-      "centralTendency",
-      "pitToTtc",
-      "ttcToPit"
-    ]
+    "keys": ["MasterScale", "centralTendency", "pitToTtc", "ttcToPit"]
   },
   "models.credit.pd.MasterScale": {
     "kind": "class",
@@ -2770,12 +2767,6 @@
     "statics": ["defaultCalibration", "fromJson", "fromRegistryId"],
     "methods": ["free", "mapPd", "mapPds", "mapScore", "toJson"],
     "getters": ["grades", "nGrades"]
-  },
-  "models.credit.pd.baselIrbPdFloor": {
-    "kind": "function"
-  },
-  "models.credit.pd.applyBaselIrbPdFloor": {
-    "kind": "function"
   },
   "models.credit.pd.pitToTtc": {
     "kind": "function"
@@ -3005,7 +2996,7 @@
       "KyleLambdaModel",
       "amihudIlliquidity",
       "daysToLiquidate",
-      "kyleLambda",
+      "kyleVolumeProxy",
       "liquidityProfileHalfSpread",
       "liquidityProfileRelativeSpread",
       "liquidityProfileRelativeSpreadVolatility",
@@ -3026,8 +3017,8 @@
   "models.liquidity.KyleLambdaModel": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromAmihud", "fromJson"],
-    "methods": ["estimateCost", "free", "optimalTrajectory", "toJson"],
+    "statics": ["fromJson"],
+    "methods": ["estimateCost", "free", "toJson", "uniformTrajectory"],
     "getters": ["lambda"]
   },
   "models.liquidity.rollEffectiveSpread": {
@@ -3045,7 +3036,7 @@
   "models.liquidity.lvarBangia": {
     "kind": "function"
   },
-  "models.liquidity.kyleLambda": {
+  "models.liquidity.kyleVolumeProxy": {
     "kind": "function"
   },
   "models.liquidity.liquidityProfileSpread": {
@@ -3210,6 +3201,7 @@
       "SabrCalibrator",
       "SabrParameters",
       "SabrSmile",
+      "calibrateLocalVol",
       "calibrateSvi",
       "checkButterflyGrid",
       "checkCalendarSpreadGrid",
@@ -3284,6 +3276,9 @@
       "validateNoArbitrage"
     ],
     "getters": ["forward", "timeToExpiry"]
+  },
+  "models.volatility.calibrateLocalVol": {
+    "kind": "function"
   },
   "models.volatility.calibrateSvi": {
     "kind": "function"
@@ -3560,6 +3555,7 @@
       "attributes",
       "bookId",
       "entityId",
+      "instrument",
       "instrumentId",
       "positionId",
       "quantity",
@@ -4964,6 +4960,7 @@
       "listedFutureTermsWithSettlement",
       "metricMetadata",
       "metricsForInstrument",
+      "nativePvByPeriod",
       "pikScheduleModeAt",
       "poolAssetFixedRateBond",
       "poolAssetFloatingRateLoan",
@@ -5027,7 +5024,6 @@
       "withStub"
     ],
     "getters": [
-      "accrualMethod",
       "attributes",
       "callPut",
       "cashflowSpec",
@@ -5212,6 +5208,9 @@
     "kind": "function"
   },
   "valuations.instruments.instrumentCashflows": {
+    "kind": "function"
+  },
+  "valuations.instruments.nativePvByPeriod": {
     "kind": "function"
   },
   "valuations.instruments.calendarYearLadderByCurrency": {
@@ -5906,7 +5905,7 @@
   "valuations.instruments.CreditDefaultSwap": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromConvention", "fromJson"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
@@ -8897,7 +8896,6 @@
     "constructor": false,
     "statics": [],
     "methods": [
-      "accrualMethod",
       "attributes",
       "build",
       "callPut",

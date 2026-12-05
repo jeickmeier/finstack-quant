@@ -63,7 +63,7 @@ value crosses the debt barrier.
 | `implied_spread(horizon, recovery)` | `s = −ln(1 − PD·(1−R)) / T`, a zero-coupon bond spread with exogenous recovery paid at maturity |
 | `debt_spread(horizon)` | Merton (1974) endogenous spread `−ln(D / B·e^{−rT}) / T` with `D = V·e^{−qT} − E`; `Terminal` only |
 | `cds_par_spread(maturity, recovery)` | ISDA-style par spread from the model's survival curve, with premium leg, accrual on default, and discounting |
-| `implied_equity(horizon)` | `-> Result<(equity_value, equity_vol)>` via Black-Scholes with a continuous payout rate; diffusion-only |
+| `implied_equity(horizon)` | `-> Result<(equity_value, equity_vol)>` via Black-Scholes with a continuous payout rate for geometric Brownian assets and terminal default |
 | `to_hazard_curve(id, base_date, &tenors, recovery, day_count)` | Piecewise-constant `HazardCurve` from the structural survival curve; tenors need not be sorted |
 | `simulate_paths(num_paths, num_steps, horizon, seed, antithetic)` | `-> Result<SimulatedPaths>` from a PCG64 generator seeded by `seed`; the entry point both bindings expose |
 

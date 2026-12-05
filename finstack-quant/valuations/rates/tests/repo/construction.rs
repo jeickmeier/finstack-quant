@@ -190,20 +190,31 @@ fn test_validation_maturity_before_start() {
 
 #[test]
 fn test_validation_same_day_maturity() {
-    let collateral = treasury_collateral();
-    let same_date = date(2025, 1, 15);
-
-    let result = Repo::builder()
-        .id("SAME_DAY".into())
-        .cash_amount(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .collateral(collateral)
-        .repo_rate(Decimal::try_from(0.05).expect("valid decimal"))
-        .start_date(same_date)
-        .maturity(same_date)
-        .discount_curve_id("USD-OIS".into())
-        .build();
-
-    assert!(result.is_err(), "Should reject same-day start and maturity");
+    for (start, end, message) in [
+        (
+            date(2025, 1, 15),
+            date(2025, 1, 15),
+            "must precede maturity",
+        ),
+        // Saturday and Sunday both settle the following Monday.
+        (
+            date(2025, 1, 11),
+            date(2025, 1, 12),
+            "must precede adjusted maturity",
+        ),
+    ] {
+        let error = Repo::term(
+            "SAME_DAY",
+            Money::from((1_000_000_i64, Currency::USD)),
+            treasury_collateral(),
+            0.05,
+            start,
+            end,
+            "USD-OIS",
+        )
+        .expect_err("a repo requires distinct funding and repayment days");
+        assert!(error.to_string().contains(message), "{error}");
+    }
 }
 
 #[test]

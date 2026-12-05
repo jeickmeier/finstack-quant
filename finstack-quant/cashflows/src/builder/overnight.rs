@@ -26,13 +26,14 @@ use super::specs::{FloatingLegCompounding, OvernightIndexConstraintApplication};
 /// `observation_date` identifies the fixing supplied to the replay callback.
 /// `weight_start..weight_end` identifies the half-open interval over which that
 /// fixing accrues. These differ under lookback, and both weight dates move
-/// under observation shift. A projected fixing is always the one-day forward
-/// from `observation_date`, even when a Friday fixing carries a three-day
-/// weekend weight.
+/// under observation shift. The benchmark value interval ends at the next
+/// fixing business day independently of the coupon weight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OvernightObservationSlice {
     /// Business date whose overnight fixing or simulated rate is observed.
     pub observation_date: Date,
+    /// Exclusive maturity of the benchmark loan, before any coupon clipping.
+    pub observation_end: Date,
     /// Inclusive start of the interval weighted by this observation.
     pub weight_start: Date,
     /// Exclusive end of the interval weighted by this observation.
@@ -695,6 +696,7 @@ fn compile_window(
         let weight_end = first_business.min(window_end);
         observations.push(OvernightObservationSlice {
             observation_date: preceding,
+            observation_end: preceding.add_business_days(1, calendar)?,
             weight_start: window_start,
             weight_end,
             weight_days: positive_days(
@@ -715,6 +717,7 @@ fn compile_window(
             let weight_days = positive_days(current, next, "overnight observation slice")?;
             observations.push(OvernightObservationSlice {
                 observation_date,
+                observation_end: observation_date.add_business_days(1, calendar)?,
                 weight_start: current,
                 weight_end: next,
                 weight_days,
@@ -745,6 +748,7 @@ fn apply_lockout(observations: &mut [OvernightObservationSlice], lockout_days: u
     let source = observations[lockout_start - 1];
     for observation in &mut observations[lockout_start..] {
         observation.observation_date = source.observation_date;
+        observation.observation_end = source.observation_end;
     }
     Ok(())
 }

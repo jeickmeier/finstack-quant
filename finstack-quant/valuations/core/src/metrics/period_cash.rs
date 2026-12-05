@@ -1,10 +1,13 @@
 //! Period cash: signed economic cash an instrument pays over a horizon, split
 //! into income and principal, for theta and total-return attribution.
 
+use crate::instruments::Instrument;
+use Bound::{Excluded, Included};
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use std::ops::{Bound, RangeBounds};
 
 /// Signed cash receipts used by total-return and income attribution.
 #[derive(Debug, Clone, Copy)]
@@ -50,10 +53,10 @@ pub struct PeriodCash {
 ///   purchase / funding cash, not in PV and not buy-and-hold period
 ///   income
 ///
-/// For start-of-day PV (same-day cash included), receipts fall in
-/// `[start_date, end_date)`. For PV excluding same-day settled cash, receipts
-/// fall in `(start_date, end_date]`. The instrument declares this convention
-/// through `Instrument::includes_valuation_date_cashflows`.
+/// A payment on the opening date enters period cash if still due at that
+/// valuation. A payment on the closing date enters period cash if already
+/// settled at that valuation. [`Instrument::includes_cashflows_on`] resolves
+/// these endpoints independently.
 ///
 /// Each eligible payment is converted once at its payment-date FX rate.
 /// Principal enters `total` without being labeled coupon or interest income.
@@ -84,11 +87,9 @@ pub fn collect_period_cash(
     collect_cashflows_from_flows(
         schedule.get_flows(),
         curves,
-        start_date,
-        end_date,
+        receipt_dates(instrument, start_date, end_date)?,
         base_currency,
         instrument.notional_draw_date(),
-        instrument.includes_valuation_date_cashflows(),
     )
 }
 
@@ -100,17 +101,9 @@ pub(crate) fn collect_period_cash_cached(
 ) -> Result<PeriodCash> {
     let curves = std::sync::Arc::clone(&context.curves);
     let skip_issue_draw_on = context.instrument.notional_draw_date();
-    let include_same_day = context.instrument.includes_valuation_date_cashflows();
+    let dates = receipt_dates(context.instrument.as_ref(), start_date, end_date)?;
     let flows = context.tagged_cashflows_cached()?;
-    collect_cashflows_from_flows(
-        flows,
-        &curves,
-        start_date,
-        end_date,
-        base_currency,
-        skip_issue_draw_on,
-        include_same_day,
-    )
+    collect_cashflows_from_flows(flows, &curves, dates, base_currency, skip_issue_draw_on)
 }
 
 /// Eligible economic payments by date, with the same filtering and FX basis
@@ -123,21 +116,13 @@ pub(crate) fn period_cash_by_date_cached(
     let start_date = context.as_of;
     let currency = context.base_value.currency();
     let skip = context.instrument.notional_draw_date();
-    let same_day = context.instrument.includes_valuation_date_cashflows();
+    let dates = receipt_dates(context.instrument.as_ref(), start_date, end_date)?;
     context
         .tagged_cashflows_cached()?
         .iter()
         .map(|flow| {
-            collect_cashflows_from_flows(
-                std::slice::from_ref(flow),
-                &curves,
-                start_date,
-                end_date,
-                currency,
-                skip,
-                same_day,
-            )
-            .map(|cash| (flow.get_date(), cash.total.amount()))
+            collect_cashflows_from_flows(std::slice::from_ref(flow), &curves, dates, currency, skip)
+                .map(|cash| (flow.get_date(), cash.total.amount()))
         })
         .filter(|result| !matches!(result, Ok((_, amount)) if *amount == 0.0))
         .collect()
@@ -179,14 +164,30 @@ fn is_period_economic_cash(kind: CFKind) -> bool {
         )
 }
 
-pub(crate) fn collect_cashflows_from_flows(
+fn receipt_dates(
+    instrument: &dyn Instrument,
+    start: Date,
+    end: Date,
+) -> Result<(Bound<Date>, Bound<Date>)> {
+    let first = if instrument.includes_cashflows_on(start)? {
+        Included(start)
+    } else {
+        Excluded(start)
+    };
+    let last = if instrument.includes_cashflows_on(end)? {
+        Excluded(end)
+    } else {
+        Included(end)
+    };
+    Ok((first, last))
+}
+
+fn collect_cashflows_from_flows(
     flows: &[finstack_quant_core::cashflow::CashFlow],
     curves: &finstack_quant_core::market_data::context::MarketContext,
-    start_date: Date,
-    end_date: Date,
+    dates: (Bound<Date>, Bound<Date>),
     base_currency: Currency,
     skip_issue_draw_on: Option<Date>,
-    include_same_day: bool,
 ) -> Result<PeriodCash> {
     let zero = finstack_quant_core::money::Money::from((0_i64, base_currency));
     let mut cash = PeriodCash {
@@ -194,12 +195,7 @@ pub(crate) fn collect_cashflows_from_flows(
         income: zero,
     };
     for cf in flows {
-        let received = if include_same_day {
-            cf.get_date() >= start_date && cf.get_date() < end_date
-        } else {
-            cf.get_date() > start_date && cf.get_date() <= end_date
-        };
-        if received && is_period_economic_cash(cf.get_kind()) {
+        if dates.contains(&cf.get_date()) && is_period_economic_cash(cf.get_kind()) {
             if cf.get_kind() == CFKind::Notional
                 && cf.get_amount().amount() < 0.0
                 && skip_issue_draw_on == Some(cf.get_date())
@@ -287,11 +283,12 @@ mod tests {
         let sum = collect_cashflows_from_flows(
             &flows,
             &market,
-            date!(2025 - 01 - 01),
-            date!(2025 - 01 - 10),
+            (
+                Included(date!(2025 - 01 - 01)),
+                Excluded(date!(2025 - 01 - 10)),
+            ),
             Currency::USD,
             None,
-            true,
         )
         .unwrap();
         assert!((sum.total.amount() - 60.0).abs() < 1e-9);
@@ -300,11 +297,12 @@ mod tests {
             collect_cashflows_from_flows(
                 &flows,
                 &missing_fx,
-                date!(2025 - 01 - 01),
-                date!(2025 - 01 - 10),
+                (
+                    Included(date!(2025 - 01 - 01)),
+                    Excluded(date!(2025 - 01 - 10))
+                ),
                 Currency::USD,
-                None,
-                true
+                None
             )
             .is_err()
         );
@@ -326,11 +324,9 @@ mod tests {
         let sum = collect_cashflows_from_flows(
             &flows,
             &finstack_quant_core::market_data::context::MarketContext::new(),
-            start,
-            end,
+            (Included(start), Excluded(end)),
             Currency::USD,
             None,
-            true,
         )
         .expect("collect");
         assert_eq!(sum.income.amount(), 25_000.0);
@@ -352,11 +348,9 @@ mod tests {
         let sum = collect_cashflows_from_flows(
             &flows,
             &finstack_quant_core::market_data::context::MarketContext::new(),
-            start,
-            end,
+            (Included(start), Excluded(end)),
             Currency::USD,
             Some(issue),
-            true,
         )
         .expect("collect");
         assert!(
@@ -376,11 +370,9 @@ mod tests {
         let sum = collect_cashflows_from_flows(
             &flows,
             &finstack_quant_core::market_data::context::MarketContext::new(),
-            start,
-            end,
+            (Included(start), Excluded(end)),
             Currency::USD,
             None,
-            true,
         )
         .expect("collect");
         assert!(

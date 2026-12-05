@@ -1,12 +1,14 @@
-"""Independent credit and volatility teaching fixtures.
+"""Independent credit and volatility teaching contracts and markets.
 
-The credit track extends a fresh copy of the common book. Volatility lessons
-extend the base book so they do not depend on the borrower loan introduced in
-Part IV; the volatility capstone explicitly opts into the common book. A CLO
-BBB holding is a separate tranche reporting sleeve because a native
-StructuredCredit instrument prices the entire deal. These factories contain
-inputs only; pricing, cashflow allocation, simulation and reconciliation belong
-in visible lesson cells.
+The credit track extends the common book. Volatility lessons extend the base
+book so they do not depend on the borrower loan introduced in Part IV; the
+volatility capstone explicitly opts into the common book. A CLO BBB holding is
+a separate tranche reporting sleeve because a native StructuredCredit
+instrument prices the entire deal. Each contract is built here as the lesson
+that introduces it builds it in view (2.8, C1 to C5, V1 to V3); a parity cell
+in that lesson checks the two against each other. These functions hold inputs only;
+pricing, cashflow allocation, simulation and reconciliation belong in visible
+lesson cells.
 
 All market observations are deterministic teaching inputs, not market quotes.
 Rates and volatilities are decimals; tranche attachment points are percentages.
@@ -18,21 +20,27 @@ Rates and volatilities are decimals; tranche attachment points are percentages.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 import math
 from typing import Any
 
-from finstack_quant.calibration import calibrate
+from finstack_quant.calibration import CalibrationEnvelope, calibrate
 from finstack_quant.cashflows.builder import (
+    AmortizationSpec,
+    CouponType,
     DefaultModelSpec,
+    FixedCouponSpec,
+    FloatingRateSpec,
     PrepaymentModelSpec,
     RecoveryModelSpec,
+    ScheduleParams,
+    StepUpCouponSpec,
 )
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import (
     BaseCorrelationCurve,
     CreditIndexData,
     DiscountCurve,
-    HazardCurve,
     MarketContext,
     PriceCurve,
     ScalarTimeSeries,
@@ -42,15 +50,35 @@ from finstack_quant.core.money import Money
 from finstack_quant.portfolio import Portfolio, Position
 from finstack_quant.valuations.instruments import (
     AssetPool,
+    Bond,
+    BondFuture,
+    CdsIndex,
+    CdsIndexParams,
+    CdsOption,
+    CdsTranche,
+    CdsTrancheParams,
+    CommodityAsianOption,
+    CommodityForward,
+    CommodityFuture,
+    CommoditySpotOption,
+    CommoditySpreadOption,
+    CommoditySwap,
+    ConversionSpec,
     ConvertibleBond,
+    EquityFutureOption,
+    FutureOptionTerms,
+    ListedFutureTerms,
     PoolAsset,
+    RevolvingCredit,
     StructuredCredit,
     Tranche,
     TrancheStructure,
+    VarianceSwap,
+    VolatilityIndexFuture,
+    VolatilityIndexFutureOption,
 )
 
 from . import analyst_book as common
-from .instrument_fixtures import cds_index, fixed_bond, instrument_envelope, revolver
 
 AS_OF = common.AS_OF
 TRACKS = ("credit", "vol")
@@ -68,59 +96,104 @@ def _resolve_core_stage(stage: str, core_stage: str | None) -> str:
     return resolved
 
 
-def credit_extension() -> dict[str, dict[str, Any]]:
-    """Return fresh complex-bond, revolver, index-option and convert envelopes.
+def _semiannual_30360(rate: str) -> FixedCouponSpec:
+    """A cash coupon paid twice a year on 30/360, as a decimal annual rate."""
+    return FixedCouponSpec(
+        Decimal(rate),
+        ScheduleParams(
+            frequency=Tenor.parse("6M"),
+            day_count=DayCount.THIRTY_360,
+            business_day_convention="following",
+            calendar_id="weekends_only",
+            stub="none",
+        ),
+    )
+
+
+def _revolver() -> RevolvingCredit:
+    """Lesson C2's five-year USD 10m revolver, 40% drawn, paying 3M SOFR plus 325 bp."""
+    rate = {
+        "floating": FloatingRateSpec(
+            index_id="USD-SOFR-3M",
+            forward_curve_id="USD-SOFR-3M",
+            spread_bp=Decimal("325"),
+            reset_frequency=Tenor.parse("3M"),
+            index_floor_bp=Decimal("0"),
+        )
+    }
+    return (
+        RevolvingCredit
+        .builder()
+        .id("ANALYST-REVOLVER")
+        .commitment(Money(10_000_000, "USD"))
+        .drawn(Money(4_000_000, "USD"))
+        .issue_date(AS_OF)
+        .maturity(date(2030, 1, 15))
+        .rate(rate)
+        .day_count("act_360")
+        .yield_basis("act_360")
+        .frequency(Tenor.parse("3M"))
+        .quote_compounding("quarterly")
+        .stub("short_front")
+        .calendar_id("usny")
+        .fees({
+            "commitment_fee_tiers": [{"threshold": "0", "bp": "50"}],
+            "usage_fee_tiers": [{"threshold": "0", "bp": "0"}, {"threshold": "0.5", "bp": "25"}],
+            "facility_fee_bp": 0.0,
+        })
+        .draw_repay_spec({"deterministic": []})
+        .recovery_rate(0.4)
+        .discount_curve_id("USD-OIS")
+        .attributes({"tags": ["revolving"], "meta": {}})
+        .build()
+    )
+
+
+def _convertible() -> ConvertibleBond:
+    """Lesson C5's USD 1m 2% five-year bond, convertible at the holder's choice into 10,000 shares."""
+    voluntary = ConversionSpec(
+        ratio=10_000.0, policy="voluntary", anti_dilution="none", dividend_adjustment="none"
+    )
+    return (
+        ConvertibleBond
+        .builder()
+        .id("ANALYST-CONVERT")
+        .notional(Money(1_000_000, "USD"))
+        .issue_date(AS_OF)
+        .maturity(date(2030, 1, 15))
+        .cashflow_spec({"fixed": _semiannual_30360("0.02")})
+        .conversion(voluntary)
+        .spot_id("CONVERT")
+        .vol_surface_id("CONVERT-VOL")
+        .div_yield_id("CONVERT-DIVYIELD")
+        .discount_curve_id("USD-OIS")
+        .credit_curve_id("CONVERT-RISKY")
+        .recovery_rate(0.0)
+        .build()
+    )
+
+
+def credit_extension() -> dict[str, Bond | RevolvingCredit | CdsOption | ConvertibleBond]:
+    """Return the typed complex bond, revolver, index option and convertible.
 
     Returns:
-        Four native holdings, each sized by contractual notional and quantity
-        one. The independently priced CLO BBB sleeve is intentionally separate.
+        Four native holdings keyed by instrument id, each sized by contractual
+        notional and quantity one. The independently priced CLO BBB sleeve is
+        intentionally separate.
 
-    Raises:
-        ValueError: If a canonical example cannot be serialized.
-
-    >>> credit_extension()["ANALYST-REVOLVER"]["instrument"]["spec"]["drawn"]["amount"]
-    '4000000'
+    >>> credit_extension()["ANALYST-REVOLVER"].drawn.amount
+    4000000.0
     """
-    _, facility = revolver(0)
-    facility["spec"].update({
-        "id": "ANALYST-REVOLVER",
-        "commitment": {"amount": "10000000", "currency": "USD"},
-        "drawn": {"amount": "4000000", "currency": "USD"},
-        "issue_date": AS_OF.isoformat(),
-        "maturity": "2030-01-15",
-        "recovery_rate": 0.4,
-        "draw_repay_spec": {"deterministic": []},
-    })
-    facility["spec"]["rate"]["floating"]["spread_bp"] = "325"
-    facility["spec"]["fees"] = {
-        "commitment_fee_tiers": [{"threshold": "0", "bp": "50"}],
-        "usage_fee_tiers": [{"threshold": "0", "bp": "0"}, {"threshold": "0.5", "bp": "25"}],
-        "facility_fee_bp": 0.0,
-    }
-    convert = ConvertibleBond.example().to_dict()
-    convert.update({
-        "id": "ANALYST-CONVERT",
-        "notional": {"amount": "1000000", "currency": "USD"},
-        "issue_date": AS_OF.isoformat(),
-        "maturity": "2030-01-15",
-        "discount_curve_id": "USD-OIS",
-        "credit_curve_id": "CONVERT-RISKY",
-        "spot_id": "CONVERT",
-        "vol_surface_id": "CONVERT-VOL",
-        "div_yield_id": "CONVERT-DIVYIELD",
-        "recovery_rate": 0.0,
-    })
-    convert["conversion"]["ratio"] = 10_000.0
     return {
         "ANALYST-PIK-CALLABLE": complex_bond(),
-        "ANALYST-REVOLVER": instrument_envelope(facility),
+        "ANALYST-REVOLVER": _revolver(),
         "CDX-PAYER": credit_index_inputs()["CDX-PAYER"],
-        "ANALYST-CONVERT": instrument_envelope({"type": "convertible_bond", "spec": convert}),
+        "ANALYST-CONVERT": _convertible(),
     }
 
 
-def complex_bond() -> dict[str, Any]:
-    """Return the eight-year, non-call-three split-PIK amortizer.
+def complex_bond() -> Bond:
+    """Return lesson C1's eight-year, non-call-three split-PIK amortizer.
 
     Returns:
         A USD 1m bond with quarterly 8 percent coupon split 75 percent cash,
@@ -129,271 +202,158 @@ def complex_bond() -> dict[str, Any]:
         after year five. Calls start at 103 after year three and decline to par.
         Hull-White mean reversion is 3 percent and short-rate volatility 1
         percent; quoted prices are added explicitly in the yield/OAS exercise,
-        so the fixture retains a model valuation.
+        so the contract retains a model valuation.
 
-    Raises:
-        ValueError: If canonical fixture inputs fail downstream validation.
-
-    >>> complex_bond()["instrument"]["spec"]["maturity"]
-    '2033-01-15'
+    >>> complex_bond().maturity
+    datetime.date(2033, 1, 15)
     """
-    _, bond = fixed_bond(0)
-    spec = bond["spec"]
-    schedule = spec["cashflow_spec"]["fixed"]
-    schedule.pop("rate")
-    schedule.update({
-        "coupon_type": {"split": {"cash_fraction": "0.75", "pik_fraction": "0.25"}},
-        "frequency": {"count": 3, "unit": "months"},
-        "initial_rate": "0.08",
-        "step_schedule": [["2029-01-15", "0.0825"]],
-    })
-    amort_dates = [
-        f"{year}-{month:02d}-15"
+    step_up = StepUpCouponSpec(
+        initial_rate=Decimal("0.08"),
+        step_schedule=[(date(2029, 1, 15), Decimal("0.0825"))],
+        schedule=ScheduleParams(
+            frequency=Tenor.parse("3M"),
+            day_count=DayCount.THIRTY_360,
+            business_day_convention="following",
+            calendar_id="weekends_only",
+            stub="none",
+        ),
+        coupon_type=CouponType.split(Decimal("0.75"), Decimal("0.25")),
+    )
+    repayment_dates = [
+        date(year, month, 15)
         for year in (2030, 2031, 2032)
         for month in (1, 4, 7, 10)
         if (year, month) > (2030, 1)
     ]
-    spec.update({
-        "id": "ANALYST-PIK-CALLABLE",
-        "issue_date": AS_OF.isoformat(),
-        "maturity": "2033-01-15",
-        "cashflow_spec": {
-            "amortizing": {
-                "base": {"step_up": schedule},
-                "schedule": {
-                    "custom_principal": {
-                        "items": [
-                            [day, {"amount": "10000", "currency": "USD"}] for day in amort_dates
-                        ]
-                    }
-                },
-            }
-        },
-        "call_put": {
-            "puts": [],
-            "calls": [
-                {
-                    "start": f"{year}-01-15",
-                    "end": f"{year + 1}-01-{15 if year == 2032 else 14}",
-                    "price_pct_of_par": price,
-                }
-                for year, price in (
-                    (2028, 103.0),
-                    (2029, 102.0),
-                    (2030, 101.0),
-                    (2031, 100.0),
-                    (2032, 100.0),
-                )
-            ],
-        },
-        "instrument_pricing_overrides": {
+    repayments = AmortizationSpec.custom_principal([
+        (day, Money(10_000, "USD")) for day in repayment_dates
+    ])
+    calls = [
+        {
+            "start": date(year, 1, 15),
+            "end": date(year + 1, 1, 14) if year < 2032 else date(2033, 1, 15),
+            "price_pct_of_par": price,
+        }
+        for year, price in (
+            (2028, 103.0),
+            (2029, 102.0),
+            (2030, 101.0),
+            (2031, 100.0),
+            (2032, 100.0),
+        )
+    ]
+    return (
+        Bond
+        .builder()
+        .id("ANALYST-PIK-CALLABLE")
+        .notional(Money(1_000_000, "USD"))
+        .issue_date(AS_OF)
+        .maturity(date(2033, 1, 15))
+        .cashflow_spec({"amortizing": {"base": {"step_up": step_up}, "schedule": repayments}})
+        .quote_compounding("semi_annual")
+        .settlement_convention({"settlement_days": 1, "ex_coupon_days": 0})
+        .discount_curve_id("USD-OIS")
+        .attributes({"tags": ["fixed-income"], "meta": {"sector": "IG"}})
+        .instrument_pricing_overrides({
             "model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
-        },
-    })
-    return instrument_envelope(bond)
+        })
+        .call_put({"calls": calls, "puts": []})
+        .build()
+    )
 
 
-def structured_index_inputs() -> dict[str, dict[str, Any]]:
-    """Return the index and tranche inputs introduced in lesson 2.8.
+def structured_index_inputs() -> dict[str, CdsIndex | CdsTranche]:
+    """Return the typed index and tranche introduced in lesson 2.8.
 
     Returns:
-        Canonical envelopes for a 125-name index and its 0--3 percent tranche.
+        Protection bought on USD 1m of the 125-name index (series 43, 100 bp
+        running, five years from 20 December 2024) and on its 0 to 3 percent
+        tranche for 500 bp running, both on the library's standard terms.
 
-    Raises:
-        ValueError: If the underlying canonical fixture is invalid.
-
-    >>> structured_index_inputs()["CDX-0-3"]["instrument"]["spec"]["detach_pct"]
+    >>> structured_index_inputs()["CDX-0-3"].detach_pct
     3.0
     """
-    _, index = cds_index(0)
-    index["spec"].update({
-        "id": "ANALYST-CDX",
-        "series": 43,
-        "notional": {"amount": "1000000", "currency": "USD"},
-    })
-    index["spec"]["premium_leg"].update({
-        "start": "2024-12-20",
-        "end": "2029-12-20",
-        "coupon_bp": "100",
-    })
-    tranche = {
-        "type": "cds_tranche",
-        "spec": {
-            "id": "CDX-0-3",
-            "realized_loss": 0.0,
-            "attach_pct": 0.0,
-            "detach_pct": 3.0,
-            "attributes": {},
-            "business_day_convention": "following",
-            "calendar_id": "nyse",
-            "credit_index_id": "CDX-INDEX-DATA",
-            "day_count": "act_360",
-            "discount_curve_id": "USD-OIS",
-            "start_date": "2024-12-20",
-            "frequency": {"count": 3, "unit": "months"},
-            "index_name": "CDX.NA.IG",
-            "maturity": "2029-12-20",
-            "notional": {"amount": "1000000", "currency": "USD"},
-            "coupon_bp": 500.0,
-            "series": 43,
+    index = CdsIndex.from_preset(
+        CdsIndexParams.cdx_na_ig(43, 1, 100.0),
+        {
+            "id": "ANALYST-CDX",
+            "notional": Money(1_000_000, "USD"),
             "side": "pay",
-            "date_regime": "standard",
-            "upfront": None,
+            "include_valuation_date_cashflows": False,
+            "start": date(2024, 12, 20),
+            "end": date(2029, 12, 20),
+            "recovery_rate": 0.4,
+            "discount_curve_id": "USD-OIS",
+            "credit_curve_id": "CDX-HAZ",
         },
-    }
-    return {
-        "ANALYST-CDX": instrument_envelope(index),
-        "CDX-0-3": instrument_envelope(tranche),
-    }
+    )
+    tranche = CdsTranche.standard(
+        "CDX-0-3",
+        CdsTrancheParams.equity_tranche(
+            "CDX.NA.IG", 43, Money(1_000_000, "USD"), date(2029, 12, 20), 500.0
+        ),
+        "USD-OIS",
+        "CDX-INDEX-DATA",
+        "pay",
+    )
+    return {"ANALYST-CDX": index, "CDX-0-3": tranche}
 
 
-def credit_index_inputs() -> dict[str, dict[str, Any]]:
+def credit_index_inputs() -> dict[str, CdsIndex | CdsTranche | CdsOption]:
     """Extend the structured index inputs with the credit-track payer option.
 
     Returns:
-        Fresh index and tranche envelopes plus a non-knockout payer option.
-        Option spread strike and coupon are decimal rates.
+        The index and tranche plus lesson C4's non-knockout payer: the right to
+        buy five-year index protection at 100 bp on 20 June 2025, settled in
+        cash. Option spread strike and coupon are decimal rates.
 
-    Raises:
-        ValueError: If an underlying canonical fixture is invalid.
-
-    >>> credit_index_inputs()["CDX-PAYER"]["instrument"]["spec"]["underlying_is_index"]
-    True
+    >>> credit_index_inputs()["CDX-PAYER"].knockout
+    False
     """
-    inputs = structured_index_inputs()
-    option = {
-        "type": "cds_option",
-        "spec": {
-            "id": "CDX-PAYER",
-            "attributes": {},
-            "underlying_maturity": "2029-12-20",
-            "credit_curve_id": "CDX-HAZ",
-            "discount_curve_id": "USD-OIS",
-            "expiry": "2025-06-20",
-            "index_factor": 1.0,
-            "knockout": False,
-            "notional": {"amount": "1000000", "currency": "USD"},
-            "option_type": "call",
-            "protection_start_convention": "spot",
-            "recovery_rate": 0.4,
-            "settlement": "cash",
-            "strike": {"spread": "0.01"},
-            "coupon_bp": "100",
-            "underlying_convention": "isda_na",
-            "underlying_is_index": True,
-            "vol_surface_id": "CDX-OPTION-VOL",
-        },
-    }
-    inputs["CDX-PAYER"] = instrument_envelope(option)
+    inputs: dict[str, CdsIndex | CdsTranche | CdsOption] = dict(structured_index_inputs())
+    inputs["CDX-PAYER"] = (
+        CdsOption
+        .builder()
+        .id("CDX-PAYER")
+        .notional(Money(1_000_000, "USD"))
+        .option_type("call")
+        .strike({"spread": "0.01"})
+        .expiry(date(2025, 6, 20))
+        .underlying_maturity(date(2029, 12, 20))
+        .underlying_is_index(True)
+        .underlying_convention("isda_na")
+        .coupon_bp("100")
+        .index_factor(1.0)
+        .knockout(False)
+        .protection_start_convention("spot")
+        .settlement("cash")
+        .recovery_rate(0.4)
+        .discount_curve_id("USD-OIS")
+        .credit_curve_id("CDX-HAZ")
+        .vol_surface_id("CDX-OPTION-VOL")
+        .build()
+    )
     return inputs
 
 
-def credit_calibration_envelope(as_of: date = AS_OF) -> dict[str, Any]:
-    """Return quote-backed index hazard calibration inputs.
+def credit_calibration_envelope(as_of: date = AS_OF) -> CalibrationEnvelope:
+    """Return the index hazard calibration lesson 2.8 builds.
 
     Args:
         as_of: Curve base date. Tenor quotes retain the same synthetic levels.
 
     Returns:
-        Canonical calibration envelope with 1/3/5/7/10-year CDX par spreads
-        of 120 basis points and the common USD discount quotes. The resulting
-        hazard curve retains the lossless recipe needed for quote-space CS01.
+        New typed envelope with 1/3/5/7/10-year CDX par spreads of 120 basis
+        points and the common USD discount quotes. The resulting hazard curve
+        keeps the recipe needed for quote-space CS01.
 
-    Raises:
-        OSError: If the common calibration example cannot be read.
-
-    >>> credit_calibration_envelope()["plan"]["steps"][-1]["curve_id"]
+    >>> credit_calibration_envelope().plan.step_ids[-1]
     'CDX-HAZ'
     """
-    envelope = common.calibration_envelope("base", as_of)
-    envelope["plan"]["id"] = "analyst-index-market"
-    for step in envelope["plan"]["steps"]:
-        if step["kind"] == "hazard":
-            step.update({"id": "CDX-HAZ", "curve_id": "CDX-HAZ", "entity": "CDX.NA.IG"})
-    for quote in envelope["market_data"]:
-        if quote["kind"] == "cds_quote":
-            quote.update({"entity": "CDX.NA.IG", "spread_bp": 120.0})
-    return envelope
-
-
-def stochastic_revolver(*, correlation: float = 0.0, num_paths: int = 2048) -> dict[str, Any]:
-    """Return a seeded utilization/credit Monte Carlo revolver input.
-
-    Args:
-        correlation: Utilization-credit Brownian correlation in [-1, 1].
-        num_paths: Independent antithetic Monte Carlo estimators, at least 2;
-            default 2048 (4096 simulated paths). Stored as
-            ``instrument_pricing_overrides.model_config.mc_paths``; the seed is
-            derived from the facility id.
-
-    Returns:
-        Fresh canonical facility with observed utilization 40 percent and
-        utilization target 55 percent. Price with ``monte_carlo_three_factor``.
-
-    Raises:
-        ValueError: If the correlation or path count is invalid.
-
-    >>> stochastic_revolver()["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]
-    {'mc_paths': 2048, 'mc_antithetic': True}
-    """
-    if not -1.0 <= correlation <= 1.0 or num_paths < 2:
-        raise ValueError("correlation must be in [-1,1] and num_paths must be at least 2")
-    payload = credit_extension()["ANALYST-REVOLVER"]
-    payload["instrument"]["spec"]["draw_repay_spec"] = {
-        "stochastic": {
-            "utilization_process": {"mean_reverting": {"theta": 0.55, "kappa": 1.0, "sigma": 0.10}},
-            "mc_config": {
-                "correlation_matrix": None,
-                "credit_spread_process": {
-                    "market_anchored": {
-                        "credit_curve_id": "ACME-HZD",
-                        "kappa": 1.0,
-                        "implied_vol": 0.40,
-                        "tenor_years": 5.0,
-                    }
-                },
-                "interest_rate_process": None,
-                "util_credit_corr": correlation,
-            },
-        }
-    }
-    overrides = payload["instrument"]["spec"].setdefault("instrument_pricing_overrides", {})
-    overrides.setdefault("model_config", {}).update({"mc_paths": num_paths, "mc_antithetic": True})
-    return payload
-
-
-def convertible_limit() -> dict[str, Any]:
-    """Return the European zero-coupon convertible analytical-limit fixture.
-
-    Returns:
-        A USD 1,000 face bond, ratio ten, no credit spread, dividends or calls,
-        convertible only at its one-year maturity. Its payoff is max(1000,10S).
-
-    Raises:
-        ValueError: If the canonical convertible example cannot be serialized.
-
-    >>> convertible_limit()["instrument"]["spec"]["conversion"]["ratio"]
-    10.0
-    """
-    payload = credit_extension()["ANALYST-CONVERT"]
-    spec = payload["instrument"]["spec"]
-    spec.update({
-        "id": "CONVERT-LIMIT",
-        "notional": {"amount": "1000", "currency": "USD"},
-        "maturity": "2026-01-15",
-        "credit_curve_id": None,
-        "discount_curve_id": "CONVERT-LIMIT-DF",
-        "call_put": None,
-        "spot_id": "CONVERT-LIMIT",
-        "vol_surface_id": "CONVERT-LIMIT-VOL",
-        "div_yield_id": "CONVERT-LIMIT-DIVYIELD",
-    })
-    spec["cashflow_spec"]["fixed"]["rate"] = "0"  # zero coupon
-    spec["conversion"].update({
-        "ratio": 10.0,
-        "policy": {"window": {"start": "2026-01-15", "end": "2026-01-15"}},
-    })
-    return payload
+    spreads_bp = dict.fromkeys(("1Y", "3Y", "5Y", "7Y", "10Y"), 120.0)
+    return common.hazard_envelope(
+        as_of, "CDX.NA.IG", "CDX-HAZ", spreads_bp, plan_id="analyst-index-market"
+    )
 
 
 def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> StructuredCredit:
@@ -505,340 +465,284 @@ def clo_bbb_holding() -> dict[str, Any]:
     }
 
 
-def futures_inputs() -> dict[str, dict[str, Any]]:
-    """Return a two-bond delivery basket and one listed futures option.
+def _deliverable_bond(bond_id: str, coupon: float, maturity: date) -> Bond:
+    """Lesson V1's USD 100,000 deliverable on US Treasury conventions, on the Treasury curve."""
+    face, issued = Money(100_000, "USD"), date(2024, 2, 15)
+    return Bond.with_convention(
+        bond_id, face, coupon, issued, maturity, "us_treasury", "USD-TREASURY"
+    )
+
+
+def _future_call_terms(
+    underlying: str, price: float, contracts: float, multiplier: float, expiry: str
+) -> FutureOptionTerms:
+    """A long European call struck at the futures price, premium paid, cash settled at expiry."""
+    return FutureOptionTerms(
+        underlying=underlying,
+        futures_price=price,
+        strike=price,
+        contracts=contracts,
+        multiplier=multiplier,
+        currency="USD",
+        option_type="call",
+        position="long",
+        exercise_style="european",
+        expiry=expiry,
+        settlement={"type": "cash", "payment_date": expiry},
+        model="black76",
+        premium_style="premium_paid",
+        day_count="act_365f",
+        discount_curve_id="USD-OIS",
+    )
+
+
+def futures_inputs() -> dict[str, Bond | BondFuture | EquityFutureOption]:
+    """Return lesson V1's two-bond delivery basket, its future and one listed option.
 
     Returns:
-        Envelopes for both deliverable bonds, the selected first CTD future,
-        and a European premium-paid SPX futures call. Conversion factors are
-        teaching inputs; futures prices are quoted per 100 face.
+        Both deliverable bonds, the future with the first bond selected as
+        cheapest to deliver, and a European premium-paid SPX futures call.
+        Conversion factors are teaching inputs; futures prices are quoted per
+        100 face.
 
-    Raises:
-        ValueError: If an underlying canonical bond fixture is invalid.
-
-    >>> futures_inputs()["UST-FUTURE"]["instrument"]["spec"]["ctd_bond_id"]
+    >>> futures_inputs()["UST-FUTURE"].ctd_bond_id
     'UST-DELIVERABLE-A'
     """
-    raw = {}
-    for iid, coupon, maturity in (
-        ("UST-DELIVERABLE-A", "0.025", "2032-02-15"),
-        ("UST-DELIVERABLE-B", "0.045", "2034-02-15"),
-    ):
-        _, bond = fixed_bond(0)
-        bond["spec"].update({
-            "id": iid,
-            "notional": {"amount": "100000", "currency": "USD"},
-            "issue_date": "2024-02-15",
-            "maturity": maturity,
-            "discount_curve_id": "USD-TREASURY",
+    deliverables = {
+        "UST-DELIVERABLE-A": _deliverable_bond("UST-DELIVERABLE-A", 0.025, date(2032, 2, 15)),
+        "UST-DELIVERABLE-B": _deliverable_bond("UST-DELIVERABLE-B", 0.045, date(2034, 2, 15)),
+    }
+    future = (
+        BondFuture
+        .builder()
+        .id("UST-FUTURE")
+        .terms(ListedFutureTerms(10, 1000, "USD", 108.0, "2025-09-19", "2025-09-30", "long"))
+        .delivery_start("2025-09-22")
+        .contract_specs({
+            "standard_coupon": 0.06,
+            "standard_maturity_years": 10.0,
+            "repo_day_count": "act_360",
         })
-        bond["spec"]["cashflow_spec"]["fixed"]["rate"] = coupon
-        raw[iid] = instrument_envelope(bond)
-    future = {
-        "type": "bond_future",
-        "spec": {
-            "id": "UST-FUTURE",
-            "attributes": {},
-            "contract_specs": {
-                "repo_day_count": "act_360",
-                "standard_coupon": 0.06,
-                "standard_maturity_years": 10.0,
-            },
-            "ctd_bond_id": "UST-DELIVERABLE-A",
-            "ctd_bond": raw["UST-DELIVERABLE-A"]["instrument"]["spec"],
-            "deliverable_basket": [
-                {"bond_id": "UST-DELIVERABLE-A", "conversion_factor": 0.845},
-                {"bond_id": "UST-DELIVERABLE-B", "conversion_factor": 0.95},
-            ],
-            "delivery_start": "2025-09-22",
-            "discount_curve_id": "USD-TREASURY",
-            "repo_curve_id": "USD-REPO",
-            "terms": {
-                "contracts": 10.0,
-                "multiplier": 1000.0,
-                "currency": "USD",
-                "entry_price": 108.0,
-                "last_trading_date": "2025-09-19",
-                "settlement_date": "2025-09-30",
-                "position": "long",
-            },
-        },
-    }
-    listed = {
-        "type": "equity_future_option",
-        "spec": {
-            "id": "SPX-FUTURE-CALL",
-            "attributes": {},
-            "terms": {
-                "contracts": 2.0,
-                "currency": "USD",
-                "day_count": "act_365f",
-                "discount_curve_id": "USD-OIS",
-                "exercise_style": "european",
-                "expiry": "2025-09-19",
-                "futures_price": 5300.0,
-                "model": "black76",
-                "multiplier": 50.0,
-                "option_type": "call",
-                "position": "long",
-                "premium_style": "premium_paid",
-                "settlement": {"payment_date": "2025-09-19", "type": "cash"},
-                "strike": 5300.0,
-                "underlying": "SPX-SEP25",
-            },
-            "instrument_pricing_overrides": {"market_quotes": {"implied_volatility": 0.20}},
-        },
-    }
-    raw.update({
-        "UST-FUTURE": instrument_envelope(future),
-        "SPX-FUTURE-CALL": instrument_envelope(listed),
-    })
-    return raw
+        .deliverable_basket([
+            {"bond_id": "UST-DELIVERABLE-A", "conversion_factor": 0.845},
+            {"bond_id": "UST-DELIVERABLE-B", "conversion_factor": 0.95},
+        ])
+        .ctd_bond_id("UST-DELIVERABLE-A")
+        .ctd_bond(deliverables["UST-DELIVERABLE-A"])
+        .discount_curve_id("USD-TREASURY")
+        .repo_curve_id("USD-REPO")
+        .build()
+    )
+    listed = (
+        EquityFutureOption
+        .builder()
+        .id("SPX-FUTURE-CALL")
+        .terms(_future_call_terms("SPX-SEP25", 5300.0, 2.0, 50.0, "2025-09-19"))
+        .instrument_pricing_overrides({"market_quotes": {"implied_volatility": 0.20}})
+        .build()
+    )
+    return {**deliverables, "UST-FUTURE": future, "SPX-FUTURE-CALL": listed}
 
 
-def variance_inputs() -> dict[str, dict[str, Any]]:
-    """Return a newly originated variance swap and VIX future/option inputs.
+def variance_inputs() -> dict[
+    str, VarianceSwap | VolatilityIndexFuture | VolatilityIndexFutureOption
+]:
+    """Return lesson V2's newly originated variance swap and VIX future and option.
 
     Returns:
-        Canonical envelopes. Variance strike 0.04 means 20 percent volatility
+        Typed contracts. Variance strike 0.04 means 20 percent volatility
         squared; VIX future quotes are index points and its multiplier is 1000.
 
-    Raises:
-        ValueError: If fixture inputs fail downstream native validation.
-
-    >>> variance_inputs()["SPX-VARIANCE"]["instrument"]["spec"]["strike_variance"]
+    >>> variance_inputs()["SPX-VARIANCE"].strike_variance
     0.04
     """
-    swap = {
-        "type": "variance_swap",
-        "spec": {
-            "id": "SPX-VARIANCE",
-            "attributes": {},
-            "day_count": "act_365f",
-            "discount_curve_id": "USD-OIS",
-            "maturity": "2026-01-15",
-            "notional": {"amount": "1000000", "currency": "USD"},
-            "observation_business_day_convention": "following",
-            "observation_calendar_id": "weekends_only",
-            "observation_end_of_month": False,
-            "observation_frequency": {"count": 1, "unit": "days"},
-            "price_series_policy": "adjusted",
-            "realized_var_method": "close_to_close",
-            "settlement_date": None,
-            "side": "receive",
-            "start_date": AS_OF.isoformat(),
-            "strike_variance": 0.04,
-            "underlying_ticker": "SPX",
-            "spot_id": "SPX",
-            "vol_surface_id": "SPX_VOL",
-            "div_yield_id": "SPX-DIVYIELD",
-            "open_series_id": "SPX-OPEN",
-            "high_series_id": "SPX-HIGH",
-            "low_series_id": "SPX-LOW",
-            "close_series_id": "SPX-CLOSE",
-        },
-    }
-    future = {
-        "type": "volatility_index_future",
-        "spec": {
-            "id": "VIX-FUTURE",
-            "attributes": {},
-            "vol_index_curve_id": "VIX",
-            "terms": {
-                "contracts": 100000.0 / (1000.0 * 21.5),
-                "multiplier": 1000.0,
-                "currency": "USD",
-                "entry_price": 21.5,
-                "last_trading_date": "2025-03-19",
-                "settlement_date": "2025-03-19",
-                "position": "long",
-            },
-        },
-    }
-    option = futures_inputs()["SPX-FUTURE-CALL"]
-    option["instrument"]["type"] = "volatility_index_future_option"
-    option["instrument"]["spec"]["id"] = "VIX-CALL"
-    option["instrument"]["spec"]["terms"].update({
-        "contracts": 10.0,
-        "multiplier": 100.0,
-        "underlying": "VIX-MAR25",
-        "futures_price": 22.0,
-        "strike": 22.0,
-        "expiry": "2025-03-19",
-        "settlement": {"payment_date": "2025-03-19", "type": "cash"},
-    })
-    option["instrument"]["spec"]["instrument_pricing_overrides"] = {
-        "market_quotes": {"implied_volatility": 0.60}
-    }
-    return {
-        "SPX-VARIANCE": instrument_envelope(swap),
-        "VIX-FUTURE": instrument_envelope(future),
-        "VIX-CALL": option,
-    }
+    swap = (
+        VarianceSwap
+        .builder()
+        .id("SPX-VARIANCE")
+        .underlying_ticker("SPX")
+        .notional(Money(1_000_000, "USD"))
+        .side("receive")
+        .strike_variance(0.04)
+        .start_date(AS_OF)
+        .maturity(date(2026, 1, 15))
+        .observation_frequency("1D")
+        .observation_calendar_id("weekends_only")
+        .day_count("act_365f")
+        .price_series_policy("adjusted")
+        .discount_curve_id("USD-OIS")
+        .spot_id("SPX")
+        .vol_surface_id("SPX_VOL")
+        .div_yield_id("SPX-DIVYIELD")
+        .open_series_id("SPX-OPEN")
+        .high_series_id("SPX-HIGH")
+        .low_series_id("SPX-LOW")
+        .close_series_id("SPX-CLOSE")
+        .build()
+    )
+    future = (
+        VolatilityIndexFuture
+        .builder()
+        .id("VIX-FUTURE")
+        .vol_index_curve_id("VIX")
+        .terms(
+            ListedFutureTerms(
+                100_000 / (1000 * 21.5), 1000, "USD", 21.5, "2025-03-19", "2025-03-19", "long"
+            )
+        )
+        .build()
+    )
+    option = (
+        VolatilityIndexFutureOption
+        .builder()
+        .id("VIX-CALL")
+        .terms(_future_call_terms("VIX-MAR25", 22.0, 10.0, 100.0, "2025-03-19"))
+        .instrument_pricing_overrides({"market_quotes": {"implied_volatility": 0.60}})
+        .build()
+    )
+    return {"SPX-VARIANCE": swap, "VIX-FUTURE": future, "VIX-CALL": option}
 
 
-def commodity_inputs() -> dict[str, dict[str, Any]]:
-    """Return Kirk spread, Asian and single-underlying commodity options.
+def commodity_inputs() -> dict[
+    str,
+    CommoditySpreadOption
+    | CommoditySpotOption
+    | CommodityAsianOption
+    | CommodityForward
+    | CommodityFuture
+    | CommoditySwap,
+]:
+    """Return lesson V3's Kirk spread, Asian and vanilla options, forward, future and gas swap.
 
     Returns:
-        Envelopes sharing WTI inputs; the spread uses Brent as its second leg.
-        Prices and strikes are USD per barrel, quantity is barrels, and model
-        selection remains explicit at the notebook pricing call.
+        Typed contracts sharing WTI inputs; the spread uses Brent as its second
+        leg. Prices and strikes are USD per barrel, quantity is barrels, and
+        model selection remains explicit at the notebook pricing call.
 
-    Raises:
-        ValueError: If fixture inputs fail downstream native validation.
-
-    >>> commodity_inputs()["WTI-BRENT-SPREAD"]["instrument"]["spec"]["leg2_forward_curve_id"]
+    >>> commodity_inputs()["WTI-BRENT-SPREAD"].leg2_forward_curve_id
     'BRENT-FORWARD'
     """
-    spread = {
-        "type": "commodity_spread_option",
-        "spec": {
-            "id": "WTI-BRENT-SPREAD",
-            "attributes": {},
-            "correlation": 0.85,
-            "currency": "USD",
-            "day_count": "act_365f",
-            "discount_curve_id": "USD-OIS",
-            "expiry": "2025-09-15",
-            "leg1_forward_curve_id": "WTI-FORWARD",
-            "leg1_vol_surface_id": "WTI-VOL",
-            "leg2_forward_curve_id": "BRENT-FORWARD",
-            "leg2_vol_surface_id": "BRENT-VOL",
-            "quantity": 10000.0,
-            "option_type": "call",
-            "strike": -3.0,
-        },
+    wti = {"commodity_type": "Energy", "underlying_ticker": "CL", "unit": "BBL", "currency": "USD"}
+    gas = {
+        "commodity_type": "Energy",
+        "underlying_ticker": "NG",
+        "unit": "MMBTU",
+        "currency": "USD",
     }
-    vanilla = {
-        "type": "commodity_spot_option",
-        "spec": {
-            "id": "WTI-CALL",
-            "attributes": {},
-            "commodity_type": "Energy",
-            "currency": "USD",
-            "day_count": "act_365f",
-            "discount_curve_id": "USD-OIS",
-            "exercise_style": "european",
-            "expiry": "2025-09-15",
-            "forward_curve_id": "WTI-FORWARD",
-            "multiplier": 1.0,
-            "option_type": "call",
-            "quantity": 1000.0,
-            "settlement": "cash",
-            "spot_id": "WTI-SPOT",
-            "strike": 75.0,
-            "underlying_ticker": "CL",
-            "unit": "BBL",
-            "vol_surface_id": "WTI-VOL",
-        },
-    }
-    asian = {
-        "type": "commodity_asian_option",
-        "spec": {
-            "id": "WTI-ASIAN",
-            "attributes": {},
-            "averaging_method": "arithmetic",
-            "commodity_type": "Energy",
-            "currency": "USD",
-            "day_count": "act_365f",
-            "discount_curve_id": "USD-OIS",
-            "expiry": "2025-07-02",
-            "fixing_dates": [
-                "2025-01-31",
-                "2025-02-28",
-                "2025-03-31",
-                "2025-04-30",
-                "2025-05-30",
-                "2025-06-30",
-            ],
-            "forward_curve_id": "WTI-FORWARD",
-            "option_type": "call",
-            "quantity": 1000.0,
-            "past_fixings": [],
-            "strike": 75.0,
-            "underlying_ticker": "CL",
-            "unit": "BBL",
-            "vol_surface_id": "WTI-VOL",
-        },
-    }
-    forward = {
-        "type": "commodity_forward",
-        "spec": {
-            "id": "WTI-FORWARD-CONTRACT",
-            "attributes": {},
-            "commodity_type": "Energy",
-            "currency": "USD",
-            "discount_curve_id": "USD-OIS",
-            "forward_curve_id": "WTI-FORWARD",
-            "maturity": "2025-09-15",
-            "multiplier": 1.0,
-            "position": "long",
-            "quantity": 1000.0,
-            "settlement": "cash",
-            # The contract's own settlement calendar dates its payment.
-            "settlement_calendar_id": "usny",
-            "underlying_ticker": "CL",
-            "unit": "BBL",
-            "contract_price": 75.0,
-        },
-    }
-    future = {
-        "type": "commodity_future",
-        "spec": {
-            "id": "WTI-FUTURE",
-            "attributes": {},
-            "forward_curve_id": "WTI-FORWARD",
-            "underlying_ticker": "CL",
-            "fixing": {"type": "single", "observation_date": "2025-09-15", "realized_price": None},
-            "terms": {
-                "contracts": 1.0,
-                "currency": "USD",
-                "entry_price": 75.0,
-                "last_trading_date": "2025-09-15",
-                "multiplier": 1000.0,
-                "position": "long",
-                "settlement": {"type": "cash"},
-                "settlement_date": "2025-09-15",
-            },
-        },
-    }
-    gas_swap = {
-        "type": "commodity_swap",
-        "spec": {
-            "id": "NG-SWAP",
-            "attributes": {},
-            "business_day_convention": "modified_following",
-            "commodity_type": "Energy",
-            "currency": "USD",
-            "discount_curve_id": "USD-OIS",
-            "fixed_price": 3.2,
-            "forward_curve_id": "NG-FORWARD",
-            "frequency": {"count": 1, "unit": "months"},
-            "maturity": "2025-12-15",
-            "quantity": 10000.0,
-            "past_fixings": [],
-            "side": "pay",
-            "start_date": AS_OF.isoformat(),
-            "underlying_ticker": "NG",
-            "unit": "MMBTU",
-        },
-    }
+    september = date(2025, 9, 15)
+    spread = (
+        CommoditySpreadOption
+        .builder()
+        .id("WTI-BRENT-SPREAD")
+        .option_type("call")
+        .strike(-3.0)
+        .quantity(10_000)
+        .expiry(september)
+        .currency("USD")
+        .correlation(0.85)
+        .day_count("act_365f")
+        .leg1_forward_curve_id("WTI-FORWARD")
+        .leg1_vol_surface_id("WTI-VOL")
+        .leg2_forward_curve_id("BRENT-FORWARD")
+        .leg2_vol_surface_id("BRENT-VOL")
+        .discount_curve_id("USD-OIS")
+        .build()
+    )
+    vanilla = (
+        CommoditySpotOption
+        .builder()
+        .id("WTI-CALL")
+        .underlying(wti)
+        .option_type("call")
+        .strike(75.0)
+        .quantity(1000)
+        .multiplier(1.0)
+        .expiry(september)
+        .settlement("cash")
+        .day_count("act_365f")
+        .forward_curve_id("WTI-FORWARD")
+        .spot_id("WTI-SPOT")
+        .vol_surface_id("WTI-VOL")
+        .discount_curve_id("USD-OIS")
+        .build()
+    )
+    asian = (
+        CommodityAsianOption
+        .builder()
+        .id("WTI-ASIAN")
+        .underlying(wti)
+        .option_type("call")
+        .strike(75.0)
+        .quantity(1000)
+        .averaging_method("arithmetic")
+        .fixing_dates([
+            "2025-01-31",
+            "2025-02-28",
+            "2025-03-31",
+            "2025-04-30",
+            "2025-05-30",
+            "2025-06-30",
+        ])
+        .expiry(date(2025, 7, 2))
+        .day_count("act_365f")
+        .forward_curve_id("WTI-FORWARD")
+        .vol_surface_id("WTI-VOL")
+        .discount_curve_id("USD-OIS")
+        .build()
+    )
+    forward = (
+        CommodityForward
+        .builder()
+        .id("WTI-FORWARD-CONTRACT")
+        .underlying(wti)
+        .position("long")
+        .quantity(1000)
+        .multiplier(1.0)
+        .contract_price(75.0)
+        .maturity(september)
+        .settlement("cash")
+        .settlement_calendar_id("usny")
+        .forward_curve_id("WTI-FORWARD")
+        .discount_curve_id("USD-OIS")
+        .build()
+    )
+    future = (
+        CommodityFuture
+        .builder()
+        .id("WTI-FUTURE")
+        .underlying_ticker("CL")
+        .terms(ListedFutureTerms(1, 1000, "USD", 75.0, september, september, "long"))
+        .fixing({"type": "single", "observation_date": "2025-09-15", "realized_price": None})
+        .forward_curve_id("WTI-FORWARD")
+        .build()
+    )
+    gas_swap = (
+        CommoditySwap
+        .builder()
+        .id("NG-SWAP")
+        .underlying(gas)
+        .side("pay")
+        .quantity(10_000)
+        .fixed_price(3.2)
+        .start_date(AS_OF)
+        .maturity(date(2025, 12, 15))
+        .frequency("1M")
+        .business_day_convention("modified_following")
+        .forward_curve_id("NG-FORWARD")
+        .discount_curve_id("USD-OIS")
+        .build()
+    )
     return {
-        item["spec"]["id"]: instrument_envelope(item)
-        for item in (spread, vanilla, asian, forward, future, gas_swap)
+        contract.id: contract for contract in (spread, vanilla, asian, forward, future, gas_swap)
     }
 
 
-def vol_extension() -> dict[str, dict[str, Any]]:
+def vol_extension() -> dict[str, BondFuture | VarianceSwap | CommoditySpreadOption]:
     """Return the independent native volatility-track holdings.
 
     Returns:
-        Bond future, variance swap and WTI-Brent spread option envelopes, with
-        no credit-track extension or CLO dependency.
-
-    Raises:
-        ValueError: If underlying canonical fixture inputs are invalid.
+        Typed bond future, variance swap and WTI-Brent spread option, with no
+        credit-track extension or CLO dependency.
 
     >>> sorted(vol_extension())
     ['SPX-VARIANCE', 'UST-FUTURE', 'WTI-BRENT-SPREAD']
@@ -848,47 +752,6 @@ def vol_extension() -> dict[str, dict[str, Any]]:
         "SPX-VARIANCE": variance_inputs()["SPX-VARIANCE"],
         "WTI-BRENT-SPREAD": commodity_inputs()["WTI-BRENT-SPREAD"],
     }
-
-
-def book_spec(stage: str, *, core_stage: str | None = None) -> dict[str, Any]:
-    """Extend a fresh base or common native portfolio with one track.
-
-    Args:
-        stage: Exactly ``credit`` or ``vol``.
-        core_stage: Underlying stage from :mod:`analyst_book`. Credit always
-            uses ``common``. Volatility defaults to ``base``; pass ``common``
-            explicitly for the capstone after the borrower loan is introduced.
-
-    Returns:
-        Native PortfolioSpec dictionary; ``tags.stage`` identifies the track.
-        The credit BBB holding remains in ``clo_bbb_holding``.
-
-    Raises:
-        ValueError: If ``stage`` is unknown or native fixture creation fails.
-
-    >>> "BORROWER-TL" in {row["instrument_id"] for row in book_spec("vol")["positions"]}
-    False
-    >>> "BORROWER-TL" in {
-    ...     row["instrument_id"] for row in book_spec("vol", core_stage="common")["positions"]
-    ... }
-    True
-    """
-    resolved_core_stage = _resolve_core_stage(stage, core_stage)
-    spec = common.book_spec(resolved_core_stage)
-    extension = credit_extension() if stage == "credit" else vol_extension()
-    spec.update({"id": f"ANALYST-{stage.upper()}", "tags": {"stage": stage}})
-    spec["positions"].extend(
-        {
-            "position_id": iid,
-            "entity_id": "FUND",
-            "instrument_id": iid,
-            "instrument_spec": envelope["instrument"],
-            "quantity": 1.0,
-            "unit": "units",
-        }
-        for iid, envelope in extension.items()
-    )
-    return spec
 
 
 def build_book(stage: str, *, core_stage: str | None = None) -> Portfolio:
@@ -968,7 +831,6 @@ def build_structured_market(as_of: date = AS_OF, *, core_stage: str = "base") ->
     Raises:
         ValueError: If ``core_stage`` is not ``base`` or ``common``.
         RuntimeError: If the shared market calibration fails.
-        OSError: If the shared calibration fixture cannot be read.
 
     >>> build_structured_market().get_credit_index("CDX-INDEX-DATA").num_constituents
     125
@@ -1007,7 +869,6 @@ def build_market(
     Raises:
         ValueError: If the stage or native market input is invalid.
         RuntimeError: If common market calibration fails.
-        OSError: If the common calibration fixture cannot be read.
 
     >>> build_market("vol").get_price_curve("WTI-FORWARD").id
     'WTI-FORWARD'
@@ -1016,54 +877,24 @@ def build_market(
     if stage == "credit":
         market = build_structured_market(as_of, core_stage=resolved_core_stage)
         market.insert(
-            VolSurface(
-                "CDX-OPTION-VOL",
-                [0.25, 0.5, 1.0, 2.0],
-                [0.0025, 0.01, 0.03],
-                [[0.40] * 3] * 4,
-                secondary_axis="strike",
-                quote_type="black_lognormal",
-                interpolation_mode="vol",
+            VolSurface.flat(
+                "CDX-OPTION-VOL", 0.40, secondary_axis="strike", quote_type="black_lognormal"
             )
         )
         # Issuer hazard curve for the analyst convertible: flat 2.5% intensity,
         # zero recovery (the zero-recovery risky discount factor is DF_OIS x S),
         # calibrated from a single 5Y zero-recovery CDS quote so quote-space CS01
         # replays cleanly while preserving the exact 2.5% flat hazard rate.
-        convert_env = common.calibration_envelope("base", as_of)
-        convert_env["plan"]["id"] = "analyst-convert-market"
-        convert_env["plan"]["quote_sets"]["issuer_a_cds_quotes"] = ["ISSUER-A-CDS-5Y"]
-        for step in convert_env["plan"]["steps"]:
-            if step["kind"] == "hazard":
-                step.update({
-                    "id": "CONVERT-RISKY",
-                    "curve_id": "CONVERT-RISKY",
-                    "entity": "CONVERT-ISSUER",
-                    "recovery_rate": 0.0,
-                })
-        convert_env["market_data"] = [
-            quote
-            for quote in convert_env["market_data"]
-            if quote["kind"] != "cds_quote" or quote["id"] == "ISSUER-A-CDS-5Y"
-        ]
-        for quote in convert_env["market_data"]:
-            if quote["kind"] == "cds_quote":
-                quote.update({
-                    "entity": "CONVERT-ISSUER",
-                    "spread_bp": 251.34108361292067,
-                    "recovery_rate": 0.0,
-                })
-        market.insert(calibrate(convert_env).market.get_hazard("CONVERT-RISKY"))
-        market.insert(
-            DiscountCurve(
-                "CONVERT-LIMIT-DF",
-                as_of,
-                [(t, math.exp(-0.04 * t)) for t in (0.0, 1.0, 5.0, 10.0)],
-                day_count="act_365f",
-                interp="monotone_convex",
-                extrapolation="extend",
-            )
+        convert_quotes = common.hazard_envelope(
+            as_of,
+            "CONVERT-ISSUER",
+            "CONVERT-RISKY",
+            {"5Y": 251.34108361292067},
+            recovery_rate=0.0,
+            plan_id="analyst-convert-market",
         )
+        market.insert(calibrate(convert_quotes).market.get_hazard("CONVERT-RISKY"))
+        market.insert(DiscountCurve.flat("CONVERT-LIMIT-DF", as_of, 0.04, "act_365f"))
         for underlying in ("CONVERT", "CONVERT-LIMIT"):
             market.insert_price(underlying, 100.0, "USD")
             market.insert_price(f"{underlying}-VOL", 0.25)
@@ -1071,16 +902,7 @@ def build_market(
     else:
         market = common.build_market(resolved_core_stage, as_of)
         for iid, rate in (("USD-TREASURY", 0.04), ("USD-REPO", 0.042)):
-            market.insert(
-                DiscountCurve(
-                    iid,
-                    as_of,
-                    [(t, math.exp(-rate * t)) for t in (0.0, 1.0, 5.0, 10.0, 20.0)],
-                    day_count="act_365f",
-                    interp="monotone_convex",
-                    extrapolation="extend",
-                )
-            )
+            market.insert(DiscountCurve.flat(iid, as_of, rate, "act_365f"))
         market.insert(
             PriceCurve(
                 id="VIX",
@@ -1108,16 +930,9 @@ def build_market(
                     extrapolation="flat",
                 )
             )
-            strikes = [1.0, 3.0, 6.0] if ticker == "NG" else [20.0, 75.0, 150.0]
             market.insert(
-                VolSurface(
-                    f"{ticker}-VOL",
-                    [0.25, 0.5, 1.0, 2.0],
-                    strikes,
-                    [[sigma] * 3] * 4,
-                    secondary_axis="strike",
-                    quote_type="black_lognormal",
-                    interpolation_mode="vol",
+                VolSurface.flat(
+                    f"{ticker}-VOL", sigma, secondary_axis="strike", quote_type="black_lognormal"
                 )
             )
         # Explicit synthetic observed spot for spot-option simulation.

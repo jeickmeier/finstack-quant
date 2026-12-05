@@ -14,7 +14,7 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
-use finstack_quant_models::closed_form::bs_greeks_unchecked;
+use finstack_quant_models::closed_form::bs_greeks;
 use finstack_quant_models::types::{ExerciseStyle, OptionMarketParams, OptionType};
 use finstack_quant_valuations_core::instruments::pricing_overrides::ThetaDayBasis;
 use finstack_quant_valuations_core::instruments::{Instrument, SettlementType};
@@ -179,7 +179,7 @@ fn physical_exercise_marks_delivery_obligation() {
         .expect("physical delivery mark")
         .amount();
     assert!((pv - (121.0 - 100.0 * df) * 100.0).abs() < 1e-9);
-    let greeks = compute_greeks(&option, &market, expiry).expect("delivery risk");
+    let greeks = compute_greeks(&option, &market, expiry, true).expect("delivery risk");
     assert!((greeks.delta - 100.0).abs() < 1e-12);
 }
 
@@ -218,10 +218,10 @@ fn theta_day_basis_is_explicit_and_configurable() {
     trading.metric_pricing_overrides.theta_day_basis = Some(ThetaDayBasis::Trading252);
     let market = market(as_of, 100.0, 0.2, 0.05, 0.01);
 
-    let calendar_theta = compute_greeks(&calendar, &market, as_of)
+    let calendar_theta = compute_greeks(&calendar, &market, as_of, true)
         .expect("calendar theta")
         .theta;
-    let trading_theta = compute_greeks(&trading, &market, as_of)
+    let trading_theta = compute_greeks(&trading, &market, as_of, true)
         .expect("trading theta")
         .theta;
     assert!((trading_theta / calendar_theta - 365.0 / 252.0).abs() < 1e-12);
@@ -285,9 +285,14 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
     opt.discrete_dividends = vec![(date(2025, 7, 1), 8.0)];
 
     let base_rate = 0.04;
-    let analytic = compute_greeks(&opt, &market(as_of, 100.0, 0.20, base_rate, 0.0), as_of)
-        .expect("analytic greeks")
-        .rho;
+    let analytic = compute_greeks(
+        &opt,
+        &market(as_of, 100.0, 0.20, base_rate, 0.0),
+        as_of,
+        true,
+    )
+    .expect("analytic greeks")
+    .rho;
 
     // Central finite-difference rho of the full PV over the curve rate.
     // compute_pv re-derives r (and hence S*) from the curve, so this FD
@@ -312,7 +317,7 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
     // And it must NOT equal the naive rho that holds S* fixed.
     let inputs =
         collect_inputs(&opt, &market(as_of, 100.0, 0.20, base_rate, 0.0), as_of).expect("inputs");
-    let naive = bs_greeks_unchecked(
+    let naive = bs_greeks(
         &OptionMarketParams {
             spot: inputs.spot,
             strike: opt.strike,
@@ -324,6 +329,8 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
         },
         opt.metric_pricing_overrides.theta_days_per_year(),
     )
+    .expect("valid Black–Scholes parameters")
+    .expect("positive maturity and volatility")
     .rho_r
         * opt.quantity
         / 100.0; // `BsGreeks::rho_r` is per 1%; compare per 1bp.
@@ -343,8 +350,8 @@ fn cash_settlement_has_zero_delta_at_expiry() {
     put.exercise = Some(EquityOptionExercise::new(as_of, 100.0, as_of, true));
     let curves = market(as_of, 100.0, 0.20, 0.03, 0.01);
 
-    let call_greeks = compute_greeks(&call, &curves, as_of).expect("call greeks");
-    let put_greeks = compute_greeks(&put, &curves, as_of).expect("put greeks");
+    let call_greeks = compute_greeks(&call, &curves, as_of, true).expect("call greeks");
+    let put_greeks = compute_greeks(&put, &curves, as_of, true).expect("put greeks");
 
     assert_eq!(call_greeks, EquityOptionGreeks::default());
     assert_eq!(put_greeks, EquityOptionGreeks::default());
@@ -371,11 +378,11 @@ fn short_dated_tree_gamma_is_well_conditioned() {
     // Zero dividend yield => American call == European call.
     let curves = market(as_of, 100.0, 0.20, 0.03, 0.0);
 
-    let tree_greeks = compute_greeks(&american, &curves, as_of).expect("tree greeks");
+    let tree_greeks = compute_greeks(&american, &curves, as_of, true).expect("tree greeks");
 
     // Analytic European gamma with the same inputs.
     let inputs = collect_inputs(&american, &curves, as_of).expect("inputs");
-    let analytic = bs_greeks_unchecked(
+    let analytic = bs_greeks(
         &OptionMarketParams {
             spot: inputs.spot,
             strike: american.strike,
@@ -387,6 +394,8 @@ fn short_dated_tree_gamma_is_well_conditioned() {
         },
         american.metric_pricing_overrides.theta_days_per_year(),
     )
+    .expect("valid Black–Scholes parameters")
+    .expect("positive maturity and volatility")
     .gamma
         * american.quantity;
 
@@ -456,7 +465,7 @@ fn test_american_call_tree_path_prices_above_european() {
 }
 
 #[test]
-fn test_bermudan_schedule_filters_invalid_dates_before_tree_pricing() {
+fn bermudan_schedule_rejects_out_of_order_and_post_expiry_rights() {
     let as_of = date(2025, 1, 1);
     let expiry = date(2025, 7, 1);
     let mut filtered = option(expiry, OptionType::Put, ExerciseStyle::Bermudan);
@@ -477,9 +486,29 @@ fn test_bermudan_schedule_filters_invalid_dates_before_tree_pricing() {
     let curves = market(as_of, 95.0, 0.25, 0.03, 0.0);
 
     let filtered_pv = compute_pv(&filtered, &curves, as_of).expect("filtered bermudan pv");
-    let noisy_pv = compute_pv(&noisy, &curves, as_of).expect("noisy bermudan pv");
+    assert!(filtered_pv.amount() > 0.0);
+    assert!(compute_pv(&noisy, &curves, as_of).is_err());
+}
 
-    assert!((filtered_pv.amount() - noisy_pv.amount()).abs() < 1e-10);
+#[test]
+fn dated_bermudan_keeps_the_day_after_a_dividend_distinct() {
+    let as_of = date(2025, 1, 1);
+    let mut trade = option(date(2026, 1, 1), OptionType::Call, ExerciseStyle::Bermudan);
+    trade.quantity = 1.0;
+    trade.strike = 99.0;
+    trade.discrete_dividends = vec![(as_of + time::Duration::days(181), 3.0)];
+    trade.exercise_dates = Some(vec![as_of + time::Duration::days(182)]);
+    let curves = market(as_of, 100.0, 0.2, 0.0, 0.0);
+    let price = compute_pv(&trade, &curves, as_of)
+        .expect("dated 365-step LR")
+        .amount();
+    // Independently priced by QuantLib 1.43 on 365 LR steps, S*=97 and K=99.
+    assert!((price - 6.846724486800689).abs() < 1e-9, "{price}");
+    trade
+        .instrument_pricing_overrides
+        .model_config
+        .tree_node_budget = Some(67_160);
+    assert!(compute_pv(&trade, &curves, as_of).is_err());
 }
 
 #[test]
@@ -502,7 +531,7 @@ fn canonical_theta_uses_calendar_365_basis() {
     .expect("theta")
     .expect("supported");
     let inputs = collect_inputs(&option, &curves, as_of).expect("inputs");
-    let expected = bs_greeks_unchecked(
+    let expected = bs_greeks(
         &OptionMarketParams {
             spot: inputs.spot,
             strike: option.strike,
@@ -514,6 +543,8 @@ fn canonical_theta_uses_calendar_365_basis() {
         },
         365.0,
     )
+    .expect("valid Black–Scholes parameters")
+    .expect("positive maturity and volatility")
     .theta
         * option.quantity;
 
@@ -547,7 +578,7 @@ fn post_expiry_value_and_greeks_are_zero_without_market_data() {
     option.exercise = Some(EquityOptionExercise::new(expiry, 100.0, expiry, false));
     let empty = MarketContext::new();
     let pv = compute_pv(&option, &empty, as_of).expect("post-expiry PV");
-    let greeks = compute_greeks(&option, &empty, as_of).expect("post-expiry greeks");
+    let greeks = compute_greeks(&option, &empty, as_of, true).expect("post-expiry greeks");
     assert_eq!(pv.amount(), 0.0);
     assert_eq!(greeks.delta, 0.0);
     assert_eq!(greeks.gamma, 0.0);
@@ -592,9 +623,14 @@ fn holiday_clock_prices_source_expiry_and_reports_quote_vega() {
     assert!((pv(0.20) - 0.502616705).abs() < 1e-6);
     let h = 0.0001;
     let quote_vega = (pv(0.20 + h) - pv(0.20 - h)) * 0.01 / (2.0 * h);
-    let native_vega = compute_greeks(&call, &curves.insert_surface(holiday_surface(0.20)), as_of)
-        .unwrap()
-        .vega;
+    let native_vega = compute_greeks(
+        &call,
+        &curves.insert_surface(holiday_surface(0.20)),
+        as_of,
+        false,
+    )
+    .unwrap()
+    .vega;
     assert!(
         (native_vega - quote_vega).abs() < 1e-7,
         "{native_vega} vs {quote_vega}"

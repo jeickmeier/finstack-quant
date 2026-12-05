@@ -14,13 +14,13 @@ use finstack_quant_core::dates::{DateExt, DayCount, DayCountContext, calendar_by
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::hull_white::{
     HullWhiteParams, TermCapletPeriod, capfloor_hw1f_scalar_keys, capfloor_hw1f_sigma_schedule_key,
     hw1f_term_caplet_price_from_dfs_with_model,
 };
+use finstack_quant_models::rates::hw1f::FittedHullWhite;
 use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, Hw1fMcPricer};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::ModelKey;
@@ -58,6 +58,8 @@ struct CompoundedSofrMcPayoff {
     factors: Vec<HwAffineOvernightFactor>,
     events: Vec<CompoundedSofrMcEvent>,
     short_rate_center: f64,
+    kappa: f64,
+    sigma: f64,
     notional: f64,
     strike: f64,
     accrual_year_fraction: f64,
@@ -75,7 +77,8 @@ impl Payoff for CompoundedSofrMcPayoff {
         let short_rate = state
             .get_key(StateKey::ShortRate)
             .unwrap_or(self.short_rate_center);
-        let short_rate_state = short_rate - self.short_rate_center;
+        let b = hw1f_affine_b(self.kappa, state.time);
+        let short_rate_state = short_rate - self.short_rate_center - 0.5 * (self.sigma * b).powi(2);
         for &factor_index in &event.factor_indices {
             let factor = self.factors[factor_index];
             let rate = factor.rate_at_state(short_rate_state);
@@ -182,12 +185,12 @@ fn compounded_sofr_hw_mc_benchmark(
     let strike = caplet.strike_f64().expect("valid strike");
     let is_cap = caplet.rate_option_type.is_cap();
     let pricer = Hw1fMcPricer {
-        // A flat θ = r₀ keeps the centered short-rate state exactly
-        // zero-mean, so the independently reconstructed affine factors are
-        // normalized to the resolver's deterministic projections.
-        process_params: HullWhite1FParams::new(kappa, sigma, short_rate)
-            .expect("valid Hull-White parameters"),
-        r0: short_rate,
+        model: FittedHullWhite::new(
+            HullWhiteParams::constant(kappa, sigma).unwrap(),
+            std::sync::Arc::new(flat_discount_with_tenor("MC", as_of, short_rate, 10.0)),
+            as_of,
+        )
+        .unwrap(),
         event_times,
         config,
         currency: caplet.notional.currency(),
@@ -197,6 +200,8 @@ fn compounded_sofr_hw_mc_benchmark(
             factors: factors.clone(),
             events: events.clone(),
             short_rate_center: short_rate,
+            kappa,
+            sigma,
             notional: caplet.notional.amount(),
             strike,
             accrual_year_fraction: projection.accrual_year_fraction,
@@ -472,7 +477,7 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
         notional: Money::from((1_000_000_i64, Currency::USD)),
         strike: 0.04,
         start_date: date(2025, 1, 2),
-        maturity: date(2025, 4, 2),
+        maturity: date(2025, 2, 3),
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
@@ -500,14 +505,11 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
     let disc = market.get_discount("USD-OIS").expect("discount");
     let fwd = market.get_forward("USD-SOFR-3M").expect("forward");
     let projection_base_df = fwd.df_on_date(as_of).expect("base projection df");
-    let pf_start = fwd
-        .df_on_date(period.accrual_start)
-        .expect("start projection df")
-        / projection_base_df;
-    let pf_end = fwd
-        .df_on_date(period.accrual_end)
-        .expect("end projection df")
-        / projection_base_df;
+    let index_start = date(2025, 1, 2);
+    let index_end = date(2025, 4, 2);
+    let index_alpha = 90.0 / 360.0;
+    let pf_start = fwd.df_on_date(index_start).expect("start projection df") / projection_base_df;
+    let pf_end = fwd.df_on_date(index_end).expect("end projection df") / projection_base_df;
     let pd_pay = disc
         .df_between_dates(as_of, period.payment_date)
         .expect("payment df");
@@ -516,16 +518,16 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
         .year_fraction(as_of, fixing_date, DayCountContext::default())
         .expect("fix time");
     let t_start = DayCount::Act365F
-        .year_fraction(as_of, period.accrual_start, DayCountContext::default())
+        .year_fraction(as_of, index_start, DayCountContext::default())
         .expect("start time");
     let t_end = DayCount::Act365F
-        .year_fraction(as_of, period.accrual_end, DayCountContext::default())
+        .year_fraction(as_of, index_end, DayCountContext::default())
         .expect("end time");
     let t_pay = DayCount::Act365F
         .year_fraction(as_of, period.payment_date, DayCountContext::default())
         .expect("payment time");
     let model = HullWhiteParams::constant(0.05, 0.012).expect("constant model");
-    let expected = caplet.notional.amount()
+    let expected = caplet.notional.amount() * period.accrual_year_fraction / index_alpha
         * hw1f_term_caplet_price_from_dfs_with_model(
             &model,
             &TermCapletPeriod {
@@ -536,7 +538,7 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
                 t_start,
                 t_end,
                 t_pay,
-                accrual: period.accrual_year_fraction,
+                accrual: index_alpha,
             },
             0.04,
             true,

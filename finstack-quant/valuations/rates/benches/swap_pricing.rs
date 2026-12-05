@@ -651,6 +651,7 @@ fn capture_swap(
                     )
                     .expect("capture adjusted OIS coupon");
                     let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+                        published_today: false,
                         curve: forward
                             .as_ref()
                             .map_or(OvernightProjectionCurve::Discount(&discount), |curve| {
@@ -1063,6 +1064,7 @@ fn bench_overnight_projection_controls(c: &mut Criterion) {
             b,
             || {
                 project_overnight_coupon(black_box(OvernightCouponProjectionInput {
+                    published_today: false,
                     curve: OvernightProjectionCurve::Discount(&discount),
                     fixings: None,
                     fixing_id: "USD-OIS",

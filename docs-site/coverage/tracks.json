@@ -412,6 +412,12 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/convertible_bonds.ipynb",
+        "cell_id": "convertible-market",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/convertible_bonds.ipynb",
         "cell_id": "convertible-setup",
         "role": "build",
         "status": "proven"
@@ -914,13 +920,31 @@
       },
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-one-period-trace",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-revolver-draws",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-convertible-regimes",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-margin-vm-schedule",
         "role": "build",
         "status": "proven"
       },
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
-        "cell_id": "credit-margin-simm-source-reuse",
+        "cell_id": "credit-margin-simm",
         "role": "build",
         "status": "proven"
       },
@@ -963,6 +987,54 @@
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-reference-snapshot",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-1-identity",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-2-pricing",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-3-risk",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-4-stress",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-5-margin",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-6-borrower",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-7-attribution",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-8-report",
         "role": "build",
         "status": "proven"
       },
@@ -1052,7 +1124,7 @@
       },
       {
         "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
-        "cell_id": "vol-margin-simm-source-reuse",
+        "cell_id": "vol-margin-simm",
         "role": "build",
         "status": "proven"
       },
@@ -1103,6 +1175,54 @@
         "cell_id": "vol-reference-snapshot",
         "role": "build",
         "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-1-identity",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-2-pricing",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-3-risk",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-4-stress",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-5-margin",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-6-borrower",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-7-attribution",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-8-report",
+        "role": "build",
+        "status": "proven"
       }
     ],
     "exercises": [
@@ -1113,7 +1233,7 @@
         "status": "proven",
         "original_group": "a",
         "original_requirement": "Execute all eight credit-variant correctness gates and interpret rubric limitations",
-        "solution_and_assertions": "Complete visible notebook solution, independent fresh displayed build baseline, executed financial assertions and interpretation in the lesson."
+        "solution_and_assertions": "Eight gate build blocks with executed financial assertions, a visible exercise that requires all eight and shows the acceptance table, independent fresh displayed build baseline and interpretation in the lesson."
       },
       {
         "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
@@ -1122,7 +1242,7 @@
         "status": "proven",
         "original_group": "b",
         "original_requirement": "Execute all eight volatility-variant correctness gates and interpret rubric limitations",
-        "solution_and_assertions": "Complete visible notebook solution, independent fresh displayed build baseline, executed financial assertions and interpretation in the lesson."
+        "solution_and_assertions": "Eight gate build blocks with executed financial assertions, a visible exercise that requires all eight and shows the acceptance table, independent fresh displayed build baseline and interpretation in the lesson."
       }
     ],
     "authoring_started_utc": "2026-09-03T03:50:02Z",

@@ -93,16 +93,15 @@ pub struct PyTradeParams {
 #[pymethods]
 impl PyTradeParams {
     #[new]
-    #[pyo3(signature = (quantity, horizon_days, daily_volatility, profile, risk_aversion = None, reference_price = None))]
+    #[pyo3(signature = (quantity, horizon_days, daily_volatility, profile, reference_price = None))]
     #[pyo3(
-        text_signature = "(quantity, horizon_days, daily_volatility, profile, risk_aversion=None, reference_price=None)"
+        text_signature = "(quantity, horizon_days, daily_volatility, profile, reference_price=None)"
     )]
     fn new(
         quantity: f64,
         horizon_days: f64,
         daily_volatility: f64,
         profile: PyLiquidityProfile,
-        risk_aversion: Option<f64>,
         reference_price: Option<f64>,
     ) -> Self {
         Self {
@@ -111,7 +110,6 @@ impl PyTradeParams {
                 horizon_days,
                 daily_volatility,
                 profile: profile.inner,
-                risk_aversion,
                 reference_price,
             },
         }
@@ -125,7 +123,6 @@ py_getters!(PyTradeParams("TradeParams", module = "finstack_quant.models.liquidi
     horizon_days -> f64 = s.inner.horizon_days;
     daily_volatility -> f64 = s.inner.daily_volatility;
     profile -> PyLiquidityProfile = PyLiquidityProfile::from_inner(s.inner.profile.clone());
-    risk_aversion -> Option<f64> = s.inner.risk_aversion;
     reference_price -> Option<f64> = s.inner.reference_price;
     effective_reference_price -> f64 = s.inner.effective_reference_price();
 });
@@ -348,16 +345,20 @@ impl PyAlmgrenChrissModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.optimal_trajectory")]
-    #[pyo3(text_signature = "($self, params, num_buckets)")]
+    #[pyo3(text_signature = "($self, params, num_buckets, risk_aversion)")]
     fn optimal_trajectory(
         &self,
         py: Python<'_>,
         params: PyTradeParams,
         num_buckets: usize,
+        risk_aversion: f64,
     ) -> PyResult<PyExecutionTrajectory> {
-        py.detach(|| self.inner.optimal_trajectory(&params.inner, num_buckets))
-            .map(PyExecutionTrajectory::from_inner)
-            .map_err(core_to_py)
+        py.detach(|| {
+            self.inner
+                .optimal_trajectory(&params.inner, num_buckets, risk_aversion)
+        })
+        .map(PyExecutionTrajectory::from_inner)
+        .map_err(core_to_py)
     }
 }
 
@@ -405,19 +406,6 @@ impl PyKyleLambdaModel {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.from_amihud")]
-    #[classmethod]
-    #[pyo3(text_signature = "($cls, amihud_ratio, reference_price)")]
-    fn from_amihud(
-        _cls: &Bound<'_, PyType>,
-        amihud_ratio: f64,
-        reference_price: f64,
-    ) -> PyResult<Self> {
-        KyleLambdaModel::from_amihud(amihud_ratio, reference_price)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.estimate_cost")]
     #[pyo3(text_signature = "($self, params)")]
     fn estimate_cost(&self, py: Python<'_>, params: PyTradeParams) -> PyResult<PyImpactEstimate> {
@@ -426,15 +414,15 @@ impl PyKyleLambdaModel {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.optimal_trajectory")]
+    #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.uniform_trajectory")]
     #[pyo3(text_signature = "($self, params, num_buckets)")]
-    fn optimal_trajectory(
+    fn uniform_trajectory(
         &self,
         py: Python<'_>,
         params: PyTradeParams,
         num_buckets: usize,
     ) -> PyResult<PyExecutionTrajectory> {
-        py.detach(|| self.inner.optimal_trajectory(&params.inner, num_buckets))
+        py.detach(|| self.inner.uniform_trajectory(&params.inner, num_buckets))
             .map(PyExecutionTrajectory::from_inner)
             .map_err(core_to_py)
     }
@@ -461,8 +449,13 @@ fn roll_effective_spread(py: Python<'_>, returns: Vec<f64>) -> Option<f64> {
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "amihud_illiquidity")]
 #[pyfunction]
-fn amihud_illiquidity(py: Python<'_>, returns: Vec<f64>, volumes: Vec<f64>) -> Option<f64> {
-    py.detach(move || liquidity::amihud_illiquidity(&returns, &volumes))
+fn amihud_illiquidity(
+    py: Python<'_>,
+    returns: Vec<f64>,
+    cash_turnover: Vec<f64>,
+) -> PyResult<Option<f64>> {
+    py.detach(move || liquidity::amihud_illiquidity(&returns, &cash_turnover))
+        .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "days_to_liquidate")]
@@ -495,15 +488,16 @@ fn lvar_bangia(
         .map_err(core_to_py)
 }
 
-#[doc = pydoc!("finstack_quant.models.liquidity", "kyle_lambda")]
+#[doc = pydoc!("finstack_quant.models.liquidity", "kyle_volume_proxy")]
 #[pyfunction]
-fn kyle_lambda(
+fn kyle_volume_proxy(
     py: Python<'_>,
     returns: Vec<f64>,
-    volumes: Vec<f64>,
+    share_volumes: Vec<f64>,
     reference_price: f64,
-) -> Option<f64> {
-    py.detach(move || liquidity::kyle_lambda(&returns, &volumes, reference_price))
+) -> PyResult<Option<f64>> {
+    py.detach(move || liquidity::kyle_volume_proxy(&returns, &share_volumes, reference_price))
+        .map_err(core_to_py)
 }
 
 /// Register the `models.liquidity` Python domain.
@@ -525,7 +519,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(days_to_liquidate, &m)?)?;
     m.add_function(wrap_pyfunction!(liquidity_tier, &m)?)?;
     m.add_function(wrap_pyfunction!(lvar_bangia, &m)?)?;
-    m.add_function(wrap_pyfunction!(kyle_lambda, &m)?)?;
+    m.add_function(wrap_pyfunction!(kyle_volume_proxy, &m)?)?;
     let all = pyo3::types::PyList::new(
         py,
         [
@@ -538,7 +532,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "TradeParams",
             "amihud_illiquidity",
             "days_to_liquidate",
-            "kyle_lambda",
+            "kyle_volume_proxy",
             "liquidity_tier",
             "lvar_bangia",
             "roll_effective_spread",

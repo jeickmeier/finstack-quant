@@ -423,7 +423,7 @@ impl StochasticPricer {
         }
 
         let mut prepay_survival = 1.0;
-        let mut default_survival = 1.0;
+        let mut log_default_survival = 0.0;
         let mut recovery_factor_sum = 0.0;
         for (offset, factor) in factors.iter().enumerate() {
             let prepay_factor = prepay_factors.get(offset).copied().unwrap_or(*factor);
@@ -435,7 +435,7 @@ impl StochasticPricer {
                 prepayment,
             )?;
             prepay_survival *= 1.0 - smm;
-            default_survival *= 1.0 - mdr;
+            log_default_survival += (-mdr).ln_1p();
             recovery_factor_sum += factor;
         }
 
@@ -443,7 +443,7 @@ impl StochasticPricer {
         let recovery_factor = recovery_factor_sum / months;
         let mut shock = PeriodPoolShock::pool_wide(
             1.0 - prepay_survival.powf(1.0 / months),
-            1.0 - default_survival.powf(1.0 / months),
+            -(log_default_survival / months).exp_m1(),
             prepared
                 .recovery_model
                 .conditional_recovery(recovery_factor)?,
@@ -555,6 +555,11 @@ impl StochasticPricer {
             PreparedDefault::Model(model) => model.conditional_mdr(seasoning, factors),
             PreparedDefault::Deterministic(spec) => spec.mdr(seasoning)?,
         };
-        Ok(rate.clamp(0.0, 0.50))
+        if !(0.0..=1.0).contains(&rate) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "monthly default probability must be finite and in [0, 1], got {rate}"
+            )));
+        }
+        Ok(rate)
     }
 }

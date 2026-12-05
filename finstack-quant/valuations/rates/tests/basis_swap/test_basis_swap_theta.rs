@@ -117,10 +117,10 @@ fn market() -> MarketContext {
             (d(2026, 4, 2), 0.024),
             (d(2026, 7, 2), 0.024),
             (d(2026, 10, 2), 0.024),
-            (d(2027, 1, 2), 0.024),
+            (d(2027, 1, 4), 0.024),
             (d(2027, 4, 2), 0.024),
             (d(2027, 7, 2), 0.024),
-            (d(2027, 10, 2), 0.024),
+            (d(2027, 10, 4), 0.024),
         ],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
@@ -138,10 +138,10 @@ fn market() -> MarketContext {
             (d(2026, 4, 2), 0.023),
             (d(2026, 7, 2), 0.023),
             (d(2026, 10, 2), 0.023),
-            (d(2027, 1, 2), 0.023),
+            (d(2027, 1, 4), 0.023),
             (d(2027, 4, 2), 0.023),
             (d(2027, 7, 2), 0.023),
-            (d(2027, 10, 2), 0.023),
+            (d(2027, 10, 4), 0.023),
         ],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
@@ -225,9 +225,11 @@ fn theta_is_finite() {
 
 #[test]
 fn theta_matches_pv_change() {
-    // Test that theta approximates PV change over one day
-    let ctx = market();
     let as_of = d(2025, 1, 2);
+    // Both markets use the same realized resets when evaluating the one-day roll.
+    let ctx = market()
+        .with_published_fixings(as_of, vec!["USD-SOFR-3M".into(), "USD-SOFR-1M".into()])
+        .unwrap();
     let next_day = d(2025, 1, 3);
     let swap = make_swap(
         "THETA-PV-MATCH",

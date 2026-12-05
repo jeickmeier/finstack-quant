@@ -40,8 +40,6 @@ mod vectors;
 pub(crate) use amortization::{
     AmortizationSpec, LevelPaymentResetPolicy, PrepaymentApplicationOrder,
 };
-#[cfg(test)]
-pub(crate) use coupon::FloatingRateFallback;
 pub(crate) use coupon::{
     CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
     OvernightIndexConstraintApplication, StepUpCouponSpec,

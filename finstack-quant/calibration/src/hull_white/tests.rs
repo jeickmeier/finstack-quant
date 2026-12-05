@@ -73,9 +73,11 @@ fn hw1f_cap_floor_price(
     forward_df: &(dyn Fn(f64) -> f64 + Sync),
     spec: CapFloorPriceSpec,
 ) -> f64 {
-    let periods: Vec<_> = cap_floor_periods(spec.maturity, spec.frequency).collect();
+    let periods: Vec<_> = cap_floor_periods(spec.maturity, spec.frequency)
+        .map(|(start, end, accrual)| (start, start, end, end, accrual))
+        .collect();
     finstack_quant_models::rates::hull_white::hw1f_cap_floor_price(
-        HullWhiteCalibrationParams { kappa, sigma },
+        &HullWhiteParams::constant(kappa, sigma).expect("model"),
         &|t| Ok(discount_df(t)),
         &|t| Ok(forward_df(t)),
         &periods,

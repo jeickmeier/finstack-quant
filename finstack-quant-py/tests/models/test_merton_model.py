@@ -27,6 +27,13 @@ def test_implied_equity_rejects_non_positive_horizon() -> None:
         model.implied_equity(0.0)
 
 
+def test_first_passage_equity_at_default_is_unavailable() -> None:
+    model = MertonModel(100.0, 0.20, 100.0, 0.0, barrier_type=MertonBarrierType.first_passage(0.0))
+    assert model.default_probability(1.0) == 1.0
+    with pytest.raises(ValueError, match="terminal default barrier"):
+        model.implied_equity(1.0)
+
+
 def test_from_equity_rejects_invalid_inputs() -> None:
     with pytest.raises(ValueError, match="must be positive"):
         MertonModel.from_equity(0.0, 0.30, 80.0, 0.05, 0.0, 1.0)

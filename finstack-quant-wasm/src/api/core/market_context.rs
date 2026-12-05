@@ -15,7 +15,9 @@ use crate::api::core::market_hazard::JsHazardCurve;
 use crate::api::core::market_scalars::{JsInflationIndex, JsScalarTimeSeries};
 use crate::api::core::money::JsMoney;
 use crate::api::core::surfaces::{JsFxDeltaVolSurface, JsVolCube, JsVolSurface};
-use crate::utils::input::{js_f64, js_opt_currency, js_string, json_text, opt_json_text};
+use crate::utils::input::{
+    js_f64, js_opt_currency, js_string, js_string_seq, json_text, opt_json_text,
+};
 use crate::utils::wire::js_date;
 use crate::utils::{contract_to_js_err, to_js_err, to_js_value};
 use finstack_quant_core::contract::LoadLimits;
@@ -362,6 +364,45 @@ impl JsMarketContext {
             .insert_fixing(&index_id, series.inner.clone())
             .map_err(to_js_err)?;
         Ok(())
+    }
+
+    /// Return a market snapshot with the specified benchmarks marked as published on the valuation date.
+    ///
+    /// @param asOf - Calendar release date as an ISO YYYY-MM-DD string.
+    /// @param indexIds - Exact contractual benchmark IDs without a FIXING: prefix. The list replaces the snapshot's publication markers. An empty list selects the pre-release cutoff.
+    /// @returns A new market snapshot with same-day releases marked. Supply the observed values separately through insertFixing.
+    /// @throws If asOf is invalid or an index ID is empty, untrimmed or prefixed with FIXING: (kind validation), or an argument has the wrong type (kind invalid_type).
+    #[wasm_bindgen(js_name = withPublishedFixings)]
+    pub fn with_published_fixings(
+        &self,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(js_name = "indexIds", unchecked_param_type = "readonly string[]")] index_ids: JsValue,
+    ) -> Result<Self, JsValue> {
+        self.inner()
+            .clone()
+            .with_published_fixings(
+                js_date(&as_of, "asOf")?,
+                js_string_seq(&index_ids, "indexIds")?,
+            )
+            .map(Self::from_inner)
+            .map_err(to_js_err)
+    }
+
+    /// Check whether the specified benchmark release was marked as published on the valuation date.
+    ///
+    /// @param indexId - Exact contractual benchmark identifier, such as USD-SOFR.
+    /// @param asOf - Calendar release date as an ISO YYYY-MM-DD string.
+    /// @returns True when the snapshot marks the benchmark as published on that date, independently of whether the corresponding observation is present.
+    /// @throws If asOf is invalid (kind validation) or an argument is not a string (kind invalid_type).
+    #[wasm_bindgen(js_name = getFixingPublished)]
+    pub fn get_fixing_published(
+        &self,
+        #[wasm_bindgen(js_name = "indexId", unchecked_param_type = "string")] index_id: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    ) -> Result<bool, JsValue> {
+        Ok(self
+            .inner
+            .get_fixing_published(&js_string(&index_id, "indexId")?, js_date(&as_of, "asOf")?))
     }
 
     /// Store an inflation index under its own id (Rust

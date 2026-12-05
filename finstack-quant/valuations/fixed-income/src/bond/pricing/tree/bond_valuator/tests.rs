@@ -322,7 +322,8 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
             maturity: Some(maturity),
             ..CashFlowMeta::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
     let mut bond = Bond::from_cashflows(
         "SEASONED-PIK",
         schedule,
@@ -379,7 +380,17 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
                     .build()
                     .expect("valid cashflow")
             },
-            CashFlowParams::new(as_of, None, money(50.0), CFKind::Fixed, 0.0, None)
+            CashFlowParams::new(as_of, None, money(50.0), CFKind::Fixed, 366.0 / 365.0, None)
+                .with_accrual(
+                    finstack_quant_core::cashflow::CashFlowAccrual::new(
+                        issue,
+                        as_of,
+                        DayCount::Act365F,
+                        None,
+                        Default::default(),
+                    )
+                    .expect("contractual coupon"),
+                )
                 .build()
                 .expect("valid cashflow"),
             {
@@ -406,7 +417,8 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
             maturity: Some(maturity),
             ..CashFlowMeta::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
     let mut bond = Bond::from_cashflows(
         "SAME-DAY-EXERCISE",
         schedule,

@@ -605,23 +605,6 @@ impl JsEadCalculator {
             .map_err(to_js_err)
     }
 
-    /// Revolver with the Basel credit conversion factor on the undrawn amount.
-    /// @param drawn - Drawn balance in monetary units; non-negative.
-    /// @param undrawn - Undrawn commitment in monetary units; non-negative.
-    /// @returns The revolver EAD calculator.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error on negative or non-finite inputs.
-    pub fn revolver(
-        #[wasm_bindgen(unchecked_param_type = "number")] drawn: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] undrawn: JsValue,
-    ) -> Result<JsEadCalculator, JsValue> {
-        EadCalculator::revolver(js_f64(&drawn, "drawn")?, js_f64(&undrawn, "undrawn")?)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
-    }
-
     /// Loan-equivalent factor implied by an observed exposure at default.
     /// @param observedEad - Realized exposure at default in monetary units.
     /// @returns `(observedEad - drawn) / undrawn`, or `undefined` when nothing is undrawn.

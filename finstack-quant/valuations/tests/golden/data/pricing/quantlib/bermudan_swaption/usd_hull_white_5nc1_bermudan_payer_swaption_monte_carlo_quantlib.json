@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": 1797.9372688269796,
-    "npv": 214697.46714303436
+    "dv01": 1797.9372688263393,
+    "npv": 214697.467143019
   },
   "instrument": {
     "instrument": {
@@ -29,7 +29,7 @@
           "model_config": {
             "hw1f_mean_reversion": 0.03,
             "hw1f_sigma": 0.01,
-            "mc_paths": 12500
+            "mc_paths": 100000
           }
         },
         "notional": {
@@ -129,7 +129,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 FdHullWhiteSwaptionEngine (800 time steps, 1600 rate steps) on HullWhite(a=0.03, sigma=0.01) over a flat 0.04 continuous Act/365F curve; co-terminal exercise into a single-curve annual Act/365F swap ending 2032-04-30, exercisable on each 30 April from 2027 to 2031, physical settlement. The largest discounted positive swap value over the exercise dates has standard deviation at most 270000.0, and its 1bp sensitivity at most 1600.0, from 65536 independent exact Hull-White paths.",
+    "source_detail": "QuantLib 1.43 FdHullWhiteSwaptionEngine (800 time steps, 1600 rate steps) on HullWhite(a=0.03, sigma=0.01) over a flat 0.04 continuous Act/365F curve; co-terminal exercise into a single-curve annual Act/365F swap ending 2032-04-30, exercisable on each 30 April from 2027 to 2031, physical settlement. Independent NumPy replications (24 seeds, 100000 antithetic groups each) estimate a 320.0 NPV and 28.0 1bp DV01 standard deviation after upward rounding to two significant figures. Each shift refits a cubic stopping policy.",
     "valuation_date": "2026-04-30"
   },
   "model": "monte_carlo_hull_white_1f",
@@ -137,11 +137,11 @@
   "tolerances": {
     "dv01": {
       "abs": 42.93430310526479,
-      "tolerance_reason": "Three standard errors of a plain 12500-path estimator, from the dispersion of the largest discounted positive swap value over the exercise dates (which bounds any exercise policy's payoff), plus the finite-difference reference's 1e-6 relative error. The regression's exercise-policy bias is not in the bound. DV01 is a 1bp parallel shift on common paths, so the dispersion is that of the per-path central difference."
+      "tolerance_reason": "Three standard deviations of 24 independently simulated cubic-policy estimates with 100000 antithetic groups each, plus the QuantLib finite-difference reference's 1e-6 relative error, capped at the original dollar qualification limit. Each replication refits the stopping rule on both 1bp shifts using common Gaussian paths and exact joint Hull-White factor and bank-account transitions."
     },
     "npv": {
-      "abs": 7245.074944566462,
-      "tolerance_reason": "Three standard errors of a plain 12500-path estimator, from the dispersion of the largest discounted positive swap value over the exercise dates (which bounds any exercise policy's payoff), plus the finite-difference reference's 1e-6 relative error. The regression's exercise-policy bias is not in the bound."
+      "abs": 960.214697467143,
+      "tolerance_reason": "Three standard deviations of 24 independently simulated cubic-policy estimates with 100000 antithetic groups each, plus the QuantLib finite-difference reference's 1e-6 relative error, capped at the original dollar qualification limit."
     }
   }
 }

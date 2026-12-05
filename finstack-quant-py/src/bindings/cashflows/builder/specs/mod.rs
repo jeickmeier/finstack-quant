@@ -14,7 +14,6 @@ pub(crate) use coupon::PyCouponType;
 pub(crate) use coupon::PyFixedCouponSpec;
 pub(crate) use coupon::PyFloatingCouponSpec;
 pub(crate) use coupon::PyFloatingLegCompounding;
-pub(crate) use coupon::PyFloatingRateFallback;
 pub(crate) use coupon::PyFloatingRateSpec;
 pub(crate) use coupon::PyOvernightIndexConstraintApplication;
 pub(crate) use coupon::PyStepUpCouponSpec;
@@ -36,7 +35,6 @@ pub(crate) fn add_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyCouponType>()?;
     module.add_class::<PyFloatingLegCompounding>()?;
     module.add_class::<PyOvernightIndexConstraintApplication>()?;
-    module.add_class::<PyFloatingRateFallback>()?;
     module.add_class::<PyFeeAccrualBasis>()?;
     module.add_class::<PyScheduleParams>()?;
     module.add_class::<PyFixedCouponSpec>()?;

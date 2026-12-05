@@ -1,32 +1,27 @@
 """
-Schedule-driven accrued interest: methods, ex-coupon rules, accrual index.
+Schedule-driven accrued interest for cash coupons and ex-coupon settlements.
 
-Typed bindings for ``finstack_quant_cashflows::accrual``. These read a
-``CashFlowSchedule`` only: coupon shape, PIK splits, amortization, and
-ex-coupon rules are inferred from ``CFKind``-tagged flows and the schedule's
-outstanding path, not from instrument specs.
-
-Example::
-
-    >>> import datetime
-    >>> from decimal import Decimal
-    >>> from finstack_quant.cashflows.accrual import accrued_interest_amount
-    >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
-    >>> from finstack_quant.core.money import Money
-    >>> schedule = (
-    ...     CashFlowSchedule.builder()
-    ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
-    ...     .build(None)
-    ... )
-    >>> accrued_interest_amount(schedule, datetime.date(2025, 4, 15)).amount
-    12500.0
+Cash quotes use each cash coupon's contractual accrual metadata and settlement
+date. If a coupon comprises multiple calculation slices, its original parent
+defines the quotation period. PIK capitalization is excluded from quoted
+interest.
 
 Examples
 --------
->>> from finstack_quant.cashflows.accrual import AccrualMethod
->>> repr(AccrualMethod.LINEAR)
-'AccrualMethod.LINEAR'
+>>> import datetime
+>>> from decimal import Decimal
+>>> from finstack_quant.cashflows.accrual import accrued_interest_amount
+>>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
+>>> from finstack_quant.core.money import Money
+>>> schedule = (
+...     CashFlowSchedule
+...     .builder()
+...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
+...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+...     .build(None)
+... )
+>>> accrued_interest_amount(schedule, datetime.date(2025, 4, 15)).amount
+12500.0
 
 """
 
@@ -43,57 +38,9 @@ from finstack_quant.core.money import Money
 __all__ = [
     "AccrualConfig",
     "AccrualIndex",
-    "AccrualMethod",
     "ExCouponRule",
     "accrued_interest_amount",
 ]
-
-class AccrualMethod(_FactoryOnly):
-    """
-    Generic accrual method usable across instruments.
-
-    Immutable, hashable enum-style type with class attributes ``LINEAR``
-    and ``COMPOUNDED``. Mirrors the semantics of bond accrual methods but
-    is defined at the cashflow layer so it can be reused by any instrument
-    that exposes a ``CashFlowSchedule``.
-
-    Examples
-    --------
-    >>> from finstack_quant.cashflows.accrual import AccrualMethod
-    >>> AccrualMethod.LINEAR != AccrualMethod.COMPOUNDED
-    True
-    """
-
-    LINEAR: AccrualMethod
-    """
-    Linear accrual (simple interest interpolation), the default.
-
-    ``Accrued = Coupon x (elapsed / period)``. ICMA Rule 251.1 prescribes
-    linear accrual for bond accrued-interest calculations; use this method
-    for bond-style instruments.
-    """
-
-    COMPOUNDED: AccrualMethod
-    """
-    Compounded accrual.
-
-    ``Accrued = N x [(1 + r)^f - 1]``, where ``r`` is the per-period coupon
-    rate and ``f`` is the elapsed fraction of the period. This variant uses
-    true exponential compounding and is **not** ICMA-compliant; do not cite
-    it as ICMA-style accrual. It is intended for instruments that genuinely
-    compound within a coupon period (e.g. some leveraged loans). Use
-    ``AccrualMethod.LINEAR`` for bond markets that follow ICMA Rule 251.1.
-    """
-
-    def __reduce__(self) -> tuple[object, tuple[type[AccrualMethod], str]]:
-        """Return the reconstruction callable and its arguments for pickle.
-
-        Returns
-        -------
-        tuple[object, tuple[type[AccrualMethod], str]]
-            ``getattr``, followed by ``AccrualMethod`` and the name of this variant's class constant.
-        """
-        ...
 
 class ExCouponRule:
     """
@@ -128,7 +75,7 @@ class ExCouponRule:
         Parameters
         ----------
         days_before_coupon : int
-            Number of days from the coupon record date to payment (max 366;
+            Number of days from the first ex-coupon date to payment (max 366;
             larger values are rejected when calculating entitlement).
         calendar_id : str, optional
             Business-day calendar identifier; when omitted, calendar days
@@ -153,7 +100,7 @@ class ExCouponRule:
     @property
     def days_before_coupon(self) -> int:
         """
-        Days from the coupon record date to payment.
+        Days from the first ex-coupon date to payment.
 
         Returns
         -------
@@ -308,22 +255,18 @@ class AccrualConfig:
     """
     Generic configuration for schedule-driven interest accrual.
 
-    Bundles the accrual method, optional ex-coupon rule, whether PIK
-    interest is included, and the coupon frequency needed for ACT/ACT ISMA
-    day-count calculations.
+    Configures coupon frequency and ex-coupon settlement for cash-interest quotes.
 
     Examples
     --------
-    >>> from finstack_quant.cashflows.accrual import AccrualConfig, AccrualMethod
-    >>> repr(AccrualConfig(method=AccrualMethod.LINEAR)).startswith("AccrualConfig(")
+    >>> from finstack_quant.cashflows.accrual import AccrualConfig
+    >>> repr(AccrualConfig()).startswith("AccrualConfig(")
     True
     """
 
     def __init__(
         self,
-        method: AccrualMethod | None = None,
         ex_coupon: ExCouponRule | None = None,
-        include_pik: bool = False,
         frequency: Tenor | str | None = None,
     ) -> None:
         """
@@ -331,15 +274,9 @@ class AccrualConfig:
 
         Parameters
         ----------
-        method : AccrualMethod, optional
-            Linear (default; ICMA 251.1) or compounded accrual (not
-            ICMA-compliant — see :class:`AccrualMethod`).
         ex_coupon : ExCouponRule, optional
             Ex-coupon window rule; omit for instruments with no ex-coupon
             convention.
-        include_pik : bool
-            Whether to include PIK interest in the accrued amount, default
-            ``False``.
         frequency : Tenor or str, optional
             Coupon frequency, required only when the schedule uses ACT/ACT
             ISMA day count.
@@ -347,8 +284,7 @@ class AccrualConfig:
         Raises
         ------
         TypeError
-            If ``method`` or ``ex_coupon`` is not its documented wrapper type,
-            ``include_pik`` is not boolean, or ``frequency`` is neither a
+            If ``ex_coupon`` is not an ExCouponRule or ``frequency`` is neither a
             ``Tenor`` nor a string.
         ValueError
             If a string ``frequency`` is not a valid tenor.
@@ -362,22 +298,6 @@ class AccrualConfig:
         ...
 
     @property
-    def method(self) -> AccrualMethod:
-        """
-        Accrual method in force.
-
-        Returns
-        -------
-        AccrualMethod
-            Accrual method in force.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    @property
     def ex_coupon(self) -> ExCouponRule | None:
         """
         Ex-coupon rule, if any.
@@ -386,22 +306,6 @@ class AccrualConfig:
         -------
         ExCouponRule | None
             Ex-coupon rule, if any.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    @property
-    def include_pik(self) -> bool:
-        """
-        Whether PIK interest is included in the accrued amount.
-
-        Returns
-        -------
-        bool
-            Whether PIK interest is included in the accrued amount.
 
         Notes
         -----
@@ -535,8 +439,7 @@ class AccrualIndex(_FactoryOnly):
             Canonical cashflow schedule containing coupon, PIK, and notional
             flows.
         config : AccrualConfig, optional
-            Accrual method and ex-coupon configuration bound into the index
-            (default linear, PIK excluded). Build a separate index to
+            Ex-coupon rule and frequency bound into the index. Build a separate index to
             accrue under a different config.
 
         Returns
@@ -548,8 +451,8 @@ class AccrualIndex(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the schedule fails validation, mixes currencies across
-            coupon flows, or carries a non-finite accrual factor.
+            If a cash coupon lacks explicit contractual accrual metadata, the
+            schedule fails validation, coupon currencies differ, or an accrual factor is nonfinite.
 
         Examples
         --------
@@ -624,8 +527,7 @@ class AccrualIndex(_FactoryOnly):
         ------
         ValueError
             If the date cannot be parsed, the period accrual fraction is
-            invalid, compounded accrual has a non-finite period rate or a rate
-            at or below -100%, or the resulting accrued interest is non-finite.
+            invalid, or the resulting accrued interest is non-finite.
         KeyError
             If a configured ex-coupon calendar id cannot be resolved.
         """
@@ -648,8 +550,7 @@ def accrued_interest_amount(
         Snapshot date; interest earns through accrual end and remains accrued
         until payment (exclusive), subject to ex-coupon entitlement.
     config : AccrualConfig, optional
-        Accrual method and ex-coupon configuration (default linear, PIK
-        excluded).
+        Coupon frequency and ex-coupon rule. The default retains entitlement until payment.
 
     Returns
     -------
@@ -661,10 +562,8 @@ def accrued_interest_amount(
     Raises
     ------
     ValueError
-        If the schedule fails validation, mixes currencies across coupon
-        flows, carries a non-finite accrual factor, compounded accrual has
-        a non-finite period rate or a rate at or below -100%, or the resulting
-        accrued interest is non-finite.
+        If a cash coupon lacks explicit contractual accrual metadata, the schedule
+        fails validation, coupon currencies differ, or the resulting interest is nonfinite.
     KeyError
         If a configured ex-coupon calendar id cannot be resolved.
 

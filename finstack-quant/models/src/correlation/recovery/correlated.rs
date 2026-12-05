@@ -201,6 +201,10 @@ impl CorrelatedRecovery {
         ))
     }
 
+    pub(in crate::correlation) fn uses_systematic_factor(&self) -> bool {
+        self.is_stochastic() && self.factor_correlation != 0.0
+    }
+
     /// Whether sampling needs an independent obligor recovery draw.
     pub fn has_idiosyncratic_dispersion(&self) -> bool {
         self.is_stochastic() && self.factor_correlation.abs() < 1.0

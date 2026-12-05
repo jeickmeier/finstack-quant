@@ -194,7 +194,7 @@ fn positive_time_greeks_match_frozen_annuity_formulas_and_bumps() {
 }
 
 #[test]
-fn zero_volatility_and_expired_greeks_have_explicit_finite_limits() {
+fn live_zero_volatility_greeks_are_unavailable_and_expired_cash_risk_is_zero() {
     use finstack_quant_models::types::OptionType;
     use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
     use finstack_quant_valuations_rates::VolatilityModel;
@@ -213,22 +213,11 @@ fn zero_volatility_and_expired_greeks_have_explicit_finite_limits() {
             option.underlying_fixed_leg.rate = strike;
             let inputs = option.greek_inputs(&market, as_of).unwrap().unwrap();
             assert_eq!(inputs.forward, 0.0);
-            let expected_call_delta = if strike <= Decimal::ZERO { 1.0 } else { 0.0 };
-            let expected_delta = (expected_call_delta
-                - if side == OptionType::Put { 1.0 } else { 0.0 })
-                * inputs.annuity
-                * option.notional.amount();
-            let result = option
-                .price_with_metrics(
-                    &market,
-                    as_of,
-                    &[MetricId::Delta, MetricId::Gamma, MetricId::Vega],
-                    Default::default(),
-                )
-                .unwrap();
-            assert_eq!(*result.measures.get("delta").unwrap(), expected_delta);
-            assert_eq!(*result.measures.get("gamma").unwrap(), 0.0);
-            assert_eq!(*result.measures.get("vega").unwrap(), 0.0);
+            for metric in [MetricId::Delta, MetricId::Gamma, MetricId::Vega] {
+                let result =
+                    option.price_with_metrics(&market, as_of, &[metric], Default::default());
+                assert!(result.unwrap_err().to_string().contains("unavailable"));
+            }
         }
         let expired = option
             .price_with_metrics(

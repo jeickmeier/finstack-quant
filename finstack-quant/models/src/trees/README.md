@@ -97,8 +97,8 @@ let params = OptionMarketParams { spot: 100.0, strike: // spot
     0.02, option_type: // dividend_yield
     OptionType::Put };
 
-// leisen_reimer rounds an even request up (200 -> 201).
-let tree = BinomialTree::new(200, finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer);
+// Leisen–Reimer takes the specified positive odd count.
+let tree = BinomialTree::new(201, finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer);
 assert_eq!(tree.steps, 201);
 
 let american = tree.price_american(&params, &[])?;
@@ -107,7 +107,7 @@ assert!(american >= european - 1e-9); // early exercise never destroys value
 # Ok::<(), finstack_quant_core::Error>(())
 ```
 
-`BinomialTree::new(steps, finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer)` rounds positive even requests up to the next odd step count. Additional entry points:
+`BinomialTree::new(steps, finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer)` requires a positive odd step count and exact event nodes. Additional entry points:
 `price_bermudan(&params, &exercise_times, &dividends)`; both `price_american`
 and `price_bermudan` take a cash-dividend schedule `&[(time_in_years, amount)]`
 (empty for none).

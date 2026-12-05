@@ -1,4 +1,5 @@
 use super::*;
+use crate::instruments::pricing_overrides::ModelConfig;
 use crate::instruments::{GreekBumps, OptionGreekKind, OptionGreeksRequest, Position};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
@@ -51,13 +52,14 @@ fn vol(model: FutureOptionModel) -> Option<f64> {
 
 #[test]
 fn put_call_parity_holds_for_black_and_normal() {
+    let config = ModelConfig::default();
     let market = market(0.05);
     let as_of = date!(2026 - 01 - 01);
     for model in [FutureOptionModel::Black76, FutureOptionModel::Normal] {
         let call = option(model, OptionType::Call)
             .npv_raw(
                 &InstrumentId::new("TEST-FOP"),
-                None,
+                &config,
                 vol(model),
                 &market,
                 as_of,
@@ -66,7 +68,7 @@ fn put_call_parity_holds_for_black_and_normal() {
         let put = option(model, OptionType::Put)
             .npv_raw(
                 &InstrumentId::new("TEST-FOP"),
-                None,
+                &config,
                 vol(model),
                 &market,
                 as_of,
@@ -85,7 +87,7 @@ fn normal_atm_matches_closed_form() {
     let actual = option
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
-            None,
+            &ModelConfig::default(),
             vol(FutureOptionModel::Normal),
             &market,
             as_of,
@@ -96,6 +98,7 @@ fn normal_atm_matches_closed_form() {
 
 #[test]
 fn futures_style_value_is_pnl_against_reference_quote() {
+    let config = ModelConfig::default();
     let market = market(0.05);
     let as_of = date!(2026 - 01 - 01);
     let premium_paid = option(FutureOptionModel::Black76, OptionType::Call);
@@ -104,14 +107,21 @@ fn futures_style_value_is_pnl_against_reference_quote() {
     let paid = premium_paid
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
-            None,
+            &config,
             vol(FutureOptionModel::Black76),
             &market,
             as_of,
         )
         .expect("paid");
     let undiscounted_quote = futures_style
-        .live_unit_price(&market, as_of, futures_style.futures_price, 0.20, None)
+        .live_unit_price(
+            &market,
+            as_of,
+            futures_style.futures_price,
+            0.20,
+            &config,
+            401,
+        )
         .expect("undiscounted quote");
     assert!((undiscounted_quote * futures_style.multiplier / paid - 0.05_f64.exp()).abs() < 1e-10);
 
@@ -119,7 +129,7 @@ fn futures_style_value_is_pnl_against_reference_quote() {
     let pnl = futures_style
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
-            None,
+            &config,
             vol(FutureOptionModel::Black76),
             &market,
             as_of,
@@ -137,6 +147,7 @@ fn futures_style_requires_reference_quote() {
 
 #[test]
 fn black_greeks_keep_bumped_futures_prices_positive() {
+    let config = ModelConfig::default();
     let market = market(0.0);
     let as_of = date!(2026 - 01 - 01);
     let mut terms = option(FutureOptionModel::Black76, OptionType::Call);
@@ -144,13 +155,13 @@ fn black_greeks_keep_bumped_futures_prices_positive() {
     terms.strike = 1.0e-8;
     assert!(
         terms
-            .cash_delta(None, vol(FutureOptionModel::Black76), &market, as_of)
+            .cash_delta(&config, vol(FutureOptionModel::Black76), &market, as_of)
             .expect("delta")
             .is_finite()
     );
     assert!(
         terms
-            .cash_gamma(None, vol(FutureOptionModel::Black76), &market, as_of)
+            .cash_gamma(&config, vol(FutureOptionModel::Black76), &market, as_of)
             .expect("gamma")
             .is_finite()
     );
@@ -158,15 +169,24 @@ fn black_greeks_keep_bumped_futures_prices_positive() {
 
 #[test]
 fn american_normal_lattice_does_not_undervalue_european() {
+    let config = ModelConfig {
+        tree_steps: Some(400),
+        ..ModelConfig::default()
+    };
     let market = market(0.08);
     let as_of = date!(2026 - 01 - 01);
-    let european = option(FutureOptionModel::Normal, OptionType::Put);
+    let mut european = option(FutureOptionModel::Normal, OptionType::Put);
+    european.settlement = FutureOptionSettlement::Future {
+        underlying_last_trading_date: european.expiry,
+        underlying_settlement_date: european.expiry,
+        underlying_settlement_price: None,
+    };
     let mut american = european.clone();
     american.exercise_style = ExerciseStyle::American;
     let european_pv = european
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
-            None,
+            &config,
             vol(FutureOptionModel::Normal),
             &market,
             as_of,
@@ -175,17 +195,19 @@ fn american_normal_lattice_does_not_undervalue_european() {
     let american_pv = american
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
-            None,
+            &config,
             vol(FutureOptionModel::Normal),
             &market,
             as_of,
         )
         .expect("american");
-    assert!(american_pv + 1e-10 >= european_pv);
+    // The even-step additive tree can exercise early at positive rates.
+    assert!(american_pv > european_pv);
 }
 
 #[test]
 fn delivered_future_keeps_directional_delta_after_exercise() {
+    let config = ModelConfig::default();
     let market = market(0.0);
     let mut option = option(FutureOptionModel::Black76, OptionType::Call);
     option.expiry = date!(2026 - 06 - 01);
@@ -201,13 +223,19 @@ fn delivered_future_keeps_directional_delta_after_exercise() {
     let as_of = date!(2026 - 06 - 02);
     assert_eq!(
         option
-            .npv_raw(&InstrumentId::new("TEST-FOP"), None, None, &market, as_of)
+            .npv_raw(
+                &InstrumentId::new("TEST-FOP"),
+                &config,
+                None,
+                &market,
+                as_of
+            )
             .expect("pnl"),
         40.0
     );
     assert_eq!(
         option
-            .cash_delta(None, None, &market, as_of)
+            .cash_delta(&config, None, &market, as_of)
             .expect("delta"),
         10.0
     );
@@ -220,7 +248,7 @@ fn live_option_requires_market_quote_implied_volatility() {
     let error = option
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
-            None,
+            &ModelConfig::default(),
             None,
             &market,
             date!(2026 - 01 - 01),
@@ -246,12 +274,13 @@ fn terms_reject_retired_volatility_key() {
 
 #[test]
 fn expiry_requires_official_observation_across_pv_and_greeks() {
+    let config = ModelConfig::default();
     let market = market(0.0);
     let option = option(FutureOptionModel::Normal, OptionType::Call);
     let error = option
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
-            None,
+            &config,
             vol(FutureOptionModel::Normal),
             &market,
             option.expiry,
@@ -263,10 +292,30 @@ fn expiry_requires_official_observation_across_pv_and_greeks() {
             .contains("requires an exercise/expiry observation")
     );
     for res in [
-        option.cash_delta(None, vol(FutureOptionModel::Normal), &market, option.expiry),
-        option.cash_gamma(None, vol(FutureOptionModel::Normal), &market, option.expiry),
-        option.cash_vega(None, vol(FutureOptionModel::Normal), &market, option.expiry),
-        option.cash_theta(None, vol(FutureOptionModel::Normal), &market, option.expiry),
+        option.cash_delta(
+            &config,
+            vol(FutureOptionModel::Normal),
+            &market,
+            option.expiry,
+        ),
+        option.cash_gamma(
+            &config,
+            vol(FutureOptionModel::Normal),
+            &market,
+            option.expiry,
+        ),
+        option.cash_vega(
+            &config,
+            vol(FutureOptionModel::Normal),
+            &market,
+            option.expiry,
+        ),
+        option.cash_theta(
+            &config,
+            vol(FutureOptionModel::Normal),
+            &market,
+            option.expiry,
+        ),
     ] {
         let err = res.expect_err("missing expiry observation on Greek");
         assert!(
@@ -280,31 +329,31 @@ fn expiry_requires_official_observation_across_pv_and_greeks() {
     let past = date!(2027 - 01 - 02);
     assert_eq!(
         option
-            .npv_raw(&InstrumentId::new("TEST-FOP"), None, None, &market, past)
+            .npv_raw(&InstrumentId::new("TEST-FOP"), &config, None, &market, past)
             .expect("past terminal PV"),
         0.0
     );
     assert_eq!(
         option
-            .cash_delta(None, None, &market, past)
+            .cash_delta(&config, None, &market, past)
             .expect("past terminal delta"),
         0.0
     );
     assert_eq!(
         option
-            .cash_gamma(None, None, &market, past)
+            .cash_gamma(&config, None, &market, past)
             .expect("past terminal gamma"),
         0.0
     );
     assert_eq!(
         option
-            .cash_vega(None, None, &market, past)
+            .cash_vega(&config, None, &market, past)
             .expect("past terminal vega"),
         0.0
     );
     assert_eq!(
         option
-            .cash_theta(None, None, &market, past)
+            .cash_theta(&config, None, &market, past)
             .expect("past terminal theta"),
         0.0
     );
@@ -312,6 +361,7 @@ fn expiry_requires_official_observation_across_pv_and_greeks() {
 
 #[test]
 fn fixed_date_cash_american_matches_european_and_recorded_exercise() {
+    let config = ModelConfig::default();
     let as_of = date!(2026 - 01 - 01);
     let id = InstrumentId::new("CASH-SETTLEMENT");
     for model in [FutureOptionModel::Black76, FutureOptionModel::Normal] {
@@ -337,11 +387,11 @@ fn fixed_date_cash_american_matches_european_and_recorded_exercise() {
                             for sigma in [0.0, 1e-10, vol(model).expect("vol")] {
                                 terms.exercise_style = ExerciseStyle::European;
                                 let european = terms
-                                    .npv_raw(&id, None, Some(sigma), &market, as_of)
+                                    .npv_raw(&id, &config, Some(sigma), &market, as_of)
                                     .expect("European");
                                 terms.exercise_style = ExerciseStyle::American;
                                 let american = terms
-                                    .npv_raw(&id, None, Some(sigma), &market, as_of)
+                                    .npv_raw(&id, &config, Some(sigma), &market, as_of)
                                     .expect("American");
                                 assert!((american - european).abs() < 1e-12);
                                 if sigma == 0.0 {
@@ -370,7 +420,7 @@ fn fixed_date_cash_american_matches_european_and_recorded_exercise() {
                                             .expect("exercise"),
                                     );
                                     let settled = exercised
-                                        .npv_raw(&id, None, None, &market, as_of)
+                                        .npv_raw(&id, &config, None, &market, as_of)
                                         .expect("recorded");
                                     assert!((settled - american).abs() < 1e-12);
                                 }
@@ -385,6 +435,7 @@ fn fixed_date_cash_american_matches_european_and_recorded_exercise() {
 
 #[test]
 fn future_delivery_american_zero_vol_retains_exercise_economics() {
+    let config = ModelConfig::default();
     let as_of = date!(2026 - 01 - 01);
     let id = InstrumentId::new("FUTURE-DELIVERY");
     for model in [FutureOptionModel::Black76, FutureOptionModel::Normal] {
@@ -409,14 +460,14 @@ fn future_delivery_american_zero_vol_retains_exercise_economics() {
                         underlying_settlement_price: None,
                     };
                     let european = terms
-                        .npv_raw(&id, None, Some(0.0), &market, as_of)
+                        .npv_raw(&id, &config, Some(0.0), &market, as_of)
                         .expect("European");
                     terms.exercise_style = ExerciseStyle::American;
                     let american = terms
-                        .npv_raw(&id, None, Some(0.0), &market, as_of)
+                        .npv_raw(&id, &config, Some(0.0), &market, as_of)
                         .expect("American");
                     let tiny = terms
-                        .npv_raw(&id, None, Some(1e-6), &market, as_of)
+                        .npv_raw(&id, &config, Some(1e-6), &market, as_of)
                         .expect("tiny sigma");
                     let df = terms.pricing_discount_factor(&market, as_of).expect("df");
                     let expected = terms
@@ -439,6 +490,7 @@ fn future_delivery_american_zero_vol_retains_exercise_economics() {
 
 #[test]
 fn delivered_future_delta_stops_when_official_settlement_fixes_the_mark() {
+    let config = ModelConfig::default();
     let market = market(0.0);
     let id = InstrumentId::new("DELIVERED");
     for kind in [OptionType::Call, OptionType::Put] {
@@ -466,13 +518,17 @@ fn delivered_future_delta_stops_when_official_settlement_fixes_the_mark() {
                 date!(2026 - 06 - 10),
                 date!(2026 - 06 - 11),
             ] {
-                let delta = terms.cash_delta(None, None, &market, as_of).expect("delta");
+                let delta = terms
+                    .cash_delta(&config, None, &market, as_of)
+                    .expect("delta");
                 let mut up = terms.clone();
                 let mut down = terms.clone();
                 up.futures_price += 0.01;
                 down.futures_price -= 0.01;
-                let fd = (up.npv_raw(&id, None, None, &market, as_of).expect("up")
-                    - down.npv_raw(&id, None, None, &market, as_of).expect("down"))
+                let fd = (up.npv_raw(&id, &config, None, &market, as_of).expect("up")
+                    - down
+                        .npv_raw(&id, &config, None, &market, as_of)
+                        .expect("down"))
                     / 0.02;
                 assert!((delta - fd).abs() < 1e-8);
                 if as_of > date!(2026 - 06 - 05) {
@@ -490,12 +546,12 @@ fn delivered_future_delta_stops_when_official_settlement_fixes_the_mark() {
             }
             assert!(
                 terms
-                    .cash_delta(None, None, &market, date!(2026 - 06 - 06))
+                    .cash_delta(&config, None, &market, date!(2026 - 06 - 06))
                     .is_err()
             );
             assert!(
                 terms
-                    .npv_raw(&id, None, None, &market, date!(2026 - 06 - 06))
+                    .npv_raw(&id, &config, None, &market, date!(2026 - 06 - 06))
                     .is_err()
             );
         }
@@ -521,7 +577,7 @@ fn non_positive_discount_factor_is_rejected() {
     let err = terms
         .npv_raw(
             &InstrumentId::new("BAD-DF"),
-            None,
+            &ModelConfig::default(),
             Some(0.20),
             &bad_market,
             as_of,
@@ -542,13 +598,19 @@ fn non_finite_greek_triggers_validation_error() {
     terms.contracts = f64::MAX / 2.0;
     terms.multiplier = 1.0e10;
     let err = terms
-        .cash_delta(None, vol(FutureOptionModel::Normal), &market, as_of)
+        .cash_delta(
+            &ModelConfig::default(),
+            vol(FutureOptionModel::Normal),
+            &market,
+            as_of,
+        )
         .expect_err("overflowing greek must fail");
     assert!(err.to_string().contains("must be finite"), "{err}");
 }
 
 #[test]
 fn option_greeks_honors_custom_spot_and_vol_bumps() {
+    let config = ModelConfig::default();
     let market = market(0.03);
     let as_of = date!(2026 - 01 - 01);
     let mut terms = option(FutureOptionModel::Black76, OptionType::Call);
@@ -557,7 +619,7 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
 
     let small_delta = terms
         .option_greeks(
-            None,
+            &config,
             vol,
             &market,
             as_of,
@@ -575,7 +637,7 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
         .expect("delta");
     let wide_delta = terms
         .option_greeks(
-            None,
+            &config,
             vol,
             &market,
             as_of,
@@ -595,7 +657,7 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
 
     let small_vega = terms
         .option_greeks(
-            None,
+            &config,
             vol,
             &market,
             as_of,
@@ -613,7 +675,7 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
         .expect("vega");
     let wide_vega = terms
         .option_greeks(
-            None,
+            &config,
             vol,
             &market,
             as_of,
@@ -636,7 +698,7 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
     assert!(
         terms
             .option_greeks(
-                None,
+                &config,
                 vol,
                 &market,
                 as_of,
@@ -654,7 +716,7 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
     assert!(
         terms
             .option_greeks(
-                None,
+                &config,
                 vol,
                 &market,
                 as_of,

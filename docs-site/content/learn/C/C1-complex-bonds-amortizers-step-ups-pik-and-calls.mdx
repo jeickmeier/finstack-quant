@@ -39,7 +39,7 @@ A fixed-to-floating bond has one fixed window and a subsequent floating window. 
 
 ### Principal timing and issuer choice
 
-Weighted average life is the principal-weighted time to repayment. It is not duration: coupon payments and discount rates do not enter the basic WAL calculation. A bullet, linear amortizer, fixed-percent sinking fund and custom repayment schedule can have identical face and maturity but different WAL. PIK can change the principal to be repaid, so the controlled WAL comparison below uses cash-only coupons.
+Weighted average life is the principal-weighted time to repayment. It is not duration: coupon payments and discount rates do not enter the basic WAL calculation. A bullet, linear amortizer, fixed-percent sinking fund and custom repayment schedule can have identical face and maturity but different WAL. PIK can change the principal to be repaid, so the comparison below uses cash-only coupons and an explicitly selected ACT/365F repayment-life convention.
 
 A fixed-price call lets the issuer cap the holder's continuation value at the contractual redemption price. A make-whole clause instead derives redemption from remaining cashflows discounted at a reference curve plus a spread, subject to the call-price floor. The reference curve is an additional market dependency. The comparison below holds the call dates and price floors fixed and changes that protection alone.
 
@@ -64,7 +64,7 @@ This lesson introduces the credit extension to the common book. The first block 
 
 ### List the credit extension
 
-The shared factory supplies the four extension contracts in wire form. This block reads only their ids, types and notionals.
+The shared helper supplies the four extension contracts as typed instruments. This block reads only their ids, types and sizes.
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="c1-credit-stage" role="build" */}
 ```python exec id=c1-credit-stage role=build
@@ -73,18 +73,20 @@ from datetime import date
 from _shared import analyst_tracks as tracks
 import pandas as pd
 
+from finstack_quant.valuations.instruments import RevolvingCredit
+
 AS_OF = date(2025, 1, 15)
 
 # The credit stage adds four contracts to the common book. This lesson builds the first.
 extension_rows = []
-for instrument_id, envelope in tracks.credit_extension().items():
-    terms = envelope["instrument"]["spec"]
-    notional = terms.get("notional", terms.get("notional_limit", {}))
+for instrument_id, contract in tracks.credit_extension().items():
+    # A revolver is sized by its commitment, the other three by their notional.
+    size = contract.commitment if isinstance(contract, RevolvingCredit) else contract.notional
     extension_rows.append({
         "id": instrument_id,
-        "type": envelope["instrument"]["type"],
-        "currency": notional.get("currency"),
-        "notional": notional.get("amount"),
+        "type": type(contract).__name__,
+        "currency": str(size.currency),
+        "size": size.amount,
     })
 
 print(pd.DataFrame(extension_rows).to_string(index=False))
@@ -173,10 +175,12 @@ complex_bond = (
 
 ### Validate and price the complete contract
 
-Read the terms back from the stored contract, check that its JSON envelope validates and survives a round trip unchanged, and then price it on the credit-stage market.
+Read the terms back from the stored contract, check that its JSON envelope validates and survives a round trip unchanged, and then price it on the common market of lesson 4.3.
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="complex-bond-pricing" role="build" */}
 ```python exec id=complex-bond-pricing role=build
+from _shared.analyst_book import build_market
+
 from finstack_quant.valuations.instruments import price_instrument, validate_instrument_json
 
 # The contract as the library stores it.
@@ -203,7 +207,8 @@ print(
 complex_json = complex_bond.to_json()
 validate_instrument_json(complex_json)
 
-credit_market = tracks.build_market("credit")
+# The common market of lesson 4.3 holds every curve this lesson's bonds read.
+credit_market = build_market("common")
 callable_value = price_instrument(complex_bond, credit_market, AS_OF).value.amount
 
 print(pd.Series({"id": "ANALYST-PIK-CALLABLE", "model_value_usd": callable_value}))
@@ -228,6 +233,10 @@ coupons = flows.loc[flows["kind"] == "fixed"].copy()
 first_cash = 1_000_000 * 0.06 * 0.25
 first_pik = 1_000_000 * 0.02 * 0.25
 
+print(
+    f"By hand: first cash coupon {first_cash:,.2f}; the second, on the balance after "
+    f"{first_pik:,.2f} of PIK, {(1_000_000 + first_pik) * 0.06 * 0.25:,.2f}"
+)
 print(coupons[["date", "amount", "rate", "pv"]].head(6))
 ```
 {/* /notebook-block */}
@@ -291,12 +300,7 @@ fixed_float = (
 fixed_float_bond = Bond.from_cashflows("FIXED-TO-FLOAT", fixed_float, "quarterly", "USD-OIS")
 fixed_float_value = price_instrument(fixed_float_bond, credit_market, AS_OF).value.amount
 
-print(
-    pd.DataFrame([
-        {"date": f.date, "kind": str(f.kind), "cash": f.amount.amount}
-        for f in fixed_float.get_flows()
-    ])
-)
+print(fixed_float.to_pandas()[["date", "kind", "amount"]])
 print({"fixed_to_float_pv_usd": fixed_float_value})
 ```
 {/* /notebook-block */}
@@ -332,7 +336,7 @@ for name, rule in amortizations.items():
     amort_rows.append({
         "rule": name,
         "principal_paid": paid,
-        "principal_WAL_years": schedule.wal(AS_OF),
+        "repayment_life_act365f": sum(f.amount.amount * (f.date - AS_OF).days for f in schedule.get_flows() if f.date > AS_OF and f.kind in (CFKind.AMORTIZATION, CFKind.NOTIONAL)) / paid / 365,
     })
 
 amort_table = pd.DataFrame(amort_rows).set_index("rule")
@@ -510,6 +514,8 @@ The weaker issuer crosses the chosen threshold more often. The negative test req
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="c1-exercise-toggle" role="exercise" */}
 ```python exec id=c1-exercise-toggle role=exercise
+
+# `config` holds the Merton settings of the last issuer in the toggle block above.
 merton_rejection = None
 try:
     complex_bond.price_merton_mc(config, 0.04, AS_OF)

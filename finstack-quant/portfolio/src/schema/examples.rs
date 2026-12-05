@@ -450,6 +450,11 @@ pub(super) fn portfolio_result() -> Result<Vec<Value>> {
     }))
 }
 
+/// The one-deposit example portfolio, as the document `Portfolio::to_spec` writes.
+pub(super) fn portfolio_spec() -> Result<Vec<Value>> {
+    example(&super::example_portfolio()?.to_spec())
+}
+
 pub(super) fn cashflow_aggregation_options() -> Result<Vec<Value>> {
     example(&crate::cashflows::CashflowAggregationOptions::default())
 }

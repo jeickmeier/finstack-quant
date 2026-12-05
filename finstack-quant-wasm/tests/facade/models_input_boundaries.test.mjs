@@ -55,6 +55,11 @@ test('forward option APIs validate input domains before intrinsic branches', () 
     assert.throws(() => models.blackShiftedPrice(-0.01, -0.01, vol, expiry, 0.02, true));
     assert.throws(() => models.blackShiftedVega(-0.01, -0.01, vol, expiry, 0.02));
   }
+  assert.equal(models.black76Greeks(100, 100, 0.2, 0, true), null);
+  assert.equal(models.bachelierGreeks(0.03, 0.03, 0, 1, true), null);
+  assert.ok(
+    Math.abs(5e8 * models.bachelierPrice(0.03, 0.03, 0.0001, 1, true) - 19947.11402) < 0.01
+  );
   assert.equal(models.black76Price(110, 100, 0.95, 0, 1, true), 9.5);
   assert.equal(models.bachelierPrice(-0.01, -0.02, 0, 1, true), 0.01);
   assert.ok(Math.abs(models.blackShiftedPrice(-0.01, -0.02, 0, 1, 0.03, true) - 0.01) < 1e-15);
@@ -103,9 +108,9 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
               option_type: 'call',
               volatility: 0.2,
             },
-            count
+            { initial_terms: count, initial_l: 10, price_abs_tol: 1e-8 }
           ),
-        invalidCount('nTerms')
+        invalidObjectCount('config')
       );
       assert.throws(
         () =>
@@ -121,9 +126,9 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
             0.2,
             -0.1,
             0.2,
-            count
+            { initial_terms: count, initial_l: 10, price_abs_tol: 1e-8 }
           ),
-        invalidCount('nTerms')
+        invalidObjectCount('config')
       );
       assert.throws(
         () =>
@@ -140,9 +145,9 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
             -0.1,
             0.1,
             0.1,
-            count
+            { initial_terms: count, initial_l: 10, price_abs_tol: 1e-8 }
           ),
-        invalidCount('nTerms')
+        invalidObjectCount('config')
       );
       for (const isCall of [true, false]) {
         const price = (settings) =>

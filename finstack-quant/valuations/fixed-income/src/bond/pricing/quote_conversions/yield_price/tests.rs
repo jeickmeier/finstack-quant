@@ -249,7 +249,7 @@ fn make_whole_redemption_uses_reference_value_above_fixed_floor() {
         .pricing_dated_cashflows(&market, as_of)
         .expect("pricing flows");
     let schedule = bond
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, as_of)
         .expect("cashflow schedule");
     let basis = RedemptionBasis::new(&schedule, &bond.accrual_config()).expect("redemption basis");
     let candidate = enumerate_exit_paths(&bond, &flows, as_of)
@@ -435,7 +435,7 @@ fn same_day_coupon_precedes_exercise_in_ytw_price_and_round_trip() {
     });
     let market = MarketContext::new();
     let schedule = bond
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, as_of)
         .expect("cashflow schedule");
     let inclusive_flows = bond
         .pricing_dated_cashflows_from_schedule_inclusive(&schedule, as_of, as_of)
@@ -523,7 +523,7 @@ fn price_from_ytw_lowers_return_floor_only_bond_into_workout_paths() {
         .entitled_flows(&effective, &market, as_of)
         .expect("entitled flows");
     let schedule = effective
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, as_of)
         .expect("cashflow schedule");
     let paths =
         workout_cashflow_paths(&effective, &market, &flows, quote_ctx.quote_date, &schedule)
@@ -566,8 +566,18 @@ fn terminal_exercise_replaces_contractual_redemption() {
                 None,
                 Money::from((5_i64, Currency::USD)),
                 CFKind::Fixed,
-                0.0,
-                None,
+                1.0,
+                Some(0.05),
+            )
+            .with_accrual(
+                finstack_quant_core::cashflow::CashFlowAccrual::new(
+                    issue,
+                    maturity,
+                    DayCount::Act365F,
+                    None,
+                    Default::default(),
+                )
+                .expect("contractual coupon"),
             )
             .build()
             .expect("valid cashflow"),
@@ -587,7 +597,8 @@ fn terminal_exercise_replaces_contractual_redemption() {
             maturity: Some(maturity),
             ..CashFlowMeta::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
 
     let (principal, replaced) = RedemptionBasis::new(
         &schedule,

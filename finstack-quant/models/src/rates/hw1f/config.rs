@@ -24,7 +24,8 @@ pub struct Hw1fMcConfig {
     /// Polynomial basis degree for LSMC regression (only used by
     /// [`crate::rates::hw1f::Hw1fLsmcPricer`]; see [`crate::rates::hw1f::ShortRateBasis`]).
     pub basis_degree: usize,
-    /// Split-sample (out-of-sample) LSMC pricing.
+    /// Split-sample pricing for holder Bermudan swaption engines.
+    /// The callable issuer engine always uses separate training and pricing groups.
     ///
     /// When `true`, paths are partitioned by stream parity: even-indexed
     /// streams are used to fit the continuation-value regression, odd-indexed

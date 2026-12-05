@@ -17,6 +17,10 @@ use super::definitions::Bond;
 
 // Explicit Instrument trait implementation (replaces macro for better IDE visibility)
 impl finstack_quant_valuations_core::instruments::Instrument for Bond {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::Bond,
         crate::FIXED_INCOME
@@ -26,9 +30,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         &self,
     ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
         Some(finstack_quant_cashflows::accrual::AccrualConfig {
-            method: self.accrual_method.clone(),
             ex_coupon: None,
-            include_pik: false,
             frequency: Some(self.cashflow_spec.frequency()),
         })
     }
@@ -51,6 +53,85 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
             .with_schedule_balances()
     }
 
+    fn discounted_cashflow(
+        &self,
+        flow: &finstack_quant_core::cashflow::CashFlow,
+        discount: &dyn finstack_quant_core::market_data::traits::Discounting,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Money>> {
+        if flow.get_date() <= as_of
+            || !Self::entitled_cashflow(flow, self.accrual_config().ex_coupon.as_ref(), as_of)?
+        {
+            return Ok(None);
+        }
+        let oas = self
+            .instrument_pricing_overrides
+            .market_quotes
+            .quoted_oas
+            .unwrap_or(0.0);
+        let factor = crate::bond::pricing::discount::cash_factor(
+            self,
+            discount,
+            as_of,
+            flow.get_date(),
+            oas,
+        )?;
+        flow.get_amount().checked_mul_f64(factor).map(Some)
+    }
+
+    fn credit_cashflow_attribution(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CreditAttribution,
+    > {
+        use crate::bond::pricing::hazard;
+        use finstack_quant_valuations_core::instruments::cashflow_export::CreditAttribution;
+
+        let hazard = hazard::require_hazard_curve(self, market)?;
+        let mut cash = Vec::with_capacity(schedule.get_flows().len());
+        let mut recovery = Vec::new();
+        let mut source = schedule.get_flows().iter().peekable();
+        let ex_coupon = self.accrual_config().ex_coupon;
+        let currency = self.notional.currency();
+        let oas = self
+            .instrument_pricing_overrides
+            .market_quotes
+            .quoted_oas
+            .unwrap_or(0.0);
+        hazard::price_with_components(
+            self,
+            market,
+            as_of,
+            oas,
+            |date, factor, survival, default_pv| {
+                while let Some(flow) = source.next_if(|row| row.get_date() <= date) {
+                    let value = if flow.get_date() > as_of
+                        && Self::entitled_cashflow(flow, ex_coupon.as_ref(), as_of)?
+                    {
+                        Some(flow.get_amount().checked_mul_f64(factor)?)
+                    } else {
+                        None
+                    };
+                    cash.push((value, survival));
+                }
+                if default_pv != 0.0 {
+                    recovery.push((date, Money::from_model_value(default_pv, currency)?));
+                }
+                Ok(())
+            },
+        )?;
+        cash.extend(source.map(|_| (None, 1.0)));
+        Ok(CreditAttribution {
+            curve_id: hazard.id().clone(),
+            recovery_rate: hazard.recovery_rate(),
+            cash,
+            recovery,
+        })
+    }
+
     fn validate_cashflow_export(
         &self,
         model: finstack_quant_valuations_core::pricer::ModelKey,
@@ -62,6 +143,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
                  price directly",
                 self.id.as_str(),
                 model.as_str()
+            )));
+        }
+        let quotes = &self.instrument_pricing_overrides.market_quotes;
+        if (quotes.has_price_driver() && quotes.quoted_oas.is_none())
+            || self
+                .scenario_pricing_overrides
+                .scenario_spread_shock_bp
+                .is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "bond '{}' requires a settlement-quote-specific decomposition to attribute its price",
+                self.id
             )));
         }
         Ok(())
@@ -397,12 +490,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Bond {
     fn raw_cashflow_schedule(
         &self,
         curves: &MarketContext,
-        _as_of: Date,
+        as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let schedule = if let Some(ref custom) = self.custom_cashflows {
             custom.clone()
         } else {
-            self.full_cashflow_schedule(curves)?
+            self.full_cashflow_schedule(curves, as_of)?
         };
 
         let representation = if self.has_floating_coupons() {
