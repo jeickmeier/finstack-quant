@@ -392,6 +392,10 @@ impl EquityTotalReturnSwap {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalReturnSwap {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.financing_leg.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }

@@ -173,7 +173,7 @@ pub(crate) struct BondModelSchedule {
 /// schedule (cash, stub and PIK coupons), so the full next coupon is kept and
 /// a model driven by this grid produces a dirty value.
 pub(crate) fn bond_model_schedule(bond: &Bond, as_of: Date) -> Result<BondModelSchedule> {
-    let schedule = bond.full_cashflow_schedule(&MarketContext::new())?;
+    let schedule = bond.full_cashflow_schedule(&MarketContext::new(), as_of)?;
     let ex_coupon = bond.accrual_config().ex_coupon;
     let default_rate = bond.cashflow_spec.fixed_coupon_rate().unwrap_or(0.0);
     let mut coupon_flows: Vec<(Date, f64, f64)> = Vec::new();
@@ -383,7 +383,7 @@ mod tests {
         // Deferring coupons to one payment date retains distinct contractual
         // periods: the last uses 365, while the earlier ones use 366.
         let mut custom = bond
-            .full_cashflow_schedule(&MarketContext::new())
+            .full_cashflow_schedule(&MarketContext::new(), as_of)
             .expect("custom source");
         custom
             .update_flows(|flow| {

@@ -132,6 +132,17 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
                     stochastic_rates,
                 };
                 let schedule = engine.generate_stochastic_path(path).expect("path coupon");
+                assert_eq!(schedule.schedule.get_notional().initial, facility.drawn);
+                assert_eq!(
+                    schedule
+                        .schedule
+                        .outstanding_by_date()
+                        .expect("drawn stock")
+                        .last()
+                        .expect("terminal repayment")
+                        .1,
+                    Money::zero(facility.drawn.currency())
+                );
                 let coupon = schedule
                     .schedule
                     .get_flows()
@@ -346,6 +357,7 @@ fn terminal_principal_uses_adjusted_payment_date_without_extra_accrual() {
         .expect("interest");
 
     assert_eq!(terminal.get_date(), adjusted);
+    assert_eq!(terminal.get_balance_date(), Some(maturity));
     assert_eq!(interest.get_date(), adjusted);
     assert!((interest.get_accrual_factor() - 1.0).abs() < 1e-12);
     assert!((interest.get_amount().amount() - 50_000.0).abs() < 1e-8);

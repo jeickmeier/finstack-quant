@@ -5,6 +5,9 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
 use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
@@ -310,4 +313,63 @@ fn same_day_unpublished_fixing_caps_theta_without_historical_series() {
         .expect("same-day theta must not require tomorrow's historical fixing");
 
     assert_eq!(result.measures["theta"], 0.0);
+}
+
+#[test]
+fn multi_period_cap_theta_respects_the_opening_publication_cutoff() {
+    let as_of = date!(2024 - 01 - 02);
+    let rolled = date!(2024 - 01 - 03);
+    let mut cap = create_standard_cap(as_of, date!(2024 - 07 - 02), 0.05);
+    cap.start_date = as_of;
+    cap.forward_curve_id = "TEST-TERM-3M".into();
+    cap.spread_bp = Decimal::from(75);
+    let market = MarketContext::new()
+        .insert(build_flat_discount_curve(0.03, as_of, "USD_OIS"))
+        .unwrap()
+        .insert(build_flat_forward_curve(0.05, as_of, "TEST-TERM-3M"))
+        .unwrap()
+        .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"));
+
+    let with_fixing = |rate| {
+        market.clone().insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:TEST-TERM-3M",
+                vec![(as_of, rate)],
+                None,
+                SeriesInterpolation::Linear,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        )
+    };
+    let theta = |market: &MarketContext| {
+        cap.price_with_metrics(market, as_of, &[MetricId::Theta], Default::default())
+            .unwrap()
+            .measures["theta"]
+    };
+    let pv = |market: &MarketContext, date| cap.value(market, date).unwrap().amount();
+
+    // Jan 2 to Apr 2 is 91 actual days. The index sets at its annualized simple
+    // forward; the 75 bp coupon spread is applied separately by the pricer.
+    let tau = 91.0 / 360.0;
+    let opening_index_rate = (0.05_f64 * tau).exp_m1() / tau;
+    let projected = with_fixing(opening_index_rate);
+    let preloaded = with_fixing(0.75);
+    let expected = pv(&projected, rolled) - pv(&market, as_of);
+    for opening in [&market, &preloaded] {
+        let actual = theta(opening);
+        assert!(
+            (actual - expected).abs() < 1e-8,
+            "before release, theta {actual} must use the opening projection: {expected}"
+        );
+    }
+
+    let published = preloaded
+        .clone()
+        .with_published_fixings(as_of, vec!["TEST-TERM-3M".into()])
+        .unwrap();
+    let expected_published = pv(&preloaded, rolled) - pv(&published, as_of);
+    let actual = theta(&published);
+    assert!((actual - expected_published).abs() < 1e-8);
+    assert!((expected - expected_published).abs() > 1.0);
 }

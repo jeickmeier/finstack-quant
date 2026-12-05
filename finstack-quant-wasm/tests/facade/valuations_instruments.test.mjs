@@ -797,3 +797,25 @@ test('typed WASM setters accept JS numbers, integers, booleans, dates, nulls, cu
     assert.equal(edited.id, 'FO-EDIT');
   }
 });
+
+test('quarterly term-loan resets settle together on the semiannual date', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../../finstack-quant/valuations/fixed-income/tests/term_loan/quarterly_resets.json',
+        import.meta.url
+      )
+    )
+  );
+  const loan = valuations.instruments.TermLoan.fromJson(JSON.stringify(fixture.instrument));
+  const result = valuations.instruments.instrumentCashflows(
+    loan.toJson(),
+    JSON.stringify(fixture.market),
+    fixture.as_of,
+    'discounting'
+  );
+  const coupons = result.flows.filter((row) => row.kind === 'floating');
+  assert.ok(coupons.every((row) => row.date === '2025-07-02'));
+  assert.ok(Math.abs(coupons.reduce((sum, row) => sum + row.amount, 0) - 2_000_000) < 0.01);
+  loan.free();
+});

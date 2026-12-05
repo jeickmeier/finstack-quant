@@ -175,6 +175,7 @@ fn flat_discount(base: finstack_quant_core::dates::Date, r: f64) -> DiscountCurv
 
 fn make_market_state(disc: DiscountCurve, haz: HazardCurve) -> MarketContextState {
     MarketContextState {
+        published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![CurveState::Discount(disc), CurveState::Hazard(haz)],
         fx: None,

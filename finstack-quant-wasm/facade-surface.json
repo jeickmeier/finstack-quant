@@ -390,6 +390,7 @@
       "defaultModelSpecCumulativeDefaultFraction",
       "defaultModelSpecMdr",
       "defaultModelSpecMdrWithSurvival",
+      "defaultModelSpecTiming",
       "defaultModelSpecValidate",
       "exCouponRuleExDate",
       "exCouponRuleIsExCoupon",
@@ -422,7 +423,6 @@
       "scheduleParamsSemiannual30360",
       "scheduleParamsUsdCorporateBond",
       "scheduleParamsUsdSofrSwap",
-      "scheduleParamsUsdTreasury",
       "scheduleParamsValidate",
       "schema",
       "sculptDebt"
@@ -476,11 +476,8 @@
       "getMeta",
       "getNotional",
       "outstandingByDate",
-      "pvByPeriod",
-      "scaleAmounts",
       "toJson",
       "validate",
-      "wal",
       "withNotional",
       "withRepresentation"
     ],
@@ -520,6 +517,9 @@
     "kind": "function"
   },
   "cashflows.defaultModelSpecMdrWithSurvival": {
+    "kind": "function"
+  },
+  "cashflows.defaultModelSpecTiming": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecValidate": {
@@ -618,9 +618,6 @@
   "cashflows.scheduleParamsUsdSofrSwap": {
     "kind": "function"
   },
-  "cashflows.scheduleParamsUsdTreasury": {
-    "kind": "function"
-  },
   "cashflows.scheduleParamsValidate": {
     "kind": "function"
   },
@@ -693,6 +690,7 @@
       "availableCalendars",
       "buildFiscalPeriods",
       "buildPeriods",
+      "cashFlowAccrualWithCouponPeriod",
       "cashFlowGetBalanceDate",
       "cashFlowValidate",
       "cashFlowWithAccrual",
@@ -1579,6 +1577,7 @@
       "getCreditIndex",
       "getDiscount",
       "getDiscounting",
+      "getFixingPublished",
       "getForward",
       "getFxDeltaVolSurface",
       "getHazard",
@@ -1601,7 +1600,8 @@
       "len",
       "prices",
       "stats",
-      "toJson"
+      "toJson",
+      "withPublishedFixings"
     ],
     "getters": ["fx"]
   },
@@ -1762,6 +1762,9 @@
     "kind": "function"
   },
   "core.cashFlowValidate": {
+    "kind": "function"
+  },
+  "core.cashFlowAccrualWithCouponPeriod": {
     "kind": "function"
   },
   "core.cashFlowWithAccrual": {
@@ -4981,6 +4984,7 @@
       "listedFutureTermsWithSettlement",
       "metricMetadata",
       "metricsForInstrument",
+      "nativePvByPeriod",
       "pikScheduleModeAt",
       "poolAssetFixedRateBond",
       "poolAssetFloatingRateLoan",
@@ -5044,7 +5048,6 @@
       "withStub"
     ],
     "getters": [
-      "accrualMethod",
       "attributes",
       "callPut",
       "cashflowSpec",
@@ -5229,6 +5232,9 @@
     "kind": "function"
   },
   "valuations.instruments.instrumentCashflows": {
+    "kind": "function"
+  },
+  "valuations.instruments.nativePvByPeriod": {
     "kind": "function"
   },
   "valuations.instruments.calendarYearLadderByCurrency": {
@@ -8917,7 +8923,6 @@
     "constructor": false,
     "statics": [],
     "methods": [
-      "accrualMethod",
       "attributes",
       "build",
       "callPut",

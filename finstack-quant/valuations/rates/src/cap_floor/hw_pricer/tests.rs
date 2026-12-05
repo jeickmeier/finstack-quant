@@ -459,7 +459,7 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
         notional: Money::from((1_000_000_i64, Currency::USD)),
         strike: 0.04,
         start_date: date(2025, 1, 2),
-        maturity: date(2025, 4, 2),
+        maturity: date(2025, 2, 3),
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
@@ -488,14 +488,11 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
     let disc = market.get_discount("USD-OIS").expect("discount");
     let fwd = market.get_forward("USD-SOFR-3M").expect("forward");
     let projection_base_df = fwd.df_on_date(as_of).expect("base projection df");
-    let pf_start = fwd
-        .df_on_date(period.accrual_start)
-        .expect("start projection df")
-        / projection_base_df;
-    let pf_end = fwd
-        .df_on_date(period.accrual_end)
-        .expect("end projection df")
-        / projection_base_df;
+    let index_start = date(2025, 1, 2);
+    let index_end = date(2025, 4, 2);
+    let index_alpha = 90.0 / 360.0;
+    let pf_start = fwd.df_on_date(index_start).expect("start projection df") / projection_base_df;
+    let pf_end = fwd.df_on_date(index_end).expect("end projection df") / projection_base_df;
     let pd_pay = disc
         .df_between_dates(as_of, period.payment_date)
         .expect("payment df");
@@ -504,16 +501,16 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
         .year_fraction(as_of, fixing_date, DayCountContext::default())
         .expect("fix time");
     let t_start = DayCount::Act365F
-        .year_fraction(as_of, period.accrual_start, DayCountContext::default())
+        .year_fraction(as_of, index_start, DayCountContext::default())
         .expect("start time");
     let t_end = DayCount::Act365F
-        .year_fraction(as_of, period.accrual_end, DayCountContext::default())
+        .year_fraction(as_of, index_end, DayCountContext::default())
         .expect("end time");
     let t_pay = DayCount::Act365F
         .year_fraction(as_of, period.payment_date, DayCountContext::default())
         .expect("payment time");
     let model = HullWhiteParams::constant(0.05, 0.012).expect("constant model");
-    let expected = caplet.notional.amount()
+    let expected = caplet.notional.amount() * period.accrual_year_fraction / index_alpha
         * hw1f_term_caplet_price_from_dfs_with_model(
             &model,
             &TermCapletPeriod {
@@ -524,7 +521,7 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
                 t_start,
                 t_end,
                 t_pay,
-                accrual: period.accrual_year_fraction,
+                accrual: index_alpha,
             },
             0.04,
             true,

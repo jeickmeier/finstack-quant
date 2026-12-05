@@ -346,9 +346,10 @@ pub(crate) fn settlement_dirty_from_quote_overrides(
     } else if let Some(z) = quotes.quoted_z_spread {
         price_from_z_spread(bond, curves, as_of, z)?
     } else if let Some(oas) = quotes.quoted_oas {
+        let market_at_quote = quote_ctx.oas_market(bond, curves, as_of)?;
         match pricing_dispatch {
-            Some(dispatch) => dispatch.price_raw(bond, curves, quote_ctx.quote_date)?,
-            None => price_from_oas(bond, curves, quote_ctx.quote_date, model, oas)?,
+            Some(dispatch) => dispatch.price_raw(bond, &market_at_quote, quote_ctx.quote_date)?,
+            None => price_from_oas(bond, &market_at_quote, quote_ctx.quote_date, model, oas)?,
         }
     } else if let Some(dm) = quotes.quoted_discount_margin {
         price_from_dm(bond, curves, as_of, dm)?

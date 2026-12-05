@@ -39,3 +39,21 @@ mod wal;
 mod workout_ladder;
 mod ytm;
 mod ytw;
+
+fn sofr_3m_fixing(
+    on: finstack_quant_core::dates::Date,
+    rate: f64,
+) -> finstack_quant_core::market_data::scalars::ScalarTimeSeries {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+
+    ScalarTimeSeries::new(
+        "FIXING:USD-SOFR-3M",
+        vec![(on, rate)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("observed three-month term SOFR")
+}

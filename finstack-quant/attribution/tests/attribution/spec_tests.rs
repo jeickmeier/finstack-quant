@@ -12,6 +12,7 @@ use time::Month;
 
 fn empty_market_state() -> MarketContextState {
     MarketContextState {
+        published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![],
         fx: None,

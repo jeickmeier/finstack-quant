@@ -20,6 +20,8 @@ use finstack_quant_valuations_core::instruments::pricing::overnight::{
 /// advancing between fixing-calendar business days, so a Friday observation
 /// naturally carries through the weekend.
 pub(crate) struct OvernightArithmeticProjectionInput<'a> {
+    /// Whether the benchmark release scheduled for the valuation date is available.
+    pub published_today: bool,
     /// Projection source for future observations.
     pub curve: OvernightProjectionCurve<'a>,
     /// Historical fixing series for observations before `as_of`.
@@ -173,15 +175,15 @@ pub(crate) fn project_arithmetic_overnight_rate(
                  {step_end}"
             )));
         }
-        let (rate, stochastic_exposure) = if observation_date < input.as_of {
-            (
-                finstack_quant_core::market_data::fixings::require_fixing_value_exact(
-                    input.fixings,
-                    input.fixing_id,
-                    observation_date,
-                )?,
-                0.0,
-            )
+        let (rate, stochastic_exposure) = if let Some(fixing) =
+            finstack_quant_cashflows::builder::observed_index_fixing(
+                observation_date,
+                input.fixings,
+                input.fixing_id,
+                input.as_of,
+                input.published_today,
+            )? {
+            (fixing, 0.0)
         } else {
             let rate_accrual = if (date, step_end) == (observation_date, next_observation_date) {
                 accrual
@@ -283,6 +285,7 @@ mod tests {
         let end = date!(2025 - 02 - 03);
         let fwd = ForwardCurve::flat("USD-SOFR-OIS", as_of, 0.045, DayCount::Act360).expect("fwd");
         let projected = project_arithmetic_overnight_rate(OvernightArithmeticProjectionInput {
+            published_today: false,
             curve: OvernightProjectionCurve::Forward(&fwd),
             fixings: None,
             fixing_id: "USD-SOFR-OIS",

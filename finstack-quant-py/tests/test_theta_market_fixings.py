@@ -22,7 +22,9 @@ ROLLED = "2026-05-05"
 
 def _golden() -> tuple[dict, MarketContext]:
     fixture = GoldenFixture.from_path(fixture_path("pricing/bloomberg/irs/usd_sofr_5y_receive_fixed_swpm.json"))
-    return fixture.body["instrument"], _resolve_market(fixture.body["market"])
+    return fixture.body["instrument"], _resolve_market(fixture.body["market"]).with_published_fixings(
+        AS_OF, ["USD-SOFR"]
+    )
 
 
 def _theta(instrument: dict, market: MarketContext) -> float:
@@ -35,7 +37,8 @@ def test_ois_theta_observes_the_same_day_sofr_fixing_at_the_as_of_forward() -> N
     # Single-curve OIS: the overnight forward for [2026-05-04, 2026-05-05] on ACT/360.
     forward = (1.0 / market.get_discount("USD-SOFR").df_between_dates(AS_OF, ROLLED) - 1.0) * 360.0
     fixing = ScalarTimeSeries("FIXING:USD-SOFR", [(AS_OF, forward)], "step", "error")
-    rolled_pv = float(price_instrument(instrument, market.insert_series(fixing).condition(ROLLED), ROLLED).price)
+    rolled_market = market.insert_series(fixing).condition(ROLLED).with_published_fixings(ROLLED, ["USD-SOFR"])
+    rolled_pv = float(price_instrument(instrument, rolled_market, ROLLED).price)
     base_pv = float(price_instrument(instrument, market, AS_OF).price)
 
     assert _theta(instrument, market) == pytest.approx(rolled_pv - base_pv, rel=1e-9, abs=1e-6)
@@ -45,4 +48,4 @@ def test_rolled_pricing_still_requires_the_fixing() -> None:
     """Only theta observes the crossed fixing; ordinary pricing still raises ValueError."""
     instrument, market = _golden()
     with pytest.raises(ValueError, match="FIXING:USD-SOFR"):
-        price_instrument(instrument, market.condition(ROLLED), ROLLED)
+        price_instrument(instrument, market.condition(ROLLED).with_published_fixings(ROLLED, ["USD-SOFR"]), ROLLED)

@@ -30,19 +30,17 @@ use rust_decimal::Decimal;
 use crate::FloatLegSpec;
 use crate::irs::InterestRateSwap;
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding, FloatingRateFallback,
-    FloatingRateSpec, Notional, PrincipalExchange, RollRule, ScheduleParams, SchedulePeriod,
-    build_periods, merge_cashflow_schedules,
+    CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
+    Notional, PrincipalExchange, RollRule, ScheduleParams, SchedulePeriod, build_periods,
+    merge_cashflow_schedules,
 };
 use finstack_quant_valuations_core::instruments::PayReceive;
 
-/// Coupon spec for one float leg. The caller chooses the calendar, the
-/// accrual-date adjustment and the fallback; every other field follows the leg.
+/// Coupon spec for one floating leg with the requested schedule calendar and accrual adjustment.
 pub(crate) fn float_leg_coupon_spec(
     leg: &FloatLegSpec,
     calendar_id: &str,
     adjust_accrual_dates: bool,
-    fallback: FloatingRateFallback,
 ) -> FloatingCouponSpec {
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
@@ -62,7 +60,7 @@ pub(crate) fn float_leg_coupon_spec(
             fixing_calendar_id: leg.fixing_calendar_id.clone(),
             compounding: leg.compounding.is_overnight().then_some(leg.compounding),
             overnight_basis: None,
-            fallback,
+            index_day_count: None,
         },
         coupon_type: CouponType::Cash,
         schedule: ScheduleParams {
@@ -194,6 +192,7 @@ pub(crate) fn projected_compounded_float_leg_schedule(
     proj: Option<&ForwardCurve>,
     as_of: Date,
     fixings: Option<&ScalarTimeSeries>,
+    published_today: bool,
     include_projected_fixings: bool,
 ) -> Result<CashFlowSchedule> {
     use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
@@ -205,14 +204,14 @@ pub(crate) fn projected_compounded_float_leg_schedule(
         irs.adjust_float_accrual_dates,
     ))?;
     if periods.is_empty() {
-        return Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+        return finstack_quant_cashflows::schedule_from_classified_flows(
             Vec::new(),
             float.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: Some(irs.notional),
                 ..Default::default()
             },
-        ));
+        );
     }
 
     let cal = resolve_compounded_fixing_calendar(irs)?;
@@ -257,6 +256,7 @@ pub(crate) fn projected_compounded_float_leg_schedule(
         let projection =
             finstack_quant_valuations_core::instruments::pricing::overnight::project_overnight_coupon(
                 finstack_quant_valuations_core::instruments::pricing::overnight::OvernightCouponProjectionInput {
+                    published_today,
                     curve: projection_curve,
                     fixings,
                     fixing_id: float.index_id.as_str(),
@@ -307,7 +307,7 @@ pub(crate) fn projected_compounded_float_leg_schedule(
         );
     }
 
-    Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+    finstack_quant_cashflows::schedule_from_classified_flows(
         flows,
         float.day_count,
         finstack_quant_cashflows::ScheduleBuildOpts {
@@ -317,7 +317,7 @@ pub(crate) fn projected_compounded_float_leg_schedule(
                 ..Default::default()
             },
         },
-    ))
+    )
 }
 
 /// Build an unsigned fixed-leg cashflow schedule for an IRS.
@@ -368,14 +368,14 @@ pub(crate) fn fixed_leg_schedule(irs: &InterestRateSwap) -> Result<CashFlowSched
             .build()
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+    finstack_quant_cashflows::schedule_from_classified_flows(
         flows,
         fixed.day_count,
         finstack_quant_cashflows::ScheduleBuildOpts {
             notional_hint: Some(irs.notional),
             ..Default::default()
         },
-    ))
+    )
 }
 
 /// Build an unsigned floating-leg cashflow schedule for an IRS with market curves.
@@ -442,16 +442,12 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
             proj.as_deref(),
             valuation_date,
             fixings,
+            market.get_fixing_published(index_id, valuation_date),
             include_projected_fixings,
         );
     }
 
     let mut float_b = CashFlowSchedule::builder();
-    let fallback = if curves.is_some() {
-        FloatingRateFallback::Error
-    } else {
-        FloatingRateFallback::SpreadOnly
-    };
     let _ = float_b
         .principal(irs.notional, float.start, float.end)
         .principal_exchange(PrincipalExchange::None)
@@ -459,7 +455,6 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
             &float,
             float.calendar_id.as_deref().unwrap_or("weekends_only"),
             irs.adjust_float_accrual_dates,
-            fallback,
         ));
     match (curves, as_of) {
         (Some(market), Some(date)) => float_b.build_as_of(market, date),
@@ -491,18 +486,21 @@ pub(crate) fn full_signed_schedule_with_curves_as_of(
     let fixed_sched = fixed_leg_schedule(irs)?;
     let float_sched = float_leg_schedule_with_curves_as_of(irs, curves, as_of, true)?;
 
-    let (fixed_sign, floating_sign) = match irs.side {
-        PayReceive::Receive => (1.0, -1.0),
-        PayReceive::Pay => (-1.0, 1.0),
-    };
-    Ok(merge_cashflow_schedules(
-        [
-            fixed_sched.scale_amounts(fixed_sign)?,
-            float_sched.scale_amounts(floating_sign)?,
+    let legs = match irs.side {
+        PayReceive::Receive => [
+            fixed_sched,
+            crate::swap_legs::pay_leg_schedule(float_sched)?,
         ],
+        PayReceive::Pay => [
+            crate::swap_legs::pay_leg_schedule(fixed_sched)?,
+            float_sched,
+        ],
+    };
+    merge_cashflow_schedules(
+        legs,
         Notional::par(irs.notional.amount(), irs.notional.currency())?,
         irs.fixed_leg.day_count,
-    ))
+    )
 }
 
 /// Fixed-leg annuity `Σ τᵢ · DF(as_of, payᵢ)` over the periods paid strictly
@@ -777,14 +775,81 @@ mod tests {
             "fixed_leg_schedule should be coupon-only"
         );
 
-        let float =
-            float_leg_schedule_with_curves_as_of(&irs, None, None, true).expect("float schedule");
+        let as_of = irs.float_leg.start - time::Duration::days(7);
+        let fwd = finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+            irs.float_leg.forward_curve_id.as_str(),
+            as_of,
+            0.04,
+            DayCount::Act360,
+        )
+        .expect("projection");
+        let market = MarketContext::new().insert(fwd).expect("insert forward");
+        let float = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
+            .expect("float schedule");
         assert!(
             float
                 .get_flows()
                 .iter()
                 .all(|cf| cf.get_kind() == CFKind::Floating),
             "float_leg_schedule should be coupon-only"
+        );
+    }
+
+    #[test]
+    fn matured_term_swap_keeps_its_unsettled_payment_and_expires_without_curves() {
+        use finstack_quant_core::market_data::scalars::{
+            ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+        };
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_valuations_core::instruments::Instrument;
+        let mut swap = InterestRateSwap::example().expect("swap");
+        let start = date!(2025 - 01 - 02);
+        let maturity = date!(2025 - 04 - 02);
+        let pay = date!(2025 - 04 - 04);
+        swap.fixed_leg.start = start;
+        swap.fixed_leg.end = maturity;
+        swap.fixed_leg.frequency = Tenor::quarterly();
+        swap.fixed_leg.payment_lag_days = 0;
+        swap.float_leg.start = start;
+        swap.float_leg.end = maturity;
+        swap.float_leg.frequency = Tenor::quarterly();
+        swap.float_leg.reset_lag_days = 0;
+        swap.float_leg.payment_lag_days = 2;
+        swap.float_leg.spread_bp = Decimal::ZERO;
+        let empty = MarketContext::new();
+        assert_eq!(
+            swap.last_payment_date(&empty, maturity)
+                .expect("last payment"),
+            Some(pay)
+        );
+        assert_eq!(swap.value(&empty, pay).expect("settled swap").amount(), 0.0);
+        let disc = DiscountCurve::flat(
+            swap.fixed_leg.discount_curve_id.as_str(),
+            maturity,
+            0.0,
+            DayCount::Act365F,
+        )
+        .expect("discount");
+        let fixing = ScalarTimeSeries::new(
+            "FIXING:USD-SOFR-3M",
+            vec![(start, 0.06)],
+            Some(swap.notional.currency()),
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )
+        .expect("term fixing");
+        let market = empty
+            .insert(disc)
+            .expect("insert discount")
+            .insert_series(fixing);
+        let expected = swap.notional.amount() * 0.06 * 90.0 / 360.0;
+        assert!(
+            (swap
+                .pv_float_leg(&market, maturity)
+                .expect("unsettled coupon")
+                - expected)
+                .abs()
+                < 1e-8
         );
     }
 

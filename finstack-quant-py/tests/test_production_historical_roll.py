@@ -23,8 +23,11 @@ def test_materialized_fixings_roundtrip_and_failure_atomicity() -> None:
     assert metadata.projected_fixings[0].value == 0.03
     assert CashFlowMeta.from_json(metadata.to_json()).projected_fixings[0].value == 0.03
     schedule = CashFlowSchedule.from_flows([], Notional.par(1.0, "USD"), DayCount.ACT_360, metadata)
-    rolled = materialize_fixings(market, [schedule], "2025-01-02", "2025-01-06")
-    repeated = materialize_fixings(rolled, [schedule], "2025-01-02", "2025-01-06")
+    # Friday SOFR publishes on Monday. A roll arriving before its release has no observation.
+    pre_release = materialize_fixings(market, [schedule], "2025-01-02", "2025-01-06")
+    assert json.loads(pre_release.to_json())["series"] == []
+    rolled = materialize_fixings(pre_release, [schedule], "2025-01-06", "2025-01-07")
+    repeated = materialize_fixings(rolled, [schedule], "2025-01-06", "2025-01-07")
     data = json.loads(repeated.to_json())
     assert data["series"][0]["observations"] == [["2025-01-03", 0.03]]
     assert json.loads(market.to_json())["series"] == []
@@ -35,10 +38,10 @@ def test_materialized_fixings_roundtrip_and_failure_atomicity() -> None:
         CashFlowMeta(projected_fixings=[ProjectedFixing("FIXING:USD-SOFR", "2025-01-03")]),
     )
     with pytest.raises(ValueError, match="missing pre-roll projection"):
-        materialize_fixings(market, [missing], "2025-01-02", "2025-01-03")
+        materialize_fixings(market, [missing], "2025-01-06", "2025-01-07")
     assert json.loads(market.to_json())["series"] == []
     # The existing observation has priority over an unavailable projection.
-    retained = materialize_fixings(rolled, [missing], "2025-01-02", "2025-01-03")
+    retained = materialize_fixings(rolled, [missing], "2025-01-06", "2025-01-07")
     assert json.loads(retained.to_json())["series"] == data["series"]
 
 

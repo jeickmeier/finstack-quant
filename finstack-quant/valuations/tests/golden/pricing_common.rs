@@ -706,8 +706,8 @@ mod tests {
         .expect("registry DV01 should price");
         let registry_dv01 = registry_result.measures["dv01"];
 
-        assert_close(discount, -3_082.562_966_541_387, 1e-6);
-        assert_close(sofr_3m, 2_825.346_320_159_733, 1e-6);
+        assert_close(discount, -3_082.537_832_424_976, 1e-6);
+        assert_close(sofr_3m, 2_825.344_134_698_622, 1e-6);
         // Take the combined target from the fixture rather than repeating the
         // literal here, so a re-blessed fixture cannot leave this test stale.
         assert_close(combined, fixture.expected["dv01"], 1e-6);

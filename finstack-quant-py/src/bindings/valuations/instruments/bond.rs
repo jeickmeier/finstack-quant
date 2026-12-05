@@ -4,7 +4,6 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
 use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
-use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use finstack_quant_core::dates::StubKind;
 use pyo3::prelude::*;
@@ -254,7 +253,6 @@ py_getters!(PyBond("Bond", module = "finstack_quant.valuations.instruments._bond
     call_put -> Option<PyCallPutSchedule> =
         s.inner.call_put.as_ref().map(|inner| PyCallPutSchedule { inner: inner.clone() });
 
-    accrual_method -> PyResult<String> = label(&s.inner.accrual_method);
 
     settlement_days -> Option<u32> = s.inner.settlement_days();
 
@@ -296,10 +294,6 @@ py_builder_setters!(PyBondBuilder("BondBuilder", module = "finstack_quant.valuat
         let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
             py_to_serde(py, value, "custom_cashflows")?;
     } => |b| b.custom_cashflows(schedule);
-    accrual_method(value: &str) {
-        let method: finstack_quant_cashflows::accrual::AccrualMethod =
-            parse_label(value, "accrual_method")?;
-    } => |b| b.accrual_method(method);
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

@@ -72,6 +72,6 @@ pub use cap_floor_hw1f::{
 pub use curve_storage::CurveStorage;
 pub(crate) use curve_storage::for_each_context_curve;
 use market_context::ScratchBumpState;
-pub use market_context::{ContextScratchBump, ConvertedMoney, MarketContext};
+pub use market_context::{ContextScratchBump, ConvertedMoney, MarketContext, RateFixingSnapshot};
 pub use state_serde::{CreditIndexState, CurveState, MarketContextState};
 pub use stats::ContextStats;

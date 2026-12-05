@@ -318,7 +318,7 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
         fixing_calendar_id: Some("usny".into()),
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     };
 
     let mut senior = Tranche::new(

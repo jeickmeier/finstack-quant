@@ -180,14 +180,6 @@ export type Currency =
  */
 export type DateWire = string;
 /**
- * Generic accrual method usable across instruments.
- *
- * This mirrors the semantics of bond accrual methods but is defined at the
- * cashflow layer so it can be reused by any instrument that exposes a
- * `CashFlowSchedule`.
- */
-export type AccrualMethod = "linear" | "compounded";
-/**
  * A cap on the magnitude of one adjustment. The adjustment keeps its sign.
  * Each cap applies to its own adjustment only; it is not a shared basket.
  */
@@ -813,34 +805,6 @@ export type FloatingLegCompounding =
          */
         cutoff_days: number;
       };
-    };
-/**
- * Policy for handling floating rate projection failures.
- *
- * The cashflow builder consults it whenever projecting a floating coupon
- * fails: a missing forward curve, a pre-cutoff observation with no
- * `FIXING:{index_id}` series supplied, a reset before the curve base
- * date, or an overnight or day-count projection error. It never fills a gap
- * in recorded history: when a curve and a fixing series are both supplied, a
- * missing pre-cutoff observation is an error under every policy.
- *
- * A non-`Error` policy replaces the index for the whole coupon (every
- * overnight observation of the period, not only a failing one), logs
- * `warn!`, and the coupon still records the substituted index as its
- * `projected_index_rate`. The default (`Error`) surfaces failures
- * explicitly; the other variants are explicit opt-in degradation modes. The
- * bond LSMC pricer applies the policy per overnight observation instead.
- *
- * # References
- *
- * - `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`
- * - `docs/REFERENCES.md#hull-options-futures`
- */
-export type FloatingRateFallback =
-  | "error"
-  | "spread_only"
-  | {
-      fixed_rate: DecimalWire;
     };
 /**
  * Where overnight index floors/caps are applied for daily-compounded rates.
@@ -3043,17 +3007,6 @@ export interface BalanceSheetArticulation {
  */
 export interface Bond {
   /**
-   * Accrual method for interest calculation between coupon dates.
-   *
-   * Determines how accrued interest is calculated:
-   * - `Linear` (default): Simple interest interpolation (most bonds)
-   * - `Compounded`: Actuarial accrual per ICMA Rule 251 (some European bonds)
-   *
-   * For inflation-linked bonds (TIPS, UK Linkers), use the dedicated
-   * `InflationLinkedBond` instrument which handles index-ratio accrual.
-   */
-  accrual_method?: AccrualMethod;
-  /**
    * Attributes for scenario selection and tagging.
    */
   attributes: Attributes;
@@ -3079,6 +3032,11 @@ export interface Bond {
    * Discount curve identifier for pricing.
    */
   discount_curve_id: Id;
+  /**
+   * Whether the offset denotes the last settlement carrying the coupon. For gilts,
+   * settlement goes ex on the next eligible business day after this record date.
+   */
+  ex_coupon_after_record?: boolean;
   /**
    * Calendar identifier for ex-coupon day counting.
    */
@@ -3476,11 +3434,8 @@ export interface FloatingCouponSpec {
  * An observation exactly on the cutoff prefers a published same-day fixing
  * when the series has one, otherwise projects on the curve clock.
  *
- * The [`FloatingRateFallback`] policy applies when projection fails and never
- * fills a gap in a supplied fixing series (see its doc): `Error` (the
- * default) fails the build with a descriptive message naming the date,
- * index, and expected series id; `FixedRate(r)` uses `r` as the index rate
- * for the whole coupon; `SpreadOnly` projects spread-only.
+ * Published observations must be supplied exactly. Only pending observations
+ * use a projection curve; missing dependencies are reported as errors.
  */
 export interface FloatingRateSpec {
   /**
@@ -3505,15 +3460,6 @@ export interface FloatingRateSpec {
    * the bare cashflow builder treats it as `simple`.
    */
   compounding?: FloatingLegCompounding | null;
-  /**
-   * Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-   * for when it applies and what it replaces.
-   *
-   * Defaults to `Error`, which surfaces projection failures.
-   * Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-   * to use a fixed index rate.
-   */
-  fallback?: FloatingRateFallback;
   /**
    * Optional calendar for rate fixing (reset lag).
    *
@@ -3549,6 +3495,12 @@ export interface FloatingRateSpec {
    */
   index_cap_bp?: DecimalWire | null;
   /**
+   * Annualization convention for a custom term benchmark. Registered indices
+   * require the registered day count if this is supplied. When the custom
+   * index value period differs from the coupon period this field is required.
+   */
+  index_day_count?: DayCount | null;
+  /**
    * Floor on index rate in basis points (applied to index component).
    *
    * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
@@ -3559,16 +3511,10 @@ export interface FloatingRateSpec {
    */
   index_id: Id;
   /**
-   * Expected term-index tenor, checked against the resolved forward curve.
-   *
-   * The named forward curve is already the term index (for example a 3M
-   * EURIBOR curve) and owns the quoted tenor. Projection is
-   * `fwd.rate(reset_date)`, not a FRA-style average over
-   * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-   * reject schedules when it disagrees with the resolved curve's tenor by
-   * more than 10%; the curve remains authoritative. Ignored for
-   * overnight-compounded legs.
+   * Contractual term-index tenor. Registered indices derive this from the
+   * benchmark conventions. An explicit tenor must match both the registry
+   * and any tenor on the resolved curve. A custom index without a specified
+   * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
   index_tenor?: Tenor | null;
   /**
@@ -3595,12 +3541,10 @@ export interface FloatingRateSpec {
    */
   overnight_index_constraints?: OvernightIndexConstraintApplication;
   /**
-   * Index reset cadence, for instruments that reset inside a payment period.
-   *
-   * The bare cashflow builder does not read it: it observes one term fixing
-   * at each coupon period's accrual start, with the configured reset lag,
-   * and overnight methods observe their compiled daily fixing schedule. The
-   * revolving credit facility builds its intra-period reset grid from it.
+   * Contractual reset frequency. A simple coupon uses one observation per
+   * reset component. A payment containing multiple resets requires its
+   * instrument owner to supply the component dates. Overnight coupons
+   * observe every fixing business day.
    */
   reset_frequency: Tenor;
   /**
@@ -3818,6 +3762,10 @@ export interface CashFlowAccrual {
    */
   context: DayCountContextState;
   /**
+   * Original payment-period accrual when this row represents only a component.
+   */
+  coupon_period?: CashFlowAccrual | null;
+  /**
    * Day-count convention used for the accrual factor.
    */
   day_count: DayCount;
@@ -3905,18 +3853,19 @@ export interface CashFlowMeta {
   /**
    * Issue date of the instrument.
    *
-   * Required by accrual and by `outstanding_by_date` /
-   * `outstanding_at_dates`, which return an error when it is missing rather
-   * than infer the first coupon period start from flow dates. `validate`
-   * and the public lifecycle normalization instead fall back to the first
-   * flow date to locate the issue funding row. Merging schedules keeps it
-   * only when every input carries the same date.
+   * Used to validate that interest-bearing payments fall on or after issue.
+   * Merging schedules retains the date only when every input agrees. Each
+   * cash coupon carries its own accrual dates for quotation.
    */
   issue_date?: DateWire | null;
   /**
    * Contractual maturity date, distinct from an adjusted final payment date.
    */
   maturity?: DateWire | null;
+  /**
+   * Original overnight parents used to replay earned interest at an exercise cutoff.
+   */
+  overnight_coupons?: OvernightCoupon[];
   /**
    * Raw index observations used by projected floating coupons, before spread,
    * gearing, caps and floors; retained for deterministic time-roll fixings.
@@ -3926,6 +3875,32 @@ export interface CashFlowMeta {
    * Meaning of the schedule relative to waterfall policy.
    */
   representation?: CashflowRepresentation;
+  /**
+   * Whether this collection contains native cash/events without a tracked principal
+   * account. Its representative notional supplies display currency only.
+   */
+  untracked_principal?: boolean;
+}
+/**
+ * An original overnight coupon retained for cutoff-specific exercise claims.
+ */
+export interface OvernightCoupon {
+  /**
+   * Original accrual period with its complete contractual day-count context.
+   */
+  accrual: CashFlowAccrual;
+  /**
+   * Currency of the funded balance to which the overnight rate applies.
+   */
+  currency: Currency;
+  /**
+   * Cash settlement date for this parent; PIK capitalizes on its accrual end.
+   */
+  payment_date: DateWire;
+  /**
+   * Effective contractual rate, observation conventions and cash/PIK split.
+   */
+  spec: FloatingCouponSpec;
 }
 /**
  * One raw index observation needed by a projected floating coupon.
@@ -3943,9 +3918,8 @@ export interface ProjectedFixing {
    * Raw observed quantity in the index convention: annualized decimal rate
    * before spread/gearing/caps/floors for rates, or quote currency per base
    * currency for an FX fixing series. The series identifier fixes orientation.
-   * `None` records an observation for which the coupon's fallback policy
-   * masked a missing projection dependency; a time roll must supply an
-   * existing fixing or fail explicitly when crossing that date. Serialization
+   * A missing projection requires an existing fixing when a scenario roll
+   * crosses publication. Serialization
    * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
    */
   value?: number | null;
@@ -6936,7 +6910,8 @@ export interface TermLoan {
    */
   discount_curve_id: Id;
   /**
-   * Payment frequency for coupons/fees
+   * Payment frequency for coupons and fees. Simple term resets may be more
+   * frequent, with their interest settling together on the payment date.
    */
   frequency: Tenor;
   /**

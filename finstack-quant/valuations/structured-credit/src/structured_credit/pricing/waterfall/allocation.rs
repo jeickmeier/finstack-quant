@@ -153,7 +153,7 @@ pub(super) fn allocate_sequential(
             &output.principal_paid_in_period,
         )?;
 
-        let paid = if requested.amount() <= available.amount() {
+        let paid = if requested.amount_decimal() <= available.amount_decimal() {
             requested
         } else {
             available
@@ -256,7 +256,7 @@ pub(super) fn allocate_pro_rata(
 
         // `water_fill_allocation` never allocates above a recipient's cap
         // (`requested`); the `min` is retained as a defensive floor.
-        let paid = if allocated.amount() <= requested.amount() {
+        let paid = if allocated.amount_decimal() <= requested.amount_decimal() {
             allocated
         } else {
             *requested
@@ -457,20 +457,16 @@ pub(super) fn unpaid_tranche_balance(
     tranche: &Tranche,
     tranche_balances: Option<&FxHashMap<String, Money>>,
     principal_paid_in_period: &FxHashMap<String, Money>,
-) -> f64 {
+) -> Result<Money> {
     let current = tranche_balances
         .and_then(|b| b.get(tranche.id.as_str()))
         .copied()
         .unwrap_or(tranche.current_balance);
-    // Invariant: `principal_paid_in_period` starts empty each period and is
-    // populated by `record_in_period_principal` only when positive principal
-    // is paid to a tranche, so an absent entry means 0.0 paid so far this
-    // period (e.g., interest-only periods or tranches that receive no principal).
-    let paid_this_period = principal_paid_in_period
+    let paid = principal_paid_in_period
         .get(tranche.id.as_str())
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-    current.amount() - paid_this_period
+        .copied()
+        .unwrap_or_else(|| Money::zero(current.currency()));
+    current.checked_sum_exact([paid.checked_neg()])
 }
 
 /// Limit residual cash requested for a debt class to the balance it has left.
@@ -484,8 +480,14 @@ fn cap_residual_at_debt_balance(
     let Some(tranche) = residual_debt_tranche(ctx, recipient) else {
         return Ok(requested);
     };
-    let unpaid = unpaid_tranche_balance(tranche, ctx.tranche_balances, principal_paid_in_period);
-    Money::from_model_value(requested.amount().min(unpaid.max(0.0)), ctx.currency)
+    let unpaid = unpaid_tranche_balance(tranche, ctx.tranche_balances, principal_paid_in_period)?;
+    Ok(Money::from_decimal(
+        requested
+            .amount_decimal()
+            .min(unpaid.amount_decimal())
+            .max(rust_decimal::Decimal::ZERO),
+        ctx.currency,
+    ))
 }
 
 /// Record principal paid to a tranche within the current waterfall period so

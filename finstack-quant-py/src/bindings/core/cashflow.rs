@@ -160,9 +160,18 @@ impl PyCashFlowAccrual {
         .map_err(core_to_py)?;
         Ok(Self { inner })
     }
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlowAccrual.with_coupon_period")]
+    fn with_coupon_period(&self, original: PyRef<'_, Self>) -> PyResult<Self> {
+        self.inner
+            .clone()
+            .with_coupon_period(&original.inner)
+            .map(Self::from_inner)
+            .map_err(core_to_py)
+    }
 }
 
 py_getters!(PyCashFlowAccrual("CashFlowAccrual", module = "finstack_quant.core.cashflow") |s| {
+    coupon_period -> Option<PyCashFlowAccrual> = s.inner.get_coupon_period().cloned().map(PyCashFlowAccrual::from_inner);
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.get_day_count());
     projected_index_rate -> Option<f64> = s.inner.get_projected_index_rate();
     context -> PyDayCountContext = PyDayCountContext {

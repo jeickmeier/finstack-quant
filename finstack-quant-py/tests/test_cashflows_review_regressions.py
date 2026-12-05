@@ -52,10 +52,21 @@ def test_dated_flows_rejects_same_invalid_economics_as_json() -> None:
         CashFlowSchedule.from_flows([over_amortized_flow], Notional.par(100, "USD"), DayCount.ACT_360)
     # Build a valid schedule, shrink its notional in JSON, and verify from_json rejects it immediately.
     valid = CashFlowSchedule.from_flows([over_amortized_flow], Notional.par(200, "USD"), DayCount.ACT_360)
+    for table in (valid.to_pandas(), valid.to_polars(), valid.to_arrow()):
+        with pytest.raises(ValueError, match="repayments exceed outstanding"):
+            CashFlowSchedule.from_flows(table, Notional.par(100, "USD"), DayCount.ACT_360)
     payload = json.loads(valid.to_json())
     payload["notional"]["initial"]["amount"] = "100"
     with pytest.raises(ValueError, match="repayments exceed outstanding"):
         CashFlowSchedule.from_json(json.dumps(payload))
+    with pytest.raises(ValueError, match="repayments exceed outstanding"):
+        valid.with_notional(Notional.par(100, "USD"))
+    untracked = CashFlowSchedule.from_flows(
+        [over_amortized_flow], Notional.par(100, "USD"), DayCount.ACT_360, CashFlowMeta(untracked_principal=True)
+    )
+    assert untracked.dated_flows() == [(dt.date(2025, 6, 15), Money(150, "USD"))]
+    with pytest.raises(ValueError, match="no tracked principal"):
+        untracked.outstanding_by_date()
 
 
 def test_cashflow_accrual_from_json_validates_interval() -> None:

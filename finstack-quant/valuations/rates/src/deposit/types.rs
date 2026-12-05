@@ -168,6 +168,10 @@ impl Deposit {
 
 // Explicit Instrument trait implementation (replaces macro for better IDE visibility)
 impl finstack_quant_valuations_core::instruments::Instrument for Deposit {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }
@@ -426,7 +430,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Deposit {
                 notional_hint: self.notional()?,
                 ..Default::default()
             },
-        );
+        )?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
         ))

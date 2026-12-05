@@ -243,27 +243,51 @@ fn prepare_hw_cap_schedule(
         end_of_month: false,
         day_count: convention.day_count,
         payment_lag_days: convention.default_payment_lag_days,
-        reset_lag_days: Some(convention.default_reset_lag_days),
+        reset_lag_days: None,
         adjust_accrual_dates: false,
         roll_rule: finstack_quant_cashflows::builder::RollRule::None,
     })?;
-    Ok(CapFloorSchedule {
-        periods: periods
-            .iter()
-            // Standard term cap quotes exclude the first spot-start coupon.
-            .skip(1)
-            .map(|period| CapletSchedule {
-                fixing_time: model_time(
-                    params.base_date,
-                    period.reset_date.unwrap_or(period.accrual_start),
-                ),
-                start_time: model_time(params.base_date, period.accrual_start),
-                end_time: model_time(params.base_date, period.accrual_end),
-                payment_time: model_time(params.base_date, period.payment_date),
+    let calendar =
+        finstack_quant_core::dates::calendar_by_id_strict(&convention.market_calendar_id)?;
+    let to_time = |date| model_time(params.base_date, date);
+    let periods = periods
+        .iter()
+        // Standard term cap quotes exclude the first spot-start coupon.
+        .skip(1)
+        .map(|period| {
+            let fixing = finstack_quant_cashflows::builder::term_reset_date(
+                params.index_id.as_str(),
+                period.accrual_start,
+                convention.default_reset_lag_days,
+                Some(convention.market_business_day_convention),
+                Some(&convention.market_calendar_id),
+            )?;
+            let (index_start, index_end, index_accrual) =
+                finstack_quant_cashflows::builder::term_index_interval(
+                    params.index_id.as_str(),
+                    None,
+                    None,
+                    fixing,
+                    (
+                        period.accrual_start,
+                        period.accrual_end,
+                        period.accrual_year_fraction,
+                    ),
+                    calendar,
+                )?;
+            Ok(CapletSchedule {
+                fixing_time: to_time(fixing),
+                start_time: to_time(period.accrual_start),
+                end_time: to_time(period.accrual_end),
+                payment_time: to_time(period.payment_date),
+                index_start_time: to_time(index_start),
+                index_end_time: to_time(index_end),
+                index_accrual,
                 accrual: period.accrual_year_fraction,
             })
-            .collect(),
-    })
+        })
+        .collect::<Result<_>>()?;
+    Ok(CapFloorSchedule { periods })
 }
 
 /// Apply a normalized step output into the mutable market context.
@@ -444,7 +468,13 @@ fn execute_params(
             let forward_curve = if p.forward_curve_id == p.discount_curve_id {
                 None
             } else {
-                Some(context.get_forward(&p.forward_curve_id)?)
+                let curve = context.get_forward(&p.forward_curve_id)?;
+                finstack_quant_cashflows::builder::validate_projection_tenor(
+                    p.index_id.as_str(),
+                    None,
+                    &curve,
+                )?;
+                Some(curve)
             };
             let forward_base_df = match &forward_curve {
                 Some(curve) => curve.df(model_time_on_curve(
@@ -1206,6 +1236,34 @@ mod tests {
         let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
             .expect("valid term cap with an earlier adjusted payment");
         assert!(outcome.report.success);
+    }
+
+    #[test]
+    fn term_cap_quote_uses_the_benchmark_publication_calendar_for_reset() {
+        use time::macros::date;
+        let params = CapFloorHullWhiteStepParams {
+            base_date: date!(2025 - 01 - 17),
+            discount_curve_id: "USD-OIS".into(),
+            forward_curve_id: "USD-TERM".into(),
+            index_id: "USD-SOFR-3M".into(),
+            currency: Currency::USD,
+            fit_tolerance: 1e-6,
+            fixed_kappa: Some(0.0342),
+            initial_kappa: None,
+            initial_sigma: None,
+            volatility_mode: HullWhiteVolatilityMode::Scalar,
+        };
+        let schedule =
+            prepare_hw_cap_schedule(&params, date!(2025 - 05 - 14)).expect("USD term cap");
+        let [stub] = &schedule.periods[..] else {
+            unreachable!("one live stub coupon")
+        };
+        let time = |date| finstack_quant_models::rates::clock::model_time(params.base_date, date);
+        // Good Friday is open on USNY and closed for the SOFR fixing. The coupon
+        // starts Tuesday April 22, so its two-business-day reset is Thursday April 17.
+        assert_eq!(stub.fixing_time, time(date!(2025 - 04 - 17)));
+        assert_eq!(stub.index_start_time, time(date!(2025 - 04 - 22)));
+        assert_eq!(stub.index_end_time, time(date!(2025 - 07 - 22)));
     }
 
     #[test]

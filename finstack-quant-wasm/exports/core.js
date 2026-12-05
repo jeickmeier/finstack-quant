@@ -266,6 +266,7 @@ export const core = {
   compoundingPeriodic: wasm.compoundingPeriodic,
   cashFlowGetBalanceDate: wasm.cashFlowGetBalanceDate,
   cashFlowValidate: wasm.cashFlowValidate,
+  cashFlowAccrualWithCouponPeriod: wasm.cashFlowAccrualWithCouponPeriod,
   cashFlowWithAccrual: wasm.cashFlowWithAccrual,
   cashFlowWithPrincipal: wasm.cashFlowWithPrincipal,
   cfKindIsCashSettlement: wasm.cfKindIsCashSettlement,

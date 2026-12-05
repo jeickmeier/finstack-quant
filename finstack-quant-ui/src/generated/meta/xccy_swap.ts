@@ -1048,7 +1048,7 @@ export default [
   {
     "path": "#/$defs/d_8426ebf5dcce24ed2cdf",
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/xccy_swap.schema.json#/$defs/XccySwapLeg",
-    "description": "One floating leg of an XCCY swap.\n\nThe leg's schedule, curves, spread, lags and compounding are a canonical\n[`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of\n`0` fixes on the accrual start; negative reset lags are rejected."
+    "description": "One floating leg of an XCCY swap.\n\nThe leg's schedule, curves, spread, lags and compounding are a canonical\n[`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of\n`0` fixes on the business-day-adjusted accrual start; negative reset lags are rejected."
   },
   {
     "path": "#/$defs/d_8426ebf5dcce24ed2cdf/properties/leg",

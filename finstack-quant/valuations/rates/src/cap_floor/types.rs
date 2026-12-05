@@ -615,6 +615,7 @@ impl CapFloor {
             .overnight_coupon
             .as_ref()
             .map(|terms| terms.payment_lag_days);
+        let reset_lag = self.resolved_reset_lag_days();
         let params = finstack_quant_cashflows::builder::BuildPeriodsParams {
             start: self.start_date,
             end: self.maturity,
@@ -629,7 +630,7 @@ impl CapFloor {
             } else {
                 self.resolved_payment_lag_days()
             },
-            reset_lag_days: self.resolved_reset_lag_days(),
+            reset_lag_days: overnight_payment_delay.and(reset_lag),
             adjust_accrual_dates: false,
             roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         };
@@ -685,6 +686,16 @@ impl CapFloor {
                     terms.payment_lag_days,
                     payment_calendar_id,
                 )?;
+            }
+        } else {
+            for period in &mut periods {
+                period.reset_date = Some(finstack_quant_cashflows::builder::term_reset_date(
+                    self.contractual_index(),
+                    period.accrual_start,
+                    reset_lag.unwrap_or(0),
+                    Some(self.business_day_convention),
+                    Some(params.calendar_id),
+                )?);
             }
         }
         Ok(periods)
@@ -1128,10 +1139,22 @@ mod tests {
         .expect("periods");
 
         let mut expected_swap_pv = 0.0;
-        for p in periods {
+        // T-2 fixes, two-business-day spot and a three-month quoted SOFR tenor.
+        // The coupon clock retains its contractual unadjusted boundaries.
+        let quoted_intervals = [
+            (date(2024, 3, 1), date(2024, 6, 3)),
+            (date(2024, 6, 3), date(2024, 9, 3)),
+            (date(2024, 9, 3), date(2024, 12, 3)),
+            (date(2024, 12, 2), date(2025, 3, 3)),
+        ];
+        assert_eq!(periods.len(), quoted_intervals.len());
+        for (p, (start, end)) in periods.into_iter().zip(quoted_intervals) {
             let tau = p.accrual_year_fraction;
+            let index_alpha = DayCount::Act360
+                .year_fraction(start, end, DayCountContext::default())
+                .expect("index year fraction");
             let forward = fwd
-                .rate_between_dates(p.accrual_start, p.accrual_end, tau)
+                .rate_between_dates(start, end, index_alpha)
                 .expect("forward");
             let df = disc
                 .df_between_dates(base_date, p.payment_date)

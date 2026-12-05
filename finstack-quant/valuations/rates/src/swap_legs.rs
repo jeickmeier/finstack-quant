@@ -1,5 +1,6 @@
 //! Fixed and floating swap leg specifications shared across rate derivatives.
 
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
@@ -15,6 +16,20 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use std::sync::Arc;
+
+/// Express the leg's settlements from the swap payer's perspective.
+///
+/// # Arguments
+///
+/// * `leg` - Receive-oriented leg with its contractual notional, economic
+///   principal changes, and signed cash in the settlement currency.
+pub(crate) fn pay_leg_schedule(mut leg: CashFlowSchedule) -> Result<CashFlowSchedule> {
+    leg.update_flows(|row| {
+        row.amount = row.amount.checked_neg();
+        Ok(())
+    })?;
+    Ok(leg)
+}
 
 /// Projection curve resolved from [`MarketContext`]: either an explicit
 /// forward curve or a single-curve OIS discount curve fallback.
@@ -81,6 +96,21 @@ impl ResolvedProjectionCurve {
             }
         }
     }
+
+    /// Project a term quote using its value dates and published annualization.
+    pub(crate) fn term_rate(
+        &self,
+        index_id: &str,
+        fixing: Date,
+        period: &finstack_quant_cashflows::builder::SchedulePeriod,
+        calendar_id: &str,
+    ) -> Result<f64> {
+        if let Self::Forward(curve) = self {
+            finstack_quant_cashflows::builder::validate_projection_tenor(index_id, None, curve)?;
+        }
+        let (start, end, alpha) = term_index_interval(index_id, fixing, period, calendar_id)?;
+        self.rate_between_dates(start, end, alpha)
+    }
 }
 
 /// Look up an optional historical fixing series for `index_id`.
@@ -99,9 +129,32 @@ pub(crate) fn optional_fixing_series<'a>(
     }
 }
 
+/// Spot value dates and annualization of a leg's quoted term benchmark.
+pub(crate) fn term_index_interval(
+    index_id: &str,
+    fixing: Date,
+    period: &finstack_quant_cashflows::builder::SchedulePeriod,
+    calendar_id: &str,
+) -> Result<(Date, Date, f64)> {
+    finstack_quant_cashflows::builder::term_index_interval(
+        index_id,
+        None,
+        None,
+        fixing,
+        (
+            period.accrual_start,
+            period.accrual_end,
+            period.accrual_year_fraction,
+        ),
+        finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?,
+    )
+}
+
 /// Options controlling a single overnight floating-leg period projection.
 #[derive(Clone, Copy)]
 pub(crate) struct OvernightPeriodParams<'a> {
+    /// Whether the benchmark release scheduled for the valuation date is available.
+    pub(crate) published_today: bool,
     /// Holiday calendar used to step overnight fixing observations.
     pub(crate) fixing_calendar: &'a dyn finstack_quant_core::dates::HolidayCalendar,
     /// Whether `period.accrual_end` coincides with the leg's termination date.
@@ -138,6 +191,7 @@ pub(crate) fn project_float_leg_overnight(
         (accrual_start, accrual_end)
     };
     project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: params.published_today,
         curve: projection_curve.as_overnight(),
         fixings,
         fixing_id: leg.index_id.as_str(),
@@ -345,6 +399,17 @@ pub struct FloatLegSpec {
 }
 
 impl FloatLegSpec {
+    /// Observation date on the leg's fixing and registered publication calendars.
+    pub(crate) fn term_reset_date(&self, accrual_start: Date, calendar_id: &str) -> Result<Date> {
+        finstack_quant_cashflows::builder::term_reset_date(
+            self.index_id.as_str(),
+            accrual_start,
+            self.reset_lag_days,
+            Some(self.business_day_convention),
+            Some(self.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
+        )
+    }
+
     /// Period-generation parameters for this leg's accrual schedule.
     ///
     /// Copies the leg's dates, frequency, stub, business-day convention,
@@ -417,6 +482,34 @@ impl FloatLegSpec {
 mod tests {
     use super::*;
     use time::macros::date;
+
+    #[test]
+    fn paying_cash_keeps_the_contractual_redemption_and_outstanding() {
+        use finstack_quant_core::{currency::Currency, money::Money};
+
+        let issue = date!(2025 - 01 - 15);
+        let maturity = date!(2026 - 01 - 15);
+        let principal = Money::from((100_000_000_i64, Currency::USD));
+        let receive = CashFlowSchedule::builder()
+            .principal(principal, issue, maturity)
+            .build(None)
+            .expect("funded bullet");
+        let pay = pay_leg_schedule(receive.clone()).expect("pay the leg");
+        assert_eq!(pay.get_notional(), receive.get_notional());
+        assert_eq!(
+            pay.outstanding_by_date().unwrap(),
+            receive.outstanding_by_date().unwrap()
+        );
+        for (paid, received) in pay.get_flows().iter().zip(receive.get_flows()) {
+            assert_eq!(paid.get_amount(), received.get_amount().checked_neg());
+            assert_eq!(paid.get_principal_delta(), received.get_principal_delta());
+            assert_eq!(paid.get_balance_date(), received.get_balance_date());
+        }
+        assert_eq!(
+            pay.outstanding_at_dates(&[maturity]).unwrap(),
+            vec![Money::zero(Currency::USD)]
+        );
+    }
 
     fn fixed_leg(start: Date, end: Date) -> FixedLegSpec {
         FixedLegSpec {

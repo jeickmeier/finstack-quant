@@ -345,3 +345,97 @@ fn restored_cap_model_reprices_after_both_volatility_mode_replacements() {
         }
     }
 }
+
+#[test]
+fn short_stub_cap_strip_reprices_the_quoted_three_month_fixing() {
+    use finstack_quant_core::dates::Tenor;
+    use finstack_quant_models::rates::clock::model_time;
+    use finstack_quant_valuations::pricer::{ModelKey, STANDARD};
+    use finstack_quant_valuations_rates::cap_floor::{
+        CapFloor, CapFloorParams, CapFloorVolType, RateOptionType,
+    };
+    use time::macros::date;
+
+    let base = date!(2025 - 01 - 01);
+    let start = date!(2025 - 04 - 03);
+    let payment = date!(2025 - 04 - 25);
+    let index_end = date!(2025 - 07 - 03);
+    let discount = DiscountCurve::flat("D", base, 0.03, DayCount::Act365F).expect("discount");
+    let projection = ForwardCurve::builder("F")
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .index_tenor(Tenor::quarterly())
+        .knots([base, start, payment, index_end].map(|date| {
+            let t = model_time(base, date);
+            (t, (-0.015 * t - 0.055 * t * t).exp())
+        }))
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("sloping term projection");
+    let mut envelope = cap_envelope(
+        vec![
+            PriorMarketObject::DiscountCurve(discount),
+            PriorMarketObject::ForwardCurve(projection),
+        ],
+        true,
+    );
+    let MarketDatum::VolQuote(VolQuote::CapFloorVol { expiry, strike, .. }) =
+        &mut envelope.market_data[0]
+    else {
+        unreachable!("cap quote")
+    };
+    *expiry = payment;
+    *strike = 0.053;
+    let market = engine::calibrate(&envelope)
+        .expect("fit stub cap")
+        .result
+        .market()
+        .expect("calibrated market");
+    // The first spot-start coupon is excluded. This single live coupon pays 22 days
+    // of the three-month SOFR fixing observed April 1 and maturing July 3.
+    let mut optionlet = CapFloor::new(CapFloorParams {
+        id: "stub".into(),
+        rate_option_type: RateOptionType::Caplet,
+        notional: finstack_quant_core::money::Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.053,
+        start_date: start,
+        maturity: payment,
+        frequency: None,
+        day_count: DayCount::Act360,
+        discount_curve_id: "D".into(),
+        forward_curve_id: "F".into(),
+        index_id: Some("USD-SOFR-3M".into()),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("stub optionlet");
+    optionlet.vol_type = CapFloorVolType::Normal;
+    optionlet
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.01);
+    let price = |model| {
+        STANDARD
+            .pricers()
+            .price_raw(&optionlet, model, &market, base)
+            .expect("price stub optionlet")
+    };
+    let quoted = price(ModelKey::Black76);
+    let fitted = price(ModelKey::HullWhite1F);
+    // Direct Bachelier PV with the April–July forward, the April 1 fixing time and April 25 settlement.
+    assert!(
+        (quoted - 234.5804863755).abs() < 1e-5,
+        "quoted stub premium {quoted}"
+    );
+    assert!(
+        (fitted - quoted).abs() < 0.01,
+        "fitted stub premium {fitted} vs quoted {quoted}"
+    );
+    let StepParams::CapFloorHullWhite(params) = &mut envelope.plan.steps[0].params else {
+        unreachable!("term cap step")
+    };
+    params.index_id = "USD-SOFR-6M".into();
+    let error =
+        engine::calibrate(&envelope).expect_err("three-month projection on a six-month index");
+    assert!(error.to_string().contains("tenor"), "{error}");
+}

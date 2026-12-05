@@ -347,7 +347,11 @@ fn test_bond_floating_value() {
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert_series(crate::bond::tests::usd_fixings(
+            "USD-SOFR-3M",
+            &[(time::macros::date!(2024 - 12 - 30), 0.05)],
+        ));
 
     let bond = Bond::floating(crate::bond::FloatingBondParams {
         id: "FRN-TEST".into(),
@@ -417,7 +421,11 @@ fn test_bond_frn_ex_coupon_accrual_negative_in_window() {
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert_series(crate::bond::tests::usd_fixings(
+            "USD-SOFR-3M",
+            &[(time::macros::date!(2024 - 12 - 30), 0.05)],
+        ));
 
     let mut bond = Bond::floating(crate::bond::FloatingBondParams {
         id: "FRN-EX-COUPON".into(),
@@ -439,7 +447,7 @@ fn test_bond_frn_ex_coupon_accrual_negative_in_window() {
 
     // Use the full schedule to locate the first coupon end date
     let full_schedule = bond
-        .full_cashflow_schedule(&ctx)
+        .full_cashflow_schedule(&ctx, issue)
         .expect("Full schedule retrieval should succeed in test");
     let first_coupon_date = full_schedule
         .get_flows()
@@ -460,7 +468,7 @@ fn test_bond_frn_ex_coupon_accrual_negative_in_window() {
 
     // Settlement before the record date retains the coupon.
     let schedule_before = bond
-        .full_cashflow_schedule(&ctx)
+        .full_cashflow_schedule(&ctx, issue)
         .expect("Full schedule should build");
     let ai_before = finstack_quant_cashflows::accrual::accrued_interest_amount(
         &schedule_before,
@@ -489,7 +497,7 @@ fn test_bond_frn_ex_coupon_accrual_negative_in_window() {
     );
 
     let schedule_ex = bond
-        .full_cashflow_schedule(&ctx)
+        .full_cashflow_schedule(&ctx, issue)
         .expect("Full schedule should build");
     let ai_ex = finstack_quant_cashflows::accrual::accrued_interest_amount(
         &schedule_ex,
@@ -573,7 +581,7 @@ fn test_amortizing_bond_ex_coupon_accrual_negative_in_window() {
 
     // Use the full schedule to locate the first coupon end date
     let full_schedule = bond
-        .full_cashflow_schedule(&ctx)
+        .full_cashflow_schedule(&ctx, bond.issue_date)
         .expect("Full schedule retrieval should succeed in test");
     let first_coupon_date = full_schedule
         .get_flows()
@@ -589,7 +597,7 @@ fn test_amortizing_bond_ex_coupon_accrual_negative_in_window() {
 
     // Settlement before the record date retains the coupon.
     let schedule_before = bond
-        .full_cashflow_schedule(&ctx)
+        .full_cashflow_schedule(&ctx, bond.issue_date)
         .expect("Full schedule should build");
     let ai_before = finstack_quant_cashflows::accrual::accrued_interest_amount(
         &schedule_before,
@@ -618,7 +626,7 @@ fn test_amortizing_bond_ex_coupon_accrual_negative_in_window() {
     );
 
     let schedule_ex = bond
-        .full_cashflow_schedule(&ctx)
+        .full_cashflow_schedule(&ctx, bond.issue_date)
         .expect("Full schedule should build");
     let ai_ex = finstack_quant_cashflows::accrual::accrued_interest_amount(
         &schedule_ex,
@@ -694,7 +702,7 @@ fn test_bond_frn_dated_cashflows_uses_builder() {
 
     // Get full schedule to verify it includes Floating CFKind
     let full_schedule = frn
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, frn.issue_date)
         .expect("Full schedule retrieval should succeed in test");
     let has_floating = full_schedule
         .get_flows()
@@ -767,7 +775,7 @@ fn test_bond_amortization_signed_schedule_preserves_all_flows() {
 
     // Get full schedule to check internal representation
     let full_schedule = bond
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, bond.issue_date)
         .expect("Full schedule retrieval should succeed in test");
 
     // Find initial notional (should be negative - issuer receives)

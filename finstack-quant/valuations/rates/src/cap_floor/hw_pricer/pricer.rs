@@ -278,25 +278,28 @@ impl CapFloorHullWhitePricer {
                     },
                 )?
             } else {
+                let (index_start, index_end, index_alpha) = crate::swap_legs::term_index_interval(
+                    cap_floor.contractual_index(),
+                    fixing_date,
+                    period,
+                    cap_floor.resolved_schedule_calendar_id()?,
+                )?;
                 let (pf_start, pf_end) =
                     if cap_floor.forward_curve_id == cap_floor.discount_curve_id {
                         let curve = market.get_discounting(&cap_floor.discount_curve_id)?;
                         (
-                            curve.df_between_dates(as_of, period.accrual_start)?,
-                            curve.df_between_dates(as_of, period.accrual_end)?,
+                            curve.df_between_dates(as_of, index_start)?,
+                            curve.df_between_dates(as_of, index_end)?,
                         )
                     } else {
                         let curve = market.get_forward(&cap_floor.forward_curve_id)?;
                         (
-                            curve.df_between_dates(as_of, period.accrual_start)?,
-                            curve.df_between_dates(as_of, period.accrual_end)?,
+                            curve.df_between_dates(as_of, index_start)?,
+                            curve.df_between_dates(as_of, index_end)?,
                         )
                     };
-                let t_end = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
-                    as_of,
-                    period.accrual_end,
-                    ctx,
-                )?;
+                let t_end = finstack_quant_core::dates::DayCount::Act365F
+                    .year_fraction(as_of, index_end, ctx)?;
                 let t_pay = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
                     as_of,
                     period.payment_date,
@@ -304,10 +307,11 @@ impl CapFloorHullWhitePricer {
                 )?;
                 let t_start = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
                     as_of,
-                    period.accrual_start,
+                    index_start,
                     ctx,
                 )?;
                 notional
+                    * (tau / index_alpha)
                     * hw1f_term_caplet_price_from_dfs_with_model(
                         &hw_model,
                         &TermCapletPeriod {
@@ -318,7 +322,7 @@ impl CapFloorHullWhitePricer {
                             t_start,
                             t_end,
                             t_pay,
-                            accrual: tau,
+                            accrual: index_alpha,
                         },
                         term_strike,
                         is_cap,

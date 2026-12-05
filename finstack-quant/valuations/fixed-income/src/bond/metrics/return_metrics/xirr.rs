@@ -51,7 +51,7 @@ impl MetricCalculator for XirrCalculator {
     fn calculate(&self, ctx: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = ctx.instrument_as()?;
         let (t0, v0) = cost_basis(bond)?;
-        let flows = lifetime_dated_cashflows(bond, &ctx.curves)?;
+        let flows = lifetime_dated_cashflows(bond, &ctx.curves, ctx.as_of)?;
         xirr(&held_to_maturity_path(&flows, t0, v0))
     }
 }
@@ -212,7 +212,7 @@ mod tests {
         let curves = Arc::new(MarketContext::new());
         let mut bond = Bond::example_amortizing().expect("amortizing bond");
         let schedule = bond
-            .full_cashflow_schedule(&curves)
+            .full_cashflow_schedule(&curves, bond.issue_date)
             .expect("cashflow schedule");
         let call_date = schedule
             .get_flows()
@@ -234,7 +234,7 @@ mod tests {
         bond.validate().expect("valid callable bond");
 
         let schedule = bond
-            .full_cashflow_schedule(&curves)
+            .full_cashflow_schedule(&curves, bond.issue_date)
             .expect("cashflow schedule");
         let amortized: f64 = schedule
             .get_flows()
@@ -249,7 +249,7 @@ mod tests {
         let outstanding = bond.notional.amount() - amortized;
         assert!(outstanding < bond.notional.amount());
 
-        let distributions: Vec<_> = lifetime_dated_cashflows(&bond, &curves)
+        let distributions: Vec<_> = lifetime_dated_cashflows(&bond, &curves, bond.issue_date)
             .expect("lifetime flows")
             .into_iter()
             .filter(|(date, _)| *date > bond.issue_date && *date <= call_date)

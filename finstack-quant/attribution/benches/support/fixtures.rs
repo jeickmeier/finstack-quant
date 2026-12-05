@@ -355,6 +355,7 @@ pub fn parallel_spec_envelope(shift_bp: f64) -> AttributionEnvelope {
 
 pub fn market_state(as_of: Date, rate: f64, curve_id: &str) -> MarketContextState {
     MarketContextState {
+        published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![CurveState::Discount(build_flat_curve(
             curve_id, as_of, rate,

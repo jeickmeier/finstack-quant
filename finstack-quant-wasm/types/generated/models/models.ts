@@ -782,10 +782,10 @@ export type DefaultModelSpec =
     }
   | {
       /**
-       * Share of lifetime defaults occurring in each year of seasoning, in
-       * percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+       * Nonnegative relative weights by seasoning year. At least one weight must
+       * be positive. For instance, `[1, 3]` allocates 25% and 75%.
        */
-      annual_pct: number[];
+      annual_weights: number[];
       /**
        * Lifetime defaults as a decimal fraction of the original balance.
        */
@@ -1837,10 +1837,10 @@ export type StochasticDefaultSpec =
       | {
           model: "deterministic";
           /**
-           * Share of lifetime defaults occurring in each year of seasoning, in
-           * percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+           * Nonnegative relative weights by seasoning year. At least one weight must
+           * be positive. For instance, `[1, 3]` allocates 25% and 75%.
            */
-          annual_pct: number[];
+          annual_weights: number[];
           /**
            * Lifetime defaults as a decimal fraction of the original balance.
            */

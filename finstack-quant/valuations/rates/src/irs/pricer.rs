@@ -140,20 +140,14 @@ impl InterestRateSwap {
     ) -> finstack_quant_core::Result<f64> {
         // Reuse the floating schedule's exact period projection while omitting
         // the projected-fixing metadata needed only by cashflow exports.
-        // `index_tenor` metadata mismatch checks run against `validate_term_curve_tenor`.
         use finstack_quant_core::cashflow::CFKind;
 
-        if as_of >= self.float_leg.end {
-            let dates = crate::irs::cashflow::float_leg_schedule_with_curves_as_of(
-                self, None, None, false,
-            )?;
-            if dates
-                .get_flows()
-                .iter()
-                .all(|flow| flow.get_date() <= as_of)
-            {
-                return Ok(0.0);
-            }
+        if as_of >= self.float_leg.end
+            && self
+                .last_float_payment_date()?
+                .is_none_or(|date| date <= as_of)
+        {
+            return Ok(0.0);
         }
         let disc = context.get_discounting(self.fixed_leg.discount_curve_id.as_ref())?;
         let float_sched = crate::irs::cashflow::float_leg_schedule_with_curves_as_of(
@@ -243,6 +237,13 @@ pub(crate) fn compute_pv_raw(
     context: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
+    if as_of >= irs.fixed_leg.end.max(irs.float_leg.end)
+        && irs
+            .last_contractual_payment_date()?
+            .is_none_or(|date| date <= as_of)
+    {
+        return Ok(0.0);
+    }
     let disc = context.get_discounting(irs.fixed_leg.discount_curve_id.as_ref())?;
     let pv_fixed = irs.pv_fixed_leg(disc.as_ref(), as_of)?;
     let pv_float = compute_float_leg_pv(irs, context, as_of)?;

@@ -390,9 +390,29 @@ impl RevolvingCredit {
 
 // Implement the Instrument trait
 impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }
+    fn validate_cashflow_export(
+        &self,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<()> {
+        if self.is_stochastic()
+            || self.credit_curve_id.is_some()
+            || model != finstack_quant_valuations_core::pricer::ModelKey::Discounting
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "revolving credit '{}' requires a model-specific cashflow decomposition for stochastic utilization or credit-dependent claims",
+                self.id
+            )));
+        }
+        Ok(())
+    }
+
     fn cashflow_export_terms(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -412,15 +432,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit
         crate::FIXED_INCOME
     );
 
-    fn contractual_accrual_config(
+    fn earned_cash_interest(
         &self,
-    ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        Some(finstack_quant_cashflows::accrual::AccrualConfig {
-            method: finstack_quant_cashflows::accrual::AccrualMethod::Linear,
-            ex_coupon: None,
-            include_pik: false,
-            frequency: Some(self.frequency),
-        })
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        date: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        crate::revolving_credit::earned::cash(self, schedule, date)
     }
 
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {

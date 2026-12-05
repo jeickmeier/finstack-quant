@@ -572,6 +572,39 @@ impl Money {
         ))
     }
 
+    /// Add same-currency amounts exactly or return a representability error.
+    /// Offset amounts may exceed the Decimal range before the final sum.
+    ///
+    /// # Arguments
+    ///
+    /// * `amounts` - Admitted monetary amounts in the receiver's currency.
+    ///   Every stored decimal digit contributes to the final reporting total.
+    ///
+    /// # Errors
+    ///
+    /// Returns a currency mismatch or an error if the exact net total does not fit.
+    pub fn checked_sum_exact(self, amounts: impl IntoIterator<Item = Self>) -> Result<Self, Error> {
+        let mut movements = amounts.into_iter();
+        let Some(first) = movements.next() else {
+            return Ok(self);
+        };
+        ensure_same_currency(&self, &first)?;
+        let Some(second) = movements.next() else {
+            let exact = repr_add(self.amount, first.amount, rust_decimal::Decimal::MAX_SCALE)?;
+            return Ok(Self::from_decimal(exact, self.currency));
+        };
+        ensure_same_currency(&self, &second)?;
+        let mut values = vec![self.amount, first.amount, second.amount];
+        for amount in movements {
+            ensure_same_currency(&self, &amount)?;
+            values.push(amount.amount);
+        }
+        Ok(Self::from_decimal(
+            super::rounding::repr_sum(values, rust_decimal::Decimal::MAX_SCALE)?,
+            self.currency,
+        ))
+    }
+
     /// Subtract two amounts, returning an error when currencies do not match.
     ///
     /// `Money` intentionally does **not** implement [`std::ops::Sub`]: cross-currency

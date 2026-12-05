@@ -161,6 +161,7 @@ fn test_quote_engine_roundtrip_dm_for_frn() {
     let fwd =
         ForwardCurve::flat("USD-SOFR-3M", date!(2024 - 12 - 30), 0.03, DayCount::Act360).unwrap();
     let market = MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2024 - 12 - 30), 0.03))
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)

@@ -1028,6 +1028,20 @@ fn reference_cpi_uses_contractual_unadjusted_dates_when_bdc_shifts_payment() {
 
     let unadj_last = sched_unadj.get_flows().last().expect("unadj last");
     let fol_last = sched_fol.get_flows().last().expect("fol last");
+    assert!(unadj_last.get_amount().amount() > unadj.notional.amount());
+    assert_eq!(
+        unadj_last.get_principal_delta(),
+        Some(unadj.notional.checked_neg())
+    );
+    assert_eq!(
+        sched_unadj
+            .outstanding_by_date()
+            .expect("real principal")
+            .last()
+            .expect("redemption")
+            .1,
+        Money::zero(unadj.notional.currency())
+    );
     assert_eq!(unadj_last.get_date(), d(2027, Month::January, 16));
     assert_eq!(fol_last.get_date(), d(2027, Month::January, 18));
     assert!(

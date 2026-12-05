@@ -177,8 +177,7 @@ fn canonical_floating_coupon(spread_bp: &str) -> serde_json::Value {
         "index_id": "TEST-INDEX", "forward_curve_id": "TEST-INDEX",
         "spread_bp": spread_bp,
         "reset_frequency": {"count": 3, "unit": "months"},
-        "reset_lag_days": 0,
-        "fallback": "spread_only"
+        "reset_lag_days": 0
     });
     spec
 }
@@ -244,15 +243,12 @@ fn test_dated_flows_validates_the_schedule() {
     let typed = schedule.dated_flows().expect("valid schedule");
     assert_eq!(typed.len(), schedule.get_flows().len());
 
-    // Moving the issue date after the first coupon makes the schedule invalid;
-    // `dated_flows` must reject it.
+    // An invalid issue date is rejected before publishing the schedule.
     let mut bad: serde_json::Value = serde_json::from_str(&schedule_json).expect("value");
     bad["meta"]["issue_date"] = json!("2025-12-01");
-    let bad_schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
-        serde_json::from_value(bad).expect("serde accepts the shape");
-    let typed_error = bad_schedule
-        .dated_flows()
-        .expect_err("typed dated_flows must validate");
+    let typed_error =
+        serde_json::from_value::<finstack_quant_cashflows::builder::CashFlowSchedule>(bad)
+            .expect_err("an invalid issue date must fail at ingestion");
     assert!(typed_error.to_string().contains("before issue date"));
 }
 
@@ -315,11 +311,9 @@ fn test_json_bridge_validates_pre_issue_principal_and_fee_flows() {
         .as_array_mut()
         .expect("flows array")
         .insert(0, pre_issue_coupon);
-    let parsed_bad: finstack_quant_cashflows::builder::CashFlowSchedule =
-        serde_json::from_value(bad_schedule).expect("parses shape");
-    let err = parsed_bad
-        .validate()
-        .expect_err("pre-issue interest-bearing flow must be rejected");
+    let err =
+        serde_json::from_value::<finstack_quant_cashflows::builder::CashFlowSchedule>(bad_schedule)
+            .expect_err("pre-issue interest-bearing flow must be rejected");
     assert!(
         format!("{err}").contains("before issue date"),
         "unexpected error: {err}"
@@ -970,12 +964,22 @@ fn every_canonical_coupon_variant_dispatches_to_the_builder() {
         ),
     ];
 
+    let projection = finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+        "TEST-INDEX",
+        time::macros::date!(2025 - 01 - 01),
+        0.03,
+        DayCount::Act360,
+    )
+    .unwrap();
+    let market = finstack_quant_core::market_data::context::MarketContext::new()
+        .insert(projection)
+        .unwrap();
     for (name, coupon_program) in programs {
         let spec = canonical_build_spec(coupon_program, Vec::new());
         let build_spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
             serde_json::from_value(spec).unwrap_or_else(|err| panic!("parse spec {name}: {err}"));
         let schedule = build_spec
-            .build(None, None)
+            .build(Some(&market), None)
             .unwrap_or_else(|err| panic!("build {name}: {err}"));
         assert!(schedule.get_flows().len() > 2, "{name} emitted no coupons");
     }

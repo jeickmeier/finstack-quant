@@ -9,6 +9,9 @@
         "SOFR-1M"
       ],
       "record": {
+        "publication_calendar_id": "sofr",
+        "index_calendar_id": "sofr",
+        "index_settlement_days": 2,
         "currency": "USD",
         "kind": "term",
         "tenor": "1M",
@@ -33,6 +36,9 @@
         "SOFR-3M"
       ],
       "record": {
+        "publication_calendar_id": "sofr",
+        "index_calendar_id": "sofr",
+        "index_settlement_days": 2,
         "currency": "USD",
         "kind": "term",
         "tenor": "3M",
@@ -58,6 +64,9 @@
         "USD-Standard-Swap"
       ],
       "record": {
+        "publication_calendar_id": "sofr",
+        "index_calendar_id": "sofr",
+        "index_settlement_days": 2,
         "currency": "USD",
         "kind": "term",
         "tenor": "6M",
@@ -82,6 +91,10 @@
         "LIBOR-3M"
       ],
       "record": {
+        "publication_calendar_id": "gblo",
+        "index_calendar_id": "gblo+usny",
+        "index_settlement_days": 2,
+        "index_business_eom": true,
         "currency": "USD",
         "kind": "term",
         "tenor": "3M",
@@ -106,6 +119,8 @@
         "SOFR-OIS"
       ],
       "record": {
+        "publication_calendar_id": "sofr",
+        "publication_lag_days": 1,
         "currency": "USD",
         "kind": "overnight_rfr",
         "tenor": null,
@@ -130,6 +145,8 @@
         "SOFR"
       ],
       "record": {
+        "publication_calendar_id": "sofr",
+        "publication_lag_days": 1,
         "currency": "USD",
         "kind": "overnight_rfr",
         "tenor": null,
@@ -180,6 +197,8 @@
         "USD-EFFR"
       ],
       "record": {
+        "publication_lag_days": 1,
+        "publication_calendar_id": "usny",
         "currency": "USD",
         "kind": "overnight_rfr",
         "tenor": null,
@@ -205,6 +224,8 @@
         "SONIA-OIS"
       ],
       "record": {
+        "publication_calendar_id": "gblo",
+        "publication_lag_days": 1,
         "currency": "GBP",
         "kind": "overnight_rfr",
         "tenor": null,
@@ -233,6 +254,8 @@
         "EST-OIS"
       ],
       "record": {
+        "publication_calendar_id": "target2",
+        "publication_lag_days": 1,
         "currency": "EUR",
         "kind": "overnight_rfr",
         "tenor": null,
@@ -261,6 +284,8 @@
         "TONAR-OIS"
       ],
       "record": {
+        "publication_lag_days": 1,
+        "publication_calendar_id": "jpto",
         "currency": "JPY",
         "kind": "overnight_rfr",
         "tenor": null,
@@ -309,6 +334,8 @@
         "EUR-EURIBOR-3M"
       ],
       "record": {
+        "index_settlement_days": 2,
+        "index_business_eom": true,
         "currency": "EUR",
         "kind": "term",
         "tenor": "3M",
@@ -332,6 +359,8 @@
         "EUR-EURIBOR-6M"
       ],
       "record": {
+        "index_settlement_days": 2,
+        "index_business_eom": true,
         "currency": "EUR",
         "kind": "term",
         "tenor": "6M",
@@ -356,6 +385,7 @@
         "BBSW-3M"
       ],
       "record": {
+        "index_settlement_days": 0,
         "currency": "AUD",
         "kind": "term",
         "tenor": "3M",
@@ -380,6 +410,7 @@
         "BBSW-6M"
       ],
       "record": {
+        "index_settlement_days": 0,
         "currency": "AUD",
         "kind": "term",
         "tenor": "6M",
@@ -405,6 +436,8 @@
         "CORRA"
       ],
       "record": {
+        "publication_lag_days": 1,
+        "publication_calendar_id": "cato",
         "currency": "CAD",
         "kind": "overnight_rfr",
         "tenor": null,
@@ -433,6 +466,7 @@
         "USD-DEPOSIT"
       ],
       "record": {
+        "index_settlement_days": 2,
         "currency": "USD",
         "kind": "term",
         "tenor": "1D",

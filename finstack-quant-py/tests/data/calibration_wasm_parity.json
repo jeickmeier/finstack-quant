@@ -135,7 +135,7 @@
     }
   },
   "restored_cap_fit": {
-    "expected_pv": 142808.26589562537,
+    "expected_pv": 142795.33678989275,
     "envelope": {
       "schema": "finstack_quant.calibration/1",
       "plan": {

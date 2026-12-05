@@ -1,8 +1,6 @@
 //! [`CashFlowSchedule`], [`CashFlowMeta`], and primary schedule operations.
 
-use super::merge::{apply_flow_to_outstanding, settle_rebased_balance};
 use super::ordering::*;
-use crate::aggregation::weighted_average_life_from_principal;
 use crate::builder::Notional;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
@@ -24,6 +22,25 @@ pub enum CashflowRepresentation {
     NoResidual,
 }
 
+/// An original overnight coupon retained for cutoff-specific exercise claims.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct OvernightCoupon {
+    /// Original accrual period with its complete contractual day-count context.
+    pub accrual: finstack_quant_core::cashflow::CashFlowAccrual,
+    /// Cash settlement date for this parent; PIK capitalizes on its accrual end.
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "finstack_quant_core::wire::DateWire")
+    )]
+    pub payment_date: Date,
+    /// Currency of the funded balance to which the overnight rate applies.
+    pub currency: finstack_quant_core::currency::Currency,
+    /// Effective contractual rate, observation conventions and cash/PIK split.
+    pub spec: crate::builder::FloatingCouponSpec,
+}
+
 /// Metadata shared by an entire cashflow schedule.
 ///
 /// Carries the representation tag, the issue and maturity dates, projected
@@ -33,6 +50,13 @@ pub enum CashflowRepresentation {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CashFlowMeta {
+    /// Original overnight parents used to replay earned interest at an exercise cutoff.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overnight_coupons: Vec<OvernightCoupon>,
+    /// Whether this collection contains native cash/events without a tracked principal
+    /// account. Its representative notional supplies display currency only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untracked_principal: bool,
     /// Raw index observations used by projected floating coupons, before spread,
     /// gearing, caps and floors; retained for deterministic time-roll fixings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -53,12 +77,9 @@ pub struct CashFlowMeta {
     pub commitment: Option<Money>,
     /// Issue date of the instrument.
     ///
-    /// Required by accrual and by `outstanding_by_date` /
-    /// `outstanding_at_dates`, which return an error when it is missing rather
-    /// than infer the first coupon period start from flow dates. `validate`
-    /// and the public lifecycle normalization instead fall back to the first
-    /// flow date to locate the issue funding row. Merging schedules keeps it
-    /// only when every input carries the same date.
+    /// Used to validate that interest-bearing payments fall on or after issue.
+    /// Merging schedules retains the date only when every input agrees. Each
+    /// cash coupon carries its own accrual dates for quotation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
         feature = "json-schema",
@@ -78,12 +99,11 @@ pub struct CashFlowMeta {
 ///
 /// Contains ordered cashflows plus notional and a representative `DayCount`.
 /// Methods provide convenient accessors commonly used by pricing and analysis.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CashFlowSchedule {
     /// Ordered cashflows (coupons, principal payments, fees)
-    #[serde(deserialize_with = "deserialize_sorted_flows")]
     #[cfg_attr(feature = "json-schema", schemars(with = "Vec<CashFlow>"))]
     pub(crate) flows: Vec<CashFlow>,
     /// Notional schedule (constant or amortizing)
@@ -94,22 +114,36 @@ pub struct CashFlowSchedule {
     pub(crate) meta: CashFlowMeta,
 }
 
-pub(super) fn deserialize_sorted_flows<'de, D>(deserializer: D) -> Result<Vec<CashFlow>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let mut flows = <Vec<CashFlow> as serde::Deserialize>::deserialize(deserializer)?;
-    flows.sort_by(compare_flows);
-    Ok(flows)
+impl<'de> serde::Deserialize<'de> for CashFlowSchedule {
+    /// Restore classified rows and verify the declared principal account.
+    ///
+    /// # Arguments
+    ///
+    /// * `deserializer` - Canonical schedule object containing the complete row set.
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct ScheduleInput {
+            flows: Vec<CashFlow>,
+            notional: Notional,
+            day_count: DayCount,
+            meta: CashFlowMeta,
+        }
+        let input = ScheduleInput::deserialize(deserializer)?;
+        Self::from_flows(input.flows, input.notional, input.day_count, input.meta)
+            .map_err(serde::de::Error::custom)
+    }
 }
 
 impl CashFlowSchedule {
     /// Construct a canonical schedule from classified flow rows.
     ///
     /// Every [`CashFlow`] is already valid (record CORE-CONVENTIONS-015 #10),
-    /// so construction only sorts the rows into canonical schedule order.
-    /// Cross-flow economic invariants (principal reconciliation, metadata
-    /// dates) are not checked here; call [`Self::validate`] for those.
+    /// so construction sorts the rows and verifies the schedule's economic dates
+    /// and closing principal balances before returning it.
     ///
     /// # Arguments
     ///
@@ -138,20 +172,19 @@ impl CashFlowSchedule {
     ///     Notional::par(1_000.0, Currency::USD)?,
     ///     DayCount::Act360,
     ///     CashFlowMeta::default(),
-    /// );
+    /// )?;
     /// assert_eq!(schedule.get_flows().len(), 1);
     ///
     /// // An invalid row never becomes a `CashFlow`.
     /// assert!(CashFlowParams { accrual_factor: -1.0, ..coupon }.build().is_err());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    #[must_use]
     pub fn from_flows(
         flows: Vec<CashFlow>,
         notional: Notional,
         day_count: DayCount,
         meta: CashFlowMeta,
-    ) -> Self {
+    ) -> finstack_quant_core::Result<Self> {
         let mut schedule = Self {
             flows,
             notional,
@@ -159,7 +192,8 @@ impl CashFlowSchedule {
             meta,
         };
         schedule.flows.sort_by(compare_flows);
-        schedule
+        schedule.validate()?;
+        Ok(schedule)
     }
 
     /// Return the canonical ordered cashflows.
@@ -224,20 +258,42 @@ impl CashFlowSchedule {
                 params.build()
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-        self.flows = flows;
-        self.flows.sort_by(compare_flows);
+        self.replace_checked_flows(flows)
+    }
+
+    fn replace_checked_flows(&mut self, flows: Vec<CashFlow>) -> finstack_quant_core::Result<()> {
+        *self = Self::from_flows(
+            flows,
+            self.notional.clone(),
+            self.day_count,
+            self.meta.clone(),
+        )?;
         Ok(())
     }
 
-    /// Retain matching cashflows while preserving canonical ordering.
-    pub fn retain_flows(&mut self, keep: impl FnMut(&CashFlow) -> bool) {
-        self.flows.retain(keep);
+    /// Retain matching cashflows when the remaining schedule reconciles.
+    ///
+    /// # Arguments
+    ///
+    /// * `keep` - Predicate selecting rows to preserve in canonical order.
+    pub fn retain_flows(
+        &mut self,
+        keep: impl FnMut(&CashFlow) -> bool,
+    ) -> finstack_quant_core::Result<()> {
+        let mut flows = self.flows.clone();
+        flows.retain(keep);
+        self.replace_checked_flows(flows)
     }
 
-    /// Add one cashflow and restore canonical ordering.
-    pub fn push_flow(&mut self, flow: CashFlow) {
-        self.flows.push(flow);
-        self.flows.sort_by(compare_flows);
+    /// Add one cashflow after verifying that the updated schedule reconciles.
+    ///
+    /// # Arguments
+    ///
+    /// * `flow` - Classified settlement or principal movement to insert.
+    pub fn push_flow(&mut self, flow: CashFlow) -> finstack_quant_core::Result<()> {
+        let mut flows = self.flows.clone();
+        flows.push(flow);
+        self.replace_checked_flows(flows)
     }
 
     /// Start a cashflow builder.
@@ -282,45 +338,14 @@ impl CashFlowSchedule {
         self
     }
 
-    /// Replace the representative schedule notional without changing rows.
-    #[must_use]
-    pub fn with_notional(mut self, notional: Notional) -> Self {
-        self.notional = notional;
-        self
-    }
-
-    /// Scale every cashflow amount while preserving classification and metadata.
-    ///
-    /// `scale` multiplies every `Money` amount, including principal, interest,
-    /// fees, and recoveries, but leaves the representative notional and all
-    /// flow classification/date metadata unchanged. A negative scale reverses
-    /// the cashflow direction.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `scale` is non-finite, cannot be represented as a
-    /// decimal, or any scaled amount exceeds the `Money` decimal range.
-    /// Because the schedule is consumed, no modified schedule is returned on error.
+    /// Replace the opening notional after verifying that its principal path reconciles.
     ///
     /// # Arguments
     ///
-    /// * `scale` - Finite dimensionless multiplier applied to cash amounts and
-    ///   explicit principal deltas; negative values reverse their direction.
-    pub fn scale_amounts(mut self, scale: f64) -> finstack_quant_core::Result<Self> {
-        if !scale.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "cashflow amount scale must be finite".to_string(),
-            ));
-        }
-        for flow in &mut self.flows {
-            let mut params = CashFlowParams::from(&*flow);
-            params.amount = params.amount.checked_mul_f64(scale)?;
-            if let Some(delta) = &mut params.principal_delta {
-                *delta = delta.checked_mul_f64(scale)?;
-            }
-            *flow = params.build()?;
-        }
-        self.flows.sort_by(compare_flows);
+    /// * `notional` - Replacement opening principal in its native currency.
+    pub fn with_notional(mut self, notional: Notional) -> finstack_quant_core::Result<Self> {
+        self.notional = notional;
+        self.validate()?;
         Ok(self)
     }
 
@@ -331,11 +356,9 @@ impl CashFlowSchedule {
 
     /// Validate all schedule-level and per-flow invariants.
     ///
-    /// This checks the representative notional, each flow, nondecreasing flow
-    /// dates, and the cross-flow economic invariants that reconcile funding,
-    /// outstanding balances, currencies, and the recorded schedule metadata.
-    /// Use this after low-level mutation or deserializing state that bypassed
-    /// construction-time validation.
+    /// Checks the representative notional, sorted flow dates, contractual dates
+    /// and the economic closing balance of each tracked principal movement.
+    /// Individual cashflow rows validate when constructed or deserialized.
     ///
     /// # Errors
     ///
@@ -344,7 +367,9 @@ impl CashFlowSchedule {
     /// violated.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         self.validate_structure()?;
-        let _ = self.replay_balances()?;
+        if !self.meta.untracked_principal {
+            self.replay_balances()?;
+        }
         self.validate_dates()
     }
 
@@ -366,38 +391,6 @@ impl CashFlowSchedule {
             ));
         }
         Ok(())
-    }
-
-    fn has_multiple_principal_currencies(&self) -> bool {
-        let mut principal_currency = None;
-        for flow in &self.flows {
-            let Some(delta) = flow.get_principal_delta() else {
-                continue;
-            };
-            if delta.amount_decimal().is_zero() {
-                continue;
-            }
-            if let Some(currency) = principal_currency {
-                if currency != delta.currency() {
-                    return true;
-                }
-            } else {
-                principal_currency = Some(delta.currency());
-            }
-        }
-        false
-    }
-
-    /// Validate native settlement rows without imposing a scalar balance on
-    /// a composite that has principal movements in multiple currencies.
-    /// Single-currency principal paths retain full repayment reconciliation;
-    /// a foreign coupon or fee does not exempt that path from validation.
-    fn validate_native_cash(&self) -> finstack_quant_core::Result<()> {
-        self.validate_structure()?;
-        if !self.has_multiple_principal_currencies() {
-            let _ = self.replay_balances()?;
-        }
-        self.validate_dates()
     }
 
     fn validate_dates(&self) -> finstack_quant_core::Result<()> {
@@ -436,55 +429,31 @@ impl CashFlowSchedule {
 
     /// Internal future-flow filtering step for composed schedule normalization.
     pub(crate) fn normalize_public(mut self, as_of: Date) -> finstack_quant_core::Result<Self> {
-        if !self.has_multiple_principal_currencies() {
-            let initial = self.notional.initial;
-            let non_negative_initial = initial.amount_decimal() >= rust_decimal::Decimal::ZERO;
-            let mut balance = initial;
-            let mut max_scale = initial.amount().abs().max(1.0);
-            let order = self
-                .balance_replay_order(|flow| flow.get_amount().currency() == initial.currency());
+        if !self.meta.untracked_principal {
+            let path = self.replay_balances()?;
+            if let Some((_, balance)) = path.iter().rev().find(|(date, _)| *date < as_of) {
+                self.notional.initial = *balance;
+            }
             let mut pending_principal = Vec::new();
-            let mut prev_pre_as_of_date: Option<Date> = None;
-            for (index, balance_date) in order {
-                let flow = &mut self.flows[index];
-                let delta = flow.get_principal_delta();
-                if balance_date < as_of {
-                    if let Some(prev_date) = prev_pre_as_of_date
-                        && prev_date != balance_date
-                        && non_negative_initial
-                    {
-                        settle_rebased_balance(
-                            &mut balance,
-                            initial.currency(),
-                            max_scale,
-                            prev_date,
-                            as_of,
-                        )?;
-                    }
-                    prev_pre_as_of_date = Some(balance_date);
-                    if let Some(delta) = delta {
-                        balance = balance.checked_add(delta)?;
-                        max_scale = max_scale.max(balance.amount().abs());
-                        // The cash can still be pending after its economic
-                        // movement has entered the opening balance.
-                        if flow.get_date() >= as_of {
-                            *flow = flow.with_principal(
-                                Money::from((0_i64, initial.currency())),
-                                balance_date,
-                            )?;
-                        }
-                    }
-                } else if flow.get_date() < as_of
-                    && let Some(delta) = delta.filter(|delta| delta.amount() != 0.0)
+            for flow in &mut self.flows {
+                let (Some(date), Some(delta)) =
+                    (flow.get_balance_date(), flow.get_principal_delta())
+                else {
+                    continue;
+                };
+                if date < as_of && flow.get_date() >= as_of {
+                    // The future cash remains due; its principal is in the opening balance.
+                    *flow = flow.with_principal(Money::zero(delta.currency()), date)?;
+                } else if date >= as_of
+                    && flow.get_date() < as_of
+                    && !delta.amount_decimal().is_zero()
                 {
-                    // Cash settled before its economic boundary. Keep the
-                    // future balance movement without paying that cash again.
-                    let date = balance_date;
+                    // Retain the future principal movement after its cash has settled.
                     pending_principal.push(
                         CashFlowParams::new(
                             date,
                             None,
-                            Money::from((0_i64, initial.currency())),
+                            Money::zero(delta.currency()),
                             CFKind::Notional,
                             0.0,
                             None,
@@ -495,25 +464,13 @@ impl CashFlowSchedule {
                     );
                 }
             }
-            if non_negative_initial {
-                let check_date = prev_pre_as_of_date.unwrap_or(as_of);
-                settle_rebased_balance(
-                    &mut balance,
-                    initial.currency(),
-                    max_scale,
-                    check_date,
-                    as_of,
-                )?;
-            }
-            self.notional.initial = balance;
             self.flows.extend(pending_principal);
         }
         // The remaining rows already resolve the contractual amortization.
         // An inception recipe cannot be reapplied to the rebased opening balance.
         self.notional.amort = super::super::AmortizationSpec::None;
         self.flows.retain(|cf| cf.get_date() >= as_of);
-        self.flows.sort_by(compare_flows);
-        Ok(self)
+        Self::from_flows(self.flows, self.notional, self.day_count, self.meta)
     }
 
     /// Get an iterator over interest-like coupon cashflows.
@@ -546,7 +503,7 @@ impl CashFlowSchedule {
     ///     Notional::par(1_000_000.0, Currency::USD).expect("valid notional fixture"),
     ///     DayCount::Act365F,
     ///     CashFlowMeta::default(),
-    /// );
+    /// )?;
     ///
     /// let coupons: Vec<_> = schedule.coupons().collect();
     /// assert_eq!(coupons.len(), 1);
@@ -555,61 +512,6 @@ impl CashFlowSchedule {
     /// ```
     pub fn coupons(&self) -> impl Iterator<Item = &CashFlow> {
         self.flows.iter().filter(|cf| cf.get_kind().is_coupon())
-    }
-
-    /// Weighted Average Life (WAL) in years from `as_of`.
-    ///
-    /// WAL = Σ(principal_i × t_i) / Σ(principal_i)
-    ///
-    /// where the sum runs over principal repayment flows (Amortization,
-    /// Notional, PrePayment, RevolvingRepayment). Each is timed at its
-    /// balance-effective date (`principal_date`, else the payment date) and
-    /// weighted by its par principal (the negated `principal_delta`, else the
-    /// cash amount), so a payment lag or a premium/OID cash amount does not
-    /// move WAL. t_i is the year fraction from `as_of` to that date; only
-    /// positive amounts dated after `as_of` contribute.
-    ///
-    /// WAL is computed on an Act/365F basis regardless of the schedule's
-    /// accrual day count, matching conventional desk reporting. This avoids
-    /// silent mis-computation when the schedule uses Act/Act ISMA or
-    /// Bus/252, which require calendar or frequency context that WAL does
-    /// not carry.
-    ///
-    /// # References
-    /// - SIFMA, *Standard Formulas for the Analysis of Mortgage-Backed
-    ///   Securities and Other Related Securities* (2010 ed.), §II.B
-    ///   (Weighted Average Life), which prescribes actual days / 365 as
-    ///   the market standard time metric. `docs/REFERENCES.md#sifma-mbs-standard-formulas`
-    /// - Fabozzi, *The Handbook of Fixed Income Securities* (8th ed.,
-    ///   2012), ch. 24, "Mortgage-Backed Securities", WAL definition. `docs/REFERENCES.md#fabozzi-fixed-income-handbook`
-    ///
-    /// Returns `Ok(0.0)` if there are no future principal flows.
-    ///
-    /// # Errors
-    ///
-    /// Returns `CurrencyMismatch` if contributing repayments use more than one
-    /// currency, or an error if the day-count year-fraction calculation fails.
-    ///
-    /// # Arguments
-    ///
-    /// * `as_of` - Valuation date; only principal repayments whose
-    ///   balance-effective date is strictly after it contribute to Act/365F
-    ///   weighted average life.
-    pub fn wal(&self, as_of: Date) -> finstack_quant_core::Result<f64> {
-        // The repaid par is the explicit principal decrease, not the cash
-        // (record CORE-CONVENTIONS-015 #3, #4).
-        let repayments = self
-            .flows
-            .iter()
-            .filter(|cf| cf.get_kind().is_repayment_like())
-            .map(|cf| {
-                cf.get_principal_delta()
-                    .zip(cf.get_balance_date())
-                    .map(|(delta, date)| (date, delta.checked_neg()))
-                    .ok_or_else(|| crate::aggregation::missing_principal_delta(cf))
-            })
-            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-        weighted_average_life_from_principal(repayments, as_of)
     }
 
     /// Outstanding balance after each unique date, including amortization, PIK, and draws/repays.
@@ -628,8 +530,7 @@ impl CashFlowSchedule {
     /// # Negative Balances
     ///
     /// Replays starting from a non-negative opening notional must stay
-    /// non-negative at the close of every economic balance date (up to `1e-9`
-    /// floating-point rounding dust, which is settled to zero); over-repayments
+    /// non-negative at the close of every economic balance date; over-repayments
     /// return [`finstack_quant_core::Error::Validation`].
     ///
     /// # Errors
@@ -674,7 +575,7 @@ impl CashFlowSchedule {
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     pub fn dated_flows(&self) -> finstack_quant_core::Result<Vec<(Date, Money)>> {
-        self.validate_native_cash()?;
+        self.validate()?;
         Ok(self.settlement_rows())
     }
 
@@ -720,9 +621,6 @@ impl CashFlowSchedule {
                 "outstanding snapshot dates must be sorted".into(),
             ));
         }
-        if dates.is_empty() {
-            return Ok(Vec::new());
-        }
         let path = self.outstanding_by_date()?;
         let mut balance = self.notional.initial;
         let mut events = path.iter().peekable();
@@ -740,114 +638,127 @@ impl CashFlowSchedule {
         Ok(balances)
     }
 
-    fn validate_closing_balances(
-        initial: Money,
-        closing: &mut [(Date, Money)],
-        max_scale: f64,
-    ) -> finstack_quant_core::Result<()> {
-        if initial.amount_decimal() >= rust_decimal::Decimal::ZERO {
-            let ccy = initial.currency();
-            let tol = (1e-12 * max_scale).max(1e-9);
-            for (date, balance) in closing {
-                if balance.amount() < -tol {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "principal repayments exceed outstanding on {date}: {}",
-                        balance.amount()
-                    )));
-                }
-                if balance.amount() < 0.0 {
-                    *balance = Money::zero(ccy);
-                }
-            }
+    fn require_tracked_principal(&self) -> finstack_quant_core::Result<()> {
+        if self.meta.untracked_principal {
+            return Err(finstack_quant_core::Error::Validation(
+                "this cash collection has no tracked principal balance".into(),
+            ));
         }
         Ok(())
     }
 
-    /// Closing balance after each balance date, in replay order.
+    /// Closing balance after each economic date, with all same-day deltas netted
+    /// exactly before checking the closing stock.
     fn replay_balances(&self) -> finstack_quant_core::Result<Vec<(Date, Money)>> {
+        self.require_tracked_principal()?;
+        let mut balance = self.notional.initial;
         let order = self.balance_replay_order(|_| true);
-        let mut outstanding = self.notional.initial;
-        let mut max_scale = outstanding.amount().abs().max(1.0);
-        let mut closing: Vec<(Date, Money)> = Vec::new();
-        for (idx, date) in order {
-            apply_flow_to_outstanding(&mut outstanding, &self.flows[idx])?;
-            max_scale = max_scale.max(outstanding.amount().abs());
-            match closing.last_mut() {
-                Some((last_date, last_balance)) if *last_date == date => {
-                    *last_balance = outstanding;
-                }
-                _ => closing.push((date, outstanding)),
-            }
+        let mut closing = Vec::new();
+        for group in order.chunk_by(|left, right| left.1 == right.1) {
+            balance = self.closing_balance(balance, group)?;
+            closing.push((group[0].1, balance));
         }
-        Self::validate_closing_balances(self.notional.initial, &mut closing, max_scale)?;
+        Ok(closing)
+    }
+
+    fn closing_balance(
+        &self,
+        opening: Money,
+        group: &[(usize, Date)],
+    ) -> finstack_quant_core::Result<Money> {
+        let changes = group.iter().filter_map(|&(index, _)| {
+            self.flows[index]
+                .get_principal_delta()
+                .filter(|delta| !delta.amount_decimal().is_zero())
+        });
+        let closing = opening.checked_sum_exact(changes)?;
+        if closing.amount_decimal().is_sign_negative() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "principal repayments exceed outstanding on {}: {}",
+                group[0].1,
+                closing.amount_decimal()
+            )));
+        }
         Ok(closing)
     }
 
     /// Outstanding principal before and after each flow, aligned with
     /// [`Self::get_flows`].
     ///
-    /// Replays the same path as [`Self::outstanding_by_date`], one row at a
-    /// time. An amortization, PIK, draw or repayment row moves the balance, in
-    /// replay order. The issue funding row, whose principal the opening
-    /// notional already holds, moves nothing (record CORE-CONVENTIONS-015 #5).
-    /// A row that moves nothing keeps
-    /// the balance it sits at: for a coupon that is the balance just before its
-    /// accrual end, so a coupon paid after a principal date on the accrual end
-    /// still shows the principal it accrued on. A balance within half a minor
-    /// currency unit of zero reads as zero: it is the float residue of the
-    /// amortization amounts, not principal.
+    /// Closing stock follows the exact economic-date totals from
+    /// [`Self::outstanding_by_date`]. Principal-row pairs show the explicit
+    /// deltas in canonical reporting order. Contractual intraday event priority
+    /// is product-specific. When an intermediate reporting balance is negative or
+    /// unrepresentable, the group's pairs are unavailable and subsequent dates
+    /// start from the exact closing stock.
+    ///
+    /// A coupon with no principal movement shows the stock immediately before
+    /// its accrual end. Other settlements with no movement show stock on their
+    /// payment date. Their pair is unavailable if principal also changes that
+    /// day and the order of the cash settlement is unspecified.
     ///
     /// # Returns
     ///
-    /// One `(before, after)` pair per flow, in the notional currency.
+    /// One optional `(before, after)` pair per flow, in the notional currency.
     ///
     /// # Errors
     ///
-    /// Returns a validation error if any end-of-day replayed balance goes
-    /// negative for a non-negative initial notional, and propagates currency
-    /// mismatches or decimal overflow from balance replay.
-    pub fn balances_by_flow(&self) -> finstack_quant_core::Result<Vec<(Money, Money)>> {
-        let mut outstanding = self.notional.initial;
-        let mut max_scale = outstanding.amount().abs().max(1.0);
-        let mut balances = vec![(outstanding, outstanding); self.flows.len()];
-        let mut path: Vec<(Date, Money)> = Vec::new();
-        let mut closing: Vec<(Date, Money)> = Vec::new();
-        for (index, balance_date) in self.balance_replay_order(|_| true) {
-            let flow = &self.flows[index];
-            let before = outstanding;
-            apply_flow_to_outstanding(&mut outstanding, flow)?;
-            max_scale = max_scale.max(outstanding.amount().abs());
-            balances[index] = (before, outstanding);
-            if outstanding != before {
-                path.push((balance_date, outstanding));
-            }
-            match closing.last_mut() {
-                Some((last_date, last_balance)) if *last_date == balance_date => {
-                    *last_balance = outstanding;
+    /// Returns an error for untracked principal, a negative end-of-day stock,
+    /// a currency mismatch, or an unrepresentable exact closing stock.
+    pub fn balances_by_flow(&self) -> finstack_quant_core::Result<Vec<Option<(Money, Money)>>> {
+        self.require_tracked_principal()?;
+        let mut opening = self.notional.initial;
+        let mut balances = vec![None; self.flows.len()];
+        let mut path = Vec::new();
+        let order = self.balance_replay_order(|_| true);
+        for group in order.chunk_by(|left, right| left.1 == right.1) {
+            let closing = self.closing_balance(opening, group)?;
+            let mut current = opening;
+            let mut moved = false;
+            for &(index, _) in group {
+                let delta = self.flows[index]
+                    .get_principal_delta()
+                    .filter(|delta| !delta.amount_decimal().is_zero());
+                moved |= delta.is_some();
+                let next = current.checked_sum_exact(delta);
+                match next {
+                    Ok(next) if !next.amount_decimal().is_sign_negative() => {
+                        balances[index] = Some((current, next));
+                        current = next;
+                    }
+                    _ => {
+                        for &(unavailable, _) in group {
+                            balances[unavailable] = None;
+                        }
+                        break;
+                    }
                 }
-                _ => closing.push((balance_date, outstanding)),
             }
+            if moved {
+                path.push((group[0].1, closing));
+            }
+            opening = closing;
         }
-        Self::validate_closing_balances(self.notional.initial, &mut closing, max_scale)?;
         for (flow, balance) in self.flows.iter().zip(&mut balances) {
-            if let (Some(accrual), true) = (&flow.get_accrual(), balance.0 == balance.1) {
-                let moved = path.partition_point(|(date, _)| *date < accrual.get_end());
+            if flow.get_balance_date().is_none() {
+                let moved = match flow.get_accrual() {
+                    Some(accrual) => path.partition_point(|(date, _)| *date < accrual.get_end()),
+                    None => {
+                        let moved = path.partition_point(|(date, _)| *date < flow.get_date());
+                        if path
+                            .get(moved)
+                            .is_some_and(|(date, _)| *date == flow.get_date())
+                        {
+                            continue;
+                        }
+                        moved
+                    }
+                };
                 let held = moved
                     .checked_sub(1)
                     .map_or(self.notional.initial, |last| path[last].1);
-                *balance = (held, held);
+                *balance = Some((held, held));
             }
-        }
-        let currency = self.notional.initial.currency();
-        let residue = 0.5 * 10f64.powi(-i32::from(currency.decimals()));
-        let settle = |money: &mut Money| {
-            if money.amount().abs() < residue {
-                *money = Money::from((0_i64, currency));
-            }
-        };
-        for (before, after) in &mut balances {
-            settle(before);
-            settle(after);
         }
         Ok(balances)
     }

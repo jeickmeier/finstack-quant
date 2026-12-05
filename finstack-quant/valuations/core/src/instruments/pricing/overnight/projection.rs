@@ -51,17 +51,7 @@ impl OvernightProjectionCurve<'_> {
             )));
         }
         match *self {
-            Self::Forward(forward) => {
-                if obs_start < forward.base_date() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Overnight projection for {} starts before its curve base date {}; \
-                         supply the historical fixing for {obs_start}",
-                        forward.id(),
-                        forward.base_date()
-                    )));
-                }
-                forward.rate_between_dates(obs_start, obs_end, rate_accrual)
-            }
+            Self::Forward(forward) => forward.rate_between_dates(obs_start, obs_end, rate_accrual),
             Self::Discount(discount) => {
                 Ok((1.0 / discount.df_between_dates(obs_start, obs_end)? - 1.0) / rate_accrual)
             }
@@ -71,6 +61,8 @@ impl OvernightProjectionCurve<'_> {
 
 /// Inputs for one compounded overnight coupon projection.
 pub struct OvernightCouponProjectionInput<'a> {
+    /// Whether the benchmark release scheduled for the valuation date is available.
+    pub published_today: bool,
     /// Projection source for future observations.
     pub curve: OvernightProjectionCurve<'a>,
     /// Historical fixing series for observations before `as_of`.
@@ -261,14 +253,18 @@ fn cutoff_days(compounding: &FloatingLegCompounding) -> Result<Option<i32>> {
     }
 }
 
-fn discount_identity_eligible(input: &OvernightCouponProjectionInput<'_>) -> bool {
-    !input.need_observation_exposures
+fn discount_identity_eligible(input: &OvernightCouponProjectionInput<'_>) -> Result<bool> {
+    Ok(input.accrual_start > input.as_of
+        && !input.need_observation_exposures
         && input.compounded_spread == 0.0
         && matches!(input.curve, OvernightProjectionCurve::Discount(_))
         && matches!(
             input.compounding,
             FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }
         )
+        // A partial weekend or holiday slice uses only part of the full fixing's weight.
+        && input.fixing_calendar.is_business_day(input.accrual_start)?
+        && input.fixing_calendar.is_business_day(input.accrual_end)?)
 }
 
 pub(super) fn last_overnight_observation(
@@ -323,7 +319,6 @@ fn discount_compound_factor(discount: &dyn Discounting, start: Date, end: Date) 
 
 fn project_overnight_coupon_discount_identity(
     input: OvernightCouponProjectionInput<'_>,
-    day_count_context: DayCountContext<'_>,
     accrual_year_fraction: f64,
 ) -> Result<OvernightCouponProjection> {
     let OvernightProjectionCurve::Discount(discount) = input.curve else {
@@ -332,77 +327,14 @@ fn project_overnight_coupon_discount_identity(
         ));
     };
 
-    if input.accrual_start >= input.as_of {
-        let compound_factor =
-            discount_compound_factor(discount, input.accrual_start, input.accrual_end)?;
-        let fixing_date = last_overnight_observation(
-            input.accrual_start,
-            input.accrual_end,
-            input.fixing_calendar,
-        )?;
-        return projection_from_compound_factor(
-            compound_factor,
-            accrual_year_fraction,
-            fixing_date,
-        );
-    }
-
-    let mut compound_factor = 1.0_f64;
-    let mut fixing_date = None;
-    let mut date = input.accrual_start;
-    while date < input.accrual_end {
-        let step_end = date
-            .add_business_days(1, input.fixing_calendar)?
-            .min(input.accrual_end);
-        if date < input.as_of {
-            let dcf = input.day_count.year_fraction(
-                date,
-                step_end,
-                interval_context(day_count_context, step_end, input.accrual_end),
-            )?;
-            if !dcf.is_finite() || dcf <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Overnight observation has non-positive day-count fraction for \
-                     {date} -> {step_end}"
-                )));
-            }
-            let rate = finstack_quant_core::market_data::fixings::require_fixing_value_exact(
-                input.fixings,
-                input.fixing_id,
-                date,
-            )?;
-            if !rate.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Overnight observation rate must be finite for {date} -> {step_end}, got {rate}"
-                )));
-            }
-            let factor = 1.0 + rate * dcf;
-            if !factor.is_finite() || factor <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Overnight compounding factor must be finite and positive for \
-                     {date} -> {step_end}, got {factor}"
-                )));
-            }
-            compound_factor *= factor;
-            fixing_date = Some(fixing_date.map_or(date, |current: Date| current.max(date)));
-            date = step_end;
-            continue;
-        }
-        compound_factor *= discount_compound_factor(discount, date, input.accrual_end)?;
-        let last = last_overnight_observation(date, input.accrual_end, input.fixing_calendar)?;
-        fixing_date = Some(fixing_date.map_or(last, |current| current.max(last)));
-        date = input.accrual_end;
-    }
-
-    projection_from_compound_factor(
-        compound_factor,
-        accrual_year_fraction,
-        fixing_date.ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "Overnight coupon projection produced no observation periods".into(),
-            )
-        })?,
-    )
+    let compound_factor =
+        discount_compound_factor(discount, input.accrual_start, input.accrual_end)?;
+    let fixing_date = last_overnight_observation(
+        input.accrual_start,
+        input.accrual_end,
+        input.fixing_calendar,
+    )?;
+    projection_from_compound_factor(compound_factor, accrual_year_fraction, fixing_date)
 }
 
 /// The day-count context for one interval of a coupon accruing to
@@ -464,15 +396,24 @@ pub fn project_overnight_coupon(
         ));
     }
 
-    if discount_identity_eligible(&input) {
-        return project_overnight_coupon_discount_identity(
-            input,
-            day_count_context,
-            accrual_year_fraction,
-        );
+    if discount_identity_eligible(&input)? {
+        return project_overnight_coupon_discount_identity(input, accrual_year_fraction);
     }
 
     let (shift_days, shift_dcf) = shifted_observation_days(input.compounding)?;
+    let (window_start, window_end, lookback_days) = if shift_dcf {
+        (
+            input
+                .accrual_start
+                .add_business_days(-shift_days, input.fixing_calendar)?,
+            input
+                .accrual_end
+                .add_business_days(-shift_days, input.fixing_calendar)?,
+            0,
+        )
+    } else {
+        (input.accrual_start, input.accrual_end, shift_days)
+    };
     let cutoff = if let Some(days) = cutoff_days(input.compounding)? {
         let lockout_start = input
             .accrual_end
@@ -488,13 +429,18 @@ pub fn project_overnight_coupon(
     let mut factor_second_derivative = 0.0_f64;
     let mut fixing_date = None;
     let mut observation_factors = input.need_observation_exposures.then(Vec::new);
-    let mut date = input.accrual_start;
-    while date < input.accrual_end {
+    let mut date = window_start;
+    while date < window_end {
         let step_end = date
             .add_business_days(1, input.fixing_calendar)?
-            .min(input.accrual_end);
-        let mut obs_start = date.add_business_days(-shift_days, input.fixing_calendar)?;
-        let mut obs_end = step_end.add_business_days(-shift_days, input.fixing_calendar)?;
+            .min(window_end);
+        let fixing_day = adjust(
+            date,
+            BusinessDayConvention::Preceding,
+            input.fixing_calendar,
+        )?;
+        let mut obs_start = fixing_day.add_business_days(-lookback_days, input.fixing_calendar)?;
+        let mut obs_end = obs_start.add_business_days(1, input.fixing_calendar)?;
         if let Some((lockout_start, reference_start, reference_end)) = cutoff
             && date >= lockout_start
         {
@@ -507,11 +453,7 @@ pub fn project_overnight_coupon(
                  {obs_start} -> {obs_end}"
             )));
         }
-        let (dcf_start, dcf_end) = if shift_dcf {
-            (obs_start, obs_end)
-        } else {
-            (date, step_end)
-        };
+        let (dcf_start, dcf_end) = (date, step_end);
         let dcf = input.day_count.year_fraction(
             dcf_start,
             dcf_end,
@@ -540,23 +482,24 @@ pub fn project_overnight_coupon(
             yf
         };
 
-        // Valuation is at start of day, before the same-day fixing is published.
-        let (rate, rate_sensitivity) = if obs_start < input.as_of {
-            (
-                finstack_quant_core::market_data::fixings::require_fixing_value_exact(
-                    input.fixings,
-                    input.fixing_id,
-                    obs_start,
-                )?,
-                0.0,
-            )
-        } else {
-            (
+        let release =
+            finstack_quant_cashflows::builder::rate_publication_date(input.fixing_id, obs_start)?;
+        let fixing = finstack_quant_cashflows::builder::observed_published_fixing(
+            obs_start,
+            release,
+            input.fixings,
+            input.fixing_id,
+            input.as_of,
+            input.published_today,
+        )?;
+        let (rate, rate_sensitivity) = match fixing {
+            Some(rate) => (rate, 0.0),
+            None => (
                 input
                     .curve
                     .projected_rate(obs_start, obs_end, rate_accrual_year_fraction)?,
                 1.0,
-            )
+            ),
         };
         if !rate.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(

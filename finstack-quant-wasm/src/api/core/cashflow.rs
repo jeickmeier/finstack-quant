@@ -103,6 +103,22 @@ pub fn cash_flow_validate(
         .map_err(to_js_err)
 }
 
+/// Associate a calculation slice with its original coupon quotation period.
+///
+/// @param accrual - Contractual accrual slice with its own start, end and day count.
+/// @param original - Unsplit parent covering the whole slice on the same day count.
+/// @returns A copy of the slice carrying its original coupon period.
+/// @throws If either input is invalid, the parent has a parent, the slice falls outside the parent or their day counts differ (kind `validation`).
+#[wasm_bindgen(js_name = cashFlowAccrualWithCouponPeriod, unchecked_return_type = "generated.cashflows.CashFlowAccrual")]
+pub fn cash_flow_accrual_with_coupon_period(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CashFlowAccrual")] accrual: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CashFlowAccrual")] original: JsValue,
+) -> Result<JsValue, JsValue> {
+    let accrual = js_wire::<CashFlowAccrual>(&accrual, "accrual")?;
+    let original = js_wire::<CashFlowAccrual>(&original, "original")?;
+    to_js_value(&accrual.with_coupon_period(&original).map_err(to_js_err)?)
+}
+
 /// Return a copy of a cashflow carrying new contractual accrual metadata.
 ///
 /// Mirrors Rust `CashFlow::with_accrual`: the updated row is validated, and an

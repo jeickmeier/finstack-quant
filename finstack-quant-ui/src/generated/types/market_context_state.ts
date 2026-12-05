@@ -906,6 +906,12 @@ export interface MarketContextStateWire {
     [k: string]: DCcdcf39725B3A38D5E6E;
   };
   /**
+   * Exact benchmark IDs whose scheduled publication was available on the recorded date.
+   */
+  published_fixings?: {
+    [k: string]: D_42Ed66Bb80D77E9Fa456;
+  };
+  /**
    * Required schema version. Only version `1` is accepted.
    */
   schema_version: number;

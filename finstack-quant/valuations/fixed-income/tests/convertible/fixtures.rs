@@ -7,8 +7,10 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+use finstack_quant_core::market_data::scalars::{
+    MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use time::Month;
@@ -96,6 +98,26 @@ pub fn create_market_context() -> MarketContext {
         market_params::VOL_STANDARD,
         market_params::DIV_YIELD,
     )
+}
+
+/// Market for the quarterly SOFR convertible, including its pre-issue fixing.
+pub fn create_floating_market_context() -> MarketContext {
+    let rate = market_params::RISK_FREE_RATE;
+    create_market_context()
+        .insert(
+            ForwardCurve::flat("USD-SOFR-3M", dates::base_date(), rate, DayCount::Act360).unwrap(),
+        )
+        .unwrap()
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-3M",
+                vec![(time::macros::date!(2024 - 12 - 30), rate)],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        )
 }
 
 /// Create market context with custom spot, volatility, and dividend yield
@@ -320,7 +342,7 @@ pub fn create_floating_convertible() -> ConvertibleBond {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: finstack_quant_cashflows::builder::FloatingRateFallback::SpreadOnly,
+            index_day_count: None,
         },
         coupon_type: CouponType::Cash,
         schedule: finstack_quant_cashflows::builder::ScheduleParams {

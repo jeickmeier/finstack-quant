@@ -454,9 +454,6 @@ impl InterestRateFuture {
             OvernightArithmeticProjectionInput, project_arithmetic_overnight_rate,
         };
         use finstack_quant_cashflows::builder::FloatingLegCompounding;
-        use finstack_quant_core::market_data::fixings::{
-            get_fixing_series, require_fixing_value_exact,
-        };
         use finstack_quant_valuations_core::instruments::pricing::overnight::{
             OvernightCouponProjectionInput, project_overnight_coupon,
             resolve_overnight_fixing_calendar,
@@ -473,21 +470,19 @@ impl InterestRateFuture {
             &self.discount_curve_id,
         )?;
         let fixing_id = self.resolved_index_id();
-        let fixings_required = match self.compounding {
-            FloatingLegCompounding::Simple => fixing_date < as_of,
-            _ => period_start < as_of,
-        };
-        let fixings = if fixings_required {
-            Some(get_fixing_series(context, fixing_id)?)
-        } else {
-            None
-        };
+        let fixings = crate::swap_legs::optional_fixing_series(context, fixing_id)?;
 
         match self.compounding {
             FloatingLegCompounding::Simple => {
-                if fixing_date < as_of {
+                if let Some(rate) = finstack_quant_cashflows::builder::observed_index_fixing(
+                    fixing_date,
+                    fixings,
+                    fixing_id,
+                    as_of,
+                    context.get_fixing_published(fixing_id, as_of),
+                )? {
                     Ok(RateFutureProjection {
-                        rate: require_fixing_value_exact(fixings, fixing_id, fixing_date)?,
+                        rate,
                         parallel_forward_sensitivity: 0.0,
                     })
                 } else {
@@ -515,6 +510,8 @@ impl InterestRateFuture {
                 )?;
                 let projection =
                     project_arithmetic_overnight_rate(OvernightArithmeticProjectionInput {
+                        published_today: context
+                            .get_fixing_published(self.resolved_index_id(), as_of),
                         curve: fwd.as_overnight(),
                         fixings,
                         fixing_id,
@@ -542,6 +539,7 @@ impl InterestRateFuture {
                     &format!("IR future '{}'", self.id),
                 )?;
                 let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+                    published_today: context.get_fixing_published(self.resolved_index_id(), as_of),
                     curve: fwd.as_overnight(),
                     fixings,
                     fixing_id,
@@ -663,6 +661,7 @@ impl InterestRateFuture {
         let observation_exposures = match self.compounding {
             FloatingLegCompounding::SimpleAverage => {
                 project_arithmetic_overnight_rate(OvernightArithmeticProjectionInput {
+                    published_today: context.get_fixing_published(self.resolved_index_id(), as_of),
                     curve: forward.as_overnight(),
                     fixings,
                     fixing_id: self.resolved_index_id(),
@@ -677,6 +676,7 @@ impl InterestRateFuture {
             }
             compounding @ FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 } => {
                 project_overnight_coupon(OvernightCouponProjectionInput {
+                    published_today: context.get_fixing_published(self.resolved_index_id(), as_of),
                     curve: forward.as_overnight(),
                     fixings,
                     fixing_id: self.resolved_index_id(),
@@ -1049,7 +1049,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InterestRateFuture {
         _curves: &MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             Vec::new(),
             self.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
@@ -1060,7 +1060,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InterestRateFuture {
                     ..Default::default()
                 },
             },
-        ))
+        )
     }
 }
 
@@ -1439,6 +1439,18 @@ mod tests {
                 .expect("fixings"),
             );
 
+        // At the opening cutoff Thursday's SOFR is still unpublished on Friday.
+        assert!(
+            (future
+                .convexity_adjustment(&market, as_of)
+                .expect("pre-release adjustment")
+                - 0.001)
+                .abs()
+                < 1e-12
+        );
+        let market = market
+            .with_published_fixings(as_of, vec!["USD-SOFR".into()])
+            .expect("Friday release");
         let projected_rate = future
             .model_settlement_rate(&market, as_of)
             .expect("partially fixed rate");
@@ -1582,7 +1594,11 @@ mod tests {
         let error = future
             .model_settlement_rate(&market, date!(2025 - 02 - 01))
             .expect_err("pre-base futures period must not be clamped");
-        assert!(error.to_string().contains("fixing series"));
+        let message = error.to_string();
+        assert!(
+            message.contains("FIXING:USD-SOFR-3M") && message.contains("2025-01-15"),
+            "{message}"
+        );
     }
 
     #[test]

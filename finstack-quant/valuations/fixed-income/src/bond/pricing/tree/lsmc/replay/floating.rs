@@ -8,7 +8,7 @@ use finstack_quant_cashflows::builder::{
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::calendar_by_id_strict;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
@@ -29,13 +29,10 @@ impl ReplayTemplate {
             market,
             as_of,
             times,
-            step_dates,
             schedule,
             discount,
             final_redemption_date,
         } = *inputs;
-        let grid_day_count = DayCount::Act365F;
-        let terminal_step = times.len() - 1;
         let floating_spec = bond.cashflow_spec.floating_coupon_spec();
         // One group per accrual interval: a split coupon's cash row and its
         // PIK row share the interval, and the PIK row is dated at its
@@ -92,9 +89,10 @@ impl ReplayTemplate {
                 if accrual.get_projected_index_rate().is_none() {
                     continue;
                 }
-                let reset = flow
-                    .get_reset_date()
-                    .unwrap_or(contractual_reset_date(accrual.get_start(), spec)?);
+                let reset = match flow.get_reset_date() {
+                    Some(reset) => reset,
+                    None => contractual_reset_date(accrual.get_start(), spec)?,
+                };
                 let key = (accrual.get_start(), accrual.get_end());
                 let entry = dynamic_groups.entry(key).or_default();
                 entry.reset = Some(reset);
@@ -184,18 +182,8 @@ impl ReplayTemplate {
                     group.accrual
                 )));
             }
-            let reset_time = if reset <= as_of {
-                0.0
-            } else {
-                grid_day_count.year_fraction(as_of, reset, DayCountContext::default())?
-            };
-            let start_time = if start <= as_of {
-                0.0
-            } else {
-                grid_day_count.year_fraction(as_of, start, DayCountContext::default())?
-            };
-            let reset_step = nearest_step(times, reset_time);
-            let accrual_start_step = nearest_step(times, start_time);
+            let reset_step = exact_grid_step(times, as_of, reset)?;
+            let accrual_start_step = exact_grid_step(times, as_of, start)?;
             let payment_step = exact_grid_step(times, as_of, payment)?;
             if accrual_start_step >= payment_step {
                 return Err(Error::Validation(format!(
@@ -218,7 +206,11 @@ impl ReplayTemplate {
                     bond.id.as_str(), start, end
                 ))
             })?;
-            let (rate_model, observation) = if spec.rate_spec.compounding.is_some() {
+            let (rate_model, observation) = if spec
+                .rate_spec
+                .compounding
+                .is_some_and(|method| method.is_overnight())
+            {
                 let (overnight_model, overnight_observation) = build_overnight_coupon(
                     tree,
                     market,
@@ -233,82 +225,58 @@ impl ReplayTemplate {
                     overnight_observation,
                 )
             } else {
-                let forward = market.get_forward(&spec.rate_spec.forward_curve_id).ok();
                 let fixing_id = fixing_series_id(spec.rate_spec.index_id.as_str());
                 let fixings = market.get_series(&fixing_id).ok();
-                let known_reset = !matches!(
-                    observed_index_fixing(reset, fixings, spec.rate_spec.index_id.as_str(), as_of,),
-                    Ok(None)
-                );
-                let source = match forward.as_ref() {
-                    Some(curve) if !known_reset => {
-                        let index_tenor = spec
-                            .rate_spec
-                            .index_tenor
-                            .or_else(|| curve.index_tenor())
-                            .unwrap_or(spec.rate_spec.reset_frequency);
-                        let tenor_years = index_tenor.to_years_with_context(
+                let known = observed_index_fixing(
+                    reset,
+                    fixings,
+                    spec.rate_spec.index_id.as_str(),
+                    as_of,
+                    market.get_fixing_published(spec.rate_spec.index_id.as_str(), as_of),
+                )?;
+                let source = if let Some(fixing) = known {
+                    ObservedRateSource::Fixed(fixing)
+                } else {
+                    let calendar = calendar_by_id_strict(
+                        spec.rate_spec
+                            .fixing_calendar_id
+                            .as_deref()
+                            .unwrap_or(&spec.schedule.calendar_id),
+                    )?;
+                    let (effective, maturity, index_accrual) =
+                        finstack_quant_cashflows::builder::term_index_interval(
+                            spec.rate_spec.index_id.as_str(),
+                            spec.rate_spec.index_tenor,
+                            spec.rate_spec.index_day_count,
                             reset,
-                            None,
-                            finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-                            curve.day_count(),
-                            curve.day_count_context(),
+                            (start, end, group.accrual),
+                            calendar,
                         )?;
-                        let observation_end_time = reset_time + tenor_years;
-                        if observation_end_time > times[terminal_step] + 1.0e-12 {
-                            return Err(Error::Validation(format!(
-                                "Bond '{}' term-index observation at {} with tenor {:.12}y ends beyond the calibrated rates-credit horizon {:.12}y",
-                                bond.id.as_str(),
-                                reset,
-                                tenor_years,
-                                times[terminal_step]
-                            )));
-                        }
-                        let observation_end_step = nearest_step(times, observation_end_time);
-                        if observation_end_step <= reset_step {
-                            return Err(Error::Validation(format!(
-                                "Bond '{}' term-index observation at {} with tenor {:.12}y maps to no positive rates-credit interval",
-                                bond.id.as_str(),
-                                reset,
-                                tenor_years
-                            )));
-                        }
-                        let index_accrual = times[observation_end_step] - times[reset_step];
-                        let reset_grid_date = step_dates[reset_step].ok_or_else(|| {
-                            Error::Validation(format!(
-                                "Bond '{}' term-index reset step {} has no calendar date",
-                                bond.id.as_str(),
-                                reset_step
-                            ))
-                        })?;
-                        let observation_end_date =
-                            step_dates[observation_end_step].ok_or_else(|| {
-                                Error::Validation(format!(
-                                "Bond '{}' term-index observation-end step {} has no calendar date",
-                                bond.id.as_str(),
-                                observation_end_step
-                            ))
-                            })?;
-                        let base_df =
-                            discount.df_between_dates(reset_grid_date, observation_end_date)?;
-                        if !base_df.is_finite() || base_df <= 0.0 {
-                            return Err(Error::Validation(format!(
-                                "Bond '{}' has an invalid reference discount factor over the term-index observation [{:.12}, {:.12}]",
-                                bond.id.as_str(),
-                                times[reset_step],
-                                times[observation_end_step]
-                            )));
-                        }
-                        ObservedRateSource::Conditional(ConditionalRate {
-                            observation_step: reset_step,
-                            accrual: index_accrual,
-                            base_index_rate,
-                            base_discount_forward: (1.0 / base_df - 1.0) / index_accrual,
-                            conditional_discount_factors: tree
-                                .conditional_discount_factors(reset_step, observation_end_step)?,
-                        })
+                    let effective_step = exact_grid_step(times, as_of, effective)?;
+                    let maturity_step = exact_grid_step(times, as_of, maturity)?;
+                    if effective_step < reset_step || maturity_step <= effective_step {
+                        return Err(Error::Validation(format!(
+                            "Bond '{}' term-index dates {effective} to {maturity} must form a positive model interval after the fixing on {reset}",
+                            bond.id.as_str()
+                        )));
                     }
-                    _ => ObservedRateSource::Fixed(base_index_rate),
+                    let mut conditional =
+                        tree.conditional_discount_factors(reset_step, maturity_step)?;
+                    if effective_step > reset_step {
+                        let start_dfs =
+                            tree.conditional_discount_factors(reset_step, effective_step)?;
+                        for (ratio, start_df) in conditional.iter_mut().zip(start_dfs) {
+                            *ratio /= start_df;
+                        }
+                    }
+                    let base_df = discount.df_between_dates(effective, maturity)?;
+                    ObservedRateSource::Conditional(ConditionalRate {
+                        observation_step: reset_step,
+                        accrual: index_accrual,
+                        base_index_rate,
+                        base_discount_forward: (1.0 / base_df - 1.0) / index_accrual,
+                        conditional_discount_factors: conditional,
+                    })
                 };
                 (
                     FloatingRateModel::Term(source),
@@ -335,15 +303,18 @@ impl ReplayTemplate {
                 group.nominal_dates,
             )?;
             if let FloatingRateModel::Overnight(overnight) = &rate_model {
-                for source in overnight.sources.values() {
-                    if let ObservedRateSource::Conditional(source) = source
-                        && source.observation_step > payment_step
-                    {
-                        return Err(Error::Validation(format!(
-                            "Bond '{}' overnight coupon paid {} requires an observation after payment; adjust the accrual end or payment lag",
-                            bond.id.as_str(),
-                            payment,
-                        )));
+                for (&value_date, source) in &overnight.sources {
+                    if matches!(source, ObservedRateSource::Conditional(_)) {
+                        let release = finstack_quant_cashflows::builder::rate_publication_date(
+                            spec.rate_spec.index_id.as_str(),
+                            value_date,
+                        )?;
+                        if group.has_cash && release > payment {
+                            return Err(Error::Validation(format!(
+                                "Bond '{}' overnight coupon paid {payment} requires an observation after payment (release on {release}); adjust the observation convention or payment lag",
+                                bond.id.as_str()
+                            )));
+                        }
                     }
                 }
             }

@@ -26,9 +26,8 @@ pub struct ProjectedFixing {
     /// Raw observed quantity in the index convention: annualized decimal rate
     /// before spread/gearing/caps/floors for rates, or quote currency per base
     /// currency for an FX fixing series. The series identifier fixes orientation.
-    /// `None` records an observation for which the coupon's fallback policy
-    /// masked a missing projection dependency; a time roll must supply an
-    /// existing fixing or fail explicitly when crossing that date. Serialization
+    /// A missing projection requires an existing fixing when a scenario roll
+    /// crosses publication. Serialization
     /// rejects non-finite values so they cannot be mistaken for an unavailable fixing.
     #[serde(serialize_with = "serialize_projected_value")]
     pub value: Option<f64>,
@@ -57,11 +56,10 @@ where
 ///   take precedence over every projection and are retained unchanged.
 /// * `schedules` - Canonical schedules projected on `market` at `old_date`.
 ///   Their metadata carries the raw observations used by the coupon engines.
-/// * `old_date` - Inclusive start of an advancing fixing window. Same-day
-///   projections become historical when curves advance; earlier observations
-///   are never invented by this operation.
-/// * `new_date` - Inclusive horizon; must be on or after `old_date`. An equal
-///   date returns an unchanged market clone without materializing observations.
+/// * `old_date` - Opening valuation date. Each benchmark's publication
+///   calendar, lag and same-day release marker define the opening information set.
+/// * `new_date` - Closing valuation date on or after `old_date`. The roll carries
+///   the opening benchmark release phases to this date. An equal date returns a clone.
 ///
 /// # Errors
 ///
@@ -74,35 +72,74 @@ pub fn materialize_fixings<'a>(
     old_date: Date,
     new_date: Date,
 ) -> Result<MarketContext> {
-    materialize_projected_fixings(
+    let observations = schedules
+        .into_iter()
+        .flat_map(|schedule| &schedule.get_meta().projected_fixings);
+    fill_crossed_fixings(market, observations, old_date, new_date, true)
+}
+
+/// Freeze opening projections for repricing the same contract on a later date.
+///
+/// Exact observations already published at the opening cutoff remain authoritative.
+/// Any stored observation that was unpublished at that cutoff is replaced by the
+/// contract's opening projection when its publication is crossed.
+///
+/// # Arguments
+///
+/// * `market` - Opening market providing the release phase and historical fixings.
+/// * `schedule` - Contractual schedule built on the opening market and cutoff,
+///   carrying raw index projections before coupon spread and gearing.
+/// * `old_date` - Opening valuation date that determines the available information.
+/// * `new_date` - Later pricing or settlement date at the same benchmark release phase.
+///
+/// # Errors
+///
+/// Returns a validation error for a backward window or a crossed reset that
+/// has an invalid identifier, unavailable projection, or conflicting projected values.
+pub fn project_fixings(
+    market: &MarketContext,
+    schedule: &CashFlowSchedule,
+    old_date: Date,
+    new_date: Date,
+) -> Result<MarketContext> {
+    project_fixing_observations(
         market,
-        schedules
-            .into_iter()
-            .flat_map(|schedule| &schedule.get_meta().projected_fixings),
+        &schedule.get_meta().projected_fixings,
         old_date,
         new_date,
     )
 }
 
-/// Add crossed raw index fixings from a base-date projection to a rolled market.
+/// Freeze raw option or coupon observations as their publications cross a pricing horizon.
 ///
 /// # Arguments
 ///
-/// * `market` - Base-date market. Exact observations already recorded in it take priority.
-/// * `fixings` - Raw dated index observations from contractual coupon projections.
-///   Repeated observations must give the same projected value for a given series and date.
-/// * `old_date` - Inclusive start of the fixing window. Earlier missing history is never filled.
-/// * `new_date` - Inclusive end of an advancing window. An unchanged date returns the base market.
+/// * `market` - Opening market whose dated benchmark release markers define which
+///   observations are already known. Existing series retain their metadata.
+/// * `observations` - Opening projections keyed by fixing series and value date,
+///   expressed as raw index quotes before any spread, gearing or strike.
+/// * `old_date` - Opening valuation date at the market's publication phase.
+/// * `new_date` - Rolled valuation date, at the same benchmark publication phase.
 ///
 /// # Errors
 ///
-/// Returns a validation error on a backward window, an invalid series identifier,
-/// or a missing, conflicting or non-finite projection for a crossed fixing.
-pub fn materialize_projected_fixings<'a>(
+/// Returns an error for a backward roll, invalid fixing key, or conflicting,
+/// non-finite or missing projections for a crossed release.
+pub fn project_fixing_observations(
     market: &MarketContext,
-    fixings: impl IntoIterator<Item = &'a ProjectedFixing>,
+    observations: &[ProjectedFixing],
     old_date: Date,
     new_date: Date,
+) -> Result<MarketContext> {
+    fill_crossed_fixings(market, observations, old_date, new_date, false)
+}
+
+fn fill_crossed_fixings<'a>(
+    market: &MarketContext,
+    observations: impl IntoIterator<Item = &'a ProjectedFixing>,
+    old_date: Date,
+    new_date: Date,
+    use_existing_observations: bool,
 ) -> Result<MarketContext> {
     if new_date < old_date {
         return Err(Error::Validation(
@@ -112,11 +149,9 @@ pub fn materialize_projected_fixings<'a>(
     if new_date == old_date {
         return Ok(market.clone());
     }
+    let mut projected = market.roll_fixing_publications(old_date, new_date);
     let mut crossed: BTreeMap<(String, Date), Option<f64>> = BTreeMap::new();
-    for fixing in fixings {
-        if fixing.date < old_date || fixing.date > new_date {
-            continue;
-        }
+    for fixing in observations {
         let Some(raw_suffix) = fixing.series_id.strip_prefix(FIXING_PREFIX) else {
             return Err(Error::Validation(format!(
                 "invalid projected fixing series '{}'",
@@ -132,10 +167,20 @@ pub fn materialize_projected_fixings<'a>(
                 fixing.series_id
             )));
         }
-        if market
-            .get_series(&fixing.series_id)
-            .ok()
-            .is_some_and(|series| series.get_value_exact(fixing.date).is_ok())
+        let publication = crate::builder::rate_publication_date(raw_suffix, fixing.date)?;
+        let already_published = publication < old_date
+            || (publication == old_date && market.get_fixing_published(raw_suffix, old_date));
+        let released = publication < new_date
+            || (publication == new_date && projected.get_fixing_published(raw_suffix, new_date));
+        if already_published || !released {
+            continue;
+        }
+        crate::builder::validate_term_fixing_key(raw_suffix, fixing.date)?;
+        if use_existing_observations
+            && market
+                .get_series(&fixing.series_id)
+                .ok()
+                .is_some_and(|series| series.get_value_exact(fixing.date).is_ok())
         {
             continue;
         }
@@ -174,7 +219,7 @@ pub fn materialize_projected_fixings<'a>(
             series.observations().into_iter().collect()
         });
         for (date, value) in additions {
-            observations.entry(date).or_insert(value);
+            observations.insert(date, value);
         }
         let currency = existing.and_then(ScalarTimeSeries::currency);
         let interpolation =
@@ -189,7 +234,6 @@ pub fn materialize_projected_fixings<'a>(
             extrapolation,
         )?);
     }
-    let mut projected = market.clone();
     for series in replacements {
         projected.insert_series_mut(series);
     }

@@ -393,6 +393,19 @@ fn market_context_state_schema_permits_explicit_null_hierarchy() {
         .iter()
         .map(|value| value.as_str().expect("required entries are strings"))
         .collect();
+    for key in [
+        "published_fixings",
+        "overnight_projections",
+        "student_t_fits",
+        "cap_floor_hw1f_models",
+        "fx",
+    ] {
+        assert!(
+            schema["properties"].get(key).is_some(),
+            "missing state property {key}"
+        );
+        assert!(!required.contains(&key), "{key} may be omitted");
+    }
     let fixture = serde_json::to_value(semantic_restore_fixture()).expect("market snapshot");
     for key in schema["properties"]
         .as_object()
@@ -610,6 +623,7 @@ fn semantic_restore_fixture() -> MarketContextState {
     .expect("vol cube");
 
     MarketContextState {
+        published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![
             CurveState::Discount(discount),
@@ -713,9 +727,21 @@ fn market_context_restore_detects_duplicates_in_every_vector_state_field() {
 fn market_context_restores_complete_calibrated_models_and_analytic_discounting() {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::context::CurveState;
-    use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, ParametricCurve};
+    use finstack_quant_core::market_data::term_structures::{
+        NelsonSiegelModel, OvernightProjection, ParametricCurve,
+    };
 
     let mut state = semantic_restore_fixture();
+    state
+        .published_fixings
+        .insert("USD-SOFR".into(), test_date());
+    state.overnight_projections.insert(
+        "USD-OIS".into(),
+        OvernightProjection {
+            index_id: "USD-SOFR".into(),
+            projection_curve_id: "USD-SOFR-PROJECTION".into(),
+        },
+    );
     let ns = ParametricCurve::builder("EUR-NS")
         .base_date(test_date())
         .day_count(DayCount::Act365F)
@@ -725,6 +751,8 @@ fn market_context_restores_complete_calibrated_models_and_analytic_discounting()
     state.curves.push(CurveState::Parametric(ns));
     let bytes = serde_json::to_vec(&state).unwrap();
     let (market, _) = MarketContext::from_state_slice(&bytes, &LoadLimits::default()).unwrap();
+    assert!(market.get_fixing_published("USD-SOFR", test_date()));
+    assert!(market.get_forward("USD-SOFR-PROJECTION").is_ok());
     let model = &state.cap_floor_hw1f_models[0];
     assert_eq!(market.get_cap_floor_hw1f(&model.key).unwrap(), model);
     let fit = &state.student_t_fits[0];
@@ -733,6 +761,8 @@ fn market_context_restores_complete_calibrated_models_and_analytic_discounting()
     assert!((discount.df(2.5).unwrap() - (-0.075_f64).exp()).abs() < 1e-14);
     assert!(market.get_discounting("CDX-HAZARD").is_err());
     let roundtrip = MarketContextState::try_from(&market).unwrap();
+    assert_eq!(roundtrip.published_fixings, state.published_fixings);
+    assert_eq!(roundtrip.overnight_projections, state.overnight_projections);
     assert_eq!(roundtrip.cap_floor_hw1f_models, state.cap_floor_hw1f_models);
     assert_eq!(roundtrip.student_t_fits, state.student_t_fits);
 }
@@ -1040,6 +1070,7 @@ fn curve_storage_roundtrip_and_market_context_state_error_branch() {
 
     // MarketContextState -> MarketContext error branch: credit index references missing curve IDs.
     let bad_state = MarketContextState {
+        published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![],
         fx: None,

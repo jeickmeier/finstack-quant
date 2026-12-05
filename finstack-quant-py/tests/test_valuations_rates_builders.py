@@ -361,6 +361,8 @@ def test_bond_constructors_and_examples() -> None:
         "GILT", Money(1_000_000.0, "GBP"), 0.04, "2024-01-01", "2034-01-01", "uk_gilt", "GBP-OIS"
     )
     assert gilt.settlement_days == 1
+    assert gilt.settlement_convention is not None
+    assert gilt.settlement_convention["ex_coupon_after_record"] is True
     frn = Bond.floating({
         "id": "FRN",
         "notional": Money(1000.0, "USD"),
@@ -505,7 +507,6 @@ def test_bond_getters_and_pricing_helpers() -> None:
     assert isinstance(bond.notional, Money)
     assert isinstance(bond.issue_date, datetime.date)
     assert bond.credit_curve_id is None
-    assert bond.accrual_method == "linear"
     assert isinstance(bond.attributes, Attributes)
     assert bond.default_model == "discounting"
     assert "curves" in bond.market_dependencies()
@@ -866,3 +867,21 @@ def test_forward_rate_agreement_builder_preserves_fixing_and_exact_rate() -> Non
     wire_value = price_instrument(json.loads(fra.to_json()), market, base).value
     assert price_instrument(fra, market, base).value == wire_value
     assert fra.to_builder().build().to_json() == fra.to_json()
+
+
+def test_quarterly_term_loan_resets_settle_on_the_semiannual_date() -> None:
+    from pathlib import Path
+
+    from finstack_quant.valuations.instruments import instrument_cashflows
+
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "finstack-quant/valuations/fixed-income/tests/term_loan/quarterly_resets.json"
+    )
+    case = json.loads(path.read_text())
+    loan = TermLoan.from_json(json.dumps(case["instrument"]))
+    market = MarketContext.from_json(json.dumps(case["market"]))
+    result = instrument_cashflows(loan, market, case["as_of"], "discounting")
+    coupons = [row for row in json.loads(result.to_json())["flows"] if row["kind"] == "floating"]
+    assert {row["date"] for row in coupons} == {"2025-07-02"}
+    assert sum(row["amount"] for row in coupons) == pytest.approx(2_000_000.0, abs=0.01)

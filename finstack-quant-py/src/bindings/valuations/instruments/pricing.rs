@@ -484,6 +484,18 @@ pub(crate) struct PyInstrumentCashflowEnvelope {
 
 #[pymethods]
 impl PyInstrumentCashflowEnvelope {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.native_pv_by_period")]
+    fn native_pv_by_period(
+        &self,
+        periods: Vec<PyRef<'_, crate::bindings::core::dates::periods::PyPeriod>>,
+    ) -> PyResult<crate::bindings::cashflows::aggregation::PyPeriodAggregation> {
+        let periods: Vec<_> = periods.iter().map(|p| p.inner.clone()).collect();
+        self.inner
+            .native_pv_by_period(&periods)
+            .map(crate::bindings::cashflows::aggregation::PyPeriodAggregation::from_inner)
+            .map_err(core_to_py)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.calendar_year_ladder_by_currency")]
     #[pyo3(text_signature = "($self)")]
     fn calendar_year_ladder_by_currency<'py>(
@@ -525,6 +537,7 @@ crate::bindings::macros::serde_getters!(
     ) | s
         | {
             flows = &s.inner.flows;
+            recovery = &s.inner.recovery;
         }
 );
 
@@ -542,7 +555,7 @@ crate::bindings::macros::py_getters!(PyInstrumentCashflowEnvelope("InstrumentCas
 
     model -> String = s.inner.model.clone();
 
-    discount_curve_id -> String = s.inner.discount_curve_id.to_string();
+    discount_curve_id -> Option<String> = s.inner.discount_curve_id.as_ref().map(ToString::to_string);
 
     credit_curve_id -> Option<String> = s.inner.credit_curve_id.as_ref().map(ToString::to_string);
 

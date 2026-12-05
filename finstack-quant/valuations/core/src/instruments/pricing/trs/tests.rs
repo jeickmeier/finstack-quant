@@ -465,7 +465,7 @@ fn trs_financing_leg_uses_curve_clock_and_contractual_accrual() {
 fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
     // Period: 2025-01-06 (Mon) → 2025-02-03 (Mon), 28 days. as_of = 2025-01-20 (Mon, mid-period).
     // Both endpoints are Mondays so ModifiedFollowing leaves them unchanged.
-    // Realized fixings for Jan 6..17 (2 full weeks), projected from Jan 20 onward.
+    // The January 17 SOFR is first published after the January 20 holiday.
     let period_start = date(2025, 1, 6);
     let period_end = date(2025, 2, 3);
     let as_of = date(2025, 1, 20);
@@ -474,8 +474,7 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
     let fwd = ForwardCurve::flat(CurveId::new("SOFR"), period_start, 0.05, DayCount::Act360)
         .expect("forward curve");
 
-    // Realized fixings at 4 % for every weekday in Jan 01..15.
-    // (Weekday-only grid: Jan 1 is Wednesday; we enumerate Jan 1–15 weekdays.)
+    // Include January 17 in the input series to verify that it cannot be used early.
     let realized_dates: Vec<Date> = {
         let mut ds = Vec::new();
         let mut d = period_start;
@@ -546,9 +545,8 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
     let pv_spliced = TrsEngine::pv_financing_leg(&financing, &schedule, notional, &ctx, as_of)
         .expect("pv_spliced");
 
-    // Compute expected spliced compound independently:
-    // realized sub-period: weekdays in [Jan 6, Jan 17], each at 4 %
-    // projected sub-period: weekdays in [Jan 20, Feb 3), each at 5 %
+    // At the January 20 cutoff, January 16 is the last published value date.
+    // Subsequent funding factors telescope along the flat 5% continuous curve.
     let ctx_day_count = DayCountContext::default();
     use time::Weekday;
     let mut cf = 1.0_f64;
@@ -565,8 +563,11 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
         let dcf = DayCount::Act360
             .year_fraction(d, next_d, ctx_day_count)
             .expect("dcf");
-        let r = if d < as_of { 0.04 } else { 0.05 };
-        cf *= 1.0 + r * dcf;
+        cf *= if d < date(2025, 1, 17) {
+            1.0 + 0.04 * dcf
+        } else {
+            (0.05 * dcf).exp()
+        };
         d = next_d;
     }
     let yf = DayCount::Act360
@@ -730,8 +731,9 @@ fn trs_term_rate_period_resetting_on_valuation_date_uses_published_fixing_or_pro
     let year_fraction = DayCount::Act360
         .year_fraction(as_of, period_end, DayCountContext::default())
         .expect("year fraction");
-    let project = |fixings: Option<&ScalarTimeSeries>| {
+    let project = |fixings: Option<&ScalarTimeSeries>, published_today| {
         let leg = FinancingLegContext {
+            published_today,
             financing: &financing,
             fwd: &fwd,
             fixings,
@@ -753,14 +755,14 @@ fn trs_term_rate_period_resetting_on_valuation_date_uses_published_fixing_or_pro
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("fixing series");
-    let fixed = project(Some(&published));
+    let fixed = project(Some(&published), true);
     assert!((fixed.rate - 0.041).abs() < 1e-14);
     assert!(
         fixed.fixings.is_empty(),
         "a published fixing is not an exposure"
     );
 
-    let projected = project(None);
+    let projected = project(Some(&published), false);
     let expected = fwd
         .rate_between_dates(as_of, period_end, year_fraction)
         .expect("forward rate");
@@ -898,6 +900,7 @@ fn overnight_compounded_matches_shared_overnight_engine() {
     let calendar = calendar_by_id_strict("usny").expect("usny");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     let expected = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&fwd),
         fixings: None,
         fixing_id: "USD-SOFR-OIS",
@@ -920,6 +923,7 @@ fn overnight_compounded_matches_shared_overnight_engine() {
         expected.rate
     );
     let leg = FinancingLegContext {
+        published_today: false,
         financing: &financing,
         fwd: &fwd,
         fixings: None,

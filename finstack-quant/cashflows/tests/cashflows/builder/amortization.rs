@@ -1311,7 +1311,7 @@ mod declining_and_dated_linear {
     #[test]
     fn level_payment_floating_reset_policies_cover_recast_cap_zero_and_neg_amort() {
         use finstack_quant_cashflows::builder::{
-            FloatingCouponSpec, FloatingRateFallback, FloatingRateSpec, LevelPaymentResetPolicy,
+            FloatingCouponSpec, FloatingRateSpec, LevelPaymentResetPolicy,
             OvernightIndexConstraintApplication, ScheduleParams,
         };
         use finstack_quant_core::market_data::context::MarketContext;
@@ -1360,7 +1360,7 @@ mod declining_and_dated_linear {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: FloatingRateFallback::Error,
+                index_day_count: None,
             },
             schedule: ScheduleParams::semiannual_30360(),
         };

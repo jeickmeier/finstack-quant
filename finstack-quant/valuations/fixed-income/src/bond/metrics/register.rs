@@ -45,12 +45,13 @@ pub(crate) fn reprice_selected(
     context: &finstack_quant_valuations_core::metrics::MetricContext,
     bond: &crate::bond::Bond,
     model: finstack_quant_valuations_core::pricer::ModelKey,
+    market: &finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<f64> {
     if context.pricing_model().is_some() {
-        context.reprice_instrument_raw(bond, context.curves.as_ref(), as_of)
+        context.reprice_instrument_raw(bond, market, as_of)
     } else {
-        bond.price_for_model_raw(model, context.curves.as_ref(), as_of)
+        bond.price_for_model_raw(model, market, as_of)
     }
 }
 

@@ -585,6 +585,9 @@
     "hierarchy": null
   },
   "supplemental": {
+    "published_fixings": {
+      "USD-SOFR": "2026-05-08"
+    },
     "schema_version": 1,
     "curves": [
       {

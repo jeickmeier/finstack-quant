@@ -236,6 +236,17 @@
           "$ref": "#/$defs/DayCountContextState",
           "description": "The complete day-count context the accrual factor was calculated with\n(record CORE-CONVENTIONS-015 #7): the calendar for calendar-dependent\nconventions (BUS/252 requires it; joint calendars use `+`), the coupon\nfrequency and the regular ICMA reference period or full ACT/365L coupon\nbounds (`coupon_period`, retained for every subinterval of that\ncoupon), and whether `end` is the instrument termination date for the\n30E/360 ISDA February exception (`None` is unspecified, which that\nconvention rejects)."
         },
+        "coupon_period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CashFlowAccrual"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Original payment-period accrual when this row represents only a component."
+        },
         "day_count": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
           "description": "Day-count convention used for the accrual factor."

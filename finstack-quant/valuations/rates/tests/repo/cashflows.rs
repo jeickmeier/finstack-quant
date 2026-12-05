@@ -7,7 +7,106 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
 use finstack_quant_valuations_rates::repo::Repo;
+
+#[test]
+fn export_reconciles_funding_and_repayment_at_adjusted_settlement_dates() {
+    let market = create_standard_market_context();
+    let curve = market.get_discount("USD-OIS").unwrap();
+    let principal = Money::from((1_000_000_i64, Currency::USD));
+    let repo = Repo::term(
+        "REPO-SETTLEMENT",
+        principal,
+        treasury_collateral(),
+        0.045,
+        date(2025, 1, 11),
+        date(2025, 1, 18),
+        "USD-OIS",
+    )
+    .unwrap();
+    let start = date(2025, 1, 13);
+    let maturity = date(2025, 1, 21);
+    assert_eq!(repo.adjusted_dates().unwrap(), (start, maturity));
+    // Eight ACT/360 days at 4.5% on USD 1m earn USD 1,000.
+    let exchanges = [
+        (start, CFKind::Notional, -1_000_000.0),
+        (maturity, CFKind::Notional, 1_000_000.0),
+        (maturity, CFKind::Fixed, 1_000.0),
+    ];
+    for as_of in [
+        date(2025, 1, 11),
+        start,
+        date(2025, 1, 18),
+        maturity,
+        date(2025, 1, 22),
+    ] {
+        let export = instrument_cashflows(&repo, &market, &as_of.to_string(), "discounting")
+            .expect("repo cashflow export must reconcile");
+        let mut expected_total = 0.0;
+        for (date, kind, cash) in exchanges {
+            let row = export
+                .flows
+                .iter()
+                .find(|row| row.date == date && row.kind == kind);
+            if date < as_of {
+                assert!(row.is_none());
+                continue;
+            }
+            let row = row.expect("contractual exchange");
+            assert_eq!(row.amount, cash);
+            if as_of == maturity {
+                assert_eq!(row.native_pv, None);
+                assert_eq!(row.pv, 0.0);
+            } else {
+                let expected = cash * curve.df_between_dates(as_of, date).unwrap();
+                assert!((row.pv - expected).abs() < 1e-7);
+                assert!((row.native_pv.unwrap().amount() - expected).abs() < 1e-7);
+                expected_total += expected;
+            }
+        }
+        assert!((export.total_pv - expected_total).abs() < 1e-7);
+        assert!((repo.pv(&market, as_of).unwrap().amount() - expected_total).abs() < 1e-7);
+    }
+}
+
+#[test]
+fn period_cash_and_pv_conserve_repo_funding_and_repayment() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_valuations_core::metrics::collect_period_cash;
+
+    let market = MarketContext::new()
+        .insert(create_flat_discount_curve())
+        .unwrap();
+    let repo = Repo::term(
+        "REPO-PERIOD-CASH",
+        Money::from((1_000_000_i64, Currency::USD)),
+        treasury_collateral(),
+        0.045,
+        date(2025, 1, 11),
+        date(2025, 1, 18),
+        "USD-FLAT",
+    )
+    .unwrap();
+    let funding = date(2025, 1, 13);
+    let repayment = date(2025, 1, 21);
+    for (start, end, expected_cash, expected_income) in [
+        (date(2025, 1, 12), funding, 0.0, 0.0),
+        (funding, date(2025, 1, 14), -1_000_000.0, 0.0),
+        (date(2025, 1, 20), repayment, 1_001_000.0, 1_000.0),
+        (repayment, date(2025, 1, 22), 0.0, 0.0),
+        (funding, repayment, 1_000.0, 1_000.0),
+        (funding, funding, 0.0, 0.0),
+        (repayment, repayment, 0.0, 0.0),
+    ] {
+        let cash = collect_period_cash(&repo, &market, start, end, Currency::USD).unwrap();
+        assert_eq!(cash.total.amount(), expected_cash);
+        assert_eq!(cash.income.amount(), expected_income);
+        let opening_pv = repo.value(&market, start).unwrap();
+        let closing_pv = repo.value(&market, end).unwrap();
+        assert_eq!(closing_pv.checked_add(cash.total).unwrap(), opening_pv);
+    }
+}
 
 #[test]
 fn test_cashflow_schedule_structure() {

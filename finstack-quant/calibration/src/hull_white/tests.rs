@@ -1140,6 +1140,9 @@ fn scheduled_forward_rate_propagates_bad_dfs() {
         start_time: 0.25,
         end_time: 0.5,
         payment_time: 0.5,
+        index_start_time: 0.25,
+        index_end_time: 0.5,
+        index_accrual: 0.25,
         accrual: 0.25,
     };
     let nan_df = |_: f64| f64::NAN;

@@ -4362,6 +4362,17 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/MarketScalar"
   },
   {
+    "path": "#/properties/published_fixings",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/published_fixings",
+    "description": "Exact benchmark IDs whose scheduled publication was available on the recorded date."
+  },
+  {
+    "path": "#/properties/published_fixings/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/published_fixings/additionalProperties",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/DateWire"
+  },
+  {
     "path": "#/properties/schema_version",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/schema_version",
     "description": "Required schema version. Only version `1` is accepted.",

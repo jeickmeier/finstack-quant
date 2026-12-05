@@ -413,8 +413,9 @@ def test_instrument_schedule_reports_missing_values_and_preserves_section_order(
     assert '<td class="">·</td>' in sheet.sections[0].body
     assert '<td class="">0 USD</td>' not in sheet.sections[0].body
 
-    with pytest.raises(ValueError, match="cashflow ladder requires an amount and native PV"):
-        ins.instrument_tearsheet(_fake_bond_result(), cashflows=frame, sections=["cashflows"])
+    for missing_native in (frame, frame.assign(pv=125.0)):
+        with pytest.raises(ValueError, match="cashflow ladder requires an amount and native PV"):
+            ins.instrument_tearsheet(_fake_bond_result(), cashflows=missing_native, sections=["cashflows"])
 
 
 def test_incomplete_instrument_definition_omits_missing_numeric_terms() -> None:
@@ -431,8 +432,9 @@ def test_multicurrency_report_uses_native_pvs_for_envelopes_and_frames() -> None
     fixture = Path(__file__).parent / "fixtures" / "currency_ladder.json"
     payload = json.loads(fixture.read_text())["envelope"]
     for row in payload["flows"]:
-        for field in ("amount", "pv", "native_pv"):
+        for field in ("amount", "pv"):
             row[field] *= 1e6
+        row["native_pv"]["amount"] = str(float(row["native_pv"]["amount"]) * 1e6)
     payload["total_pv"] *= 1e6
     envelope = InstrumentCashflowEnvelope.from_json(json.dumps(payload))
     result = _fake_bond_result()
@@ -550,9 +552,11 @@ def test_instrument_tearsheet_accepts_cashflow_envelope_and_arrow_polars() -> No
     market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, as_of, 0.04, "act_365f"))
     result = ins.price_instrument(bond, market, as_of, metrics=["ytm", "dv01"])
     envelope = ins.instrument_cashflows(bond, market, as_of, "discounting")
-    for cf_input in (envelope, envelope.to_arrow(), envelope.to_polars(), envelope.to_pandas()):
-        html = instrument_tearsheet(result, cashflows=cf_input, generated=dt.date(2026, 6, 19)).to_html()
-        assert "Cashflow Ladder" in html
+    generated = dt.date(2026, 6, 19)
+    expected = instrument_tearsheet(result, cashflows=envelope, generated=generated).to_html()
+    assert "Cashflow Ladder" in expected
+    for cf_input in (envelope.to_arrow(), envelope.to_polars(), envelope.to_pandas()):
+        assert instrument_tearsheet(result, cashflows=cf_input, generated=generated).to_html() == expected
 
 
 def test_instrument_cds_renders_credit_blocks() -> None:

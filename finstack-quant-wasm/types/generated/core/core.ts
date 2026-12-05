@@ -2049,6 +2049,12 @@ export interface MarketContextState {
     [k: string]: MarketScalar;
   };
   /**
+   * Exact benchmark IDs whose scheduled publication was available on the recorded date.
+   */
+  published_fixings?: {
+    [k: string]: DateWire;
+  };
+  /**
    * Required schema version. Only version `1` is accepted.
    */
   schema_version: SchemaVersion;

@@ -47,7 +47,7 @@ pub(super) fn kind_rank(kind: CFKind) -> u8 {
 ///     rows whose preceding comparison keys are equal.
 ///
 /// This is the canonical order downstream consumers
-/// (`outstanding_by_date`, `pv_by_period`, accrual, dataframe export, etc.)
+/// (`outstanding_by_date`, accrual, dataframe export, etc.)
 /// rely on. Because the comparator distinguishes every field that can vary
 /// between two flows, it is a *total order*: the result is independent of input
 /// order (deterministic across runs and across `Vec` reorderings).

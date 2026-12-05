@@ -189,7 +189,7 @@
             }
           },
           "call_put": null,
-          "accrual_method": "linear",
+
           "attributes": {
             "tags": [
               "golden"

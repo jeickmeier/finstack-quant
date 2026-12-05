@@ -59,12 +59,12 @@ pub(super) fn scheduled_forward_rate(
     forward_df: &(dyn Fn(f64) -> f64 + Sync),
     period: &CapletSchedule,
 ) -> f64 {
-    let p_start = forward_df(period.start_time);
-    let p_end = forward_df(period.end_time);
+    let p_start = forward_df(period.index_start_time);
+    let p_end = forward_df(period.index_end_time);
     if !p_start.is_finite() || !p_end.is_finite() || p_start <= 0.0 || p_end <= 0.0 {
         return f64::NAN;
     }
-    (p_start / p_end - 1.0) / period.accrual
+    (p_start / p_end - 1.0) / period.index_accrual
 }
 
 /// Price contractual term-index coupons with the same scheduled-HW kernel as
@@ -83,21 +83,22 @@ pub(crate) fn scheduled_cap_floor_price(
         .periods
         .iter()
         .map(|period| {
-            finstack_quant_models::rates::hull_white::hw1f_term_caplet_price_from_dfs_with_model(
+            let option = finstack_quant_models::rates::hull_white::hw1f_term_caplet_price_from_dfs_with_model(
                 params,
                 &finstack_quant_models::rates::hull_white::TermCapletPeriod {
-                    pf_start: forward_df(period.start_time),
-                    pf_end: forward_df(period.end_time),
+                    pf_start: forward_df(period.index_start_time),
+                    pf_end: forward_df(period.index_end_time),
                     pd_pay: discount_df(period.payment_time),
                     t_fix: period.fixing_time,
-                    t_start: period.start_time,
-                    t_end: period.end_time,
+                    t_start: period.index_start_time,
+                    t_end: period.index_end_time,
                     t_pay: period.payment_time,
-                    accrual: period.accrual,
+                    accrual: period.index_accrual,
                 },
                 strike,
                 is_cap,
-            )
+            )?;
+            Ok(option * period.accrual / period.index_accrual)
         })
         .sum()
 }

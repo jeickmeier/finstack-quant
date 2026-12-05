@@ -175,10 +175,6 @@ export type Currency =
   | "ZWG"
   | "ZWL";
 /**
- * Opaque string identifier.
- */
-export type Id1 = string;
-/**
  * Day-count convention.
  */
 export type DayCount =
@@ -372,7 +368,11 @@ export type Date2 = string;
 /**
  * Opaque string identifier.
  */
-export type Id2 = string;
+export type Id1 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date3 = string;
 
 /**
  * Native cashflow rows, reporting-currency PV and reconciliation status.
@@ -384,7 +384,11 @@ export interface InstrumentCashflowWire {
    */
   credit_curve_id?: Id | null;
   currency: Currency;
-  discount_curve_id: Id1;
+  /**
+   * Primary discount curve assigned to a native leg in the reporting currency.
+   * Absent when both legs settle in other currencies. Each row names its actual curve.
+   */
+  discount_curve_id?: Id | null;
   /**
    * Per-row enriched cashflows.
    */
@@ -405,6 +409,10 @@ export interface InstrumentCashflowWire {
    */
   reconciles_with_base_value: boolean;
   /**
+   * Separately attributed default-time recovery, excluded from contractual cash.
+   */
+  recovery?: D_9D81Cf09Cefc1B84Cba4[];
+  /**
    * Recovery rate from the hazard curve (omitted for `discounting` model).
    */
   recovery_rate?: number | null;
@@ -414,7 +422,7 @@ export interface InstrumentCashflowWire {
    */
   scenario_price_shock_decimal?: number | null;
   /**
-   * Sum of `flows[i].pv`. Matches `base_value` for supported products.
+   * Total reporting-currency PV of promised cash and model recovery.
    */
   total_pv: number;
 }
@@ -461,7 +469,7 @@ export interface D_674830A94Dacf97E7Ac8 {
   beginning_balance?: number | null;
   currency: Currency1;
   date: Date2;
-  discount_curve_id: Id2;
+  discount_curve_id: Id1;
   /**
    * `df(as_of, date)`.
    */
@@ -520,9 +528,9 @@ export interface D_674830A94Dacf97E7Ac8 {
     | "derivative_settlement";
   /**
    * Present value in row currency, before FX conversion and before any
-   * scenario price shock.
+   * scenario price shock. Absent when the pricer excludes this source row.
    */
-  native_pv: number;
+  native_pv?: Money | null;
   /**
    * Single Monthly Mortality for the period (populated for agency MBS).
    */
@@ -541,7 +549,7 @@ export interface D_674830A94Dacf97E7Ac8 {
   principal_delta?: number | null;
   /**
    * Per-flow present value in the envelope reporting currency, after FX
-   * conversion and any scenario price shock. Sums to `total_pv`.
+   * conversion and any scenario price shock. Model recovery is attributed separately.
    */
   pv: number;
   /**
@@ -560,4 +568,369 @@ export interface D_674830A94Dacf97E7Ac8 {
    * Year fraction from `as_of` to `date` under the discount curve's day count.
    */
   year_fraction: number;
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * A model recovery PV attributed to defaults in the interval ending on `date`.
+ */
+export interface D_9D81Cf09Cefc1B84Cba4 {
+  date: Date3;
+  native_pv: Money1;
+  /**
+   * Scenario-adjusted PV in the envelope reporting currency.
+   */
+  pv: number;
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money1 {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
 }

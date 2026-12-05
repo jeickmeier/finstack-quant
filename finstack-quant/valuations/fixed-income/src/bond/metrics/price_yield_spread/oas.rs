@@ -38,6 +38,7 @@ pub(crate) fn oas_decimal_from_quote_overrides(
         context.curves.as_ref(),
         context.as_of,
     )?;
+    let market_at_quote = quote_context.oas_market(bond, &context.curves, context.as_of)?;
     let mut trial_template = bond.clone();
     crate::bond::pricing::quote_conversions::clear_price_driving_overrides(&mut trial_template);
     // A precision target belongs to the final estimate. Enforcing it on every
@@ -78,11 +79,7 @@ pub(crate) fn oas_decimal_from_quote_overrides(
     let prepared = match tree_pricer {
         Some(pricer) => {
             trial_template.validate_model_contract(model, context.curves.as_ref())?;
-            Some(pricer.prepare(
-                &trial_template,
-                context.curves.as_ref(),
-                quote_context.quote_date,
-            )?)
+            Some(pricer.prepare(&trial_template, &market_at_quote, quote_context.quote_date)?)
         }
         None => None,
     };
@@ -93,7 +90,13 @@ pub(crate) fn oas_decimal_from_quote_overrides(
         } else {
             let mut trial = trial_template.clone();
             trial.instrument_pricing_overrides.market_quotes.quoted_oas = Some(oas_bp / 10_000.0);
-            crate::bond::metrics::reprice_selected(context, &trial, model, quote_context.quote_date)
+            crate::bond::metrics::reprice_selected(
+                context,
+                &trial,
+                model,
+                &market_at_quote,
+                quote_context.quote_date,
+            )
         };
         priced.map(|value| value - dirty_at_quote)
     };
@@ -121,6 +124,7 @@ pub(crate) fn oas_decimal_from_quote_overrides(
             context,
             &final_trial,
             model,
+            &market_at_quote,
             quote_context.quote_date,
         )?;
     }
@@ -292,6 +296,102 @@ mod tests {
             (reproduced - target_dirty).abs() < 1.0e-7,
             "floor-only OAS must reproduce quoted dirty value: reproduced={reproduced}, target={target_dirty}"
         );
+    }
+
+    #[test]
+    fn floating_oas_uses_trade_date_fixings_and_settlement_discounting()
+    -> finstack_quant_core::Result<()> {
+        use crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::scalars::{
+            ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+        };
+        use finstack_quant_core::market_data::term_structures::ForwardCurve;
+
+        let trade = date!(2024 - 07 - 15);
+        let settlement = date!(2024 - 07 - 17);
+        let index = "USD-SOFR-3M";
+        let mut bond = Bond::example_floating()?;
+        bond.issue_date = settlement;
+        let oas = 0.012;
+        let forward = ForwardCurve::flat(index, trade, 0.03, DayCount::Act360)?;
+        let projected =
+            forward.rate_between_dates(settlement, date!(2024 - 10 - 17), 92.0 / 360.0)?;
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat(
+                "USD-OIS",
+                trade,
+                0.04,
+                DayCount::Act365F,
+            )?)?
+            .insert(forward)?;
+        let with_quote = |rate| -> finstack_quant_core::Result<MarketContext> {
+            Ok(market.clone().insert_series(ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-3M",
+                vec![(trade, rate)],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )?))
+        };
+        let model = ModelKey::Discounting;
+        // The settlement reference has the exact 3M deposit rate required on July 17.
+        let projected_price =
+            price_from_oas(&bond, &with_quote(projected)?, settlement, model, oas)?;
+        let preloaded = with_quote(0.075)?;
+        // Theta crosses the July 15 release on its one-day frozen roll.
+        let theta = |snapshot: &MarketContext| -> finstack_quant_core::Result<f64> {
+            let values = bond.price_with_metrics(
+                snapshot,
+                trade,
+                &[finstack_quant_valuations_core::metrics::MetricId::Theta],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )?;
+            Ok(values.measures["theta"])
+        };
+        let projected_theta = theta(&market)?;
+        assert!(projected_theta.abs() > 1e-8);
+        assert!((theta(&preloaded)? - projected_theta).abs() < 1e-8);
+        let observed_price = price_from_oas(&bond, &preloaded, settlement, model, oas)?;
+        assert!(observed_price > projected_price);
+        let published = preloaded
+            .clone()
+            .with_published_fixings(trade, vec![index.into()])?;
+
+        for (snapshot, expected_dirty) in [
+            (&market, projected_price),
+            (&preloaded, projected_price),
+            (&published, observed_price),
+        ] {
+            bond.instrument_pricing_overrides =
+                InstrumentPricingOverrides::default().with_quoted_oas(oas);
+            let dirty = settlement_dirty_from_quote_overrides(&bond, snapshot, trade, model, None)?
+                .expect("quoted OAS produces a settlement price");
+            assert!((dirty - expected_dirty).abs() < 1e-6);
+            bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
+                .with_quoted_dirty_price_currency(expected_dirty);
+            let context = MetricContext::new(
+                Arc::new(bond.clone()),
+                Arc::new(snapshot.clone()),
+                trade,
+                Money::new(expected_dirty, Currency::USD)?,
+                MetricContext::default_config(),
+            );
+            let solved = oas_decimal_from_quote_overrides(&bond, &context)?
+                .expect("quoted dirty price produces OAS");
+            assert!((solved - oas).abs() < 1e-9);
+        }
+        bond.instrument_pricing_overrides =
+            InstrumentPricingOverrides::default().with_quoted_oas(oas);
+        let missing = market
+            .clone()
+            .with_published_fixings(trade, vec![index.into()])?;
+        for (snapshot, as_of) in [(&missing, trade), (&market, date!(2024 - 07 - 16))] {
+            let error = settlement_dirty_from_quote_overrides(&bond, snapshot, as_of, model, None)
+                .expect_err("published July 15 fixing is required");
+            assert!(error.to_string().contains("2024-07-15"), "{error}");
+        }
+        Ok(())
     }
 
     #[test]

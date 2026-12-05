@@ -1,14 +1,10 @@
-//! Tests for bond accrued interest calculations with different accrual methods.
-//!
-//! Validates Linear, Compounded (ICMA Rule 251), and Indexed accrual conventions
-//! against known market calculations.
+//! Tests for linear cash-coupon quotation and bond settlement entitlement.
 //!
 //! Note: These tests exercise the core `accrued_interest_amount()` function
 //! directly. For metrics-interface tests (via `MetricId::Accrued`), see
 //! `metrics/accrued.rs` which validates the integration with the metrics framework.
 
 use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_cashflows::accrual::AccrualMethod;
 use finstack_quant_cashflows::accrual::accrued_interest_amount;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
@@ -36,7 +32,6 @@ fn test_accrued_interest_linear_default() {
     .unwrap();
 
     // Default accrual method should be Linear
-    assert!(matches!(bond.accrual_method, AccrualMethod::Linear));
 
     // Accrual halfway through first coupon period
     // Period: 2025-01-01 to 2025-07-01 (180 days in 30/360)
@@ -57,115 +52,6 @@ fn test_accrued_interest_linear_default() {
         "Linear accrual: expected {}, got {}",
         expected,
         accrued
-    );
-}
-
-#[test]
-fn test_accrued_interest_compounded_vs_linear() {
-    // Compare compounded vs linear accrual for same bond
-
-    // Linear accrual bond (default)
-    let bond_linear = Bond::fixed(
-        "LINEAR",
-        Money::new(100.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.06).expect("valid rate fixture"), // 6% annual coupon, semi-annual = 3% per period
-        make_date(2025, 1, 1),
-        make_date(2030, 1, 1),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .unwrap();
-
-    // Compounded accrual bond
-    let mut bond_compounded = Bond::fixed(
-        "COMPOUNDED",
-        Money::new(100.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.06).expect("valid rate fixture"),
-        make_date(2025, 1, 1),
-        make_date(2030, 1, 1),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .unwrap();
-    bond_compounded.accrual_method = AccrualMethod::Compounded;
-
-    // Accrual at quarter-point (90 days out of 180)
-    let as_of = make_date(2025, 4, 1);
-
-    let sched_linear = bond_linear
-        .cashflow_schedule(&MarketContext::new(), as_of)
-        .unwrap();
-    let accrued_linear =
-        accrued_interest_amount(&sched_linear, as_of, &bond_linear.accrual_config())
-            .unwrap()
-            .amount();
-
-    let sched_comp = bond_compounded
-        .cashflow_schedule(&MarketContext::new(), as_of)
-        .unwrap();
-    let accrued_compounded =
-        accrued_interest_amount(&sched_comp, as_of, &bond_compounded.accrual_config())
-            .unwrap()
-            .amount();
-
-    // Linear: 3% × (90/180) = 1.50%
-    let expected_linear = 1.50;
-
-    // Compounded (ICMA Rule 251): 100 × [(1.03)^(90/180) - 1]
-    // = 100 × [(1.03)^0.5 - 1]
-    // = 100 × [1.014889 - 1]
-    // = 1.4889%
-    let expected_compounded = 1.4889;
-
-    assert!(
-        (accrued_linear - expected_linear).abs() < 1e-2,
-        "Linear: expected {}, got {}",
-        expected_linear,
-        accrued_linear
-    );
-
-    assert!(
-        (accrued_compounded - expected_compounded).abs() < 1e-2,
-        "Compounded: expected {}, got {}",
-        expected_compounded,
-        accrued_compounded
-    );
-
-    // Difference should be material (~1bp on $100 notional)
-    assert!(
-        (accrued_linear - accrued_compounded).abs() > 0.005,
-        "Linear ({}) and compounded ({}) should differ materially",
-        accrued_linear,
-        accrued_compounded
-    );
-}
-
-#[test]
-fn test_accrued_interest_compounded_zero_coupon() {
-    // Zero-coupon bond should have zero accrued regardless of method
-    let mut bond = Bond::fixed(
-        "ZERO",
-        Money::new(100.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.0).expect("valid rate fixture"), // Zero coupon
-        make_date(2025, 1, 1),
-        make_date(2030, 1, 1),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .unwrap();
-    bond.accrual_method = AccrualMethod::Compounded;
-
-    let as_of = make_date(2025, 4, 1);
-    let schedule = bond
-        .cashflow_schedule(&MarketContext::new(), as_of)
-        .unwrap();
-    let accrued = accrued_interest_amount(&schedule, as_of, &bond.accrual_config())
-        .unwrap()
-        .amount();
-
-    assert!(
-        accrued.abs() < 1e-10,
-        "Zero-coupon bond should have zero accrued"
     );
 }
 
@@ -472,33 +358,7 @@ fn test_accrued_interest_amortizing_schedule_driven() {
 }
 
 #[test]
-fn test_accrual_method_serialization() {
-    // Test that accrual method survives JSON roundtrip
-    let mut bond = Bond::fixed(
-        "SERDE_TEST",
-        Money::new(1000.0, Currency::EUR).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.025).expect("valid rate fixture"),
-        make_date(2025, 1, 1),
-        make_date(2035, 1, 1),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "EUR-OIS",
-    )
-    .unwrap();
-    bond.accrual_method = AccrualMethod::Compounded;
-
-    let json = serde_json::to_string(&bond).expect("Serialization should succeed in test");
-    let deserialized: Bond =
-        serde_json::from_str(&json).expect("Deserialization should succeed in test");
-
-    // Verify accrual method survived roundtrip
-    assert!(
-        matches!(deserialized.accrual_method, AccrualMethod::Compounded),
-        "Expected Compounded accrual method"
-    );
-}
-
-#[test]
-fn test_bond_deserialization_defaults_accrual_method_and_call_put_period() {
+fn test_bond_deserialization_accepts_call_put_period() {
     let bond = Bond::fixed(
         "CALL_PERIOD_DEFAULT_ACCRUAL",
         Money::new(1000.0, Currency::USD).expect("valid money fixture"),
@@ -514,7 +374,6 @@ fn test_bond_deserialization_defaults_accrual_method_and_call_put_period() {
     let spec = json
         .as_object_mut()
         .expect("serialized bond should be a JSON object");
-    spec.remove("accrual_method");
     spec.insert(
         "call_put".to_string(),
         serde_json::json!({
@@ -529,7 +388,6 @@ fn test_bond_deserialization_defaults_accrual_method_and_call_put_period() {
 
     let deserialized: Bond =
         serde_json::from_value(json).expect("bond should accept call/put periods");
-    assert!(matches!(deserialized.accrual_method, AccrualMethod::Linear));
 
     let roundtrip =
         serde_json::to_value(&deserialized).expect("Bond serialization should succeed in test");

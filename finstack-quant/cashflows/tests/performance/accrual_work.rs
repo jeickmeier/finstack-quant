@@ -143,7 +143,7 @@ fn proposed_bounds(inputs: &[PeriodInputs], as_of: Date) -> (usize, usize) {
         .unwrap_or(inputs.len());
     let upper = inputs
         .iter()
-        .rposition(|p| p.coupon_start <= as_of)
+        .rposition(|p| p.start <= as_of)
         .map_or(0, |i| i + 1);
     (first, upper)
 }
@@ -163,11 +163,11 @@ fn selected(
     }
 }
 
-fn scalar(active: &[(&PeriodInputs, f64)], config: &AccrualConfig) -> f64 {
+fn scalar(active: &[(&PeriodInputs, f64)]) -> f64 {
     let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     for &(inputs, elapsed) in active {
         total
-            .add(accrue_in_period(inputs, elapsed, &config.method).unwrap())
+            .add(accrue_in_period(inputs, elapsed).unwrap())
             .unwrap();
     }
     let value = total.get_total().unwrap();
@@ -190,10 +190,9 @@ fn identities(inputs: &[PeriodInputs], active: &[(&PeriodInputs, f64)]) -> Vec<(
 
 fn private_rows(inputs: &[PeriodInputs]) -> Vec<Value> {
     inputs.iter().enumerate().map(|(ordinal, p)| json!({
-        "ordinal":ordinal, "payment_date":p.payment_date, "coupon_start":p.coupon_start,
+        "ordinal":ordinal, "payment_date":p.payment_date, "coupon_start":p.start,
         "start":p.start, "end":p.end, "day_count":p.day_count, "calendar_id":p.calendar_id,
         "coupon_period":p.coupon_period, "end_is_termination_date":p.end_is_termination_date,
-        "notional_start_bits":p.notional_start.to_bits(),
         "coupon_total_bits":p.coupon_total.to_bits(), "total_yf_bits":p.total_yf.to_bits(),
     })).collect()
 }
@@ -259,9 +258,9 @@ fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
         assert_eq!(full_ids, identities(inputs, &actual));
         assert_eq!(full_ids, identities(inputs, &proposed));
         assert_eq!(full_ids.len(), 1);
-        let full_value = scalar(&full, &config);
-        let actual_value = scalar(&actual, &config);
-        let proposed_value = scalar(&proposed, &config);
+        let full_value = scalar(&full);
+        let actual_value = scalar(&actual);
+        let proposed_value = scalar(&proposed);
         let public = index.accrued_at(date).unwrap().amount();
         let full_money = Money::new(full_value, index.get_currency())
             .unwrap()

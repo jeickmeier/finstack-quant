@@ -446,6 +446,10 @@ impl InflationSwap {
 impl InflationSwapBuilder {}
 
 impl finstack_quant_valuations_core::instruments::Instrument for InflationSwap {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::InflationSwap,
         crate::RATES
@@ -611,7 +615,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationSwap {
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
         ))

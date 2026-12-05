@@ -213,9 +213,11 @@ payments as `interest_expense_cash`; both pay-fixed and receive-fixed positions
 are supported, including negative rates and zero fixed coupons. Hedge trade
 notionals size cashflows and do not count as borrowing principal. `accrued_interest`
 is contractual cash interest earned through the period close and due after it,
-calculated from the instrument's own earning terms (accrual method and coupon
-frequency); an instrument that states none cannot be accrued. Interest already
-due and unpaid is `interest_arrears`, never part of the accrual. Derivative
+calculated on the instrument's own terms. Term loans and scheduled revolvers
+use the principal and rate observations that applied through that date. Bonds
+and convertibles use their contractual cash coupon and day count. A period-level
+overnight bound requires a contractual allocation rule before the period ends.
+Interest already due and unpaid is recorded as `interest_arrears`. Derivative
 accrual valuation is outside this contract. The debt ledger must open each
 period on the principal its dated schedule carries in: a disagreement is an
 error naming the instrument, period, currency and both amounts, and no amount

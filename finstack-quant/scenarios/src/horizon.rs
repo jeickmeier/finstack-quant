@@ -1166,7 +1166,14 @@ mod tests {
         use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
         let origin = date!(2025 - 01 - 02);
-        for issue_date in [origin, date!(2025 - 01 - 03)] {
+        let horizon = date!(2025 - 01 - 06);
+        for (issue_date, after_release) in [
+            (origin, false),
+            (date!(2025 - 01 - 03), false),
+            (origin, true),
+            (horizon, false),
+            (horizon, true),
+        ] {
             let mut bond = Bond::floating(
                 finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
                     id: "HORIZON-FRN".into(),
@@ -1185,7 +1192,7 @@ mod tests {
                 spec.rate_spec.reset_lag_days = 0;
             }
             let instrument: Arc<dyn Instrument> = Arc::new(bond);
-            let market = MarketContext::new()
+            let mut market = MarketContext::new()
                 .insert(
                     DiscountCurve::builder("USD-OIS")
                         .base_date(origin)
@@ -1205,6 +1212,23 @@ mod tests {
                     DayCount::Act360,
                 )?)
                 .expect("insert market curve");
+            if after_release {
+                use finstack_quant_core::market_data::scalars::{
+                    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+                };
+                market = market.with_published_fixings(origin, vec!["USD-SOFR-3M".into()])?;
+                market.insert_fixing(
+                    "USD-SOFR-3M",
+                    ScalarTimeSeries::new(
+                        "FIXING:USD-SOFR-3M",
+                        vec![(origin, 0.075)],
+                        None,
+                        SeriesInterpolation::Step,
+                        SeriesExtrapolation::Error,
+                    )?,
+                )?;
+            }
+            let expected_opening = instrument.value(&market, origin)?;
             let scenario = ScenarioSpec {
                 id: "crossed-reset".into(),
                 operations: vec![OperationSpec::TimeRollForward {
@@ -1225,7 +1249,20 @@ mod tests {
                 calendar: None,
             };
             ScenarioEngine::new().apply(&scenario, &mut ctx)?;
-            let expected_value = instrument.value(&expected_market, date!(2025 - 01 - 06))?;
+            let expected_value = instrument.value(&expected_market, horizon)?;
+            let closing_fixing = expected_market
+                .get_series("FIXING:USD-SOFR-3M")
+                .ok()
+                .and_then(|s| s.get_value_exact(issue_date).ok());
+            assert_eq!(
+                closing_fixing.is_some(),
+                issue_date < horizon || after_release
+            );
+            if after_release && issue_date == origin {
+                assert_eq!(closing_fixing, Some(0.075));
+            } else if let Some(projected) = closing_fixing {
+                assert!((0.029..0.031).contains(&projected));
+            }
 
             for method in [
                 AttributionMethod::Parallel,
@@ -1236,15 +1273,29 @@ mod tests {
                 let result = HorizonAnalysis::new(method.clone(), FinstackConfig::default())
                     .compute(&instrument, &market, origin, &scenario)?;
                 assert_eq!(result.horizon_days, Some(4), "{method}");
+                assert_eq!(result.initial_value, expected_opening, "{method}");
                 assert_eq!(result.terminal_value, expected_value, "{method}");
                 assert!(result.total_return().is_finite(), "{method}");
+                assert!(
+                    result
+                        .attribution
+                        .meta
+                        .notes
+                        .iter()
+                        .all(|note| !note.contains("theta factor failed")),
+                    "{method}: {:?}",
+                    result.attribution.meta.notes
+                );
                 assert!(
                     result.scenario_report.warnings.is_empty(),
                     "{method}: {:?}",
                     result.scenario_report.warnings
                 );
             }
-            assert!(market.get_series("FIXING:USD-SOFR-3M").is_err());
+            assert_eq!(
+                market.get_series("FIXING:USD-SOFR-3M").is_ok(),
+                after_release
+            );
         }
         Ok(())
     }
@@ -1264,13 +1315,11 @@ mod tests {
             _: Date,
         ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule>
         {
-            Ok(
-                finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-                    Vec::new(),
-                    finstack_quant_cashflows::builder::Notional::par(100.0, Currency::USD)?,
-                    DayCount::Act365F,
-                    Default::default(),
-                ),
+            finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+                Vec::new(),
+                finstack_quant_cashflows::builder::Notional::par(100.0, Currency::USD)?,
+                DayCount::Act365F,
+                Default::default(),
             )
         }
     }

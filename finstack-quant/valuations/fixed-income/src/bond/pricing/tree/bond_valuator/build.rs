@@ -36,7 +36,7 @@ impl BondValuator {
         let num_steps = time_steps.len();
 
         let discount_curve = market_context.get_discount(&bond.discount_curve_id)?;
-        let full_schedule = bond.full_cashflow_schedule(market_context)?;
+        let full_schedule = bond.full_cashflow_schedule(market_context, as_of)?;
 
         // Exercise windows are inclusive of the valuation date. Contractual
         // holder cash on that date is paid before the exercise decision, while

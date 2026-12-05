@@ -97,11 +97,11 @@ mod tests {
             _market: &MarketContext,
             _as_of: Date,
         ) -> finstack_quant_core::Result<CashFlowSchedule> {
-            Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+            finstack_quant_cashflows::schedule_from_classified_flows(
                 Vec::new(),
                 DayCount::Act365F,
                 finstack_quant_cashflows::ScheduleBuildOpts::default(),
-            ))
+            )
         }
     }
 
