@@ -6,6 +6,7 @@ import datetime
 from decimal import Decimal
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.valuations import TrancheCreditEvent
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant._wire.calibration import CdsTrancheQuote as CdsTrancheQuoteWire
@@ -417,6 +418,11 @@ class CdsTrancheQuote:
     ...     "detachment": 0.07,
     ...     "maturity": "2031-06-20",
     ...     "upfront_pct": 0.01,
+    ...     "upfront_basis": "clean",
+    ...     "settlement_date": "2026-05-13",
+    ...     "index_version": 1,
+    ...     "credit_events": [],
+    ...     "fit_tolerance": 0.001,
     ...     "coupon_bp": 100.0,
     ...     "convention": {"currency": "USD", "doc_clause": "isda_na"},
     ... }).detachment
@@ -435,6 +441,11 @@ class CdsTrancheQuote:
             - ``id`` (str): Unique quote identifier.
             - ``index`` (str): Credit index name, for example ``"CDX.NA.IG"``.
             - ``series`` (int): Index series number.
+            - ``index_version`` (int): Published index version, starting at one.
+            - ``settlement_date`` (str): ISO cash settlement date.
+            - ``upfront_basis`` (str): Use ``clean`` for a quoted upfront or ``actual_cash`` for the signed settlement cash fraction.
+            - ``fit_tolerance`` (float): Positive maximum repricing error per unit of original tranche notional.
+            - ``credit_events`` (list): Dated original-pool loss and recovery fractions with exited issuer IDs. An empty sequence describes a pristine pool.
             - ``attachment`` (float): Attachment point as a decimal loss fraction in [0, 1].
             - ``detachment`` (float): Detachment point as a decimal loss fraction in [0, 1],
               above ``attachment``.
@@ -535,6 +546,66 @@ class CdsTrancheQuote:
             Tranche maturity date.
         """
 
+    @property
+    def fit_tolerance(self) -> float:
+        """Read the accepted repricing error per unit of original tranche notional.
+
+        Returns
+        -------
+        float
+            Positive maximum absolute PV residual for this quote.
+
+        This property does not raise.
+        """
+
+    @property
+    def index_version(self) -> int:
+        """Read the published index version.
+
+        Returns
+        -------
+        int
+            Positive version within the tranche series.
+
+        This property does not raise.
+        """
+        ...
+    @property
+    def upfront_basis(self) -> str:
+        """Identify the settlement convention.
+
+        Returns
+        -------
+        str
+            Clean quoted upfront or actual cash including the accrued rebate.
+
+        This property does not raise.
+        """
+        ...
+    @property
+    def settlement_date(self) -> datetime.date:
+        """Read the upfront settlement date.
+
+        Returns
+        -------
+        datetime.date
+            Contractual cash settlement date.
+
+        This property does not raise.
+        """
+        ...
+    @property
+    def credit_events(self) -> list[TrancheCreditEvent]:
+        """Read the recognized pool credit history.
+
+        Returns
+        -------
+        list[TrancheCreditEvent]
+            Dated incremental losses, recoveries, and exited issuers.
+
+        This property does not raise.
+        """
+        ...
     @property
     def upfront_pct(self) -> float:
         """

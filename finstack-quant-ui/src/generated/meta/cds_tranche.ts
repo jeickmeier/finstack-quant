@@ -12,7 +12,14 @@ export default [
             "attributes": {},
             "business_day_convention": "following",
             "calendar_id": null,
+            "copula": {
+              "spec": {
+                "type": "gaussian"
+              },
+              "type": "explicit"
+            },
             "coupon_bp": 100,
+            "credit_events": [],
             "credit_index_id": "CDX.NA.IG.HAZARD",
             "date_regime": "standard",
             "day_count": "act_360",
@@ -24,12 +31,12 @@ export default [
             },
             "id": "CDXIG-42-0X3",
             "index_name": "CDX.NA.IG",
+            "index_version": 1,
             "maturity": "2029-12-20",
             "notional": {
               "amount": "10000000",
               "currency": "USD"
             },
-            "realized_loss": 0,
             "series": 42,
             "side": "pay",
             "start_date": null,
@@ -215,6 +222,43 @@ export default [
     "description": "A bespoke schedule from the leg's own `frequency`, `stub` and\nboundaries."
   },
   {
+    "path": "#/$defs/d_07b8b08e22d72cbe78cf",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCopula",
+    "description": "Explicit source of the copula used by a tranche and its risk calculations."
+  },
+  {
+    "path": "#/$defs/d_07b8b08e22d72cbe78cf/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCopula/oneOf/0",
+    "description": "Use the authored copula with the market's qualified base correlation."
+  },
+  {
+    "path": "#/$defs/d_07b8b08e22d72cbe78cf/oneOf/0/properties/spec",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCopula/oneOf/0/properties/spec",
+    "description": "Fully specified dependence law.",
+    "ref": "#/$defs/CopulaSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec"
+  },
+  {
+    "path": "#/$defs/d_07b8b08e22d72cbe78cf/oneOf/0/properties/type",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCopula/oneOf/0/properties/type",
+    "const": "explicit"
+  },
+  {
+    "path": "#/$defs/d_07b8b08e22d72cbe78cf/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCopula/oneOf/1",
+    "description": "Use the fitted Student-t degrees of freedom and its fixed correlation basis."
+  },
+  {
+    "path": "#/$defs/d_07b8b08e22d72cbe78cf/oneOf/1/properties/fit_id",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCopula/oneOf/1/properties/fit_id",
+    "description": "Authored ID of the fitted Student-t law, fixed correlation and tranche identity."
+  },
+  {
+    "path": "#/$defs/d_07b8b08e22d72cbe78cf/oneOf/1/properties/type",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCopula/oneOf/1/properties/type",
+    "const": "fitted_student_t"
+  },
+  {
     "path": "#/$defs/d_1b2ccb88c9229e7463e8",
     "source": "https://finstack_quant.dev/schemas/common/1/date.schema.json#",
     "description": "ISO 8601 calendar date string.",
@@ -318,6 +362,39 @@ export default [
   {
     "path": "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/tags/items",
     "source": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#/properties/tags/items"
+  },
+  {
+    "path": "#/$defs/d_3bf6201dadd4ca773912",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCreditEvent",
+    "description": "Recognized principal loss and recovery at the close of one credit event date."
+  },
+  {
+    "path": "#/$defs/d_3bf6201dadd4ca773912/properties/date",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCreditEvent/properties/date",
+    "description": "Recognition date. The change affects opening outstanding the following day.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_3bf6201dadd4ca773912/properties/exited_issuers",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCreditEvent/properties/exited_issuers",
+    "description": "Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool."
+  },
+  {
+    "path": "#/$defs/d_3bf6201dadd4ca773912/properties/exited_issuers/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCreditEvent/properties/exited_issuers/items"
+  },
+  {
+    "path": "#/$defs/d_3bf6201dadd4ca773912/properties/loss",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCreditEvent/properties/loss",
+    "description": "Incremental recognized loss as a fraction of original pool principal.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_3bf6201dadd4ca773912/properties/recovered",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCreditEvent/properties/recovered",
+    "description": "Incremental recovered principal as a fraction of original pool principal.",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_47e5e74524615b78a19f",
@@ -1741,6 +1818,63 @@ export default [
     "title": "Id"
   },
   {
+    "path": "#/$defs/d_a228eed2a12d30ba3217",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec",
+    "description": "Copula model specification for configuration and serialization.\n\nAllows copula selection without constructing the full model,\nenabling deferred construction with market data."
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/0",
+    "description": "One-factor Gaussian copula (market standard default).\n\nSimple and fast, but lacks tail dependence."
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/0/properties/type",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/0/properties/type",
+    "const": "gaussian"
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/1",
+    "description": "Student-t copula with specified degrees of freedom.\n\nCaptures tail dependence - joint extreme defaults are more likely\nthan Gaussian predicts. Lower df = more tail dependence.\n\nTypical calibration: df ∈ [4, 10] for CDX tranches.\n\n# Invariant\n\n`degrees_of_freedom` **must** be finite and `> 2`. Programmatic\nconstruction and [`CopulaSpec::build`] both reject invalid values."
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/1/properties/degrees_of_freedom",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
+    "description": "Degrees of freedom (must be > 2 for finite variance)",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/1/properties/type",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/1/properties/type",
+    "const": "student_t"
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/2",
+    "description": "Random Factor Loading copula (stochastic correlation).\n\nModels correlation itself as random, capturing the empirical\nobservation that correlation increases during market stress."
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/2/properties/loading_volatility",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/2/properties/loading_volatility",
+    "description": "Volatility of the factor loading (correlation vol proxy)",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/2/properties/type",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/2/properties/type",
+    "const": "random_factor_loading"
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/3",
+    "description": "Two-factor Gaussian copula with one global and one shared sector factor."
+  },
+  {
+    "path": "#/$defs/d_a228eed2a12d30ba3217/oneOf/3/properties/type",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CopulaSpec/oneOf/3/properties/type",
+    "const": "multi_factor"
+  },
+  {
     "path": "#/$defs/d_acd6c3d775d926e416ed",
     "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche",
     "description": "CDS Tranche instrument definition (boilerplate)"
@@ -1782,10 +1916,28 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche/properties/calendar_id/anyOf/1"
   },
   {
+    "path": "#/$defs/d_acd6c3d775d926e416ed/properties/copula",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche/properties/copula",
+    "description": "Contract's selected dependence law, used across valuation and risk.",
+    "ref": "#/$defs/TrancheCopula",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCopula"
+  },
+  {
     "path": "#/$defs/d_acd6c3d775d926e416ed/properties/coupon_bp",
     "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche/properties/coupon_bp",
     "description": "Running coupon in basis points (e.g., 100 = 1.00%)",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_acd6c3d775d926e416ed/properties/credit_events",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche/properties/credit_events",
+    "description": "Original-pool loss and recovery increments by recognition date. An empty history is pristine."
+  },
+  {
+    "path": "#/$defs/d_acd6c3d775d926e416ed/properties/credit_events/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche/properties/credit_events/items",
+    "ref": "#/$defs/TrancheCreditEvent",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/TrancheCreditEvent"
   },
   {
     "path": "#/$defs/d_acd6c3d775d926e416ed/properties/credit_index_id",
@@ -1841,6 +1993,14 @@ export default [
     "description": "Index name (e.g., \"CDX.NA.IG\", \"CDX.NA.HY\", \"iTraxx EUR\")"
   },
   {
+    "path": "#/$defs/d_acd6c3d775d926e416ed/properties/index_version",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche/properties/index_version",
+    "description": "Published version of this index series, starting at one.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
     "path": "#/$defs/d_acd6c3d775d926e416ed/properties/instrument_pricing_overrides",
     "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche/properties/instrument_pricing_overrides",
     "description": "Instrument-owned pricing inputs.",
@@ -1867,13 +2027,6 @@ export default [
     "description": "Notional amount of the tranche",
     "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_acd6c3d775d926e416ed/properties/realized_loss",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json#/$defs/CdsTranche/properties/realized_loss",
-    "default": 0,
-    "description": "Realized (settled) loss on the reference pool as a decimal fraction of\nthe original portfolio notional, in `[0, 1]`.",
-    "format": "double"
   },
   {
     "path": "#/$defs/d_acd6c3d775d926e416ed/properties/scenario_pricing_overrides",

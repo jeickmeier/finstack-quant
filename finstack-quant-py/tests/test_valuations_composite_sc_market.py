@@ -389,6 +389,7 @@ def test_convention_registry_lookups_return_typed_records() -> None:
     assert registry.require_swaption("USD").float_leg_index
     assert registry.require_inflation_swap("USD-CPI").inflation_lag
     sr3 = registry.require_ir_future("CME:SR3")
+    assert sr3.index_id == "USD-SOFR"
     assert sr3.face_value > 0
     assert isinstance(sr3.compounding, dict)
     euribor_fut = registry.require_ir_future("ICE:ER")

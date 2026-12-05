@@ -8,7 +8,6 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
@@ -274,7 +273,7 @@ impl InflationSwap {
         if as_of >= payment_date {
             return Ok(Money::from((0_i64, self.notional.currency())));
         }
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
+        let disc = market.get_discounting(self.discount_curve_id.as_str())?;
 
         // Use instrument day count for accrual period
         let tau_accrual = self.fixed_accrual()?;
@@ -363,7 +362,7 @@ impl InflationSwap {
         if as_of >= payment_date {
             return Ok(Money::from((0_i64, self.notional.currency())));
         }
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
+        let disc = market.get_discounting(self.discount_curve_id.as_str())?;
         let index_ratio = self.projected_index_ratio(market, as_of)?;
         let inflation_payment = self.notional.checked_mul_f64(index_ratio - 1.0)?;
 
@@ -427,7 +426,7 @@ impl InflationSwap {
             return Ok(0.0);
         }
 
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
+        let disc = market.get_discounting(self.discount_curve_id.as_str())?;
         let df = disc.as_ref().df_between_dates(as_of, payment_date)?;
 
         let tau_accrual = self.fixed_accrual()?;

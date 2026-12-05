@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "input_hash": "sha256:ef6234f1d9c45fc7254e6ef69c400eb41e4704956530d226279262086f4fc623",
+  "input_hash": "sha256:505dd236ff16d22982008278231d3cd1ebec8d4a535305c42fdd0eccf621b6ae",
   "provenance": {
     "scipy_version": "1.18.1",
     "numpy_version": "2.5.1",
@@ -17,7 +17,7 @@
     {
       "id": "cds_tranche_all_metrics/all_metrics",
       "aliases": ["cds_tranche_all_metrics/all_metrics", "cds_tranche_correlation_delta/correlation_delta", "cds_tranche_cs01/cs01", "cds_tranche_jump_to_default/jump_to_default", "cds_tranche_npv/junior_mezz_3_7", "cds_tranche_par_spread/par_spread"],
-      "fixture_hash": "sha256:a88fb39b13576a5774a13ed34593119f527a2bbf3adb285e3e891a1d897aa5a0",
+      "fixture_hash": "sha256:9178325d88889eba905a87927f2218c8a2a2906b00c7dc684ffb11a6f16e7a17",
       "copula": {
         "type": "gaussian"
       },
@@ -5140,7 +5140,7 @@
     {
       "id": "cds_tranche_heterogeneous/correlation_delta/125",
       "aliases": ["cds_tranche_heterogeneous/correlation_delta/125", "cds_tranche_heterogeneous/npv_hetero/125"],
-      "fixture_hash": "sha256:098818f7106488474f9af3601c65d8773bc4f54077ca9b050d2e708170574d00",
+      "fixture_hash": "sha256:ab43e77ea36dc3cf6e271a7d1d104acf3773bf9a4598ce4a91934f4df6f87750",
       "copula": {
         "type": "gaussian"
       },
@@ -10263,7 +10263,7 @@
     {
       "id": "cds_tranche_heterogeneous/correlation_delta/18",
       "aliases": ["cds_tranche_heterogeneous/correlation_delta/18", "cds_tranche_heterogeneous/npv_hetero/18"],
-      "fixture_hash": "sha256:41a9e2b77106c683a2de4a85eaced7cb2ac7e07364f3052b1485125d830912ae",
+      "fixture_hash": "sha256:09d8977fead22bfe8fdcc301049ee9446d522fae010b05a1b79fb3be04f69ecb",
       "copula": {
         "type": "gaussian"
       },
@@ -15386,7 +15386,7 @@
     {
       "id": "cds_tranche_heterogeneous/npv_hetero/10",
       "aliases": ["cds_tranche_heterogeneous/npv_hetero/10"],
-      "fixture_hash": "sha256:afd0e4e0954c019b3a7799552bd146cc82c2f8305eb8c3f43a4c25896873532b",
+      "fixture_hash": "sha256:7cdb6267fd35dbddace9fe8352283b3e8f23233fa763357504b058f19fb1a801",
       "copula": {
         "type": "gaussian"
       },
@@ -17101,7 +17101,7 @@
     {
       "id": "cds_tranche_heterogeneous/npv_hetero/16",
       "aliases": ["cds_tranche_heterogeneous/npv_hetero/16"],
-      "fixture_hash": "sha256:c7174bf3678cb428b8dc5a3833959d5f15675a7b9b2a4776beea0ab1bf8d6228",
+      "fixture_hash": "sha256:ada22ee2115f993092dc4b7327bcf042a19c6b2aaa96c962de730257eb73d114",
       "copula": {
         "type": "gaussian"
       },
@@ -18816,7 +18816,7 @@
     {
       "id": "cds_tranche_heterogeneous/npv_hetero/17",
       "aliases": ["cds_tranche_heterogeneous/npv_hetero/17"],
-      "fixture_hash": "sha256:22eb78d4ac53bafd48224fa704fa1e6a0b38b99db21ee548a936978cc81a8c1c",
+      "fixture_hash": "sha256:a48f1aca53dbd0e98efbc5a5c9695d0cf020496334abe6f21433b2b0694089fd",
       "copula": {
         "type": "gaussian"
       },
@@ -20531,7 +20531,7 @@
     {
       "id": "cds_tranche_heterogeneous/npv_hetero/50",
       "aliases": ["cds_tranche_heterogeneous/npv_hetero/50"],
-      "fixture_hash": "sha256:a1c8aa849a02a1b3dc18089cf7ad21d505bfb7aca443d3bc887076b80a130007",
+      "fixture_hash": "sha256:4044e65ad0ed0c887d672586992b0423b0a6ae92a14a28ffa41e3b72b619e793",
       "copula": {
         "type": "gaussian"
       },
@@ -22246,7 +22246,7 @@
     {
       "id": "cds_tranche_npv/equity_0_3",
       "aliases": ["cds_tranche_npv/equity_0_3"],
-      "fixture_hash": "sha256:64b520ad0a858913d74d420f0f9f28d8d63f722dc3d3c69a594af23e06a8b2ae",
+      "fixture_hash": "sha256:12fa7ba65ed796d08531021050f5afca2bf5e166d67426f9cdceb77fbe0f5778",
       "copula": {
         "type": "gaussian"
       },
@@ -23961,7 +23961,7 @@
     {
       "id": "cds_tranche_npv/senior_10_15",
       "aliases": ["cds_tranche_npv/senior_10_15"],
-      "fixture_hash": "sha256:63a5c9edc5fd62b8151439c0370440e5e02f186b7a16c80ce1428a5eb35e0d2a",
+      "fixture_hash": "sha256:4892c5ba2221d9b0eee6d701ad231fc41dd65f9c1e805b081408131489a2b27b",
       "copula": {
         "type": "gaussian"
       },
@@ -25676,7 +25676,7 @@
     {
       "id": "cds_tranche_npv/senior_mezz_7_10",
       "aliases": ["cds_tranche_npv/senior_mezz_7_10"],
-      "fixture_hash": "sha256:8d050d256cf475ca17356afa968fa1a975ade0be5de3222ff69b23d48bde85b3",
+      "fixture_hash": "sha256:36fe8b2812aa19211674cbcd8544e7e89355bcb85e14e613d9b6e18426ba62ef",
       "copula": {
         "type": "gaussian"
       },
@@ -27391,7 +27391,7 @@
     {
       "id": "cds_tranche_p5_controls/gaussian_concentrated_50_3_7",
       "aliases": ["cds_tranche_p5_controls/gaussian_concentrated_50_3_7"],
-      "fixture_hash": "sha256:65528b68851a93435f04ad1b9e22a6894ec782e65723a84272e3d156f017d6e8",
+      "fixture_hash": "sha256:8623d8271251beef12d089c6b9b3338c32d93a05d86948872093bb043a1ae180",
       "copula": {
         "type": "gaussian"
       },
@@ -29106,7 +29106,7 @@
     {
       "id": "cds_tranche_p5_controls/gaussian_equal_exposure_125_40_80",
       "aliases": ["cds_tranche_p5_controls/gaussian_equal_exposure_125_40_80"],
-      "fixture_hash": "sha256:5bb2e91b615474ec064bd7c01ecbf10e378018e340737268e27712ac8f89abee",
+      "fixture_hash": "sha256:d912d588f5736e21b2214256a542e28eaf1bd49bb1eebf85bf72b3d6c4b018e5",
       "copula": {
         "type": "gaussian"
       },
@@ -30821,7 +30821,7 @@
     {
       "id": "cds_tranche_p5_controls/gaussian_heterogeneous_four_3_7",
       "aliases": ["cds_tranche_p5_controls/gaussian_heterogeneous_four_3_7"],
-      "fixture_hash": "sha256:5006ac556ffc288b5d46e845d75444088b435a2828118a7b70a43c57ec0f13d8",
+      "fixture_hash": "sha256:a19db9b6ef15735431ac1b04ce1b9ba3e275635d2f6e54482e9c03bf8e3387d3",
       "copula": {
         "type": "gaussian"
       },
@@ -32536,7 +32536,7 @@
     {
       "id": "cds_tranche_p5_controls/gaussian_homogeneous_125_40_80",
       "aliases": ["cds_tranche_p5_controls/gaussian_homogeneous_125_40_80"],
-      "fixture_hash": "sha256:4a770a85fa46e79c27488149ff750c9f6ea75a68d2a23e9f2bedbe4a62768bea",
+      "fixture_hash": "sha256:1f17dfc044963d9eaecc1046b5cf4592a980ab24534aeac63a174631180dd60a",
       "copula": {
         "type": "gaussian"
       },
@@ -34251,7 +34251,7 @@
     {
       "id": "cds_tranche_p5_controls/gaussian_homogeneous_125_60_100",
       "aliases": ["cds_tranche_p5_controls/gaussian_homogeneous_125_60_100"],
-      "fixture_hash": "sha256:24c35795c99703961aa45a6b0315b20d95b4a200f88439bed981b450cedf30ef",
+      "fixture_hash": "sha256:bb37e829f5e0e6f69ff4e654cd6c4b1f66accc8b01bca17a2b224c6a2a93faf7",
       "copula": {
         "type": "gaussian"
       },
@@ -35966,7 +35966,7 @@
     {
       "id": "cds_tranche_p5_controls/gaussian_recovery_dispersion_50_3_7",
       "aliases": ["cds_tranche_p5_controls/gaussian_recovery_dispersion_50_3_7"],
-      "fixture_hash": "sha256:a1e71d784cf03c902a697ee7c8b4360f4423c9d40d0e4027236e1e8a1fc64e93",
+      "fixture_hash": "sha256:8f47fc27302582536bb7a0a2e84af619a66eb2b8a1ac8b57140af1ba082f8ec1",
       "copula": {
         "type": "gaussian"
       },
@@ -37028,7 +37028,7 @@
     {
       "id": "cds_tranche_p5_controls/student_t_equal_exposure_50_3_7_df6",
       "aliases": ["cds_tranche_p5_controls/student_t_equal_exposure_50_3_7_df6"],
-      "fixture_hash": "sha256:70d1cdbe8d3fa8038296aefeef8ae98f92ca12f8df2a08adce27f6e02b5740d6",
+      "fixture_hash": "sha256:411b51a4f8de49aabd4862935de93072206adaacef330c4e76a9026afeafffb0",
       "copula": {
         "degrees_of_freedom": 6.0,
         "type": "student_t"
@@ -46535,7 +46535,7 @@
     {
       "id": "cds_tranche_student_t_npv/junior_mezz_3_7_df6",
       "aliases": ["cds_tranche_student_t_npv/junior_mezz_3_7_df6"],
-      "fixture_hash": "sha256:871f34c91c1142ef6ee99d9caedb402e5d13c2bf7e09edb481b41b6aa61aea27",
+      "fixture_hash": "sha256:982ff706fc495ffb1c3cf4947cf104ff0c8051b89769e7f437d58a2c12f02b35",
       "copula": {
         "degrees_of_freedom": 6.0,
         "type": "student_t"

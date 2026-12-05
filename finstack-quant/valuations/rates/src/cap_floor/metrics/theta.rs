@@ -56,7 +56,7 @@ impl MetricCalculator for ThetaCalculator {
 }
 
 fn term_fixing_series_id(option: &CapFloor) -> Result<String> {
-    let index_id = validate_fixing_index_id(option.forward_curve_id.as_str())?;
+    let index_id = validate_fixing_index_id(option.contractual_index())?;
     Ok(fixing_series_id(index_id))
 }
 
@@ -185,6 +185,7 @@ mod tests {
             frequency: None,
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-OIS".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         })
@@ -222,6 +223,7 @@ mod tests {
             frequency: None,
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "TEST-TERM-3M".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         })
@@ -246,6 +248,7 @@ mod tests {
             frequency: None,
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-OIS".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         })
@@ -284,6 +287,7 @@ mod tests {
             frequency: Some(finstack_quant_core::dates::Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "TEST-TERM-3M".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         })

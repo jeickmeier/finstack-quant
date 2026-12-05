@@ -6,6 +6,10 @@
  */
 export interface ArbitrageReportWire {
   /**
+   * Missing or point-only coverage between adjacent expiries for the common-support calendar check.
+   */
+  calendar_coverage_gaps: string[];
+  /**
    * Count of violations by severity.
    */
   counts_by_severity: {
@@ -18,7 +22,7 @@ export interface ArbitrageReportWire {
     [k: string]: number;
   };
   /**
-   * Whether the surface passes all checks (no violations above Negligible).
+   * Whether all selected checks have coverage and no violations above Negligible.
    */
   passed: boolean;
   /**

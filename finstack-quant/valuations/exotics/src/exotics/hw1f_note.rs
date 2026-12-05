@@ -15,7 +15,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, DayCountContext, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::market_data::traits::Discounting;
+
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
@@ -47,8 +47,8 @@ pub trait Hw1fNote: Instrument + Sized + 'static {
     /// Instrument identifier, used for per-instrument MC seed overrides.
     fn note_id(&self) -> &InstrumentId;
 
-    /// Discount curve whose calibrated HW1F parameters the note uses.
-    fn hw1f_curve_id(&self) -> &str;
+    /// Exact discount/projection/index identity of the cap/floor calibration used by the note.
+    fn hw1f_model_key(&self) -> finstack_quant_core::market_data::context::CapFloorHullWhiteKey;
 
     /// Instrument-owned model settings (`hw1f_*`, `mc_paths`, seed scenario).
     fn model_config(&self) -> &ModelConfig;
@@ -133,8 +133,7 @@ impl<N: Hw1fNote> Hw1fNotePricer<N> {
         market: &MarketContext,
     ) -> Result<HullWhiteCalibrationParams> {
         resolve_hw1f_params(
-            Hw1fParamFamily::CapFloor,
-            inst.hw1f_curve_id(),
+            Hw1fParamFamily::CapFloor(inst.hw1f_model_key()),
             inst.model_config(),
             self.hw_params,
             &format!("{} {}", N::LABEL, inst.note_id()),
@@ -328,7 +327,8 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
         ));
     }
 
-    let discount_curve = market.get_discount(spec.discount_curve_id.as_ref())?;
+    let discount_curve = market.get_discounting(spec.discount_curve_id.as_ref())?;
+    market.validate_term_projection(spec.forward_curve_id)?;
     let forward_curve = market.get_forward(spec.forward_curve_id.as_ref())?;
     finstack_quant_valuations_core::instruments::pricing::term_fixings::validate_term_curve_tenor(
         forward_curve.as_ref(),
@@ -449,7 +449,7 @@ pub(crate) fn run_hw1f_coupon_mc<P: Payoff + Clone + Send + Sync + 'static>(
         ));
     }
 
-    let discount_curve = market.get_discount(spec.discount_curve_id.as_ref())?;
+    let discount_curve = market.get_discounting(spec.discount_curve_id.as_ref())?;
     let mut event_times = prepared.event_times;
     event_times.push(model_time(as_of, prepared.final_coupon_date));
 

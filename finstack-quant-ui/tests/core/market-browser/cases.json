@@ -1,6 +1,6 @@
 {
   "source": "finstack-quant/calibration/examples/market_bootstrap/05_cdx_base_correlation.json",
-  "sha256": "11ad7b34493845bafa0188dfc7fc9e1b9713a9d3e0f8bcf1264ab295fb85ca50",
+  "sha256": "c2e07411ac66ca561463e36635a5a664827018bad278524ffc37cbdfce28be62",
   "calibrated": {
     "schema_version": 1,
     "curves": [
@@ -11,11 +11,11 @@
         "day_count": "act_360",
         "recovery_rate": 0.4,
         "knot_points": [
-          [1.1333333333333333, 0.008281414431872197],
-          [3.1638888888888888, 0.014969844589257137],
-          [5.191666666666666, 0.024149828285374306],
-          [7.222222222222222, 0.023558385398844972],
-          [10.266666666666667, 0.025312484499630927]
+          [1.1333333333333333, 0.008281414431872186],
+          [3.1638888888888888, 0.014969844174699218],
+          [5.191666666666666, 0.02414988906260474],
+          [7.222222222222222, 0.023558447158905683],
+          [10.266666666666667, 0.025312548148232927]
         ],
         "issuer": "CDX.NA.IG.46",
         "seniority": "senior",
@@ -295,7 +295,7 @@
               "max_cpi_growth": 0.5,
               "max_forward_rate": 0.5,
               "max_fwd_inflation": 0.5,
-              "max_hazard_rate": 0.5,
+              "max_hazard_rate": null,
               "max_volatility": 5,
               "min_cpi_growth": -0.1,
               "min_forward_rate": -0.01,
@@ -317,8 +317,8 @@
         "id": "CDX-NA-IG-46_CORR",
         "detachment_points": [3, 7.000000000000001, 10, 15, 30],
         "correlations": [
-          0.20066202917964365, 0.2111498942406591, 0.21967934115492083,
-          0.23177041604877802, 0.2489649890981802
+          0.20065978487936798, 0.2111466500558375, 0.21967493557000162,
+          0.2317628081122084, 0.24890447091769818
         ]
       },
       {
@@ -330,10 +330,10 @@
           [0, 1],
           [0.0958904109589041, 0.9949217535495906],
           [0.26301369863013696, 0.9863126300269599],
-          [1.0164383561643835, 0.9500181643912099],
-          [2.0246575342465754, 0.9065521544949653],
-          [5.019178082191781, 0.7999882376694782],
-          [10.024657534246575, 0.6677728466657956]
+          [1.0164383561643835, 0.9500181643912097],
+          [2.0246575342465754, 0.906552154494964],
+          [5.019178082191781, 0.7999760153131632],
+          [10.024657534246575, 0.667758531050438]
         ],
         "interp_style": "linear",
         "extrapolation": "extend",
@@ -383,7 +383,10 @@
               "interpolation": "linear",
               "kind": "discount",
               "method": "bootstrap",
-              "pricing_discount_id": null,
+              "overnight_projection": {
+                "index_id": "USD-SOFR-OIS",
+                "projection_curve_id": "USD-OIS"
+              },
               "pricing_forward_id": null
             },
             "calibration_config": {
@@ -435,7 +438,7 @@
                 "max_cpi_growth": 0.5,
                 "max_forward_rate": 0.5,
                 "max_fwd_inflation": 0.5,
-                "max_hazard_rate": 0.5,
+                "max_hazard_rate": null,
                 "max_volatility": 5,
                 "min_cpi_growth": -0.1,
                 "min_forward_rate": -0.01,
@@ -456,8 +459,10 @@
           "curve_day_count": "act_365f",
           "ois_compounding": null,
           "role": {
-            "discount": {
-              "projection_curve_id": "USD-OIS"
+            "linked_overnight": {
+              "discount_curve_id": "USD-OIS",
+              "projection_curve_id": "USD-OIS",
+              "index_id": "USD-SOFR-OIS"
             }
           },
           "quotes": [
@@ -542,6 +547,12 @@
         "fx_policy": null
       }
     ],
+    "overnight_projections": {
+      "USD-OIS": {
+        "index_id": "USD-SOFR-OIS",
+        "projection_curve_id": "USD-OIS"
+      }
+    },
     "fx": null,
     "surfaces": [],
     "prices": {},
@@ -555,6 +566,15 @@
         "recovery_rate": 0.4,
         "index_credit_curve_id": "CDX-NA-IG-46",
         "base_correlation_curve_id": "CDX-NA-IG-46_CORR",
+        "correlation_bindings": [
+          {
+            "series": 46,
+            "index_version": 1,
+            "maturity": "2031-06-20",
+            "copula_fingerprint": "sha256:48f98bf1eaa31326fb5872dace7f0415e4ad7aed0ce2c4ca67687359a3a6fcf8",
+            "curve_id": "CDX-NA-IG-46_CORR"
+          }
+        ],
         "issuer_credit_curve_ids": null,
         "issuer_recovery_rates": null,
         "issuer_weights": null
@@ -574,11 +594,11 @@
         "day_count": "act_360",
         "recovery_rate": 0.4,
         "knot_points": [
-          [1.1333333333333333, 0.008281414431872197],
-          [3.1638888888888888, 0.014969844589257137],
-          [5.191666666666666, 0.024149828285374306],
-          [7.222222222222222, 0.023558385398844972],
-          [10.266666666666667, 0.025312484499630927]
+          [1.1333333333333333, 0.008281414431872186],
+          [3.1638888888888888, 0.014969844174699218],
+          [5.191666666666666, 0.02414988906260474],
+          [7.222222222222222, 0.023558447158905683],
+          [10.266666666666667, 0.025312548148232927]
         ],
         "issuer": "CDX.NA.IG.46",
         "seniority": "senior",
@@ -858,7 +878,7 @@
               "max_cpi_growth": 0.5,
               "max_forward_rate": 0.5,
               "max_fwd_inflation": 0.5,
-              "max_hazard_rate": 0.5,
+              "max_hazard_rate": null,
               "max_volatility": 5,
               "min_cpi_growth": -0.1,
               "min_forward_rate": -0.01,
@@ -880,8 +900,8 @@
         "id": "CDX-NA-IG-46_CORR",
         "detachment_points": [3, 7.000000000000001, 10, 15, 30],
         "correlations": [
-          0.20066202917964365, 0.2111498942406591, 0.21967934115492083,
-          0.23177041604877802, 0.2489649890981802
+          0.20065978487936798, 0.2111466500558375, 0.21967493557000162,
+          0.2317628081122084, 0.24890447091769818
         ]
       },
       {
@@ -1008,10 +1028,10 @@
           [0, 1],
           [0.0958904109589041, 0.9949217535495906],
           [0.26301369863013696, 0.9863126300269599],
-          [1.0164383561643835, 0.9500181643912099],
-          [2.0246575342465754, 0.9065521544949653],
-          [5.019178082191781, 0.7999882376694782],
-          [10.024657534246575, 0.6677728466657956]
+          [1.0164383561643835, 0.9500181643912097],
+          [2.0246575342465754, 0.906552154494964],
+          [5.019178082191781, 0.7999760153131632],
+          [10.024657534246575, 0.667758531050438]
         ],
         "interp_style": "linear",
         "extrapolation": "extend",
@@ -1061,7 +1081,10 @@
               "interpolation": "linear",
               "kind": "discount",
               "method": "bootstrap",
-              "pricing_discount_id": null,
+              "overnight_projection": {
+                "index_id": "USD-SOFR-OIS",
+                "projection_curve_id": "USD-OIS"
+              },
               "pricing_forward_id": null
             },
             "calibration_config": {
@@ -1113,7 +1136,7 @@
                 "max_cpi_growth": 0.5,
                 "max_forward_rate": 0.5,
                 "max_fwd_inflation": 0.5,
-                "max_hazard_rate": 0.5,
+                "max_hazard_rate": null,
                 "max_volatility": 5,
                 "min_cpi_growth": -0.1,
                 "min_forward_rate": -0.01,
@@ -1134,8 +1157,10 @@
           "curve_day_count": "act_365f",
           "ois_compounding": null,
           "role": {
-            "discount": {
-              "projection_curve_id": "USD-OIS"
+            "linked_overnight": {
+              "discount_curve_id": "USD-OIS",
+              "projection_curve_id": "USD-OIS",
+              "index_id": "USD-SOFR-OIS"
             }
           },
           "quotes": [
@@ -1234,6 +1259,12 @@
         "extrapolation": "flat"
       }
     ],
+    "overnight_projections": {
+      "USD-OIS": {
+        "index_id": "USD-SOFR-OIS",
+        "projection_curve_id": "USD-OIS"
+      }
+    },
     "fx": {
       "config": {
         "pivot_currency": "USD",
@@ -1268,6 +1299,15 @@
         "recovery_rate": 0.4,
         "index_credit_curve_id": "CDX-NA-IG-46",
         "base_correlation_curve_id": "CDX-NA-IG-46_CORR",
+        "correlation_bindings": [
+          {
+            "series": 46,
+            "index_version": 1,
+            "maturity": "2031-06-20",
+            "copula_fingerprint": "sha256:48f98bf1eaa31326fb5872dace7f0415e4ad7aed0ce2c4ca67687359a3a6fcf8",
+            "curve_id": "CDX-NA-IG-46_CORR"
+          }
+        ],
         "issuer_credit_curve_ids": null,
         "issuer_recovery_rates": null,
         "issuer_weights": null

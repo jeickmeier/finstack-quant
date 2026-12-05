@@ -7,7 +7,6 @@ use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{BaseCorrelationCurve, CreditIndexData};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{FxHashMap, Result};
@@ -101,7 +100,6 @@ pub(super) struct PreparedProjection {
     pub(super) tranche: CdsTranche,
     pub(super) index: Arc<CreditIndexData>,
     pub(super) as_of: Date,
-    pub(super) valuation_date: Date,
     pub(super) periods: Vec<SchedulePeriod>,
     pub(super) timing: Vec<PeriodTiming>,
     pub(super) losses: PreparedExpectedLoss,
@@ -123,8 +121,7 @@ impl PreparedProjection {
         for _ in 0..self.known_count {
             curve.push(ElWdPoint {
                 el_fraction: pricer.calculate_prior_tranche_loss(&self.tranche),
-                wd_fraction: pricer
-                    .calculate_prior_tranche_writedown(&self.tranche, self.index.recovery_rate()),
+                wd_fraction: pricer.calculate_prior_tranche_writedown(&self.tranche),
             });
         }
         curve.extend(self.losses.evaluate(pricer, correlation)?);
@@ -195,15 +192,16 @@ impl CdsTranchePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<PreparedTranche> {
-        let discount = market.get_discount(tranche.discount_curve_id.as_ref())?;
-        let state = if tranche.realized_loss >= tranche.detach_pct / 100.0 {
-            let pv = if let Some((date, amount)) =
-                tranche.upfront.filter(|(date, _)| *date >= as_of)
-            {
-                amount.amount() * tranche.side.sign() * discount.df_between_dates(as_of, date)?
-            } else {
-                0.0
-            };
+        if tranche.credit_events.iter().any(|event| event.date > as_of) {
+            return Err(finstack_quant_core::Error::Validation(
+                "recognized tranche credit event follows valuation close".into(),
+            ));
+        }
+        let discount = market.get_discounting(tranche.discount_curve_id.as_ref())?;
+        let state = if tranche.fully_eroded() {
+            let rows =
+                self.eroded_rows(tranche, as_of, tranche.coupon_bp / BASIS_POINTS_PER_UNIT)?;
+            let pv = self.discount_projected_rows(&rows, discount.as_ref(), as_of)?;
             PreparedState::Wiped(Money::from_model_value(pv, tranche.notional.currency())?)
         } else {
             let projection = self.prepare_projection_inputs(tranche, market, as_of)?;
@@ -240,6 +238,71 @@ impl CdsTranchePricer {
         })
     }
 
+    pub(super) fn eroded_rows(
+        &self,
+        tranche: &CdsTranche,
+        as_of: Date,
+        coupon: f64,
+    ) -> Result<Vec<ProjectedDiscountedRow>> {
+        if tranche.credit_events.iter().any(|event| event.date > as_of) {
+            return Err(finstack_quant_core::Error::Validation(
+                "recognized tranche event follows valuation close".into(),
+            ));
+        }
+        let mut rows = Vec::new();
+        let close = as_of.next_day().unwrap_or(as_of);
+        for period in self.generate_coupon_periods(tranche, as_of)? {
+            let end = close.min(period.accrual_end);
+            if period.payment_date < as_of || end <= period.accrual_start {
+                continue;
+            }
+            let elapsed = tranche.historical_accrual(period.accrual_start, end)?;
+            if elapsed > 0.0 && coupon != 0.0 {
+                let amount = tranche.notional.amount() * tranche.side.sign() * coupon * elapsed;
+                rows.push(ProjectedDiscountedRow {
+                    cashflow: CashFlowParams::new(
+                        period.payment_date,
+                        None,
+                        Money::from_model_value(amount, tranche.notional.currency())?,
+                        CFKind::Fixed,
+                        period.accrual_year_fraction,
+                        Some(coupon),
+                    )
+                    .build()?,
+                    discount_at: DiscountAt::PaymentDate,
+                });
+            }
+        }
+        Self::append_upfront(&mut rows, tranche, as_of)?;
+        Ok(rows)
+    }
+
+    fn append_upfront(
+        rows: &mut Vec<ProjectedDiscountedRow>,
+        tranche: &CdsTranche,
+        as_of: Date,
+    ) -> Result<()> {
+        if let Some((date, amount)) = tranche.upfront.filter(|(date, _)| *date >= as_of) {
+            rows.push(ProjectedDiscountedRow {
+                cashflow: CashFlowParams::new(
+                    date,
+                    None,
+                    Money::from_model_value(
+                        amount.amount() * tranche.side.sign(),
+                        amount.currency(),
+                    )?,
+                    CFKind::Fee,
+                    0.0,
+                    None,
+                )
+                .build()?,
+                discount_at: DiscountAt::PaymentDate,
+            });
+        }
+
+        Ok(())
+    }
+
     pub(super) fn project_prepared_rows(
         &self,
         inputs: &PreparedProjection,
@@ -248,7 +311,6 @@ impl CdsTranchePricer {
         include_tiny_premiums: bool,
     ) -> Result<Vec<ProjectedDiscountedRow>> {
         let tranche = &inputs.tranche;
-        let _index_data_arc = &inputs.index;
         let as_of = inputs.as_of;
         let periods = &inputs.periods;
         let el_curve = inputs.el_curve(self, correlation)?;
@@ -259,8 +321,7 @@ impl CdsTranchePricer {
         let mut rows =
             Vec::with_capacity(periods.len() * 2 + usize::from(tranche.upfront.is_some()));
         let mut prev_el_fraction = self.calculate_prior_tranche_loss(tranche);
-        let mut prev_wd_fraction =
-            self.calculate_prior_tranche_writedown(tranche, _index_data_arc.recovery_rate());
+        let mut prev_wd_fraction = self.calculate_prior_tranche_writedown(tranche);
         for (i, period) in periods.iter().enumerate() {
             let payment_date = period.payment_date;
             let el_fraction = el_curve[i].el_fraction;
@@ -289,8 +350,19 @@ impl CdsTranchePricer {
             let delta_erosion = delta_el_fraction + delta_wd_fraction;
             let aod_adjustment =
                 (1.0 - default_fraction) * remaining_accrual * tranche_notional * delta_erosion;
-            let premium_amount =
-                coupon * (accrual_period * outstanding_notional - aod_adjustment).max(0.0);
+            let elapsed_end = as_of.next_day().unwrap_or(as_of).min(period.accrual_end);
+            let mut coupon_balance = accrual_period * outstanding_notional;
+            if !tranche.credit_events.is_empty() && elapsed_end > period.accrual_start {
+                let elapsed = tranche.day_count.year_fraction(
+                    period.accrual_start,
+                    elapsed_end,
+                    finstack_quant_core::dates::DayCountContext::default(),
+                )?;
+                coupon_balance += tranche_notional
+                    * tranche.historical_accrual(period.accrual_start, elapsed_end)?
+                    - elapsed * outstanding_notional;
+            }
+            let premium_amount = coupon * (coupon_balance - aod_adjustment).max(0.0);
 
             if include_tiny_premiums || premium_amount.abs() > f64::EPSILON {
                 rows.push(ProjectedDiscountedRow {
@@ -350,21 +422,7 @@ impl CdsTranchePricer {
             prev_wd_fraction = wd_fraction;
         }
 
-        if let Some((date, amount)) = tranche.upfront.filter(|(date, _)| *date >= as_of) {
-            rows.push(ProjectedDiscountedRow {
-                cashflow: CashFlowParams::new(
-                    date,
-                    None,
-                    Money::from_model_value(amount.amount() * premium_sign, amount.currency())?,
-                    CFKind::Fee,
-                    0.0,
-                    None,
-                )
-                .build()?,
-                discount_at: DiscountAt::PaymentDate,
-            });
-        }
-
+        Self::append_upfront(&mut rows, tranche, as_of)?;
         Ok(rows)
     }
 }

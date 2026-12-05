@@ -220,7 +220,9 @@ def structured_index_inputs() -> dict[str, dict[str, Any]]:
         "type": "cds_tranche",
         "spec": {
             "id": "CDX-0-3",
-            "realized_loss": 0.0,
+            "index_version": 1,
+            "copula": {"type": "explicit", "spec": {"type": "gaussian"}},
+            "credit_events": [],
             "attach_pct": 0.0,
             "detach_pct": 3.0,
             "attributes": {},

@@ -3,7 +3,7 @@
 use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::market_data::{
     context::MarketContext,
-    scalars::{InflationLag, SeriesInterpolation},
+    scalars::{InflationIndex, InflationLag, SeriesInterpolation},
 };
 
 /// Apply an inflation lag to a date.
@@ -40,6 +40,90 @@ pub struct InflationReferenceValue {
     /// Latest expected release among outstanding anchors, or `None` when all
     /// anchors are observed. This is a schedule assumption, not actual availability.
     pub publication_date: Option<Date>,
+}
+
+/// Contractual monthly anchors and right-hand weight on the original reference date.
+fn reference_anchors(
+    date: Date,
+    lag: InflationLag,
+    interpolation: SeriesInterpolation,
+) -> finstack_quant_core::Result<(Date, Option<(Date, f64)>)> {
+    let (weight_date, months) = match lag {
+        InflationLag::Months(months) => (date, months.get()),
+        _ => (apply_inflation_lag(date, lag)?, 0),
+    };
+    let first = weight_date
+        .replace_day(1)
+        .map_err(|_| finstack_quant_core::InputError::InvalidDateRange)?
+        .add_months(-i32::from(months))?;
+    let right = if interpolation == SeriesInterpolation::Linear && weight_date.day() > 1 {
+        let weight = f64::from(weight_date.day() - 1)
+            / f64::from(weight_date.month().length(weight_date.year()));
+        Some((first.add_months(1)?, weight))
+    } else {
+        None
+    };
+    Ok((first, right))
+}
+
+/// Select the months in a reference CPI that require the projection curve.
+///
+/// # Arguments
+///
+/// * `index` - Monthly CPI observation and release snapshot at the selected information cut.
+/// * `date` - Contractual reference date before applying lag.
+/// * `lag` - Contractual shift in calendar months or days.
+/// * `interpolation` - Step or daily linear rule determining which monthly prints contribute.
+///
+/// # Errors
+/// Returns an error for missing or overdue release information or invalid dates.
+pub fn projected_reference_months(
+    index: &InflationIndex,
+    date: Date,
+    lag: InflationLag,
+    interpolation: SeriesInterpolation,
+) -> finstack_quant_core::Result<Vec<Date>> {
+    let (first, right) = reference_anchors(date, lag, interpolation)?;
+    let mut projected = Vec::new();
+    for month in std::iter::once(first).chain(right.map(|(month, _)| month)) {
+        if matches!(monthly_source(index, month)?, MonthlySource::Projected(_)) {
+            projected.push(month);
+        }
+    }
+    Ok(projected)
+}
+
+enum MonthlySource {
+    Observed(f64),
+    Projected(Date),
+}
+
+fn monthly_source(
+    index: &InflationIndex,
+    month: Date,
+) -> finstack_quant_core::Result<MonthlySource> {
+    match index.get_observation(month) {
+        Ok(observation) => Ok(MonthlySource::Observed(observation.value)),
+        Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
+            ..
+        })) => {
+            let release = index.get_expected_release(month)?.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "inflation index '{}' has no observation or expected release for {month}",
+                    index.id()
+                ))
+            })?;
+            if release.expected_release <= index.knowledge_date() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "inflation index '{}' fixing for {month} is overdue on {}",
+                    index.id(),
+                    index.knowledge_date()
+                )));
+            }
+            Ok(MonthlySource::Projected(release.expected_release))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Resolve a contractual reference CPI, applying month lag and daily weight
@@ -82,56 +166,29 @@ pub fn resolve_reference_inflation(
             index.knowledge_date()
         )));
     }
-    let (weight_date, months) = match lag {
-        InflationLag::Months(months) => (date, months.get()),
-        _ => (apply_inflation_lag(date, lag)?, 0),
-    };
-    let first = weight_date
-        .replace_day(1)
-        .map_err(|_| finstack_quant_core::InputError::InvalidDateRange)?
-        .add_months(-i32::from(months))?;
-    let weight = match interpolation {
-        SeriesInterpolation::Step => 0.0,
-        SeriesInterpolation::Linear => {
-            f64::from(weight_date.day() - 1)
-                / f64::from(weight_date.month().length(weight_date.year()))
-        }
-    };
+    let (first, right) = reference_anchors(date, lag, interpolation)?;
     let resolve = |reference_month| -> finstack_quant_core::Result<(f64, Option<Date>)> {
-        match index.get_observation(reference_month) {
-            Ok(observation) => Ok((observation.value, None)),
-            Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
-                ..
-            })) => {
-                let release = index.get_expected_release(reference_month)?.ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "inflation index '{index_id}' has no observation or expected release for {reference_month}"
-                    ))
-                })?;
-                if release.expected_release <= knowledge_date {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "inflation index '{index_id}' fixing for {reference_month} is overdue on {knowledge_date}"
-                    )));
-                }
+        match monthly_source(&index, reference_month)? {
+            MonthlySource::Observed(value) => Ok((value, None)),
+            MonthlySource::Projected(release) => {
                 let projected = market
                     .get_inflation_curve(index_id)?
                     .cpi_on_date(reference_month)?;
-                Ok((projected, Some(release.expected_release)))
+                Ok((projected, Some(release)))
             }
-            Err(error) => Err(error),
         }
     };
     let (left, left_release) = resolve(first)?;
-    let (value, right_release) = if weight == 0.0 {
-        (left, None)
-    } else {
-        let (right, right_release) = resolve(first.add_months(1)?)?;
+    let (value, right_release) = if let Some((month, weight)) = right {
+        let (right, right_release) = resolve(month)?;
         let interpolated = if left <= right {
             left + weight * (right - left)
         } else {
             right + (1.0 - weight) * (left - right)
         };
         (interpolated, right_release)
+    } else {
+        (left, None)
     };
     if !value.is_finite() || value <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(

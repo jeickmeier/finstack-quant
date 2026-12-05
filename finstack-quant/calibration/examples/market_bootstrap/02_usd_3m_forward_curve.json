@@ -18,7 +18,7 @@
         "FRA-SOFR-3M-3X6",
         "FRA-SOFR-3M-6X9",
         "FRA-SOFR-3M-9X12",
-        "FRA-SOFR-3M-12X18"
+        "FRA-SOFR-3M-12X15"
       ]
     },
     "steps": [
@@ -27,12 +27,15 @@
         "quote_set": "usd_rate_quotes",
         "kind": "discount",
         "curve_id": "USD-OIS",
+        "overnight_projection": {
+          "index_id": "USD-SOFR-OIS",
+          "projection_curve_id": "USD-OIS"
+        },
         "currency": "USD",
         "base_date": "2026-05-08",
         "method": "bootstrap",
         "interpolation": "log_linear",
         "extrapolation": "extend",
-        "pricing_discount_id": null,
         "pricing_forward_id": null,
         "conventions": {
           "curve_day_count": null
@@ -146,10 +149,10 @@
       "id": "FRA-SOFR-3M-0X3",
       "index": "USD-SOFR-3M",
       "start": {
-        "date": "2026-05-08"
+        "date": "2026-05-12"
       },
       "end": {
-        "date": "2026-08-08"
+        "date": "2026-08-12"
       },
       "rate": 0.0495
     },
@@ -159,10 +162,10 @@
       "id": "FRA-SOFR-3M-3X6",
       "index": "USD-SOFR-3M",
       "start": {
-        "date": "2026-08-08"
+        "date": "2026-08-12"
       },
       "end": {
-        "date": "2026-11-08"
+        "date": "2026-11-12"
       },
       "rate": 0.05
     },
@@ -172,10 +175,10 @@
       "id": "FRA-SOFR-3M-6X9",
       "index": "USD-SOFR-3M",
       "start": {
-        "date": "2026-11-08"
+        "date": "2026-11-12"
       },
       "end": {
-        "date": "2027-02-08"
+        "date": "2027-02-12"
       },
       "rate": 0.051
     },
@@ -185,23 +188,23 @@
       "id": "FRA-SOFR-3M-9X12",
       "index": "USD-SOFR-3M",
       "start": {
-        "date": "2027-02-08"
+        "date": "2027-02-12"
       },
       "end": {
-        "date": "2027-05-08"
+        "date": "2027-05-12"
       },
       "rate": 0.0515
     },
     {
       "kind": "rate_quote",
       "type": "fra",
-      "id": "FRA-SOFR-3M-12X18",
+      "id": "FRA-SOFR-3M-12X15",
       "index": "USD-SOFR-3M",
       "start": {
-        "date": "2027-05-08"
+        "date": "2027-05-12"
       },
       "end": {
-        "date": "2027-11-08"
+        "date": "2027-08-12"
       },
       "rate": 0.052
     }

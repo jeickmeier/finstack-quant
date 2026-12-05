@@ -60,7 +60,8 @@ fn bench_sabr_slice(c: &mut Criterion) {
         target_strikes: vec![90.0, 100.0, 110.0],
         spot_override: Some(100.0),
         dividend_yield_override: Some(0.0),
-        expiry_extrapolation: Default::default(),
+        expiry_extrapolation:
+            finstack_quant_calibration::api::schema::FittedExpiryExtrapolation::Error,
     };
     let step = StepParams::VolSurface(params);
     let disc = DiscountCurve::builder("USD-OIS")

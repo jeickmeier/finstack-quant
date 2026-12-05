@@ -4429,6 +4429,7 @@
           "#/$defs/CmsOption/properties/accrual_fractions",
           "#/$defs/CmsOption/properties/fixing_dates",
           "#/$defs/CmsOption/properties/payment_dates",
+          "#/$defs/TrancheCreditEvent/properties/exited_issuers",
           "#/$defs/Equity/properties/discrete_dividends",
           "#/$defs/EquityOption/properties/discrete_dividends",
           "#/$defs/EquityOption/properties/exercise_dates",
@@ -4921,9 +4922,12 @@
           "#/$defs/CdsIndexConstituent/properties/weight",
           "#/$defs/CdsIndex/properties/index_factor",
           "#/$defs/CdsTranche/properties/attach_pct",
+          "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
+          "#/$defs/CopulaSpec/oneOf/2/properties/loading_volatility",
           "#/$defs/CdsTranche/properties/coupon_bp",
+          "#/$defs/TrancheCreditEvent/properties/loss",
+          "#/$defs/TrancheCreditEvent/properties/recovered",
           "#/$defs/CdsTranche/properties/detach_pct",
-          "#/$defs/CdsTranche/properties/realized_loss",
           "#/$defs/CdsOption/properties/index_factor",
           "#/$defs/CdsOption/properties/realized_loss",
           "#/$defs/CdsOption/properties/recovery_rate",
@@ -5152,8 +5156,6 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
-          "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
-          "#/$defs/CopulaSpec/oneOf/2/properties/loading_volatility",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/correlation",
           "#/$defs/StochasticDefaultSpec/oneOf/2/properties/base_hazard",
           "#/$defs/StochasticDefaultSpec/oneOf/2/properties/correlation",
@@ -5291,6 +5293,16 @@
             "discriminators": ["type"]
           },
           {
+            "pointer": "#/$defs/TrancheCopula",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
+            "pointer": "#/$defs/CopulaSpec",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
             "pointer": "#/$defs/Monitoring",
             "keyword": "oneOf",
             "discriminators": ["type"]
@@ -5374,11 +5386,6 @@
             "pointer": "#/$defs/StochasticDefaultSpec/oneOf/0",
             "keyword": "oneOf",
             "discriminators": ["curve"]
-          },
-          {
-            "pointer": "#/$defs/CopulaSpec",
-            "keyword": "oneOf",
-            "discriminators": ["type"]
           },
           {
             "pointer": "#/$defs/StochasticPrepaySpec",
@@ -6257,6 +6264,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/CapFloor/properties/index_id",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/CapFloor/properties/overnight_coupon",
             "keyword": "anyOf"
           },
@@ -7093,6 +7104,7 @@
           "#/$defs/FundingLeg/oneOf/0/properties/periods",
           "#/$defs/FundingLeg/oneOf/1/properties/periods",
           "#/$defs/CdsIndex/properties/constituents",
+          "#/$defs/CdsTranche/properties/credit_events",
           "#/$defs/PrivateMarketsFund/properties/events",
           "#/$defs/RealEstateAsset/properties/acquisition_costs",
           "#/$defs/RealEstateAsset/properties/disposition_costs",
@@ -7254,6 +7266,7 @@
           "#/$defs/ProtectionLegSpec/properties/settlement_delay",
           "#/$defs/CdsIndex/properties/series",
           "#/$defs/CdsIndex/properties/version",
+          "#/$defs/CdsTranche/properties/index_version",
           "#/$defs/CdsTranche/properties/series"
         ],
         "uint32": [
@@ -10277,6 +10290,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/index_id",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/asw_forward_curve_id",
             "keyword": "anyOf"
           },
@@ -11415,6 +11432,7 @@
       "constructs": {
         "array": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/tags",
+          "#/$defs/d_3bf6201dadd4ca773912/properties/exited_issuers",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
           "#/$defs/d_cdb8fddc0106047270c4/properties/values"
         ],
@@ -11450,7 +11468,11 @@
         ],
         "double": [
           "#/$defs/d_acd6c3d775d926e416ed/properties/attach_pct",
+          "#/$defs/d_a228eed2a12d30ba3217/oneOf/1/properties/degrees_of_freedom",
+          "#/$defs/d_a228eed2a12d30ba3217/oneOf/2/properties/loading_volatility",
           "#/$defs/d_acd6c3d775d926e416ed/properties/coupon_bp",
+          "#/$defs/d_3bf6201dadd4ca773912/properties/loss",
+          "#/$defs/d_3bf6201dadd4ca773912/properties/recovered",
           "#/$defs/d_acd6c3d775d926e416ed/properties/detach_pct",
           "#/$defs/d_b0a5fc543381da6a5722/properties/cds_quote_bp",
           "#/$defs/d_b0a5fc543381da6a5722/properties/implied_volatility",
@@ -11484,9 +11506,20 @@
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/vol_bump_decimal",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/ytm_bump_bp",
           "#/$defs/d_7e19cc4df9954b864180",
-          "#/$defs/d_acd6c3d775d926e416ed/properties/realized_loss",
           "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_price_shock_decimal",
           "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_spread_shock_bp"
+        ],
+        "internal-union": [
+          {
+            "pointer": "#/$defs/d_07b8b08e22d72cbe78cf",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
+            "pointer": "#/$defs/d_a228eed2a12d30ba3217",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          }
         ],
         "map": ["#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta"],
         "mixed-unit-external-union": [
@@ -11764,6 +11797,9 @@
             "keyword": "anyOf"
           }
         ],
+        "object-array": [
+          "#/$defs/d_acd6c3d775d926e416ed/properties/credit_events"
+        ],
         "optional-property-record": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
           "#/$defs/d_c08279a20372931820e0",
@@ -11788,7 +11824,10 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
-        "uint16": ["#/$defs/d_acd6c3d775d926e416ed/properties/series"],
+        "uint16": [
+          "#/$defs/d_acd6c3d775d926e416ed/properties/index_version",
+          "#/$defs/d_acd6c3d775d926e416ed/properties/series"
+        ],
         "uint32": [
           "#/$defs/d_47e5e74524615b78a19f/properties/count",
           "#/$defs/d_5c13df5a55f1da604df2/oneOf/1/properties/periodic",
@@ -16554,6 +16593,7 @@
           "#/$defs/CmsOption/properties/accrual_fractions",
           "#/$defs/CmsOption/properties/fixing_dates",
           "#/$defs/CmsOption/properties/payment_dates",
+          "#/$defs/TrancheCreditEvent/properties/exited_issuers",
           "#/$defs/Equity/properties/discrete_dividends",
           "#/$defs/EquityOption/properties/discrete_dividends",
           "#/$defs/EquityOption/properties/exercise_dates",
@@ -17046,9 +17086,12 @@
           "#/$defs/CdsIndexConstituent/properties/weight",
           "#/$defs/CdsIndex/properties/index_factor",
           "#/$defs/CdsTranche/properties/attach_pct",
+          "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
+          "#/$defs/CopulaSpec/oneOf/2/properties/loading_volatility",
           "#/$defs/CdsTranche/properties/coupon_bp",
+          "#/$defs/TrancheCreditEvent/properties/loss",
+          "#/$defs/TrancheCreditEvent/properties/recovered",
           "#/$defs/CdsTranche/properties/detach_pct",
-          "#/$defs/CdsTranche/properties/realized_loss",
           "#/$defs/CdsOption/properties/index_factor",
           "#/$defs/CdsOption/properties/realized_loss",
           "#/$defs/CdsOption/properties/recovery_rate",
@@ -17280,8 +17323,6 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
-          "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
-          "#/$defs/CopulaSpec/oneOf/2/properties/loading_volatility",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/correlation",
           "#/$defs/StochasticDefaultSpec/oneOf/2/properties/base_hazard",
           "#/$defs/StochasticDefaultSpec/oneOf/2/properties/correlation",
@@ -17416,6 +17457,16 @@
             "discriminators": ["type"]
           },
           {
+            "pointer": "#/$defs/TrancheCopula",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
+            "pointer": "#/$defs/CopulaSpec",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
             "pointer": "#/$defs/Monitoring",
             "keyword": "oneOf",
             "discriminators": ["type"]
@@ -17504,11 +17555,6 @@
             "pointer": "#/$defs/StochasticDefaultSpec/oneOf/0",
             "keyword": "oneOf",
             "discriminators": ["curve"]
-          },
-          {
-            "pointer": "#/$defs/CopulaSpec",
-            "keyword": "oneOf",
-            "discriminators": ["type"]
           },
           {
             "pointer": "#/$defs/StochasticPrepaySpec",
@@ -18386,6 +18432,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/CapFloor/properties/index_id",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/CapFloor/properties/overnight_coupon",
             "keyword": "anyOf"
           },
@@ -19218,6 +19268,7 @@
           "#/$defs/FundingLeg/oneOf/0/properties/periods",
           "#/$defs/FundingLeg/oneOf/1/properties/periods",
           "#/$defs/CdsIndex/properties/constituents",
+          "#/$defs/CdsTranche/properties/credit_events",
           "#/$defs/Basket/properties/constituents",
           "#/$defs/PrivateMarketsFund/properties/events",
           "#/$defs/RealEstateAsset/properties/acquisition_costs",
@@ -19379,6 +19430,7 @@
           "#/$defs/ProtectionLegSpec/properties/settlement_delay",
           "#/$defs/CdsIndex/properties/series",
           "#/$defs/CdsIndex/properties/version",
+          "#/$defs/CdsTranche/properties/index_version",
           "#/$defs/CdsTranche/properties/series"
         ],
         "uint32": [

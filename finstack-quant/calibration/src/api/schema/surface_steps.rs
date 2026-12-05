@@ -42,16 +42,29 @@ pub struct VolSurfaceParams {
     /// Optional dividend yield override.
     #[serde(default)]
     pub dividend_yield_override: Option<f64>,
-    /// Extrapolation policy for total-variance fill across expiries.
-    ///
-    /// After each quoted expiry is calibrated, the published expiry×strike
-    /// grid is filled by interpolating total variance `w = σ²T` in expiry
-    /// (not by interpolating SABR α/ν/ρ and evaluating Hagan at the target
-    /// `T`). This policy controls targets that fall outside the calibrated
-    /// expiry range: `Error` rejects them; `Clamp` holds the nearest slice's
-    /// total variance flat.
-    #[serde(default)]
-    pub expiry_extrapolation: SurfaceExtrapolationPolicy,
+    /// Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
+    pub expiry_extrapolation: FittedExpiryExtrapolation,
+}
+
+/// Tail used when sampling fitted equity smile slices outside their expiry range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum FittedExpiryExtrapolation {
+    /// Reject any requested expiry before the first fit or after the last fit.
+    Error,
+    /// Hold the nearest fitted slice's total variance fixed, annualizing at the requested expiry.
+    FlatTotalVariance,
+}
+
+impl FittedExpiryExtrapolation {
+    /// Canonical wire name of the selected fitted-slice extrapolation.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::FlatTotalVariance => "flat_total_variance",
+        }
+    }
 }
 
 /// Parameters for calibrating swaption volatility surfaces.
@@ -151,13 +164,22 @@ pub enum SurfaceExtrapolationPolicy {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct BaseCorrelationParams {
+    /// Fixed dependence law used to infer all detachment correlations.
+    pub copula: finstack_quant_models::correlation::CopulaSpec,
     /// Credit index identifier (e.g., CDX, iTraxx).
     pub index_id: String,
     /// Series number of the credit index.
     pub series: u16,
-    /// Finite positive CDS tenor in years, representable as a whole number of months.
-    /// Quotes must resolve to the same CDS convention maturity as this tenor.
-    pub maturity_years: f64,
+    /// Explicit output ID, unique to this fitted index series, version and maturity.
+    pub curve_id: CurveId,
+    /// Published version of the series, starting at one.
+    pub index_version: u16,
+    /// Literal contractual maturity of every calibration tranche.
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "finstack_quant_core::wire::DateWire")
+    )]
+    pub maturity: Date,
     /// Base date for the calibration.
     #[cfg_attr(
         feature = "json-schema",
@@ -208,8 +230,7 @@ pub struct BaseCorrelationParams {
 ///
 /// - `tranche_instrument_id`: Identifier for the reference tranche instrument
 ///   used as the calibration target.
-/// - `base_correlation_curve_id`: Identifier for the pre-calibrated base
-///   correlation curve (must already exist in the market context).
+/// - `discount_curve_id`: Discounting source for settlement, premium and protection.
 /// - `initial_df`: Starting guess for the degrees of freedom (e.g., 5.0).
 /// - `df_bounds`: Feasible domain for `df` as `(lo, hi)`, e.g., `(2.1, 50.0)`.
 /// - `correlation`: Market-implied flat correlation for the tranche.
@@ -217,16 +238,22 @@ pub struct BaseCorrelationParams {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct StudentTParams {
+    /// Valuation close used for quote accrual and protection.
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "finstack_quant_core::wire::DateWire")
+    )]
+    pub base_date: Date,
+    /// Positive original pool notional in the tranche quote currency.
+    pub notional: f64,
+    /// Contractual tranche schedule, matching the terms of the observed quote.
+    pub date_regime: finstack_quant_valuations_credit::CdsDateRegime,
+    /// Authored market ID for the fitted degrees of freedom and companion correlation basis.
+    pub fit_id: String,
     /// Identifier for the reference tranche instrument.
     pub tranche_instrument_id: String,
-    /// Identifier for the pre-calibrated base correlation curve.
-    pub base_correlation_curve_id: String,
-    /// Discount curve identifier used to price the tranche.
-    ///
-    /// When omitted, calibration falls back to the only discount curve present
-    /// in the market context as a convenience default.
-    #[serde(default)]
-    pub discount_curve_id: Option<CurveId>,
+    /// Discounting source for settlement, premium and protection cashflows.
+    pub discount_curve_id: CurveId,
     /// Starting guess for degrees of freedom (typically 4-10).
     #[serde(default = "default_student_t_initial_df")]
     pub initial_df: f64,
@@ -236,7 +263,6 @@ pub struct StudentTParams {
     #[serde(default = "default_student_t_df_bounds")]
     pub df_bounds: (f64, f64),
     /// Market-implied flat correlation for the tranche.
-    #[serde(default = "default_student_t_correlation")]
     pub correlation: f64,
 }
 
@@ -246,10 +272,6 @@ pub(super) fn default_student_t_initial_df() -> f64 {
 
 pub(super) fn default_student_t_df_bounds() -> (f64, f64) {
     (2.1, 50.0)
-}
-
-pub(super) fn default_student_t_correlation() -> f64 {
-    0.3
 }
 
 /// Parameters for Hull-White 1-factor model calibration step.
@@ -292,7 +314,7 @@ pub enum HullWhiteVolatilityMode {
     /// Calibrate and persist one scalar short-rate volatility.
     #[default]
     Scalar,
-    /// Bootstrap a piecewise-constant short-rate volatility schedule at quote expiries.
+    /// Bootstrap right-continuous short-rate volatility with new segments beginning at prior strips’ last eligible fixing times.
     Piecewise,
 }
 
@@ -331,7 +353,7 @@ pub struct CapFloorHullWhiteStepParams {
     /// calendar, business-day adjustments, and payment lag for caplets.
     /// Its currency must match `currency`; overnight indices are unsupported.
     pub index_id: IndexId,
-    /// Scalar or expiry-bootstraped piecewise short-rate volatility calibration.
+    /// Scalar short-rate volatility or a term structure bootstrapped across the dated strips.
     #[serde(default)]
     pub volatility_mode: HullWhiteVolatilityMode,
 }
@@ -365,6 +387,11 @@ pub struct SviSurfaceParams {
     /// Target strikes for calibration.
     #[serde(default)]
     pub target_strikes: Vec<f64>,
+    /// Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
+    pub expiry_extrapolation: FittedExpiryExtrapolation,
+    /// Maximum absolute annual Black volatility error on each original fitted-slice quote.
+    /// Must be finite and nonnegative. Zero requires exact agreement.
+    pub slice_vol_tolerance: f64,
     /// Optional spot price override.
     #[serde(default)]
     pub spot_override: Option<f64>,
@@ -402,4 +429,16 @@ pub enum SwaptionVolConvention {
         /// The effective forward and strikes must be positive.
         shift: f64,
     },
+}
+
+impl CapFloorHullWhiteStepParams {
+    pub(crate) fn model_key(
+        &self,
+    ) -> finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+        finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+            discount_curve_id: self.discount_curve_id.clone(),
+            forward_curve_id: self.forward_curve_id.clone(),
+            index_id: self.index_id.clone(),
+        }
+    }
 }

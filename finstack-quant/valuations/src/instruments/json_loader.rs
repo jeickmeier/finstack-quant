@@ -1374,6 +1374,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: CurveId::new("USD-OIS"),
+            index_id: None,
             forward_curve_id: CurveId::new("USD-SOFR-3M"),
             vol_surface_id: CurveId::new("USD-CAPFLOOR-VOL"),
         })

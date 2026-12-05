@@ -8,7 +8,7 @@ use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::market_datum::MarketDatum;
 use finstack_quant_calibration::api::schema::{
     CalibrationEnvelope, CalibrationPlan, CalibrationStep, DiscountCurveParams, ForwardCurveParams,
-    StepParams,
+    OvernightProjection, StepParams,
 };
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::RateQuote;
@@ -53,19 +53,22 @@ fn test_v2_simple_usd_calibration() {
     }
 
     // Forward Quotes (3M FRAs) - ensure start/end are strictly after base_date.
+    let april = time::macros::date!(2025 - 04 - 02);
+    let july = time::macros::date!(2025 - 07 - 02);
+    let october = time::macros::date!(2025 - 10 - 02);
     let fwd_quotes = vec![
         MarketQuote::Rates(RateQuote::Fra {
             id: QuoteId::new("FRA-1"), // Simplified ID
             index: IndexId::new("USD-LIBOR-3M"),
-            start: Pillar::Date(base_date + time::Duration::days(90)),
-            end: Pillar::Date(base_date + time::Duration::days(180)),
+            start: Pillar::Date(april),
+            end: Pillar::Date(july),
             rate: 0.0530,
         }),
         MarketQuote::Rates(RateQuote::Fra {
             id: QuoteId::new("FRA-2"),
             index: IndexId::new("USD-LIBOR-3M"),
-            start: Pillar::Date(base_date + time::Duration::days(180)),
-            end: Pillar::Date(base_date + time::Duration::days(270)),
+            start: Pillar::Date(july),
+            end: Pillar::Date(october),
             rate: 0.0540,
         }),
     ];
@@ -100,7 +103,10 @@ fn test_v2_simple_usd_calibration() {
                     method: CalibrationMethod::Bootstrap,
                     interpolation: Default::default(),
                     extrapolation: ExtrapolationPolicy::Extend,
-                    pricing_discount_id: None,
+                    overnight_projection: Some(OvernightProjection {
+                        index_id: "USD-OIS".into(),
+                        projection_curve_id: "USD-OIS".into(),
+                    }),
                     pricing_forward_id: None,
                     conventions: Default::default(),
                 }),
@@ -213,11 +219,7 @@ fn test_v2_simple_usd_calibration() {
     assert_eq!(forward.knots(), repeated_forward.knots());
     assert_eq!(forward.factors(), repeated_forward.factors());
     let first_fra_rate = forward
-        .rate_between_dates(
-            base_date + time::Duration::days(90),
-            base_date + time::Duration::days(180),
-            90.0 / 360.0,
-        )
+        .rate_between_dates(april, july, (july - april).whole_days() as f64 / 360.0)
         .expect("first FRA projection");
     assert!(
         (first_fra_rate - 0.0530).abs() < tolerances::FWD_RATE_ABS_TOL,
@@ -264,7 +266,10 @@ fn independent_failing_discount_envelope(
                 method: CalibrationMethod::Bootstrap,
                 interpolation: Default::default(),
                 extrapolation: ExtrapolationPolicy::Extend,
-                pricing_discount_id: None,
+                overnight_projection: Some(OvernightProjection {
+                    index_id: "USD-OIS".into(),
+                    projection_curve_id: format!("USD-FAIL-{i}").into(),
+                }),
                 pricing_forward_id: None,
                 conventions: Default::default(),
             }),

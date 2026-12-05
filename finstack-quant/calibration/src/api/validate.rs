@@ -327,6 +327,12 @@ fn collect_initial_ids(envelope: &CalibrationEnvelope) -> HashSet<String> {
     let mut ids = HashSet::new();
     for object in &envelope.prior_market {
         ids.insert(object.id().to_string());
+        if let PriorMarketObject::DiscountCurve(curve) = object
+            && let Some(recipe) = curve.rate_calibration()
+            && let finstack_quant_core::market_data::term_structures::RateCalibrationCurveRole::LinkedOvernight { projection_curve_id, .. } = &recipe.role
+        {
+            ids.insert(projection_curve_id.to_string());
+        }
     }
     for datum in &envelope.market_data {
         if !datum.is_quote() {
@@ -354,12 +360,6 @@ fn build_nodes(
             _ => None,
         })
         .collect();
-    let mut discount_ids: BTreeSet<String> = envelope
-        .prior_market
-        .iter()
-        .filter(|object| matches!(object, PriorMarketObject::DiscountCurve(_)))
-        .map(|object| object.id().to_string())
-        .collect();
     let mut nodes = Vec::with_capacity(envelope.plan.steps.len());
 
     for (step_index, step) in envelope.plan.steps.iter().enumerate() {
@@ -382,17 +382,15 @@ fn build_nodes(
         if let StepParams::BaseCorrelation(params) = &step.params {
             index_ids.push(params.index_id.clone());
         }
-        if let StepParams::StudentT(params) = &step.params
-            && params.discount_curve_id.is_none()
-        {
-            // Preflight requires exactly one discount curve. Track all
-            // candidates here so an earlier writer cannot be bypassed by
-            // an already available curve in the initial snapshot.
-            io.reads.extend(discount_ids.iter().cloned());
-        }
         if let Some(quote_ids) = envelope.plan.quote_sets.get(&step.quote_set) {
             for quote_id in quote_ids {
                 match (&step.params, quote_by_id.get(quote_id.as_str()).copied()) {
+                    (
+                        StepParams::XccyBasis(_),
+                        Some(MarketDatum::RateQuote(crate::quotes::RateQuote::Swap {
+                            index, ..
+                        })),
+                    ) => io.reads.push(index.to_string()),
                     (StepParams::XccyBasis(_), Some(MarketDatum::XccyQuote(quote))) => {
                         match ConventionRegistry::try_global()
                             .and_then(|registry| registry.require_xccy(&quote.convention))
@@ -430,15 +428,6 @@ fn build_nodes(
         io.reads.dedup();
         io.writes.sort();
         io.writes.dedup();
-        match &step.params {
-            StepParams::Discount(params) => {
-                discount_ids.insert(params.curve_id.to_string());
-            }
-            StepParams::XccyBasis(params) => {
-                discount_ids.insert(params.curve_id.to_string());
-            }
-            _ => {}
-        }
         nodes.push(DependencyNode {
             step_index,
             step_id: step.id.clone(),

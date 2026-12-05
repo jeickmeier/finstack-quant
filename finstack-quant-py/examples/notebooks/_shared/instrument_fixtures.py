@@ -313,7 +313,9 @@ def cds_tranche(idx: int) -> tuple[str, dict]:
             "discount_curve_id": "USD-OIS",
             "credit_index_id": "CDX.NA.IG.HAZARD",
             "side": "pay",
-            "realized_loss": 0.0,
+            "index_version": 1,
+            "copula": {"type": "explicit", "spec": {"type": "gaussian"}},
+            "credit_events": [],
             "date_regime": "bespoke",
             # Off the CDS roll grid the tranche states its accrual start.
             "start_date": AS_OF_STR,

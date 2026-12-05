@@ -11,15 +11,16 @@ use discount_forward_curve_support::{flat_discount_with_tenor, flat_forward_with
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DateExt, DayCount, DayCountContext, calendar_by_id_strict};
-use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::context::{
+    CapFloorHullWhiteModel, CapFloorHullWhiteVolatility, MarketContext,
+};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::hull_white::{
-    HullWhiteParams, TermCapletPeriod, capfloor_hw1f_scalar_keys, capfloor_hw1f_sigma_schedule_key,
-    hw1f_term_caplet_price_from_dfs_with_model,
+    HullWhiteParams, TermCapletPeriod, hw1f_term_caplet_price_from_dfs_with_model,
 };
 use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, Hw1fMcPricer};
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -246,9 +247,6 @@ fn hw_cap_floor_produces_finite_pv() {
 
 /// Builds a cap with flat discount/forward curves.
 fn example_cap_market() -> (finstack_quant_core::dates::Date, CapFloor, MarketContext) {
-    use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_models::rates::hull_white::capfloor_hw1f_scalar_keys;
-
     let as_of = date(2023, 12, 1);
     let cap = CapFloor::example().expect("CapFloor example should build");
     let market = MarketContext::new()
@@ -266,17 +264,15 @@ fn example_cap_market() -> (finstack_quant_core::dates::Date, CapFloor, MarketCo
             10.0,
         ))
         .expect("insert market curve");
-    let (kappa_key, sigma_key) = capfloor_hw1f_scalar_keys(cap.discount_curve_id.as_str());
-    let market = market
-        .insert_price(
-            &kappa_key,
-            finstack_quant_core::market_data::scalars::MarketScalar::unitless(0.05)
-                .expect("valid scalar"),
-        )
-        .insert_price(
-            &sigma_key,
-            MarketScalar::unitless(0.01).expect("valid scalar"),
-        );
+    let mut market = market;
+    market
+        .insert_cap_floor_hw1f_mut(CapFloorHullWhiteModel {
+            key: cap.hw1f_key(),
+            base_date: as_of,
+            kappa: 0.05,
+            volatility: CapFloorHullWhiteVolatility::Scalar(0.01),
+        })
+        .expect("model");
     (as_of, cap, market)
 }
 
@@ -312,13 +308,9 @@ fn hw_cap_floor_price_is_net_of_future_premium() {
     );
 }
 
-/// When the `MarketContext` carries a fitted `{curve}_CAPFLOOR_HW1F_*`
-/// pair, the pricer must consume it: changing the complete pair changes PV.
+/// The pricer consumes the exact fitted model: changing the complete pair changes PV.
 #[test]
 fn hw_cap_floor_uses_calibrated_market_scalars() {
-    use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_models::rates::hull_white::capfloor_hw1f_scalar_keys;
-
     let (as_of, cap, baseline_market) = example_cap_market();
     let baseline_pv = CapFloorHullWhitePricer
         .price_internal(&cap, &baseline_market, as_of)
@@ -326,16 +318,15 @@ fn hw_cap_floor_uses_calibrated_market_scalars() {
         .value
         .amount();
 
-    let (kappa_key, sigma_key) = capfloor_hw1f_scalar_keys(cap.discount_curve_id.as_str());
-    let calibrated_market = baseline_market
-        .insert_price(
-            &kappa_key,
-            MarketScalar::unitless(0.10).expect("valid scalar"),
-        )
-        .insert_price(
-            &sigma_key,
-            MarketScalar::unitless(0.030).expect("valid scalar"),
-        );
+    let mut calibrated_market = baseline_market;
+    calibrated_market
+        .insert_cap_floor_hw1f_mut(CapFloorHullWhiteModel {
+            key: cap.hw1f_key(),
+            base_date: as_of,
+            kappa: 0.10,
+            volatility: CapFloorHullWhiteVolatility::Scalar(0.03),
+        })
+        .expect("model");
 
     let calibrated_pv = CapFloorHullWhitePricer
         .price_internal(&cap, &calibrated_market, as_of)
@@ -353,20 +344,16 @@ fn hw_cap_floor_uses_calibrated_market_scalars() {
 /// Explicit `instrument_pricing_overrides.model_config` κ/σ win over calibrated market scalars.
 #[test]
 fn hw_cap_floor_overrides_win_over_market_scalars() {
-    use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_models::rates::hull_white::capfloor_hw1f_scalar_keys;
-
     let (as_of, mut cap, market) = example_cap_market();
-    let (kappa_key, sigma_key) = capfloor_hw1f_scalar_keys(cap.discount_curve_id.as_str());
-    let market = market
-        .insert_price(
-            &kappa_key,
-            MarketScalar::unitless(0.10).expect("valid scalar"),
-        )
-        .insert_price(
-            &sigma_key,
-            MarketScalar::unitless(0.030).expect("valid scalar"),
-        );
+    let mut market = market;
+    market
+        .insert_cap_floor_hw1f_mut(CapFloorHullWhiteModel {
+            key: cap.hw1f_key(),
+            base_date: as_of,
+            kappa: 0.10,
+            volatility: CapFloorHullWhiteVolatility::Scalar(0.03),
+        })
+        .expect("model");
 
     let market_pv = CapFloorHullWhitePricer
         .price_internal(&cap, &market, as_of)
@@ -476,6 +463,7 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-3M".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })
@@ -562,6 +550,7 @@ fn term_caplet_hw_spread_is_equivalent_to_strike_reduction() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "TEST-TERM-3M".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })
@@ -614,6 +603,7 @@ fn compounded_moment_match_uses_date_specific_loadings_and_ou_covariance() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-OIS".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })
@@ -715,6 +705,7 @@ fn compounded_full_coupon_loading_and_ou_variance_have_independent_cross_checks(
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-OIS".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })
@@ -811,6 +802,7 @@ fn compounded_hw_pricer_uses_cutoff_coupon_and_payment_delay() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-OIS".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })
@@ -872,6 +864,7 @@ fn fixed_unpaid_hw_caplet_matches_standard_intrinsic_value() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "TEST-TERM-3M".into(),
         vol_surface_id: "UNUSED-VOL".into(),
     })
@@ -928,6 +921,7 @@ fn fixed_compounded_caplet_survives_until_delayed_payment() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-OIS".into(),
         vol_surface_id: "UNUSED-VOL".into(),
     })
@@ -1003,6 +997,7 @@ fn compounded_sofr_hw_moment_match_agrees_with_seeded_mc() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-OIS".into(),
         vol_surface_id: "UNUSED-VOL".into(),
     })
@@ -1132,6 +1127,7 @@ fn constant_sigma_schedule_matches_scalar_hw_price() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-OIS".into(),
         vol_surface_id: "UNUSED-VOL".into(),
     })
@@ -1179,7 +1175,7 @@ fn constant_sigma_schedule_matches_scalar_hw_price() {
 }
 
 #[test]
-fn persisted_sigma_schedule_resolves_before_legacy_scalar_sigma() {
+fn persisted_sigma_schedule_resolves_from_the_fitted_model() {
     let as_of = date(2024, 12, 2);
     let caplet = CapFloor::new(crate::cap_floor::CapFloorParams {
         id: "SOFR-HW-PERSISTED-SCHEDULE".into(),
@@ -1191,28 +1187,27 @@ fn persisted_sigma_schedule_resolves_before_legacy_scalar_sigma() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-OIS".into(),
         vol_surface_id: "UNUSED-VOL".into(),
     })
     .expect("caplet");
-    let (kappa_key, _) = capfloor_hw1f_scalar_keys("USD-OIS");
-    let schedule = ScalarTimeSeries::new(
-        capfloor_hw1f_sigma_schedule_key("USD-OIS"),
-        vec![(as_of, 0.01), (date(2025, 12, 2), 0.02)],
-        None,
-        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Flat,
+    let mut market = MarketContext::new()
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.045, 5.0))
+        .expect("insert market curve");
+    let schedule = finstack_quant_core::math::piecewise::PiecewiseConstantCurve::new(
+        vec![0.0, 1.0],
+        vec![0.01, 0.02],
     )
     .expect("schedule");
-    let market = MarketContext::new()
-        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.045, 5.0))
-        .expect("insert market curve")
-        .insert_price(
-            &kappa_key,
-            finstack_quant_core::market_data::scalars::MarketScalar::unitless(0.05)
-                .expect("valid scalar"),
-        )
-        .insert_series(schedule);
+    market
+        .insert_cap_floor_hw1f_mut(CapFloorHullWhiteModel {
+            key: caplet.hw1f_key(),
+            base_date: as_of,
+            kappa: 0.05,
+            volatility: CapFloorHullWhiteVolatility::Piecewise(schedule),
+        })
+        .expect("piecewise model");
 
     let model = resolve_capfloor_hw1f_model_params(&caplet, &market, as_of).expect("model");
 

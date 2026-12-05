@@ -182,7 +182,7 @@ pub fn check_surface(
     let forwards = if let Some(forwards) = &config.forward_prices {
         let require_expiry_forwards = config.check_call_price_spreads
             || (config.check_calendar_spread
-                && config.calendar_probe_scope == CalendarProbeScope::LaterOverlap);
+                && config.calendar_probe_scope == CalendarProbeScope::CommonOverlap);
         if require_expiry_forwards && forwards.len() != surface.expiries().len() {
             return Err(finstack_quant_core::Error::Validation(
                 "call-price spreads and overlap calendars require one forward per expiry".into(),
@@ -201,12 +201,17 @@ pub fn check_surface(
         all_violations.extend(checker.check(surface));
     }
 
+    let mut calendar_coverage_gaps = Vec::new();
     if config.check_calendar_spread && !forwards.is_empty() {
         let checker = CalendarSpreadCheck {
             forwards: forwards.clone(),
             tolerance: config.tolerance,
         };
-        all_violations.extend(checker.check_with_scope(surface, config.calendar_probe_scope)?);
+        all_violations.extend(checker.check_with_scope(
+            surface,
+            config.calendar_probe_scope,
+            &mut calendar_coverage_gaps,
+        )?);
     }
 
     if config.check_local_vol_density && !forwards.is_empty() {
@@ -224,11 +229,14 @@ pub fn check_surface(
         all_violations.extend(bounds_violations(surface, cap)?);
     }
 
-    Ok(ArbitrageReport::from_violations(
+    let mut report = ArbitrageReport::from_violations(
         surface.id().to_string(),
         all_violations,
         config.min_severity,
-    ))
+    );
+    report.passed &= calendar_coverage_gaps.is_empty();
+    report.calendar_coverage_gaps = calendar_coverage_gaps;
+    Ok(report)
 }
 
 pub(super) fn surface_from_rows(

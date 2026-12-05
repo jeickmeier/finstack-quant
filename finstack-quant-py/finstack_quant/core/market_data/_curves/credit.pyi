@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant._wire.core import TrancheCorrelationBinding
+
 from typing import Any, Optional, Sequence
 import pandas as pd
 import polars as pl
@@ -411,6 +413,23 @@ class CreditIndexData:
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def correlation_bindings(self) -> list[TrancheCorrelationBinding]:
+        """Read the qualified correlation curves for calibrated tranche markets.
+
+        Returns
+        -------
+        list[TrancheCorrelationBinding]
+            Each entry names the stored curve for an index series, version, contractual
+            maturity and copula fingerprint. An unqualified input index has an empty list.
+
+        Raises
+        ------
+        ValueError
+            If the stored records cannot be encoded as wire values.
         """
         ...
 

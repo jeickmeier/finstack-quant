@@ -387,28 +387,26 @@ fn market_context_state_schema_permits_explicit_null_hierarchy() {
     let schema = serde_json::to_value(schemars::schema_for!(MarketContextState))
         .expect("MarketContextState schema serializes");
 
-    // Every declared property is mandatory in the v1 shape, so `required` must
-    // list all of them — a nullable-value field is still a required key.
-    let mut required: Vec<&str> = schema["required"]
+    let required: Vec<&str> = schema["required"]
         .as_array()
         .expect("root schema declares `required`")
         .iter()
         .map(|value| value.as_str().expect("required entries are strings"))
         .collect();
-    let mut properties: Vec<&str> = schema["properties"]
+    let fixture = serde_json::to_value(semantic_restore_fixture()).expect("market snapshot");
+    for key in schema["properties"]
         .as_object()
-        .expect("root schema declares `properties`")
+        .expect("schema properties")
         .keys()
-        .map(String::as_str)
-        .collect();
-    required.sort_unstable();
-    properties.sort_unstable();
-    let optional_by_design = ["fx"];
-    properties.retain(|name| !optional_by_design.contains(name));
-    assert_eq!(
-        required, properties,
-        "`required` must cover every mandatory key, not just `hierarchy`"
-    );
+    {
+        let mut without_key = fixture.clone();
+        without_key.as_object_mut().unwrap().remove(key);
+        assert_eq!(
+            required.contains(&key.as_str()),
+            serde_json::from_value::<MarketContextState>(without_key).is_err(),
+            "schema and snapshot loader must agree on whether {key} is required"
+        );
+    }
 
     let hierarchy = &schema["properties"]["hierarchy"];
     let branches = hierarchy["anyOf"].as_array().unwrap_or_else(|| {
@@ -508,7 +506,10 @@ fn market_context_state_rejects_unknown_top_level_fields() {
 }
 
 fn semantic_restore_fixture() -> MarketContextState {
-    use finstack_quant_core::market_data::context::{CreditIndexState, CurveState};
+    use finstack_quant_core::market_data::context::{
+        CapFloorHullWhiteKey, CapFloorHullWhiteModel, CapFloorHullWhiteVolatility,
+        CreditIndexState, CurveState, StudentTFit,
+    };
 
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(test_date())
@@ -626,12 +627,38 @@ fn semantic_restore_fixture() -> MarketContextState {
             num_constituents: 125,
             recovery_rate: 0.4,
             index_credit_curve_id: "CDX-HAZARD".into(),
+            correlation_bindings: Vec::new(),
             base_correlation_curve_id: "CDX-CORRELATION".into(),
             issuer_credit_curve_ids: None,
             issuer_recovery_rates: None,
             issuer_weights: None,
         }],
         fx_delta_vol_surfaces: vec![fx_delta_vol],
+        overnight_projections: Default::default(),
+        student_t_fits: vec![StudentTFit {
+            id: "CDX-S42-3-7".into(),
+            quote_id: "CDX-S42-3-7-5Y".into(),
+            index_id: "CDX".into(),
+            series: 42,
+            index_version: 1,
+            maturity: Date::from_calendar_date(2030, Month::June, 20).unwrap(),
+            attachment: 0.03,
+            detachment: 0.07,
+            discount_curve_id: "USD-OIS".into(),
+            base_date: test_date(),
+            degrees_of_freedom: 7.0,
+            correlation: 0.25,
+        }],
+        cap_floor_hw1f_models: vec![CapFloorHullWhiteModel {
+            key: CapFloorHullWhiteKey {
+                discount_curve_id: "USD-OIS".into(),
+                forward_curve_id: "USD-TERM-3M".into(),
+                index_id: "USD-TERM-3M".into(),
+            },
+            base_date: test_date(),
+            kappa: 0.05,
+            volatility: CapFloorHullWhiteVolatility::Scalar(0.01),
+        }],
         vol_cubes: vec![vol_cube],
         hierarchy: None,
     }
@@ -660,6 +687,8 @@ fn market_context_restore_detects_duplicates_in_every_vector_state_field() {
         "credit_indices",
         "fx_delta_vol_surfaces",
         "vol_cubes",
+        "student_t_fits",
+        "cap_floor_hw1f_models",
     ] {
         let mut value = serde_json::to_value(semantic_restore_fixture()).expect("state value");
         let entries = value[field].as_array_mut().expect("vector state field");
@@ -678,6 +707,34 @@ fn market_context_restore_detects_duplicates_in_every_vector_state_field() {
             "{field}"
         );
     }
+}
+
+#[test]
+fn market_context_restores_complete_calibrated_models_and_analytic_discounting() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::CurveState;
+    use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, ParametricCurve};
+
+    let mut state = semantic_restore_fixture();
+    let ns = ParametricCurve::builder("EUR-NS")
+        .base_date(test_date())
+        .day_count(DayCount::Act365F)
+        .model(NelsonSiegelModel::ns(0.03, 0.0, 0.0, 2.0).unwrap())
+        .build()
+        .unwrap();
+    state.curves.push(CurveState::Parametric(ns));
+    let bytes = serde_json::to_vec(&state).unwrap();
+    let (market, _) = MarketContext::from_state_slice(&bytes, &LoadLimits::default()).unwrap();
+    let model = &state.cap_floor_hw1f_models[0];
+    assert_eq!(market.get_cap_floor_hw1f(&model.key).unwrap(), model);
+    let fit = &state.student_t_fits[0];
+    assert_eq!(market.get_student_t_fit(&fit.id).unwrap(), fit);
+    let discount = market.get_discounting("EUR-NS").unwrap();
+    assert!((discount.df(2.5).unwrap() - (-0.075_f64).exp()).abs() < 1e-14);
+    assert!(market.get_discounting("CDX-HAZARD").is_err());
+    let roundtrip = MarketContextState::try_from(&market).unwrap();
+    assert_eq!(roundtrip.cap_floor_hw1f_models, state.cap_floor_hw1f_models);
+    assert_eq!(roundtrip.student_t_fits, state.student_t_fits);
 }
 
 #[test]
@@ -997,6 +1054,7 @@ fn curve_storage_roundtrip_and_market_context_state_error_branch() {
                 num_constituents: 125,
                 recovery_rate: 0.4,
                 index_credit_curve_id: "MISSING-HAZ".to_string(),
+                correlation_bindings: Vec::new(),
                 base_correlation_curve_id: "MISSING-BC".to_string(),
                 issuer_credit_curve_ids: None,
                 issuer_recovery_rates: None,
@@ -1004,6 +1062,9 @@ fn curve_storage_roundtrip_and_market_context_state_error_branch() {
             },
         ],
         fx_delta_vol_surfaces: vec![],
+        overnight_projections: Default::default(),
+        student_t_fits: Vec::new(),
+        cap_floor_hw1f_models: Vec::new(),
         vol_cubes: vec![],
         hierarchy: None,
     };

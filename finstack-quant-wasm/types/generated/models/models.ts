@@ -18,7 +18,7 @@ export type AdderVolSource =
 /**
  * Strike probes used for the fixed-forward-moneyness calendar check.
  */
-export type CalendarProbeScope = "earlier_clamped" | "later_overlap";
+export type CalendarProbeScope = "earlier_clamped" | "common_overlap";
 /**
  * Categorical severity of an arbitrage violation.
  *
@@ -2201,6 +2201,10 @@ export interface ArbitrageCheckConfig {
  */
 export interface ArbitrageReport {
   /**
+   * Missing or point-only coverage between adjacent expiries for the common-support calendar check.
+   */
+  calendar_coverage_gaps: string[];
+  /**
    * Count of violations by severity.
    */
   counts_by_severity: {
@@ -2213,7 +2217,7 @@ export interface ArbitrageReport {
     [k: string]: number;
   };
   /**
-   * Whether the surface passes all checks (no violations above Negligible).
+   * Whether all selected checks have coverage and no violations above Negligible.
    */
   passed: boolean;
   /**

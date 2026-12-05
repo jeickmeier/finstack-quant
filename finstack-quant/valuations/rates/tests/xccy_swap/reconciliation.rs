@@ -101,6 +101,7 @@ fn coupon_schedule_reconciles_with_priced_pv_with_reset_lag_and_fixing() {
 
     let mut usd_leg = leg_usd_receive(base, maturity);
     usd_leg.leg.reset_lag_days = 2;
+    usd_leg.leg.fixing_calendar_id = Some("weekends_only".into());
     let mut eur_leg = leg_eur_pay(base, maturity);
     eur_leg.leg.reset_lag_days = 2;
     eur_leg.leg.spread_bp = rust_decimal::Decimal::new(25, 0);
@@ -108,11 +109,11 @@ fn coupon_schedule_reconciles_with_priced_pv_with_reset_lag_and_fixing() {
     let swap = XccySwap::new("XCCY-RECON-LAG", usd_leg, eur_leg, Currency::USD)
         .with_notional_exchange(NotionalExchange::None);
 
-    // Off-curve fixings for the first period's lagged reset (2024-12-30 both
-    // calendars): 4% USD / 3% EUR against 2% / 1.5% curve forwards.
+    // Jan 1 is a fixing day on the explicitly selected USD test calendar.
+    // T-2 therefore selects Dec 31 for USD, while TARGET holidays give Dec 30 for EUR.
     let usd_fixing = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
-        vec![(d(2024, 12, 30), 0.04)],
+        vec![(d(2024, 12, 31), 0.04)],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,

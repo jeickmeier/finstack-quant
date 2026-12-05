@@ -10,7 +10,6 @@ use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DayCount, adjust, calendar_by_id_strict,
 };
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::IndexId;
@@ -225,16 +224,9 @@ impl ForwardRateAgreement {
             .build()
     }
 
-    /// Settlement amount at period start (undiscounted).
-    ///
-    /// Returns the cashflow paid at `start_date` using standard FRA settlement
-    /// convention: N × τ × (F - K) / (1 + F × τ), signed by direction.
-    ///
-    /// # Errors
-    ///
-    /// - Returns error if fixing date has passed but no `observed_fixing` is provided
-    /// - Returns error if settlement denominator is pathological (forward rate ≈ -1/τ)
-    pub(crate) fn resolved_fixing_date(&self) -> finstack_quant_core::Result<Date> {
+    /// Return the contractual index fixing date, using an explicit fixing date
+    /// when present or applying the configured reset lag and fixing calendar.
+    pub fn resolved_fixing_date(&self) -> finstack_quant_core::Result<Date> {
         use finstack_quant_core::dates::DateExt;
 
         match self.fixing_date {
@@ -303,6 +295,7 @@ impl ForwardRateAgreement {
                 )));
             }
         } else if let Ok(fwd) = context.get_forward(&self.forward_curve_id) {
+            context.validate_term_projection(&self.forward_curve_id)?;
             fwd.as_ref()
                 .rate_between_dates(self.start_date, self.maturity, tau)?
         } else if let Some(obs) = self.observed_fixing {
@@ -387,7 +380,7 @@ impl ForwardRateAgreement {
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        let disc = market.get_discount(&self.discount_curve_id)?;
+        let disc = market.get_discounting(&self.discount_curve_id)?;
         let flows = self.dated_cashflows(market, as_of)?;
 
         if flows.is_empty() {

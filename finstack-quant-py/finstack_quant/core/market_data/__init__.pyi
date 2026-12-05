@@ -47,7 +47,11 @@ from finstack_quant.core.market_data._fx import (
     FxRateResult as FxRateResult,
     invert_fx_rate as invert_fx_rate,
 )
-from finstack_quant.core.market_data._context import ConvertedMoney as ConvertedMoney, MarketContext as MarketContext
+from finstack_quant.core.market_data._context import (
+    ConvertedMoney as ConvertedMoney,
+    Discounting as Discounting,
+    MarketContext as MarketContext,
+)
 from finstack_quant.core.market_data._scalars import (
     InflationExpectedRelease as InflationExpectedRelease,
     InflationIndex as InflationIndex,
@@ -58,6 +62,7 @@ from finstack_quant.core.market_data._scalars import (
 __all__ = [
     "BaseCorrelationCurve",
     "ConvertedMoney",
+    "Discounting",
     "CreditIndexData",
     "DiscountCurve",
     "ForwardCurve",

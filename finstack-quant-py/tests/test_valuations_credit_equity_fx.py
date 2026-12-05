@@ -334,7 +334,9 @@ class TestCdsIndex:
 
 class TestCdsTranche:
     def test_standard_and_example(self) -> None:
-        params = CdsTrancheParams.mezzanine_tranche("CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(100.0))
+        params = CdsTrancheParams.gaussian_mezzanine_tranche(
+            "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(100.0)
+        )
         assert (params.attach_pct, params.detach_pct) == (3.0, 7.0)
         assert params.coupon_bp == 100.0
         tranche = CdsTranche.standard("CDX-42-3X7", params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
@@ -356,6 +358,8 @@ class TestCdsTranche:
             .id("CDX-BLD")
             .index_name("CDX.NA.IG")
             .series(42)
+            .credit_events([])
+            .copula({"type": "explicit", "spec": {"type": "gaussian"}})
             .attach_pct(3.0)
             .detach_pct(7.0)
             .notional(Money(10_000_000.0, USD))
@@ -375,19 +379,23 @@ class TestCdsTranche:
         assert tranche.coupon_bp == 100.0
         assert tranche.upfront[0] == datetime.date(2024, 6, 25)
         assert tranche.business_day_convention == "modified_following"
-        with pytest.raises(ValueError, match="realized_loss"):
+        with pytest.raises(ValueError, match=r"loss|event|principal"):
             CdsTrancheParams(
                 index_name="CDX.NA.IG",
                 series=42,
+                index_version=1,
+                copula={"type": "explicit", "spec": {"type": "gaussian"}},
                 attach_pct=0.0,
                 detach_pct=3.0,
                 notional=Money(1.0, USD),
                 maturity="2029-12-20",
                 coupon_bp=100.0,
-                realized_loss=2.0,
+                credit_events=[{"date": "2024-01-02", "loss": 2.0, "recovered": 0.0, "exited_issuers": []}],
             )
 
-    @pytest.mark.parametrize("preset", [CdsTrancheParams.equity_tranche, CdsTrancheParams.mezzanine_tranche])
+    @pytest.mark.parametrize(
+        "preset", [CdsTrancheParams.gaussian_equity_tranche, CdsTrancheParams.gaussian_mezzanine_tranche]
+    )
     def test_tranche_presets_reject_invalid_terms(
         self, preset: Callable[[str, int, Money, str, float], CdsTrancheParams]
     ) -> None:

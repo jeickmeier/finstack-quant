@@ -2,6 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Aggregated arbitrage report for a volatility surface.",
   "properties": {
+    "calendar_coverage_gaps": {
+      "description": "Missing or point-only coverage between adjacent expiries for the common-support calendar check.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "counts_by_severity": {
       "additionalProperties": {
         "format": "uint",
@@ -21,7 +28,7 @@
       "type": "object"
     },
     "passed": {
-      "description": "Whether the surface passes all checks (no violations above Negligible).",
+      "description": "Whether all selected checks have coverage and no violations above Negligible.",
       "type": "boolean"
     },
     "violations": {
@@ -39,6 +46,7 @@
   "required": [
     "vol_surface_id",
     "violations",
+    "calendar_coverage_gaps",
     "passed",
     "counts_by_type",
     "counts_by_severity"

@@ -1,14 +1,14 @@
 //! Calibration target construction and shared input validation.
 //!
 use crate::CalibrationReport;
-use crate::api::schema::SurfaceExtrapolationPolicy;
+use crate::api::schema::FittedExpiryExtrapolation;
 use crate::api::schema::VolSurfaceParams;
 use crate::config::CalibrationConfig;
 use crate::quotes::MarketQuote;
 use crate::quotes::VolQuote;
 use crate::targets::setup::{
-    extract_equity_option_quotes, interpolate_total_variance, resolve_equity_forward_inputs,
-    resolve_equity_spot, surface_quote_residuals,
+    extract_equity_option_quotes, interpolate_total_variance, optimizer_smile,
+    resolve_equity_forward_inputs, resolve_equity_spot, surface_quote_residuals,
 };
 use crate::validation::attach_validation_result;
 use finstack_quant_core::Result;
@@ -108,7 +108,7 @@ pub(crate) fn solve(
             .ok_or(finstack_quant_core::Error::Validation(
                 "vol calibration requires discount_curve_id".to_string(),
             ))?;
-    let discount = context.get_discount(&disc_id)?;
+    let discount = context.get_discounting(&disc_id)?;
 
     let forward_inputs = resolve_equity_forward_inputs(
         &params.underlying_ticker,
@@ -132,20 +132,22 @@ pub(crate) fn solve(
         let t = t_key.into_inner();
         let f = forward_fn(t)?;
 
-        let mut strikes = Vec::new();
-        let mut vols = Vec::new();
-
-        for q in expiry_quotes {
-            if let VolQuote::OptionVol { strike, vol, .. } = q {
-                strikes.push(*strike);
-                vols.push(*vol);
-            }
-        }
+        let points: Vec<_> = expiry_quotes
+            .iter()
+            .filter_map(|quote| {
+                if let VolQuote::OptionVol { strike, vol, .. } = quote {
+                    Some((*strike, *vol))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let (strikes, vols) = optimizer_smile(&points);
 
         if strikes.len() < 3 {
             return Err(finstack_quant_core::Error::Calibration {
                 message: format!(
-                    "SABR calibration failed at t={t:.6}: need at least 3 strikes, got {}",
+                    "SABR calibration failed at t={t:.6}: need at least 3 distinct strikes, got {}",
                     strikes.len()
                 ),
                 category: "vol_surface".to_string(),
@@ -169,6 +171,17 @@ pub(crate) fn solve(
                 message: format!("SABR calibration failed at t={t:.6}: {e}"),
                 category: "vol_surface".to_string(),
             })?;
+        for &(strike, observed) in &points {
+            let fitted =
+                outcome
+                    .parameters
+                    .implied_vol(f, strike, t, VolQuoteType::BlackLognormal)?;
+            if (fitted - observed).abs() > config.vol_surface.validation_tolerance {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SABR fitted-slice annual volatility at strike {strike} exceeds the quote tolerance at t={t}"
+                )));
+            }
+        }
         total_iterations += outcome.total_iterations;
         sabr_winning_starts.push(format!(
             "T={t:.6}:alpha={:.8},nu={:.8},rho={:.8}",
@@ -244,7 +257,13 @@ pub(crate) fn solve(
         .iter()
         .map(|&t| forward_fn(t))
         .collect::<Result<Vec<_>>>()?;
-    let violations = surface_violations(&surface, &config.validation, &target_forwards)?;
+    let violations = surface_violations(
+        &surface,
+        &config.validation,
+        &target_forwards,
+        forward_inputs.has_proportional_carry(),
+        &config.validation_mode,
+    )?;
     let calibrated_expiries: Vec<String> = sabr_params_by_expiry
         .keys()
         .map(|k| format!("{:.6}", k.into_inner()))
@@ -261,10 +280,7 @@ pub(crate) fn solve(
     .with_fitted_slices(fitted_slices);
     report.update_metadata(
         "expiry_extrapolation_policy",
-        match params.expiry_extrapolation {
-            SurfaceExtrapolationPolicy::Error => "error",
-            SurfaceExtrapolationPolicy::Clamp => "clamp",
-        },
+        params.expiry_extrapolation.as_str(),
     );
     report.update_metadata(
         "calibrated_expiry_count",
@@ -291,16 +307,14 @@ pub(crate) fn solve(
 /// Fill one grid cell by interpolating total variance `w = σ²T` in expiry.
 ///
 /// Each neighbouring SABR slice is evaluated at the **absolute** target
-/// strike with that slice's own forward and expiry. Linear interpolation
-/// of `w` in `T` is calendar-safe whenever the calibrated slices themselves
-/// are calendar-monotone. Extrapolation holds the nearest slice's `w` flat
-/// (`Clamp`) or rejects the target (`Error`).
+/// strike with that slice's own forward and expiry. Beyond the fitted range,
+/// the elected tail holds boundary total variance or rejects the target.
 fn interpolate_total_variance_vol(
     target_expiry: f64,
     target_strike: f64,
     forward_fn: &impl Fn(f64) -> Result<f64>,
     params: &BTreeMap<OrderedF64, SabrParameters>,
-    extrapolation: SurfaceExtrapolationPolicy,
+    extrapolation: FittedExpiryExtrapolation,
 ) -> Result<f64> {
     let slice_total_variance = |slice_expiry: f64, slice_params: &SabrParameters| -> Result<f64> {
         let forward = forward_fn(slice_expiry)?;
@@ -369,7 +383,7 @@ mod tests {
             100.0,
             &forward_fn,
             &map,
-            SurfaceExtrapolationPolicy::Error,
+            FittedExpiryExtrapolation::Error,
         )
         .expect_err("out-of-bounds should error");
         assert!(err.to_string().contains("out of bounds"));
@@ -390,7 +404,7 @@ mod tests {
             strike,
             &forward_fn,
             &map,
-            SurfaceExtrapolationPolicy::Clamp,
+            FittedExpiryExtrapolation::FlatTotalVariance,
         )
         .expect("clamp-left");
         let w1 = slice_total_variance(&p1, 100.0, strike, 1.0);
@@ -404,7 +418,7 @@ mod tests {
             strike,
             &forward_fn,
             &map,
-            SurfaceExtrapolationPolicy::Clamp,
+            FittedExpiryExtrapolation::FlatTotalVariance,
         )
         .expect("clamp-right");
         let w2 = slice_total_variance(&p2, 100.0, strike, 2.0);
@@ -430,7 +444,7 @@ mod tests {
             strike,
             &forward_fn,
             &map,
-            SurfaceExtrapolationPolicy::Error,
+            FittedExpiryExtrapolation::Error,
         )
         .expect("knot t=1");
         let expected_t1 = slice_vol(&p1, forward_value(1.0), strike, 1.0);
@@ -444,7 +458,7 @@ mod tests {
             strike,
             &forward_fn,
             &map,
-            SurfaceExtrapolationPolicy::Error,
+            FittedExpiryExtrapolation::Error,
         )
         .expect("knot t=2");
         let expected_t2 = slice_vol(&p2, forward_value(2.0), strike, 2.0);
@@ -503,7 +517,7 @@ mod tests {
                     strike,
                     &forward_fn,
                     &map,
-                    SurfaceExtrapolationPolicy::Error,
+                    FittedExpiryExtrapolation::Error,
                 )
                 .expect("interpolation ok");
                 let w = vol * vol * t;
@@ -536,7 +550,7 @@ mod tests {
             target_strikes: vec![90.0, 100.0, 110.0],
             spot_override: Some(100.0),
             dividend_yield_override: Some(0.0),
-            expiry_extrapolation: SurfaceExtrapolationPolicy::Clamp,
+            expiry_extrapolation: FittedExpiryExtrapolation::FlatTotalVariance,
         };
 
         let mut json = serde_json::to_value(params).expect("serialize params");
@@ -570,7 +584,7 @@ mod tests {
             spot_override: Some(100.0),
             dividend_yield_override: Some(0.0),
             // Allow building the surface even if an expiry bucket fails.
-            expiry_extrapolation: SurfaceExtrapolationPolicy::Clamp,
+            expiry_extrapolation: FittedExpiryExtrapolation::FlatTotalVariance,
         };
 
         let expiry_1y = base_date.add_months(12).expect("valid date shift");

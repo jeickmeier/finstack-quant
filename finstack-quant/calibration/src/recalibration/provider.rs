@@ -1,7 +1,7 @@
 use super::hazard::{
-    HazardRecalibrationCache, bump_hazard_spread_risk_input_cached, hazard_spread_risk_buckets,
-    hazard_with_deal_quote_override, recalibrate_hazard_with_recovery,
-    replay_hazard_on_dependency_market, replay_hazard_spread_risk_center,
+    HazardRecalibrationCache, deal_spread_center, hazard_spread_risk_buckets,
+    recalibrate_hazard_with_recovery, replay_hazard_on_dependency_market,
+    replay_spread_on_target_market,
 };
 use super::rates::{
     RateRecalibrationCache, bump_discount_curve_from_rate_calibration_cached,
@@ -96,10 +96,7 @@ impl RecalibrationProvider for CachedRecalibrationProvider {
         request: &HazardRecalibrationRequest,
     ) -> finstack_quant_core::Result<Arc<HazardCurve>> {
         let hazard = match request.deal_quote_override {
-            Some(deal_override) => Arc::new(hazard_with_deal_quote_override(
-                &request.hazard,
-                deal_override,
-            )?),
+            Some(deal_override) => deal_spread_center(&self.hazard, request, deal_override)?,
             None => Arc::clone(&request.hazard),
         };
         let discount_id = &request.discount_curve_id;
@@ -111,11 +108,12 @@ impl RecalibrationProvider for CachedRecalibrationProvider {
             }
             HazardRecalibrationAction::SpreadBump(bump) => {
                 bump.validate()?;
-                super::hazard::bump_hazard_on_target_market(
+                replay_spread_on_target_market(
                     &self.hazard,
                     request,
                     hazard.as_ref(),
-                    bump,
+                    Some(bump),
+                    None,
                 )
             }
             HazardRecalibrationAction::ExactQuoteIndexBump {
@@ -127,24 +125,17 @@ impl RecalibrationProvider for CachedRecalibrationProvider {
                         "exact quote bump must be finite".to_string(),
                     ));
                 }
-                bump_hazard_spread_risk_input_cached(
+                replay_spread_on_target_market(
                     &self.hazard,
+                    request,
                     hazard.as_ref(),
-                    request.target_market.as_ref(),
-                    (*quote_index, *bump_bp),
-                    discount_id,
-                    doc_clause,
-                    convention,
+                    None,
+                    Some((*quote_index, *bump_bp)),
                 )
             }
-            HazardRecalibrationAction::SpreadRiskCenterReplay => replay_hazard_spread_risk_center(
-                hazard.as_ref(),
-                request.target_market.as_ref(),
-                discount_id,
-                doc_clause,
-                convention,
-            )
-            .map(Arc::new),
+            HazardRecalibrationAction::SpreadRiskCenterReplay => {
+                replay_spread_on_target_market(&self.hazard, request, hazard.as_ref(), None, None)
+            }
             HazardRecalibrationAction::DependencyMarketReplay => {
                 replay_hazard_on_dependency_market(
                     hazard.as_ref(),

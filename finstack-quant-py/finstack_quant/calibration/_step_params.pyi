@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date
-from typing import NotRequired, TypeAlias, TypedDict, Unpack
+from typing import Literal, NotRequired, TypeAlias, TypedDict, Unpack
 
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
@@ -18,7 +18,7 @@ class _DiscountCurveParamsFields(TypedDict):
     method: NotRequired[str | dict[str, object]]
     interpolation: NotRequired[str]
     extrapolation: NotRequired[str]
-    pricing_discount_id: NotRequired[str | None]
+    overnight_projection: NotRequired[dict[str, str] | None]
     pricing_forward_id: NotRequired[str | None]
     conventions: NotRequired[dict[str, object]]
 
@@ -50,7 +50,7 @@ class DiscountCurveParams:
             `method` specifies calibration method to use.
             `interpolation` specifies interpolation style for the constructed discount curve. Defaults to log-linear discount factors, preserving positive discount factors and piecewise-constant continuously compounded forwards. `Linear` remains available only when explicitly requested.
             `extrapolation` specifies extrapolation policy for the curve.
-            `pricing_discount_id` specifies optional separate ID for pricing logic (defaults to curve_id).
+            `overnight_projection` configures the linked overnight `index_id` and `projection_curve_id` of a single OIS curve.
             `pricing_forward_id` specifies optional forward curve ID for pricing (if needed).
             `conventions` specifies step-level conventions for pricing and curve time axis.
 
@@ -282,7 +282,7 @@ class HazardCurveParams:
             `recovery_rate` specifies required recovery-rate assumption as a decimal fraction in `[0, 1]`.
             `notional` specifies notional used to price synthetic CDS instruments during calibration. Calibration normalizes residuals by notional, so this is typically left as the unit-notional default unless you have a specific reason to change it.
             `method` specifies calibration method to use.
-            `doc_clause` specifies optional CDS documentation-clause assertion. Hazard schedule conventions come from the quote `CdsConventionKey`. When this field is set, it must be consistent with those quote-derived conventions (same clause or the matching regional family).
+            `doc_clause` specifies optional CDS documentation-clause assertion. Hazard schedule conventions come from the quote `CdsConventionKey`. When this field is set, it must match the exact restructuring clause of every selected CDS quote.
             `cds_valuation_convention` specifies optional CDS valuation convention used by synthetic CDS instruments during hazard calibration and rebootstrap.
 
         Raises
@@ -497,7 +497,7 @@ class _VolSurfaceParamsFields(TypedDict):
     target_strikes: NotRequired[Sequence[float]]
     spot_override: NotRequired[float | None]
     dividend_yield_override: NotRequired[float | None]
-    expiry_extrapolation: NotRequired[str]
+    expiry_extrapolation: Literal["error", "flat_total_variance"]
 
 class VolSurfaceParams:
     """Immutable parameters for vol surface calibration.
@@ -510,6 +510,7 @@ class VolSurfaceParams:
     ...     vol_surface_id="AAPL-VOL",
     ...     base_date="2026-05-08",
     ...     underlying_ticker="AAPL",
+    ...     expiry_extrapolation="error",
     ... )
     >>> json.loads(params.to_json())["vol_surface_id"]
     'AAPL-VOL'
@@ -530,7 +531,7 @@ class VolSurfaceParams:
             `target_strikes` specifies target strikes for calibration.
             `spot_override` specifies optional spot price override.
             `dividend_yield_override` specifies optional dividend yield override.
-            `expiry_extrapolation` specifies extrapolation policy for total-variance fill across expiries. After each quoted expiry is calibrated, the published expiry×strike grid is filled by interpolating total variance `w = σ²T` in expiry (not by interpolating SABR α/ν/ρ and evaluating Hagan at the target `T`). This policy controls targets that fall outside the calibrated expiry range: `Error` rejects them; `Clamp` holds the nearest slice's total variance flat.
+            `expiry_extrapolation` controls expiries outside the fitted maturities: ``"error"`` rejects them; ``"flat_total_variance"`` holds nearest total variance constant.
 
         Raises
         ------
@@ -577,7 +578,7 @@ class VolSurfaceParams:
         --------
         >>> from finstack_quant.calibration import VolSurfaceParams
         >>> parsed = VolSurfaceParams.from_json(
-        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-VOL"}'
+        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-VOL","expiry_extrapolation":"error"}'
         ... )
         >>> isinstance(parsed, VolSurfaceParams)
         True
@@ -729,7 +730,10 @@ class _BaseCorrelationParamsFields(TypedDict):
 
     index_id: str
     series: int
-    maturity_years: float
+    copula: dict[str, object]
+    curve_id: str
+    index_version: int
+    maturity: date | str
     base_date: date | str
     discount_curve_id: str
     currency: Currency | str
@@ -751,7 +755,10 @@ class BaseCorrelationParams:
     >>> params = BaseCorrelationParams(
     ...     index_id="CDX.NA.IG",
     ...     series=42,
-    ...     maturity_years=5.0,
+    ...     copula={"type": "gaussian"},
+    ...     curve_id="CDX-42-V1-2031",
+    ...     index_version=1,
+    ...     maturity="2031-05-08",
     ...     base_date="2026-05-08",
     ...     currency="USD",
     ...     discount_curve_id="USD-OIS",
@@ -769,7 +776,9 @@ class BaseCorrelationParams:
         fields : _BaseCorrelationParamsFields
             `index_id` specifies credit index identifier (e.g., CDX, iTraxx).
             `series` specifies series number of the credit index.
-            `maturity_years` specifies finite positive CDS tenor in years, representable as a whole number of months. Quotes must resolve to the same CDS convention maturity as this tenor.
+            `copula` specifies the dependence law for the fitted tranche correlation.
+            `curve_id` identifies the fitted curve. `index_version` specifies the published version within the index series.
+            `maturity` is the contractual maturity date shared by its tranche quotes.
             `base_date` specifies base date for the calibration.
             `discount_curve_id` specifies discount curve identifier for pricing.
             `currency` specifies currency used for synthetic tranche pricing.
@@ -826,7 +835,7 @@ class BaseCorrelationParams:
         --------
         >>> from finstack_quant.calibration import BaseCorrelationParams
         >>> parsed = BaseCorrelationParams.from_json(
-        ...     '{"base_date":"2026-05-08","currency":"USD","date_regime":"bespoke","discount_curve_id":"USD-OIS","index_id":"CDX.NA.IG","maturity_years":5.0,"series":42}'
+        ...     '{"base_date":"2026-05-08","currency":"USD","date_regime":"bespoke","discount_curve_id":"USD-OIS","index_id":"CDX.NA.IG","curve_id":"CDX-42-V1-2031","maturity":"2031-05-08","index_version":1,"series":42,"copula":{"type":"gaussian"}}'
         ... )
         >>> isinstance(parsed, BaseCorrelationParams)
         True
@@ -851,12 +860,15 @@ class BaseCorrelationParams:
 class _StudentTParamsFields(TypedDict):
     """Named inputs validated by the canonical student t calibration schema."""
 
+    fit_id: str
+    base_date: date | str
+    notional: float
+    date_regime: str
     tranche_instrument_id: str
-    base_correlation_curve_id: str
-    discount_curve_id: NotRequired[str | None]
+    discount_curve_id: str
     initial_df: NotRequired[float]
     df_bounds: NotRequired[tuple[float, float]]
-    correlation: NotRequired[float]
+    correlation: float
 
 class StudentTParams:
     """Immutable parameters for student t calibration.
@@ -866,8 +878,13 @@ class StudentTParams:
     >>> import json
     >>> from finstack_quant.calibration import StudentTParams
     >>> params = StudentTParams(
+    ...     fit_id="TRANCHE-1-DF",
+    ...     base_date="2026-05-08",
+    ...     notional=1.0,
+    ...     date_regime="bespoke",
     ...     tranche_instrument_id="TRANCHE-1",
-    ...     base_correlation_curve_id="CDX.NA.IG_CORR",
+    ...     correlation=0.3,
+    ...     discount_curve_id="USD-OIS",
     ... )
     >>> json.loads(params.to_json())["tranche_instrument_id"]
     'TRANCHE-1'
@@ -879,9 +896,12 @@ class StudentTParams:
         Parameters
         ----------
         fields : _StudentTParamsFields
+            `base_date` specifies the valuation close for all target quotes.
+            `notional` specifies the positive original pool notional.
+            `date_regime` selects standard quarterly CDS roll dates or a bespoke schedule.
+            `fit_id` identifies this fitted Student-t dependence parameter in the final market.
             `tranche_instrument_id` specifies identifier for the reference tranche instrument.
-            `base_correlation_curve_id` specifies identifier for the pre-calibrated base correlation curve.
-            `discount_curve_id` specifies discount curve identifier used to price the tranche. When omitted, calibration falls back to the only discount curve present in the market context as a convenience default.
+            `discount_curve_id` identifies the discount curve for coupon and protection cashflows.
             `initial_df` specifies starting guess for degrees of freedom (typically 4-10).
             `df_bounds` specifies feasible domain for `df` as `(lower_bound, upper_bound)`. `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
             `correlation` specifies market-implied flat correlation for the tranche.
@@ -931,7 +951,7 @@ class StudentTParams:
         --------
         >>> from finstack_quant.calibration import StudentTParams
         >>> parsed = StudentTParams.from_json(
-        ...     '{"base_correlation_curve_id":"CDX.NA.IG_CORR","tranche_instrument_id":"TRANCHE-1"}'
+        ...     '{"base_date":"2026-05-08","notional":1,"date_regime":"bespoke","fit_id":"TRANCHE-1-DF","discount_curve_id":"USD-OIS","correlation":0.3,"tranche_instrument_id":"TRANCHE-1"}'
         ... )
         >>> isinstance(parsed, StudentTParams)
         True
@@ -1188,6 +1208,8 @@ class _SviSurfaceParamsFields(TypedDict):
     target_strikes: NotRequired[Sequence[float]]
     spot_override: NotRequired[float | None]
     dividend_yield_override: NotRequired[float | None]
+    expiry_extrapolation: Literal["error", "flat_total_variance"]
+    slice_vol_tolerance: float
 
 class SviSurfaceParams:
     """Immutable parameters for svi surface calibration.
@@ -1200,6 +1222,8 @@ class SviSurfaceParams:
     ...     vol_surface_id="AAPL-SVI",
     ...     base_date="2026-05-08",
     ...     underlying_ticker="AAPL",
+    ...     expiry_extrapolation="error",
+    ...     slice_vol_tolerance=0.001,
     ... )
     >>> json.loads(params.to_json())["vol_surface_id"]
     'AAPL-SVI'
@@ -1219,6 +1243,8 @@ class SviSurfaceParams:
             `target_strikes` specifies target strikes for calibration.
             `spot_override` specifies optional spot price override.
             `dividend_yield_override` specifies optional continuous dividend yield in decimal units. Without an override, uses the unitless market scalar `"<underlying_ticker>-DIVYIELD"`. When a discount curve is supplied, a matching cash-dividend schedule may supply carry instead; otherwise an explicit yield is required.
+            `expiry_extrapolation` controls expiries outside the fitted maturities: ``"error"`` rejects them; ``"flat_total_variance"`` holds nearest total variance constant.
+            `slice_vol_tolerance` bounds each fitted annual Black volatility error in decimal units. A tolerance of 0.001 allows an error of 0.1 volatility points.
 
         Raises
         ------
@@ -1265,7 +1291,7 @@ class SviSurfaceParams:
         --------
         >>> from finstack_quant.calibration import SviSurfaceParams
         >>> parsed = SviSurfaceParams.from_json(
-        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-SVI"}'
+        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-SVI","expiry_extrapolation":"error","slice_vol_tolerance":0.001}'
         ... )
         >>> isinstance(parsed, SviSurfaceParams)
         True
@@ -1295,6 +1321,7 @@ class _XccyBasisParamsFields(TypedDict):
     base_date: date | str
     fx_spot: float
     domestic_discount_id: str
+    rate_anchor_collateral: NotRequired[dict[str, str]]
     method: NotRequired[str | dict[str, object]]
     interpolation: NotRequired[str]
     extrapolation: NotRequired[str]
@@ -1329,6 +1356,7 @@ class XccyBasisParams:
             `base_date` specifies base date for the curve.
             `fx_spot` specifies t+0 cash FX rate (domestic per foreign), used when a quote omits `spot_fx`. Covered-interest parity from today needs the cash FX, not the screen "spot". Market spot is T+2 for most G10 pairs and T+1 for USD/CAD; convert to T+0 using ON/TN points before passing the rate here. Mixing T+2 screen spot with T+0 discounting biases long-tenor basis by roughly 1–2 bp.
             `domestic_discount_id` specifies identifier for the pre-calibrated domestic discount curve.
+            `rate_anchor_collateral` maps each supplementary deposit or swap quote ID to the domestic collateral currency.
             `method` specifies sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
             `interpolation` specifies interpolation style for the constructed foreign discount curve. Defaults to log-linear discount factors. `Linear` remains available only when explicitly requested.
             `extrapolation` specifies extrapolation policy for the foreign curve.
@@ -1404,6 +1432,9 @@ class XccyBasisParams:
 class _ParametricCurveParamsFields(TypedDict):
     """Named inputs validated by the canonical parametric curve calibration schema."""
 
+    currency: Currency | str
+    forward_curve_id: NotRequired[str | None]
+
     curve_id: NotRequired[str]
     base_date: date | str
     model: NotRequired[str]
@@ -1418,6 +1449,7 @@ class ParametricCurveParams:
     >>> from finstack_quant.calibration import ParametricCurveParams
     >>> params = ParametricCurveParams(
     ...     curve_id="USD-NS",
+    ...     currency="USD",
     ...     base_date="2026-05-08",
     ...     model="ns",
     ... )
@@ -1431,7 +1463,9 @@ class ParametricCurveParams:
         Parameters
         ----------
         fields : _ParametricCurveParamsFields
-            `curve_id` specifies identifier for the single discount curve being fitted. All calibration instruments use this curve for discounting and implied projection.
+            `curve_id` identifies the fitted analytical discount source.
+            `currency` identifies the common currency of the source and calibration instruments.
+            `forward_curve_id` identifies the independent projection for swaps. Omit it to project eligible overnight coupons from the fitted discount factors.
             `base_date` specifies base date for the curve.
             `model` specifies nelson-Siegel variant (NS or NSS).
             `initial_params` specifies optional initial parameter guesses.
@@ -1480,7 +1514,9 @@ class ParametricCurveParams:
         Examples
         --------
         >>> from finstack_quant.calibration import ParametricCurveParams
-        >>> parsed = ParametricCurveParams.from_json('{"base_date":"2026-05-08","curve_id":"USD-NS","model":"ns"}')
+        >>> parsed = ParametricCurveParams.from_json(
+        ...     '{"base_date":"2026-05-08","curve_id":"USD-NS","currency":"USD","model":"ns"}'
+        ... )
         >>> isinstance(parsed, ParametricCurveParams)
         True
         """

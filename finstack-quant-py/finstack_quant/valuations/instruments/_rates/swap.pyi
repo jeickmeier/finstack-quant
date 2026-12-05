@@ -73,7 +73,8 @@ class InterestRateSwap(_FactoryOnly):
         Mirrors Rust ``InterestRateSwap::from_conventions`` (QuantLib
         ``MakeVanillaSwap`` ergonomics): day counts, frequencies, calendars,
         reset/payment lags and overnight compounding are resolved from the
-        convention registry entry for ``index_id``.
+        convention registry entry for ``index_id``. Each leg applies its business-day
+        convention to coupon accrual boundaries and payment dates.
 
         Parameters
         ----------

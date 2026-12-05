@@ -741,6 +741,7 @@ pub(super) fn cap_floor_params() -> Result<Vec<Value>> {
         frequency: Some(Tenor::quarterly()),
         day_count: DayCount::Act360,
         discount_curve_id: CurveId::new("USD-OIS"),
+        index_id: None,
         forward_curve_id: CurveId::new("USD-SOFR-3M"),
         vol_surface_id: CurveId::new("USD-CAPFLOOR-VOL"),
     })
@@ -827,7 +828,7 @@ pub(super) fn cds_index_params() -> Result<Vec<Value>> {
 
 pub(super) fn cds_tranche_params() -> Result<Vec<Value>> {
     example(
-        &crate::instruments::credit_derivatives::cds_tranche::CdsTrancheParams::mezzanine_tranche(
+        &crate::instruments::credit_derivatives::cds_tranche::CdsTrancheParams::gaussian_mezzanine_tranche(
             "CDX.NA.IG",
             42,
             Money::from((10_000_000_i64, Currency::USD)),

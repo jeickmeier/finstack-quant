@@ -4,6 +4,7 @@ use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DayCount, DayCountContext, StubKind, Tenor,
 };
+#[cfg(test)]
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -289,6 +290,11 @@ pub struct CapFloor {
     pub discount_curve_id: CurveId,
     /// Forward curve identifier
     pub forward_curve_id: CurveId,
+    /// Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+    /// When omitted the projection curve identifier is also the contractual index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[builder(default)]
+    pub index_id: Option<IndexId>,
     /// Volatility surface identifier
     pub vol_surface_id: CurveId,
     /// Volatility type convention (lognormal/Black or normal/Bachelier).
@@ -408,6 +414,10 @@ pub struct CapFloorParams {
     pub discount_curve_id: CurveId,
     /// Projection curve of the underlying rate index.
     pub forward_curve_id: CurveId,
+    /// Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+    /// When omitted the projection curve identifier is also the contractual index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_id: Option<IndexId>,
     /// Cap/floor volatility surface.
     pub vol_surface_id: CurveId,
 }
@@ -438,9 +448,26 @@ impl CapFloor {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: CurveId::new("USD-OIS"),
+            index_id: None,
             forward_curve_id: CurveId::new("USD-SOFR-3M"),
             vol_surface_id: CurveId::new("USD-CAPFLOOR-VOL"),
         })
+    }
+
+    pub(crate) fn contractual_index(&self) -> &str {
+        self.index_id
+            .as_ref()
+            .map_or(self.forward_curve_id.as_str(), IndexId::as_str)
+    }
+
+    pub(crate) fn hw1f_key(
+        &self,
+    ) -> finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+        finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+            discount_curve_id: self.discount_curve_id.clone(),
+            forward_curve_id: self.forward_curve_id.clone(),
+            index_id: IndexId::new(self.contractual_index()),
+        }
     }
 
     pub(crate) fn strike_f64(&self) -> finstack_quant_core::Result<f64> {
@@ -474,7 +501,7 @@ impl CapFloor {
         else {
             return Ok(option_value);
         };
-        let discount = market.get_discount(self.discount_curve_id.clone())?;
+        let discount = market.get_discounting(self.discount_curve_id.clone())?;
         let discount_factor = discount.df_between_dates(as_of, payment_date)?;
         Ok(option_value - premium.amount() * discount_factor)
     }
@@ -515,6 +542,7 @@ impl CapFloor {
             day_count,
             discount_curve_id,
             forward_curve_id,
+            index_id,
             vol_surface_id,
         } = params;
         let inst = Self {
@@ -535,6 +563,7 @@ impl CapFloor {
             settlement: SettlementType::Cash,
             discount_curve_id,
             forward_curve_id,
+            index_id,
             vol_surface_id,
             vol_type: CapFloorVolType::default(),
             vol_shift: 0.0,
@@ -560,7 +589,7 @@ impl CapFloor {
             return Ok(id);
         }
         if let Ok(registry) = ConventionRegistry::try_global() {
-            let index_id = IndexId::new(self.forward_curve_id.as_str());
+            let index_id = IndexId::new(self.contractual_index());
             if let Ok(convention) = registry.require_rate_index(&index_id) {
                 let id = convention.market_calendar_id.as_str();
                 finstack_quant_core::dates::calendar_by_id_strict(id)?;
@@ -695,7 +724,7 @@ impl CapFloor {
         let Ok(registry) = ConventionRegistry::try_global() else {
             return 0;
         };
-        let idx = IndexId::new(self.forward_curve_id.as_str());
+        let idx = IndexId::new(self.contractual_index());
         registry
             .require_rate_index(&idx)
             .map(|conv| conv.default_payment_lag_days)
@@ -706,7 +735,7 @@ impl CapFloor {
         let Ok(registry) = ConventionRegistry::try_global() else {
             return None;
         };
-        let idx = IndexId::new(self.forward_curve_id.as_str());
+        let idx = IndexId::new(self.contractual_index());
         registry
             .require_rate_index(&idx)
             .map(|conv| conv.default_reset_lag_days)
@@ -741,6 +770,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
     }
 
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
+        finstack_quant_core::market_data::fixings::validate_fixing_index_id(
+            self.contractual_index(),
+        )?;
         if self.start_date >= self.maturity {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "CapFloor '{}' start_date ({}) must precede maturity ({})",
@@ -798,21 +830,21 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
             }
         }
         if let Some(overnight) = &self.overnight_coupon {
-            let idx = IndexId::new(self.forward_curve_id.as_str());
+            let idx = IndexId::new(self.contractual_index());
             let convention = ConventionRegistry::try_global()
                 .and_then(|registry| registry.require_rate_index(&idx))
                 .map_err(|_| {
                     finstack_quant_core::Error::Validation(format!(
-                        "CapFloor '{}' carries overnight coupon settings, but forward index '{}' \
+                        "CapFloor '{}' carries overnight coupon settings, but contractual index '{}' \
                          is not a registered overnight RFR index",
-                        self.id, self.forward_curve_id
+                        self.id, idx
                     ))
                 })?;
             if convention.kind != RateIndexKind::OvernightRfr {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "CapFloor '{}' carries overnight coupon settings for term index '{}'; \
                      overnight settings require an OvernightRfr index",
-                    self.id, self.forward_curve_id
+                    self.id, idx
                 )));
             }
             if overnight.payment_lag_days < 0 || overnight.payment_lag_days > 31 {
@@ -901,7 +933,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
     {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.discount_curve_id.clone());
-        if self.overnight_coupon.is_none() || self.forward_curve_id != self.discount_curve_id {
+        if self.forward_curve_id != self.discount_curve_id {
             deps.add_forward_curve(self.forward_curve_id.clone());
         }
         deps.add_volatility_dependency(
@@ -912,7 +944,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
             ),
         );
         deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
-            self.forward_curve_id.as_str(),
+            self.contractual_index(),
         ));
         Ok(deps)
     }
@@ -1040,6 +1072,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1055,6 +1088,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1148,6 +1182,7 @@ mod tests {
                 frequency: Some(Tenor::quarterly()),
                 day_count: DayCount::Act360,
                 discount_curve_id: "TEST-DISC".into(),
+                index_id: None,
                 forward_curve_id: "USD-SOFR-3M".into(),
                 vol_surface_id: "TEST-VOL".into(),
             })
@@ -1163,6 +1198,7 @@ mod tests {
                 frequency: Some(Tenor::quarterly()),
                 day_count: DayCount::Act360,
                 discount_curve_id: "TEST-DISC".into(),
+                index_id: None,
                 forward_curve_id: "USD-SOFR-3M".into(),
                 vol_surface_id: "TEST-VOL".into(),
             })
@@ -1253,6 +1289,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL-NORMAL".into(),
         })
@@ -1269,6 +1306,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL-NORMAL".into(),
         })
@@ -1302,6 +1340,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "DOES-NOT-EXIST".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1322,6 +1361,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-OIS".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1343,6 +1383,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1369,6 +1410,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "USD-SOFR-OIS".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-OIS".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1445,6 +1487,7 @@ mod tests {
                 frequency: Some(frequency),
                 day_count: DayCount::Act365L,
                 discount_curve_id: "TEST-DISC".into(),
+                index_id: None,
                 forward_curve_id: "USD-SOFR-OIS".into(),
                 vol_surface_id: "TEST-VOL".into(),
             })
@@ -1552,6 +1595,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1588,6 +1632,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1619,6 +1664,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1647,6 +1693,7 @@ mod tests {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-3M".into(),
             vol_surface_id: "TEST-VOL".into(),
         })
@@ -1663,6 +1710,7 @@ mod tests {
                 frequency: Some(Tenor::quarterly()),
                 day_count: DayCount::Act360,
                 discount_curve_id: "TEST-DISC".into(),
+                index_id: None,
                 forward_curve_id: "USD-SOFR-3M".into(),
                 vol_surface_id: "TEST-VOL".into(),
             })

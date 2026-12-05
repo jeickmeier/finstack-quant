@@ -8,7 +8,6 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
@@ -238,6 +237,27 @@ impl YoYInflationSwap {
             .collect())
     }
 
+    /// Return the CPI observation dates entering outstanding coupon payments.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date. Payments on or before this date have settled.
+    ///   An explicitly fixed contractual starting CPI requires no index observation.
+    pub fn live_reference_dates(&self, as_of: Date) -> finstack_quant_core::Result<Vec<Date>> {
+        let mut dates = Vec::new();
+        for (start, end, pay) in self.schedule()? {
+            if pay > as_of {
+                if start != self.start_date || self.base_cpi.is_none() {
+                    dates.push(start);
+                }
+                dates.push(end);
+            }
+        }
+        dates.sort_unstable();
+        dates.dedup();
+        Ok(dates)
+    }
+
     /// Calculates the raw present value (f64) of the YoY inflation swap.
     ///
     /// # Model limitation — no YoY convexity / timing adjustment
@@ -252,7 +272,7 @@ impl YoYInflationSwap {
     /// stochastic-inflation model where that bias is unacceptable.
     pub fn npv_raw(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
+        let disc = market.get_discounting(self.discount_curve_id.as_str())?;
         let mut pv = 0.0_f64;
 
         for (start, end, pay) in self.schedule()? {
@@ -309,7 +329,7 @@ impl YoYInflationSwap {
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
+        let disc = market.get_discounting(self.discount_curve_id.as_str())?;
 
         let mut sum_infl_pv = 0.0_f64;
         let mut sum_annuity = 0.0_f64;

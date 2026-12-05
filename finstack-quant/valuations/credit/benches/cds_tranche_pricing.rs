@@ -38,7 +38,7 @@ fn create_tranche(attach_pct: f64, detach_pct: f64, tenor_years: i32) -> CdsTran
     let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = base + time::Duration::days((tenor_years * 365) as i64);
 
-    let tranche_params = CdsTrancheParams::new(
+    let tranche_params = CdsTrancheParams::gaussian(
         "CDX.NA.IG.42",
         42,
         attach_pct,
@@ -563,7 +563,14 @@ fn bench_cds_tranche_npv(c: &mut Criterion) {
     });
     group.bench_function("seasoned", |b| {
         let mut tranche = create_tranche(7.0, 15.0, 5);
-        tranche.realized_loss = 0.02;
+        tranche.credit_events = vec![
+            finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+                exited_issuers: Vec::new(),
+                date: time::macros::date!(2000 - 01 - 01),
+                loss: 0.02,
+                recovered: 0.004,
+            },
+        ];
         bench_npv_case(b, "cds_tranche_npv/seasoned", &tranche, as_of);
     });
     group.finish();

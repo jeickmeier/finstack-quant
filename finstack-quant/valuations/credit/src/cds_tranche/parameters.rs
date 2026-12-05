@@ -13,6 +13,8 @@ pub struct CdsTrancheParams {
     pub index_name: String,
     /// Index series
     pub series: u16,
+    /// Published version of this index series, starting at one.
+    pub index_version: u16,
     /// Attachment point as percentage
     pub attach_pct: f64,
     /// Detachment point as percentage
@@ -27,10 +29,10 @@ pub struct CdsTrancheParams {
     pub maturity: Date,
     /// Running coupon in basis points
     pub coupon_bp: f64,
-    /// Realized (settled) loss as a decimal fraction of the original portfolio notional, in `[0.0, 1.0]`
-    /// (`0.0` when omitted from the wire form).
-    #[serde(default)]
-    pub realized_loss: f64,
+    /// Dated loss and recovered principal on the original pool basis. An empty vector means pristine.
+    pub credit_events: Vec<super::TrancheCreditEvent>,
+    /// Explicit copula election for valuation and all risk measures.
+    pub copula: super::TrancheCopula,
 }
 
 impl serde::Serialize for CdsTrancheParams {
@@ -69,7 +71,7 @@ impl CdsTrancheParams {
     ///
     /// Returns a validation error for nonpositive notional, non-finite coupon,
     /// or attachment and detachment outside `0 <= attach_pct < detach_pct <= 100`.
-    pub fn new(
+    pub fn gaussian(
         index_name: impl Into<String>,
         series: u16,
         attach_pct: f64,
@@ -81,29 +83,40 @@ impl CdsTrancheParams {
         let params = Self {
             index_name: index_name.into(),
             series,
+            index_version: 1,
             attach_pct,
             detach_pct,
             notional,
             maturity,
             coupon_bp,
-            realized_loss: 0.0,
+            credit_events: Vec::new(),
+            copula: super::TrancheCopula::gaussian(),
         };
         params.validate()?;
         Ok(params)
     }
 
-    /// Set the realized loss with validation.
+    /// Bind the dated history of recognized loss and recovered principal.
     ///
     /// # Arguments
     ///
-    /// * `loss` - Realized (settled) loss as a decimal fraction of the original portfolio notional.
-    ///   Must be in range [0.0, 1.0].
+    /// * `credit_events` - Increasing recognition dates, with nonnegative incremental original-pool fractions.
+    pub fn with_credit_events(
+        mut self,
+        credit_events: Vec<super::TrancheCreditEvent>,
+    ) -> Result<Self> {
+        self.credit_events = credit_events;
+        self.validate()?;
+        Ok(self)
+    }
+
+    /// Choose the dependence law used in valuation, cashflows and risk.
     ///
-    /// # Errors
+    /// # Arguments
     ///
-    /// Returns an error if loss is outside the valid range [0.0, 1.0].
-    pub fn with_realized_loss(mut self, loss: f64) -> Result<Self> {
-        self.realized_loss = loss;
+    /// * `copula` - Literal copula or a reference to a dated Student-t fit.
+    pub fn with_copula(mut self, copula: super::TrancheCopula) -> Result<Self> {
+        self.copula = copula;
         self.validate()?;
         Ok(self)
     }
@@ -112,9 +125,14 @@ impl CdsTrancheParams {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when attachment/detachment bounds, coupon,
-    /// notional, or `realized_loss` violate tranche invariants.
+    /// Returns a validation error for an invalid index version, tranche bounds,
+    /// coupon, notional, copula selection, or credit-event history.
     pub fn validate(&self) -> Result<()> {
+        if self.index_version == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Index version must be positive".into(),
+            ));
+        }
         if !self.attach_pct.is_finite()
             || !self.detach_pct.is_finite()
             || self.attach_pct < 0.0
@@ -137,12 +155,8 @@ impl CdsTrancheParams {
             0.0,
             "CDS tranche notional",
         )?;
-        if !self.realized_loss.is_finite() || !(0.0..=1.0).contains(&self.realized_loss) {
-            return Err(Error::Validation(format!(
-                "realized_loss must be finite and in [0.0, 1.0], got {}",
-                self.realized_loss
-            )));
-        }
+        super::basis::validate_events(&self.credit_events)?;
+        self.copula.validate()?;
         Ok(())
     }
 
@@ -159,14 +173,14 @@ impl CdsTrancheParams {
     /// # Errors
     ///
     /// Returns a validation error for nonpositive notional or a non-finite coupon.
-    pub fn equity_tranche(
+    pub fn gaussian_equity_tranche(
         index_name: impl Into<String>,
         series: u16,
         notional: Money,
         maturity: Date,
         coupon_bp: f64,
     ) -> Result<Self> {
-        Self::new(index_name, series, 0.0, 3.0, notional, maturity, coupon_bp)
+        Self::gaussian(index_name, series, 0.0, 3.0, notional, maturity, coupon_bp)
     }
 
     /// Create validated mezzanine tranche parameters with 3% attachment and 7% detachment.
@@ -182,14 +196,14 @@ impl CdsTrancheParams {
     /// # Errors
     ///
     /// Returns a validation error for nonpositive notional or a non-finite coupon.
-    pub fn mezzanine_tranche(
+    pub fn gaussian_mezzanine_tranche(
         index_name: impl Into<String>,
         series: u16,
         notional: Money,
         maturity: Date,
         coupon_bp: f64,
     ) -> Result<Self> {
-        Self::new(index_name, series, 3.0, 7.0, notional, maturity, coupon_bp)
+        Self::gaussian(index_name, series, 3.0, 7.0, notional, maturity, coupon_bp)
     }
 }
 
@@ -201,7 +215,7 @@ mod tests {
 
     #[test]
     fn params_round_trip_through_json() {
-        let params = CdsTrancheParams::mezzanine_tranche(
+        let params = CdsTrancheParams::gaussian_mezzanine_tranche(
             "CDX.NA.IG",
             42,
             Money::from((1_000_000_i64, Currency::USD)),
@@ -209,7 +223,12 @@ mod tests {
             100.0,
         )
         .expect("valid parameters")
-        .with_realized_loss(0.01)
+        .with_credit_events(vec![super::super::TrancheCreditEvent {
+            exited_issuers: Vec::new(),
+            date: time::macros::date!(2000 - 01 - 01),
+            loss: 0.01,
+            recovered: 0.0,
+        }])
         .expect("valid loss");
         let json = serde_json::to_string(&params).expect("serialize");
         assert!(json.contains(r#""maturity":"2029-12-20""#), "{json}");
@@ -221,7 +240,7 @@ mod tests {
 
     #[test]
     fn test_tranche_helper_units_are_percent_points() {
-        let params = CdsTrancheParams::equity_tranche(
+        let params = CdsTrancheParams::gaussian_equity_tranche(
             "CDX.NA.IG",
             42,
             Money::from((1_000_000_i64, Currency::USD)),
@@ -232,7 +251,7 @@ mod tests {
         assert!((params.attach_pct - 0.0).abs() < 1e-12);
         assert!((params.detach_pct - 3.0).abs() < 1e-12);
 
-        let mezz = CdsTrancheParams::mezzanine_tranche(
+        let mezz = CdsTrancheParams::gaussian_mezzanine_tranche(
             "CDX.NA.IG",
             42,
             Money::from((1_000_000_i64, Currency::USD)),
@@ -247,7 +266,7 @@ mod tests {
     #[test]
     fn constructor_rejects_nonincreasing_attachment_points() {
         for (attach_pct, detach_pct) in [(5.0, 5.0), (7.0, 3.0)] {
-            let params = CdsTrancheParams::new(
+            let params = CdsTrancheParams::gaussian(
                 "CDX.NA.IG",
                 42,
                 attach_pct,

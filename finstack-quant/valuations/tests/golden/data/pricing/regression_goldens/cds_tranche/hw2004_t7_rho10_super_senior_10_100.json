@@ -103,9 +103,11 @@
     "instrument": {
       "type": "cds_tranche",
       "spec": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "id": "HW-T7-RHO10-10-100",
         "index_name": "HW100",
         "series": 1,
+        "index_version": 1,
         "attach_pct": 10.0,
         "detach_pct": 100.0,
         "notional": {
@@ -125,7 +127,7 @@
         "credit_index_id": "HW.POOL",
         "side": "pay",
         "start_date": "2006-09-01",
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "bespoke",
         "attributes": {
           "tags": [

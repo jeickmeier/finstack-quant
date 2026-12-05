@@ -78,7 +78,7 @@ where
             .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
         return Ok(Money::from((0_i64, notional.currency())));
     }
-    let disc = market.get_discount(discount_curve_id.as_str())?;
+    let disc = market.get_discounting(discount_curve_id.as_str())?;
     // Discount on the curve's own time axis, consistent with curve metrics.
     npv(disc.as_ref(), as_of, &flows, include_today)
 }

@@ -7,11 +7,14 @@ use crate::build::xccy::build_xccy_instrument;
 use crate::quotes::CdsQuote;
 use crate::quotes::RateQuote;
 use crate::quotes::XccyQuote;
+use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_rates::deposit::Deposit;
+use finstack_quant_valuations_rates::fra::ForwardRateAgreement;
+use finstack_quant_valuations_rates::ir_future::InterestRateFuture;
 use std::fmt;
 use std::sync::Arc;
 
@@ -91,6 +94,25 @@ impl<Q> PreparedQuote<Q> {
 }
 
 impl PreparedQuote<RateQuote> {
+    /// A swap with externally fixed projections and only one cash date cannot constrain
+    /// discounting: its PV is a constant net cash amount times one positive factor.
+    pub(crate) fn require_discount_cash_dates(&self) -> Result<()> {
+        if let Some(swap) =
+            self.instrument
+                .as_any()
+                .downcast_ref::<finstack_quant_valuations_rates::irs::InterestRateSwap>()
+        {
+            let (first, last) = crate::build::rates::swap_payment_span(swap)?;
+            if first == last {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Independently projected swap {} has one payment date {first} and cannot identify a discount knot",
+                    self.quote.id()
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Compute the unrounded present value for solver residual evaluation.
     ///
     /// Deposit quotes bypass `Decimal`/`Money` rounding via [`Deposit::npv_raw`].
@@ -114,11 +136,32 @@ pub(crate) fn prepare_rate_quote(
     build_ctx: &BuildCtx,
     curve_day_count: DayCount,
     base_date: Date,
-    swap_use_payment_delay: bool,
 ) -> Result<PreparedQuote<RateQuote>> {
-    let (instrument, resolved_dates) =
-        build_rate_instrument_with_dates(&quote, build_ctx, swap_use_payment_delay)?;
-    let maturity_date = resolved_dates.pillar_date();
+    let (instrument, maturity_date) = build_rate_instrument_with_dates(&quote, build_ctx)?;
+    if maturity_date <= base_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Rate quote {} cannot identify a live curve pillar at {maturity_date} on {base_date}",
+            quote.id()
+        )));
+    }
+    if let Some(future) = instrument.as_any().downcast_ref::<InterestRateFuture>()
+        && (future.terms.last_trading_date < base_date
+            || (future.compounding == FloatingLegCompounding::Simple
+                && future.resolve_dates()?.0 < base_date))
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Futures quote {} has no live benchmark observations on {base_date}",
+            quote.id()
+        )));
+    }
+    if let Some(fra) = instrument.as_any().downcast_ref::<ForwardRateAgreement>()
+        && (fra.start_date <= base_date || fra.resolved_fixing_date()? < base_date)
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FRA quote {} has no live projected fixing or settlement on {base_date}",
+            quote.id()
+        )));
+    }
     let instrument: Arc<dyn Instrument> = instrument.into();
 
     let pillar_time =
@@ -136,7 +179,7 @@ pub(crate) fn prepare_rate_quote(
 ///
 /// Uses the pair convention (registered via `XccyConventionId`) to construct the
 /// underlying [`finstack_quant_valuations_rates::xccy_swap::XccySwap`]. The pillar date is
-/// the swap's maturity (far date of the basis-swap quote). The convention's
+/// the last contractual foreign payment date, including any final principal. The convention's
 /// `notional_exchange` field determines whether the resulting swap is fixed-notional
 /// or `MtmResetting` — G10 pairs default to MtM-resetting per dealer convention.
 pub(crate) fn prepare_xccy_quote(
@@ -146,7 +189,7 @@ pub(crate) fn prepare_xccy_quote(
     base_date: Date,
 ) -> Result<PreparedQuote<XccyQuote>> {
     let instrument = build_xccy_instrument(&quote, build_ctx)?;
-    let maturity_date = instrument.leg1.leg.end;
+    let maturity_date = instrument.get_leg_last_cash_date(&instrument.leg1)?;
     let instrument_arc: Arc<dyn Instrument> = Arc::new(instrument);
     let pillar_time =
         curve_day_count.year_fraction(base_date, maturity_date, DayCountContext::default())?;
@@ -205,7 +248,7 @@ mod tests {
             convexity_adjustment: 0.0,
         };
 
-        let prepared = prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of, true)
+        let prepared = prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of)
             .expect("prepared futures quote");
 
         let future = prepared
@@ -250,8 +293,8 @@ mod tests {
             spread_decimal: None,
         };
 
-        let prepared = prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of, true)
-            .expect("prepared swap quote");
+        let prepared =
+            prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of).expect("prepared swap quote");
 
         assert!(
             prepared.pillar_time > 4.0,

@@ -1,13 +1,10 @@
 //! Replay fit-acceptance check for quote-space recalibration.
 
-use crate::CalibrationConfig;
-
 pub(super) fn ensure_replay_fit_accepted(
     curve_id: &str,
-    config: &CalibrationConfig,
     report: &crate::CalibrationReport,
 ) -> finstack_quant_core::Result<()> {
-    if !config.fail_on_bad_fit || report.success {
+    if report.success {
         return Ok(());
     }
 

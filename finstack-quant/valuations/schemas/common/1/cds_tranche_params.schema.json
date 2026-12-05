@@ -1,4 +1,156 @@
 {
+  "$defs": {
+    "CopulaSpec": {
+      "description": "Copula model specification for configuration and serialization.\n\nAllows copula selection without constructing the full model,\nenabling deferred construction with market data.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One-factor Gaussian copula (market standard default).\n\nSimple and fast, but lacks tail dependence.",
+          "properties": {
+            "type": {
+              "const": "gaussian",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Student-t copula with specified degrees of freedom.\n\nCaptures tail dependence - joint extreme defaults are more likely\nthan Gaussian predicts. Lower df = more tail dependence.\n\nTypical calibration: df ∈ [4, 10] for CDX tranches.\n\n# Invariant\n\n`degrees_of_freedom` **must** be finite and `> 2`. Programmatic\nconstruction and [`CopulaSpec::build`] both reject invalid values.",
+          "properties": {
+            "degrees_of_freedom": {
+              "description": "Degrees of freedom (must be > 2 for finite variance)",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "student_t",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "degrees_of_freedom"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Random Factor Loading copula (stochastic correlation).\n\nModels correlation itself as random, capturing the empirical\nobservation that correlation increases during market stress.",
+          "properties": {
+            "loading_volatility": {
+              "description": "Volatility of the factor loading (correlation vol proxy)",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "random_factor_loading",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "loading_volatility"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two-factor Gaussian copula with one global and one shared sector factor.",
+          "properties": {
+            "type": {
+              "const": "multi_factor",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheCopula": {
+      "description": "Explicit source of the copula used by a tranche and its risk calculations.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Use the authored copula with the market's qualified base correlation.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/CopulaSpec",
+              "description": "Fully specified dependence law."
+            },
+            "type": {
+              "const": "explicit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use the fitted Student-t degrees of freedom and its fixed correlation basis.",
+          "properties": {
+            "fit_id": {
+              "description": "Authored ID of the fitted Student-t law, fixed correlation and tranche identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "fitted_student_t",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "fit_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheCreditEvent": {
+      "additionalProperties": false,
+      "description": "Recognized principal loss and recovery at the close of one credit event date.",
+      "properties": {
+        "date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Recognition date. The change affects opening outstanding the following day."
+        },
+        "exited_issuers": {
+          "description": "Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "loss": {
+          "description": "Incremental recognized loss as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        },
+        "recovered": {
+          "description": "Incremental recovered principal as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "exited_issuers",
+        "loss",
+        "recovered"
+      ],
+      "type": "object"
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/common/1/cds_tranche_params.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -6,15 +158,22 @@
   "examples": [
     {
       "attach_pct": 3.0,
+      "copula": {
+        "spec": {
+          "type": "gaussian"
+        },
+        "type": "explicit"
+      },
       "coupon_bp": 100.0,
+      "credit_events": [],
       "detach_pct": 7.0,
       "index_name": "CDX.NA.IG",
+      "index_version": 1,
       "maturity": "2029-06-20",
       "notional": {
         "amount": "10000000",
         "currency": "USD"
       },
-      "realized_loss": 0.0,
       "series": 42
     }
   ],
@@ -24,10 +183,21 @@
       "format": "double",
       "type": "number"
     },
+    "copula": {
+      "$ref": "#/$defs/TrancheCopula",
+      "description": "Explicit copula election for valuation and all risk measures."
+    },
     "coupon_bp": {
       "description": "Running coupon in basis points",
       "format": "double",
       "type": "number"
+    },
+    "credit_events": {
+      "description": "Dated loss and recovered principal on the original pool basis. An empty vector means pristine.",
+      "items": {
+        "$ref": "#/$defs/TrancheCreditEvent"
+      },
+      "type": "array"
     },
     "detach_pct": {
       "description": "Detachment point as percentage",
@@ -38,6 +208,13 @@
       "description": "Index name (e.g., \"CDX.NA.IG\", \"iTraxx Europe\")",
       "type": "string"
     },
+    "index_version": {
+      "description": "Published version of this index series, starting at one.",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+    },
     "maturity": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
       "description": "Maturity date"
@@ -45,12 +222,6 @@
     "notional": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
       "description": "Notional amount"
-    },
-    "realized_loss": {
-      "default": 0.0,
-      "description": "Realized (settled) loss as a decimal fraction of the original portfolio notional, in `[0.0, 1.0]`\n(`0.0` when omitted from the wire form).",
-      "format": "double",
-      "type": "number"
     },
     "series": {
       "description": "Index series",
@@ -63,11 +234,14 @@
   "required": [
     "index_name",
     "series",
+    "index_version",
     "attach_pct",
     "detach_pct",
     "notional",
     "maturity",
-    "coupon_bp"
+    "coupon_bp",
+    "credit_events",
+    "copula"
   ],
   "title": "CdsTrancheParams",
   "type": "object"

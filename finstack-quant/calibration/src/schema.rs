@@ -116,6 +116,11 @@ fn cds_upfront_params_examples() -> finstack_quant_core::Result<Vec<Value>> {
 fn cds_tranche_quote_examples() -> finstack_quant_core::Result<Vec<Value>> {
     example_from_json::<crate::quotes::CdsTrancheQuote>(serde_json::json!({
         "id": "CDX-IG-42-3-7-5Y",
+        "fit_tolerance": 0.001,
+        "upfront_basis": "actual_cash",
+        "settlement_date": "2025-01-20",
+        "credit_events": [],
+        "index_version": 1,
         "index": "CDX.NA.IG",
         "series": 42,
         "attachment": 0.03,

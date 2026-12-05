@@ -48,6 +48,9 @@
 //! assert_eq!(retrieved.id(), &CurveId::from("USD-OIS"));
 //! ```
 
+mod cap_floor_hw1f;
+mod student_t;
+pub use student_t::StudentTFit;
 mod curve_storage;
 mod getters;
 mod insert;
@@ -63,6 +66,9 @@ mod tests;
 #[path = "../../../tests/performance/context_bump_work.rs"]
 mod context_bump_work;
 
+pub use cap_floor_hw1f::{
+    CapFloorHullWhiteKey, CapFloorHullWhiteModel, CapFloorHullWhiteVolatility,
+};
 pub use curve_storage::CurveStorage;
 pub(crate) use curve_storage::for_each_context_curve;
 use market_context::ScratchBumpState;

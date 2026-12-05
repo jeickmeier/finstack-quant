@@ -4315,6 +4315,17 @@
           "$ref": "#/$defs/Id",
           "description": "Unique instrument identifier"
         },
+        "index_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.\nWhen omitted the projection curve identifier is also the contractual index."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -4420,6 +4431,92 @@
         "attributes"
       ],
       "type": "object"
+    },
+    "CapFloorHullWhiteKey": {
+      "additionalProperties": false,
+      "description": "Market identities of a calibrated cap/floor volatility strip.",
+      "properties": {
+        "discount_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Discount curve used for premium and coupon present values."
+        },
+        "forward_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Projection curve used for the coupon's term forward rate."
+        },
+        "index_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Contractual rate index defining the quoted caplet schedule."
+        }
+      },
+      "required": [
+        "discount_curve_id",
+        "forward_curve_id",
+        "index_id"
+      ],
+      "type": "object"
+    },
+    "CapFloorHullWhiteModel": {
+      "additionalProperties": false,
+      "description": "Complete fitted model for one cap/floor strip.",
+      "properties": {
+        "base_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Valuation date at which the volatility clock starts."
+        },
+        "kappa": {
+          "description": "Mean reversion in inverse model years, finite and positive.",
+          "format": "double",
+          "type": "number"
+        },
+        "key": {
+          "$ref": "#/$defs/CapFloorHullWhiteKey",
+          "description": "Market roles identifying the fitted strip."
+        },
+        "volatility": {
+          "$ref": "#/$defs/CapFloorHullWhiteVolatility",
+          "description": "Volatility fitted together with this mean reversion."
+        }
+      },
+      "required": [
+        "key",
+        "base_date",
+        "kappa",
+        "volatility"
+      ],
+      "type": "object"
+    },
+    "CapFloorHullWhiteVolatility": {
+      "description": "Absolute short-rate volatility per square root ACT/365F model year.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Positive constant short-rate volatility.",
+          "properties": {
+            "scalar": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "scalar"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Right-continuous absolute volatility by ACT/365F time from the model's base date.",
+          "properties": {
+            "piecewise": {
+              "$ref": "#/$defs/PiecewiseConstantCurve"
+            }
+          },
+          "required": [
+            "piecewise"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "CapFloorVolType": {
       "description": "Volatility convention for cap/floor pricing.\n\nThe volatility type determines how the input volatility is interpreted\nand which pricing model is used:\n\n# Lognormal (Black-Scholes)\n\nThe standard market convention where volatility is expressed as a\nproportion of the forward rate. Uses the Black (1976) formula.\n\n**Constraints**: Requires positive forward rates and strikes.\n\n# Normal (Bachelier)\n\nVolatility expressed in absolute rate terms (e.g., 50bp = 0.50%).\nUses the Bachelier model, which naturally handles negative rates.\n\n**Use case**: EUR/CHF markets with negative rates.\n\n# Market Convention Notes\n\n- **USD**: Historically lognormal, shifting to normal post-SOFR\n- **EUR**: Predominantly normal since negative rates became common\n- **GBP/JPY**: Mixed, check dealer quotes\n\nAlways verify the vol convention with your data provider as using\nthe wrong type will produce materially incorrect prices.",
@@ -5368,10 +5465,21 @@
           ],
           "description": "Optional holiday calendar id"
         },
+        "copula": {
+          "$ref": "#/$defs/TrancheCopula",
+          "description": "Contract's selected dependence law, used across valuation and risk."
+        },
         "coupon_bp": {
           "description": "Running coupon in basis points (e.g., 100 = 1.00%)",
           "format": "double",
           "type": "number"
+        },
+        "credit_events": {
+          "description": "Original-pool loss and recovery increments by recognition date. An empty history is pristine.",
+          "items": {
+            "$ref": "#/$defs/TrancheCreditEvent"
+          },
+          "type": "array"
         },
         "credit_index_id": {
           "$ref": "#/$defs/Id",
@@ -5406,6 +5514,13 @@
           "description": "Index name (e.g., \"CDX.NA.IG\", \"CDX.NA.HY\", \"iTraxx EUR\")",
           "type": "string"
         },
+        "index_version": {
+          "description": "Published version of this index series, starting at one.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -5421,12 +5536,6 @@
         "notional": {
           "$ref": "#/$defs/Money",
           "description": "Notional amount of the tranche"
-        },
-        "realized_loss": {
-          "default": 0.0,
-          "description": "Realized (settled) loss on the reference pool as a decimal fraction of\nthe original portfolio notional, in `[0, 1]`.",
-          "format": "double",
-          "type": "number"
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -5483,6 +5592,7 @@
         "id",
         "index_name",
         "series",
+        "index_version",
         "attach_pct",
         "detach_pct",
         "notional",
@@ -5493,6 +5603,8 @@
         "discount_curve_id",
         "credit_index_id",
         "side",
+        "credit_events",
+        "copula",
         "date_regime",
         "attributes"
       ],
@@ -9020,6 +9132,13 @@
         "base_correlation_curve_id": {
           "description": "ID of the base correlation curve (must exist in context curves)",
           "type": "string"
+        },
+        "correlation_bindings": {
+          "description": "Exact dated correlation sources for calibrated tranches of this index.",
+          "items": {
+            "$ref": "#/$defs/TrancheCorrelationBinding"
+          },
+          "type": "array"
         },
         "id": {
           "description": "Unique identifier for this credit index",
@@ -20800,6 +20919,13 @@
       "additionalProperties": false,
       "description": "Complete serializable state of a MarketContext.\n\nProvides a stable, versioned snapshot of all market data that can be\npersisted to JSON and reconstructed deterministically.",
       "properties": {
+        "cap_floor_hw1f_models": {
+          "description": "Complete cap/floor calibrations in deterministic market-role order.",
+          "items": {
+            "$ref": "#/$defs/CapFloorHullWhiteModel"
+          },
+          "type": "array"
+        },
         "credit_indices": {
           "description": "Credit index aggregates (references curves by ID)",
           "items": {
@@ -20857,6 +20983,13 @@
           },
           "type": "array"
         },
+        "overnight_projections": {
+          "additionalProperties": {
+            "$ref": "#/$defs/OvernightProjection"
+          },
+          "description": "Overnight roles by authoritative discount source, including conditioned and directly shocked curves.",
+          "type": "object"
+        },
         "prices": {
           "additionalProperties": {
             "$ref": "#/$defs/MarketScalar"
@@ -20872,6 +21005,13 @@
           "description": "Generic time series",
           "items": {
             "$ref": "#/$defs/ScalarTimeSeries"
+          },
+          "type": "array"
+        },
+        "student_t_fits": {
+          "description": "Dated single-tranche Student-t fits in authored ID order.",
+          "items": {
+            "$ref": "#/$defs/StudentTFit"
           },
           "type": "array"
         },
@@ -22891,6 +23031,25 @@
           "type": "string"
         }
       ]
+    },
+    "OvernightProjection": {
+      "additionalProperties": false,
+      "description": "A named overnight projection role supplied by the fitted discount evaluator.",
+      "properties": {
+        "index_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Exact overnight fixing benchmark authorized for discount-backed projection."
+        },
+        "projection_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Market identifier for the projection role. A distinct ID publishes an exact named view."
+        }
+      },
+      "required": [
+        "index_id",
+        "projection_curve_id"
+      ],
+      "type": "object"
     },
     "OvernightSpreadCompounding": {
       "description": "Whether a contractual spread is included in overnight daily compounding.\n\nISDA-standard RFR coupons normally compound only the overnight index and add\nany spread as simple interest after compounding. `Include` represents the\nless common contract where the spread enters every daily compound factor.",
@@ -25237,6 +25396,38 @@
           },
           "required": [
             "discount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One fitted discount evaluator authoritatively supplies a named overnight benchmark role.",
+          "properties": {
+            "linked_overnight": {
+              "properties": {
+                "discount_curve_id": {
+                  "$ref": "#/$defs/Id",
+                  "description": "Source of the calibrated factors and original quote recipe."
+                },
+                "index_id": {
+                  "$ref": "#/$defs/Id",
+                  "description": "Exact overnight fixing benchmark qualified by the calibration."
+                },
+                "projection_curve_id": {
+                  "$ref": "#/$defs/Id",
+                  "description": "Identifier under which the overnight projection is queried."
+                }
+              },
+              "required": [
+                "discount_curve_id",
+                "projection_curve_id",
+                "index_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "linked_overnight"
           ],
           "type": "object"
         },
@@ -29294,6 +29485,85 @@
         }
       ]
     },
+    "StudentTFit": {
+      "additionalProperties": false,
+      "description": "Single-tranche Student-t fit on a dated index and a fixed asset correlation.",
+      "properties": {
+        "attachment": {
+          "description": "Original pool principal fraction at which losses begin to affect the tranche.",
+          "format": "double",
+          "type": "number"
+        },
+        "base_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Valuation close at calibration."
+        },
+        "correlation": {
+          "description": "Fixed asset correlation applied at both active tranche boundaries.",
+          "format": "double",
+          "type": "number"
+        },
+        "degrees_of_freedom": {
+          "description": "Unitless Student-t degrees of freedom inferred from the quote.",
+          "format": "double",
+          "type": "number"
+        },
+        "detachment": {
+          "description": "Original pool principal fraction at which the tranche is exhausted.",
+          "format": "double",
+          "type": "number"
+        },
+        "discount_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Discount role used to value premium, protection and settlement."
+        },
+        "id": {
+          "description": "Authored identifier selected by trades using this fitted law.",
+          "type": "string"
+        },
+        "index_id": {
+          "description": "Market identifier of the index pool.",
+          "type": "string"
+        },
+        "index_version": {
+          "description": "Published version within the index series.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maturity": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Literal contractual maturity of the quoted tranche."
+        },
+        "quote_id": {
+          "description": "Identifier of the original tranche quote.",
+          "type": "string"
+        },
+        "series": {
+          "description": "Published index series.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "quote_id",
+        "index_id",
+        "series",
+        "index_version",
+        "maturity",
+        "attachment",
+        "detachment",
+        "discount_curve_id",
+        "base_date",
+        "degrees_of_freedom",
+        "correlation"
+      ],
+      "type": "object"
+    },
     "SwapNotional": {
       "description": "Notional a hedge swap's flows are scaled to each period.",
       "oneOf": [
@@ -30192,6 +30462,123 @@
         "deferred_interest",
         "maturity",
         "attributes"
+      ],
+      "type": "object"
+    },
+    "TrancheCopula": {
+      "description": "Explicit source of the copula used by a tranche and its risk calculations.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Use the authored copula with the market's qualified base correlation.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/CopulaSpec",
+              "description": "Fully specified dependence law."
+            },
+            "type": {
+              "const": "explicit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use the fitted Student-t degrees of freedom and its fixed correlation basis.",
+          "properties": {
+            "fit_id": {
+              "description": "Authored ID of the fitted Student-t law, fixed correlation and tranche identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "fitted_student_t",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "fit_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheCorrelationBinding": {
+      "additionalProperties": false,
+      "description": "Exact contractual scope of one fitted base-correlation curve within an index.",
+      "properties": {
+        "copula_fingerprint": {
+          "description": "Canonical digest of the pricing copula, including its fitted-model parameters.",
+          "type": "string"
+        },
+        "curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Exact market ID of the fitted detachment curve."
+        },
+        "index_version": {
+          "description": "Published series version, starting at one.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maturity": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Literal contractual maturity before payment-date adjustment."
+        },
+        "series": {
+          "description": "Published index series number.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "series",
+        "index_version",
+        "maturity",
+        "copula_fingerprint",
+        "curve_id"
+      ],
+      "type": "object"
+    },
+    "TrancheCreditEvent": {
+      "additionalProperties": false,
+      "description": "Recognized principal loss and recovery at the close of one credit event date.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Recognition date. The change affects opening outstanding the following day."
+        },
+        "exited_issuers": {
+          "description": "Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "loss": {
+          "description": "Incremental recognized loss as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        },
+        "recovered": {
+          "description": "Incremental recovered principal as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "exited_issuers",
+        "loss",
+        "recovered"
       ],
       "type": "object"
     },

@@ -1039,9 +1039,12 @@ mod tests {
             "id": "bc-a",
             "quote_set": "quotes",
             "kind": "base_correlation",
+            "copula": {"type":"gaussian"},
             "index_id": "CDX-NA-IG",
             "series": 42,
-            "maturity_years": 5.0,
+            "index_version": 1,
+            "curve_id": "CDX-NA-IG_CORR",
+            "maturity": "2030-06-20",
             "discount_curve_id": "USD-OIS",
             "currency": "USD",
             "base_date": "2025-01-01",
@@ -1063,16 +1066,20 @@ mod tests {
             "id": "student-a",
             "quote_set": "quotes",
             "kind": "student_t",
+            "base_date": "2025-03-20", "notional": 1000000, "date_regime": "standard",
+            "fit_id": "TRANCHE_STUDENT_T_DF",
             "tranche_instrument_id": "TRANCHE",
-            "base_correlation_curve_id": "CORR"
+            "discount_curve_id": "USD-OIS", "correlation": 0.3
         }))
         .expect("first student step");
         let student_b: CalibrationStep = serde_json::from_value(serde_json::json!({
             "id": "student-b",
             "quote_set": "quotes",
             "kind": "student_t",
+            "base_date": "2025-03-20", "notional": 1000000, "date_regime": "standard",
+            "fit_id": "TRANCHE_STUDENT_T_DF",
             "tranche_instrument_id": "TRANCHE",
-            "base_correlation_curve_id": "CORR"
+            "discount_curve_id": "USD-OIS", "correlation": 0.3
         }))
         .expect("second student step");
         let plan = CalibrationPlan {

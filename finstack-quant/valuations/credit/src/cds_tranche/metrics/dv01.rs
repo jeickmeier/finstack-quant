@@ -19,8 +19,9 @@ pub(crate) struct CdsTrancheDv01Calculator(pub(crate) bool);
 impl MetricCalculator for CdsTrancheDv01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche = context.instrument_as::<CdsTranche>()?.clone();
-        let index = context.curves.get_credit_index(&tranche.credit_index_id)?;
-        let hazards = active_hazards(&index);
+        let index = crate::cds_tranche::CdsTranchePricer::for_tranche(&tranche, &context.curves)?
+            .resolve_index(&tranche, &context.curves)?;
+        let hazards = active_hazards(&index, &tranche);
 
         let reprice = |context: &MetricContext, shock: DiscountShock| -> Result<f64> {
             // Tranche hazards come from the credit index, not from a CDS

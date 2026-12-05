@@ -4595,6 +4595,11 @@ export interface CapFloor {
    */
   id: Id;
   /**
+   * Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+   * When omitted the projection curve identifier is also the contractual index.
+   */
+  index_id?: Id | null;
+  /**
    * Instrument-owned pricing inputs.
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;

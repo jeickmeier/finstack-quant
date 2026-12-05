@@ -35,6 +35,9 @@ pub struct CdsTranche {
     pub index_name: String,
     /// Series number (e.g., 37)
     pub series: u16,
+    /// Published version of this index series, starting at one.
+    #[builder(default = 1)]
+    pub index_version: u16,
     /// Attachment point in percent (e.g., 0.0 for equity)
     pub attach_pct: f64,
     /// Detachment point in percent (e.g., 3.0 for 0-3% tranche)
@@ -73,11 +76,10 @@ pub struct CdsTranche {
         schemars(with = "Option<finstack_quant_core::wire::DateWire>")
     )]
     pub start_date: Option<Date>,
-    /// Realized (settled) loss on the reference pool as a decimal fraction of
-    /// the original portfolio notional, in `[0, 1]`.
-    #[serde(default)]
-    #[builder(default)]
-    pub realized_loss: f64,
+    /// Original-pool loss and recovery increments by recognition date. An empty history is pristine.
+    pub credit_events: Vec<super::TrancheCreditEvent>,
+    /// Contract's selected dependence law, used across valuation and risk.
+    pub copula: super::TrancheCopula,
     /// Contractual date regime of the coupon schedule (record
     /// CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of Mar,
     /// Jun, Sep, Dec) from an on-roll accrual start, or a `bespoke` schedule
@@ -126,6 +128,62 @@ pub struct CdsTranche {
 finstack_quant_valuations_core::validate_on_deserialize!(CdsTranche);
 
 impl CdsTranche {
+    pub(crate) fn recognized_loss(&self) -> f64 {
+        self.credit_events.iter().map(|e| e.loss).sum()
+    }
+
+    pub(super) fn exited_issuers(&self) -> std::collections::BTreeSet<&str> {
+        self.credit_events
+            .iter()
+            .flat_map(|event| event.exited_issuers.iter().map(String::as_str))
+            .collect()
+    }
+
+    pub(super) fn fully_eroded(&self) -> bool {
+        let loss = self.recognized_loss();
+        let recovered: f64 = self.credit_events.iter().map(|event| event.recovered).sum();
+        (self.detach_pct / 100.0).min(1.0 - recovered) <= (self.attach_pct / 100.0).max(loss)
+    }
+
+    pub(super) fn historical_accrual(
+        &self,
+        start: Date,
+        end: Date,
+    ) -> finstack_quant_core::Result<f64> {
+        super::basis::accrued_outstanding(
+            &self.credit_events,
+            self.attach_pct / 100.0,
+            self.detach_pct / 100.0,
+            self.day_count,
+            start,
+            end,
+        )
+    }
+
+    /// Elapsed premium accrual through the valuation close per unit of original tranche notional.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Quote valuation close, included in the elapsed ACT/360 days.
+    pub fn clean_quote_accrual(&self, as_of: Date) -> finstack_quant_core::Result<f64> {
+        if self.credit_events.iter().any(|event| event.date > as_of) {
+            return Err(finstack_quant_core::Error::Validation(
+                "recognized tranche event is after the valuation close".into(),
+            ));
+        }
+        let periods = pricing::CdsTranchePricer::new().generate_coupon_periods(self, as_of)?;
+        let Some(period) = periods
+            .iter()
+            .find(|p| p.accrual_start <= as_of && as_of < p.accrual_end)
+        else {
+            return Ok(0.0);
+        };
+        let close = as_of.next_day().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("invalid tranche valuation close".into())
+        })?;
+        self.historical_accrual(period.accrual_start, close)
+    }
+
     pub(crate) fn contractual_start_date(&self, as_of: Date) -> Option<Date> {
         if let Some(start_date) = self.start_date {
             return Some(start_date);
@@ -148,11 +206,15 @@ impl CdsTranche {
     /// and that notional is positive. Can be called after builder construction
     /// to catch configuration errors early.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if self.index_version == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Index version must be positive".into(),
+            ));
+        }
         for (name, value) in [
             ("attach_pct", self.attach_pct),
             ("detach_pct", self.detach_pct),
             ("coupon_bp", self.coupon_bp),
-            ("realized_loss", self.realized_loss),
         ] {
             if !value.is_finite() {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -190,12 +252,8 @@ impl CdsTranche {
                 "CDS tranche notional must be finite".to_string(),
             ));
         }
-        if !(0.0..=1.0).contains(&self.realized_loss) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CDS tranche realized_loss must be in [0, 1], got {}",
-                self.realized_loss
-            )));
-        }
+        super::basis::validate_events(&self.credit_events)?;
+        self.copula.validate()?;
         let currency = self.notional.currency();
         if let Some((_, upfront)) = self.upfront
             && upfront.currency() != currency
@@ -219,7 +277,7 @@ impl CdsTranche {
     pub fn example() -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::currency::Currency;
         use time::macros::date;
-        let params = super::parameters::CdsTrancheParams::equity_tranche(
+        let params = super::parameters::CdsTrancheParams::gaussian_equity_tranche(
             "CDX.NA.IG",
             42,
             Money::from((10_000_000_i64, Currency::USD)),
@@ -283,6 +341,7 @@ impl CdsTranche {
             id: id.into(),
             index_name: tranche_params.index_name.to_owned(),
             series: tranche_params.series,
+            index_version: tranche_params.index_version,
             attach_pct: tranche_params.attach_pct,
             detach_pct: tranche_params.detach_pct,
             notional: tranche_params.notional,
@@ -296,7 +355,8 @@ impl CdsTranche {
             credit_index_id: credit_index_id.into(),
             side,
             start_date: None,
-            realized_loss: tranche_params.realized_loss,
+            credit_events: tranche_params.credit_events.clone(),
+            copula: tranche_params.copula.clone(),
             date_regime,
             stub: schedule_params.stub,
             upfront: None,
@@ -396,7 +456,7 @@ impl Instrument for CdsTranche {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
-        let pricer = pricing::CdsTranchePricer::new();
+        let pricer = pricing::CdsTranchePricer::for_tranche(self, curves)?;
         pricer.price_tranche(self, curves, as_of)
     }
 
@@ -428,7 +488,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CdsTranche {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let pricer = pricing::CdsTranchePricer::new();
+        let pricer = pricing::CdsTranchePricer::for_tranche(self, curves)?;
         let schedule = pricer.build_projected_schedule(self, curves, as_of)?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,

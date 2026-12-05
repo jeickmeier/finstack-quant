@@ -547,7 +547,7 @@ BumpUnits: TypeAlias = Literal["rate_bp", "percent", "fraction", "factor"]
 Units for the bump magnitude. These control normalization to fraction or factor.
 """
 
-CalendarProbeScope: TypeAlias = Literal["earlier_clamped", "later_overlap"]
+CalendarProbeScope: TypeAlias = Literal["earlier_clamped", "common_overlap"]
 """
 Strike probes used for the fixed-forward-moneyness calendar check.
 """
@@ -7116,6 +7116,10 @@ class ArbitrageReportDict(TypedDict):
     Aggregated arbitrage report for a volatility surface.
     """
 
+    calendar_coverage_gaps: list[str]
+    """
+    Missing or point-only coverage between adjacent expiries for the common-support calendar check.
+    """
     counts_by_severity: dict[str, int]
     """
     Count of violations by severity.
@@ -7126,7 +7130,7 @@ class ArbitrageReportDict(TypedDict):
     """
     passed: bool
     """
-    Whether the surface passes all checks (no violations above Negligible).
+    Whether all selected checks have coverage and no violations above Negligible.
     """
     violations: list[ArbitrageViolation]
     """

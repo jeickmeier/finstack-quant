@@ -302,9 +302,17 @@ export type MarketDatum =
        */
       coupon_bp: number;
       /**
+       * Recognized credit events as of the quote close, in original pool units.
+       */
+      credit_events: TrancheCreditEvent[];
+      /**
        * Detachment point (decimal, e.g. 0.07).
        */
       detachment: number;
+      /**
+       * Maximum accepted absolute repricing error as a fraction of original tranche notional.
+       */
+      fit_tolerance: number;
       /**
        * Unique identifier.
        */
@@ -313,6 +321,10 @@ export type MarketDatum =
        * Index identifier (e.g. CDX.NA.HY).
        */
       index: string;
+      /**
+       * Published version of this index series, starting at one.
+       */
+      index_version: number;
       kind: "cds_tranche_quote";
       /**
        * Maturity date.
@@ -322,6 +334,14 @@ export type MarketDatum =
        * CDS index series number.
        */
       series: number;
+      /**
+       * Contractual buyer cash settlement date for this quote.
+       */
+      settlement_date: valuations.DateWire;
+      /**
+       * Whether the signed upfront is clean or actual buyer settlement cash.
+       */
+      upfront_basis: CdsUpfrontBasis;
       /**
        * Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
        */
@@ -601,6 +621,10 @@ export type MarketDatum =
        * ID of the base correlation curve (must exist in context curves)
        */
       base_correlation_curve_id: string;
+      /**
+       * Exact dated correlation sources for calibrated tranches of this index.
+       */
+      correlation_bindings?: TrancheCorrelationBinding[];
       /**
        * Unique identifier for this credit index
        */
@@ -901,9 +925,9 @@ export type CalibrationStep =
        */
       method?: CalibrationMethod;
       /**
-       * Optional separate ID for pricing logic (defaults to curve_id).
+       * Optional shared overnight projection role; mutually exclusive with an independent projection curve.
        */
-      pricing_discount_id?: valuations.Id | null;
+      overnight_projection?: OvernightProjection | null;
       /**
        * Optional forward curve ID for pricing (if needed).
        */
@@ -1001,7 +1025,7 @@ export type CalibrationStep =
        *
        * Hazard schedule conventions come from the quote `CdsConventionKey`. When
        * this field is set, it must be consistent with those quote-derived
-       * conventions (same clause or the matching regional family).
+       * conventions (the exact clause, including its restructuring terms).
        */
       doc_clause?: string | null;
       /**
@@ -1131,16 +1155,9 @@ export type CalibrationStep =
        */
       dividend_yield_override?: number | null;
       /**
-       * Extrapolation policy for total-variance fill across expiries.
-       *
-       * After each quoted expiry is calibrated, the published expiry×strike
-       * grid is filled by interpolating total variance `w = σ²T` in expiry
-       * (not by interpolating SABR α/ν/ρ and evaluating Hagan at the target
-       * `T`). This policy controls targets that fall outside the calibrated
-       * expiry range: `Error` rejects them; `Clamp` holds the nearest slice's
-       * total variance flat.
+       * Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
        */
-      expiry_extrapolation?: SurfaceExtrapolationPolicy;
+      expiry_extrapolation: FittedExpiryExtrapolation;
       kind: "vol_surface";
       /**
        * Optional spot price override.
@@ -1273,9 +1290,17 @@ export type CalibrationStep =
        */
       calendar_id?: string | null;
       /**
+       * Fixed dependence law used to infer all detachment correlations.
+       */
+      copula: CopulaSpec;
+      /**
        * Currency used for synthetic tranche pricing.
        */
       currency: valuations.Currency;
+      /**
+       * Explicit output ID, unique to this fitted index series, version and maturity.
+       */
+      curve_id: valuations.Id;
       /**
        * Contractual date regime of the synthetic tranches (record
        * CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
@@ -1305,12 +1330,15 @@ export type CalibrationStep =
        * Credit index identifier (e.g., CDX, iTraxx).
        */
       index_id: string;
+      /**
+       * Published version of the series, starting at one.
+       */
+      index_version: number;
       kind: "base_correlation";
       /**
-       * Finite positive CDS tenor in years, representable as a whole number of months.
-       * Quotes must resolve to the same CDS convention maturity as this tenor.
+       * Literal contractual maturity of every calibration tranche.
        */
-      maturity_years: number;
+      maturity: valuations.DateWire;
       /**
        * Notional used to price synthetic tranches during calibration.
        *
@@ -1333,13 +1361,17 @@ export type CalibrationStep =
        */
       quote_set: string;
       /**
-       * Identifier for the pre-calibrated base correlation curve.
+       * Valuation close used for quote accrual and protection.
        */
-      base_correlation_curve_id: string;
+      base_date: valuations.DateWire;
       /**
        * Market-implied flat correlation for the tranche.
        */
-      correlation?: number;
+      correlation: number;
+      /**
+       * Contractual tranche schedule, matching the terms of the observed quote.
+       */
+      date_regime: CdsDateRegime;
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
@@ -1350,17 +1382,22 @@ export type CalibrationStep =
        */
       df_bounds?: [number, number];
       /**
-       * Discount curve identifier used to price the tranche.
-       *
-       * When omitted, calibration falls back to the only discount curve present
-       * in the market context as a convenience default.
+       * Discounting source for settlement, premium and protection cashflows.
        */
-      discount_curve_id?: valuations.Id | null;
+      discount_curve_id: valuations.Id;
+      /**
+       * Authored market ID for the fitted degrees of freedom and companion correlation basis.
+       */
+      fit_id: string;
       /**
        * Starting guess for degrees of freedom (typically 4-10).
        */
       initial_df?: number;
       kind: "student_t";
+      /**
+       * Positive original pool notional in the tranche quote currency.
+       */
+      notional: number;
       /**
        * Identifier for the reference tranche instrument.
        */
@@ -1455,7 +1492,7 @@ export type CalibrationStep =
       initial_sigma?: number | null;
       kind: "cap_floor_hull_white";
       /**
-       * Scalar or expiry-bootstraped piecewise short-rate volatility calibration.
+       * Scalar short-rate volatility or a term structure bootstrapped across the dated strips.
        */
       volatility_mode?: HullWhiteVolatilityMode;
     }
@@ -1483,7 +1520,16 @@ export type CalibrationStep =
        * carry instead; otherwise an explicit yield is required.
        */
       dividend_yield_override?: number | null;
+      /**
+       * Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
+       */
+      expiry_extrapolation: FittedExpiryExtrapolation;
       kind: "svi_surface";
+      /**
+       * Maximum absolute annual Black volatility error on each original fitted-slice quote.
+       * Must be finite and nonnegative. Zero requires exact agreement.
+       */
+      slice_vol_tolerance: number;
       /**
        * Optional spot price override.
        */
@@ -1560,6 +1606,13 @@ export type CalibrationStep =
        * Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
        */
       method?: CalibrationMethod;
+      /**
+       * Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
+       * Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
+       */
+      rate_anchor_collateral?: {
+        [k: string]: valuations.Currency;
+      };
     }
   | {
       /**
@@ -1575,10 +1628,18 @@ export type CalibrationStep =
        */
       base_date: valuations.DateWire;
       /**
-       * Identifier for the single discount curve being fitted. All calibration
-       * instruments use this curve for discounting and implied projection.
+       * Currency shared by the source and all calibration instruments.
+       */
+      currency: valuations.Currency;
+      /**
+       * Identifier of the analytical discount source being fitted.
        */
       curve_id: valuations.Id;
+      /**
+       * Independent index projection for swaps. When absent, eligible overnight
+       * observations project from the fitted discount factors.
+       */
+      forward_curve_id?: valuations.Id | null;
       /**
        * Optional initial parameter guesses.
        */
@@ -1718,6 +1779,10 @@ export type CdsValuationConvention =
  */
 export type Seniority = "senior_secured" | "senior" | "subordinated" | "junior";
 /**
+ * Tail used when sampling fitted equity smile slices outside their expiry range.
+ */
+export type FittedExpiryExtrapolation = "error" | "flat_total_variance";
+/**
  * Extrapolation policy for volatility surface construction.
  */
 export type SurfaceExtrapolationPolicy = "error" | "clamp";
@@ -1737,6 +1802,33 @@ export type SwaptionVolConvention =
         shift: number;
         [k: string]: unknown;
       };
+    };
+/**
+ * Copula model specification for configuration and serialization.
+ *
+ * Allows copula selection without constructing the full model,
+ * enabling deferred construction with market data.
+ */
+export type CopulaSpec =
+  | {
+      type: "gaussian";
+    }
+  | {
+      /**
+       * Degrees of freedom (must be > 2 for finite variance)
+       */
+      degrees_of_freedom: number;
+      type: "student_t";
+    }
+  | {
+      /**
+       * Volatility of the factor loading (correlation vol proxy)
+       */
+      loading_volatility: number;
+      type: "random_factor_loading";
+    }
+  | {
+      type: "multi_factor";
     };
 /**
  * Named contractual date regime of a CDS product.
@@ -1781,6 +1873,76 @@ export type NsVariant = "ns" | "nss";
  * curve or surface contributes its own derived JSON Schema.
  */
 export type PriorMarketObject =
+  | {
+      /**
+       * Valuation date at which the volatility clock starts.
+       */
+      base_date: valuations.DateWire;
+      /**
+       * Mean reversion in inverse model years, finite and positive.
+       */
+      kappa: number;
+      /**
+       * Market roles identifying the fitted strip.
+       */
+      key: CapFloorHullWhiteKey;
+      kind: "cap_floor_hw1f_model";
+      /**
+       * Volatility fitted together with this mean reversion.
+       */
+      volatility: CapFloorHullWhiteVolatility;
+    }
+  | {
+      /**
+       * Original pool principal fraction at which losses begin to affect the tranche.
+       */
+      attachment: number;
+      /**
+       * Valuation close at calibration.
+       */
+      base_date: valuations.DateWire;
+      /**
+       * Fixed asset correlation applied at both active tranche boundaries.
+       */
+      correlation: number;
+      /**
+       * Unitless Student-t degrees of freedom inferred from the quote.
+       */
+      degrees_of_freedom: number;
+      /**
+       * Original pool principal fraction at which the tranche is exhausted.
+       */
+      detachment: number;
+      /**
+       * Discount role used to value premium, protection and settlement.
+       */
+      discount_curve_id: valuations.Id;
+      /**
+       * Authored identifier selected by trades using this fitted law.
+       */
+      id: string;
+      /**
+       * Market identifier of the index pool.
+       */
+      index_id: string;
+      /**
+       * Published version within the index series.
+       */
+      index_version: number;
+      kind: "student_t_fit";
+      /**
+       * Literal contractual maturity of the quoted tranche.
+       */
+      maturity: valuations.DateWire;
+      /**
+       * Identifier of the original tranche quote.
+       */
+      quote_id: string;
+      /**
+       * Published index series.
+       */
+      series: number;
+    }
   | {
       /**
        * Base date
@@ -2101,6 +2263,16 @@ export type PriorMarketObject =
       vols_row_major: number[];
     };
 /**
+ * Absolute short-rate volatility per square root ACT/365F model year.
+ */
+export type CapFloorHullWhiteVolatility =
+  | {
+      scalar: number;
+    }
+  | {
+      piecewise: PiecewiseConstantCurve;
+    };
+/**
  * Numerical method used to calibrate a rate curve.
  */
 export type RateCalibrationMethod =
@@ -2260,6 +2432,23 @@ export type RateCalibrationCurveRole =
       discount: {
         /**
          * Projection curve identifier used by the calibration instruments.
+         */
+        projection_curve_id: valuations.Id;
+        [k: string]: unknown;
+      };
+    }
+  | {
+      linked_overnight: {
+        /**
+         * Source of the calibrated factors and original quote recipe.
+         */
+        discount_curve_id: valuations.Id;
+        /**
+         * Exact overnight fixing benchmark qualified by the calibration.
+         */
+        index_id: valuations.Id;
+        /**
+         * Identifier under which the overnight projection is queried.
          */
         projection_curve_id: valuations.Id;
         [k: string]: unknown;
@@ -3185,9 +3374,17 @@ export type MarketQuote =
        */
       coupon_bp: number;
       /**
+       * Recognized credit events as of the quote close, in original pool units.
+       */
+      credit_events: TrancheCreditEvent[];
+      /**
        * Detachment point (decimal, e.g. 0.07).
        */
       detachment: number;
+      /**
+       * Maximum accepted absolute repricing error as a fraction of original tranche notional.
+       */
+      fit_tolerance: number;
       /**
        * Unique identifier.
        */
@@ -3197,6 +3394,10 @@ export type MarketQuote =
        */
       index: string;
       /**
+       * Published version of this index series, starting at one.
+       */
+      index_version: number;
+      /**
        * Maturity date.
        */
       maturity: valuations.DateWire;
@@ -3204,6 +3405,14 @@ export type MarketQuote =
        * CDS index series number.
        */
       series: number;
+      /**
+       * Contractual buyer cash settlement date for this quote.
+       */
+      settlement_date: valuations.DateWire;
+      /**
+       * Whether the signed upfront is clean or actual buyer settlement cash.
+       */
+      upfront_basis: CdsUpfrontBasis;
       /**
        * Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
        */
@@ -3540,9 +3749,9 @@ export type StepParams =
        */
       method?: CalibrationMethod;
       /**
-       * Optional separate ID for pricing logic (defaults to curve_id).
+       * Optional shared overnight projection role; mutually exclusive with an independent projection curve.
        */
-      pricing_discount_id?: valuations.Id | null;
+      overnight_projection?: OvernightProjection | null;
       /**
        * Optional forward curve ID for pricing (if needed).
        */
@@ -3624,7 +3833,7 @@ export type StepParams =
        *
        * Hazard schedule conventions come from the quote `CdsConventionKey`. When
        * this field is set, it must be consistent with those quote-derived
-       * conventions (same clause or the matching regional family).
+       * conventions (the exact clause, including its restructuring terms).
        */
       doc_clause?: string | null;
       /**
@@ -3738,16 +3947,9 @@ export type StepParams =
        */
       dividend_yield_override?: number | null;
       /**
-       * Extrapolation policy for total-variance fill across expiries.
-       *
-       * After each quoted expiry is calibrated, the published expiry×strike
-       * grid is filled by interpolating total variance `w = σ²T` in expiry
-       * (not by interpolating SABR α/ν/ρ and evaluating Hagan at the target
-       * `T`). This policy controls targets that fall outside the calibrated
-       * expiry range: `Error` rejects them; `Clamp` holds the nearest slice's
-       * total variance flat.
+       * Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
        */
-      expiry_extrapolation?: SurfaceExtrapolationPolicy;
+      expiry_extrapolation: FittedExpiryExtrapolation;
       kind: "vol_surface";
       /**
        * Optional spot price override.
@@ -3864,9 +4066,17 @@ export type StepParams =
        */
       calendar_id?: string | null;
       /**
+       * Fixed dependence law used to infer all detachment correlations.
+       */
+      copula: CopulaSpec;
+      /**
        * Currency used for synthetic tranche pricing.
        */
       currency: valuations.Currency;
+      /**
+       * Explicit output ID, unique to this fitted index series, version and maturity.
+       */
+      curve_id: valuations.Id;
       /**
        * Contractual date regime of the synthetic tranches (record
        * CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
@@ -3896,12 +4106,15 @@ export type StepParams =
        * Credit index identifier (e.g., CDX, iTraxx).
        */
       index_id: string;
+      /**
+       * Published version of the series, starting at one.
+       */
+      index_version: number;
       kind: "base_correlation";
       /**
-       * Finite positive CDS tenor in years, representable as a whole number of months.
-       * Quotes must resolve to the same CDS convention maturity as this tenor.
+       * Literal contractual maturity of every calibration tranche.
        */
-      maturity_years: number;
+      maturity: valuations.DateWire;
       /**
        * Notional used to price synthetic tranches during calibration.
        *
@@ -3916,13 +4129,17 @@ export type StepParams =
     }
   | {
       /**
-       * Identifier for the pre-calibrated base correlation curve.
+       * Valuation close used for quote accrual and protection.
        */
-      base_correlation_curve_id: string;
+      base_date: valuations.DateWire;
       /**
        * Market-implied flat correlation for the tranche.
        */
-      correlation?: number;
+      correlation: number;
+      /**
+       * Contractual tranche schedule, matching the terms of the observed quote.
+       */
+      date_regime: CdsDateRegime;
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
@@ -3933,17 +4150,22 @@ export type StepParams =
        */
       df_bounds?: [number, number];
       /**
-       * Discount curve identifier used to price the tranche.
-       *
-       * When omitted, calibration falls back to the only discount curve present
-       * in the market context as a convenience default.
+       * Discounting source for settlement, premium and protection cashflows.
        */
-      discount_curve_id?: valuations.Id | null;
+      discount_curve_id: valuations.Id;
+      /**
+       * Authored market ID for the fitted degrees of freedom and companion correlation basis.
+       */
+      fit_id: string;
       /**
        * Starting guess for degrees of freedom (typically 4-10).
        */
       initial_df?: number;
       kind: "student_t";
+      /**
+       * Positive original pool notional in the tranche quote currency.
+       */
+      notional: number;
       /**
        * Identifier for the reference tranche instrument.
        */
@@ -4022,7 +4244,7 @@ export type StepParams =
       initial_sigma?: number | null;
       kind: "cap_floor_hull_white";
       /**
-       * Scalar or expiry-bootstraped piecewise short-rate volatility calibration.
+       * Scalar short-rate volatility or a term structure bootstrapped across the dated strips.
        */
       volatility_mode?: HullWhiteVolatilityMode;
     }
@@ -4042,7 +4264,16 @@ export type StepParams =
        * carry instead; otherwise an explicit yield is required.
        */
       dividend_yield_override?: number | null;
+      /**
+       * Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
+       */
+      expiry_extrapolation: FittedExpiryExtrapolation;
       kind: "svi_surface";
+      /**
+       * Maximum absolute annual Black volatility error on each original fitted-slice quote.
+       * Must be finite and nonnegative. Zero requires exact agreement.
+       */
+      slice_vol_tolerance: number;
       /**
        * Optional spot price override.
        */
@@ -4111,6 +4342,13 @@ export type StepParams =
        * Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
        */
       method?: CalibrationMethod;
+      /**
+       * Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
+       * Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
+       */
+      rate_anchor_collateral?: {
+        [k: string]: valuations.Currency;
+      };
     }
   | {
       /**
@@ -4118,10 +4356,18 @@ export type StepParams =
        */
       base_date: valuations.DateWire;
       /**
-       * Identifier for the single discount curve being fitted. All calibration
-       * instruments use this curve for discounting and implied projection.
+       * Currency shared by the source and all calibration instruments.
+       */
+      currency: valuations.Currency;
+      /**
+       * Identifier of the analytical discount source being fitted.
        */
       curve_id: valuations.Id;
+      /**
+       * Independent index projection for swaps. When absent, eligible overnight
+       * observations project from the fitted discount factors.
+       */
+      forward_curve_id?: valuations.Id | null;
       /**
        * Optional initial parameter guesses.
        */
@@ -4720,7 +4966,7 @@ export interface ValidationConfig {
    */
   check_monotonicity?: boolean;
   /**
-   * Maximum allowed annual CPI growth (default 0.50 = 50%)
+   * Maximum annualized CPI growth from the source origin to each knot (default 50%).
    */
   max_cpi_growth?: number;
   /**
@@ -4728,19 +4974,19 @@ export interface ValidationConfig {
    */
   max_forward_rate?: number;
   /**
-   * Maximum allowed forward inflation (default 0.50 = 50%)
+   * Maximum annualized CPI growth across native intervals and their in-domain one-year windows (default 50%).
    */
   max_fwd_inflation?: number;
   /**
-   * Maximum allowed hazard rate (default 0.5 = 50%)
+   * Optional annual intensity cap applied to each native segment. Omit for no cap.
    */
-  max_hazard_rate?: number;
+  max_hazard_rate?: number | null;
   /**
    * Maximum allowed volatility (default 5.0 = 500%)
    */
   max_volatility?: number;
   /**
-   * Minimum allowed annual CPI growth (default -0.10 = -10%)
+   * Minimum annualized CPI growth from the source origin to each knot (default -10%).
    */
   min_cpi_growth?: number;
   /**
@@ -4748,7 +4994,7 @@ export interface ValidationConfig {
    */
   min_forward_rate?: number;
   /**
-   * Minimum allowed forward inflation (default -0.20 = -20%)
+   * Minimum annualized CPI growth across native intervals and their in-domain one-year windows (default -20%).
    */
   min_fwd_inflation?: number;
   /**
@@ -4914,6 +5160,27 @@ export interface CdsConventionKey {
   doc_clause: CdsDocClause;
 }
 /**
+ * Recognized principal loss and recovery at the close of one credit event date.
+ */
+export interface TrancheCreditEvent {
+  /**
+   * Recognition date. The change affects opening outstanding the following day.
+   */
+  date: valuations.DateWire;
+  /**
+   * Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+   */
+  exited_issuers: string[];
+  /**
+   * Incremental recognized loss as a fraction of original pool principal.
+   */
+  loss: number;
+  /**
+   * Incremental recovered principal as a fraction of original pool principal.
+   */
+  recovered: number;
+}
+/**
  * One gross cash distribution per entitled share on its schedule's share basis.
  */
 export interface DividendEvent {
@@ -4972,6 +5239,31 @@ export interface InflationSeries {
    * Publisher-qualified identifier of the statistical series.
    */
   series_id: string;
+}
+/**
+ * Exact contractual scope of one fitted base-correlation curve within an index.
+ */
+export interface TrancheCorrelationBinding {
+  /**
+   * Canonical digest of the pricing copula, including its fitted-model parameters.
+   */
+  copula_fingerprint: string;
+  /**
+   * Exact market ID of the fitted detachment curve.
+   */
+  curve_id: valuations.Id;
+  /**
+   * Published series version, starting at one.
+   */
+  index_version: number;
+  /**
+   * Literal contractual maturity before payment-date adjustment.
+   */
+  maturity: valuations.DateWire;
+  /**
+   * Published index series number.
+   */
+  series: number;
 }
 /**
  * Explicit day-count clock translating calendar expiry dates into year fractions
@@ -5101,6 +5393,8 @@ export interface CalibrationPlan {
   id: string;
   /**
    * Named ID lists; each ID must resolve to a quote in `market_data`.
+   * For equity and swaption smiles, the first listed quote ID at each strike
+   * selects its optimizer observation. All listed companions retain native fit checks.
    */
   quote_sets?: {
     [k: string]: QuoteId[];
@@ -5140,6 +5434,49 @@ export interface RatesStepConventions {
    * Bloomberg's resulting DFs.
    */
   ois_compounding?: FloatingLegCompounding | null;
+}
+/**
+ * A named overnight projection role supplied by the fitted discount evaluator.
+ */
+export interface OvernightProjection {
+  /**
+   * Exact overnight fixing benchmark authorized for discount-backed projection.
+   */
+  index_id: valuations.Id;
+  /**
+   * Market identifier for the projection role. A distinct ID publishes an exact named view.
+   */
+  projection_curve_id: valuations.Id;
+}
+/**
+ * Market identities of a calibrated cap/floor volatility strip.
+ */
+export interface CapFloorHullWhiteKey {
+  /**
+   * Discount curve used for premium and coupon present values.
+   */
+  discount_curve_id: valuations.Id;
+  /**
+   * Projection curve used for the coupon's term forward rate.
+   */
+  forward_curve_id: valuations.Id;
+  /**
+   * Contractual rate index defining the quoted caplet schedule.
+   */
+  index_id: valuations.Id;
+}
+/**
+ * A finite, right-continuous piecewise-constant curve.
+ */
+export interface PiecewiseConstantCurve {
+  /**
+   * @minItems 1
+   */
+  times: [number, ...number[]];
+  /**
+   * @minItems 1
+   */
+  values: [number, ...number[]];
 }
 /**
  * Benchmark conventions and quotes associated with a rate curve.
@@ -5723,6 +6060,10 @@ export interface CalibrationResult {
  */
 export interface MarketContextState {
   /**
+   * Complete cap/floor calibrations in deterministic market-role order.
+   */
+  cap_floor_hw1f_models?: CapFloorHullWhiteModel[];
+  /**
    * Credit index aggregates (references curves by ID)
    */
   credit_indices: CreditIndexState[];
@@ -5755,6 +6096,12 @@ export interface MarketContextState {
    */
   inflation_indices: InflationIndex[];
   /**
+   * Overnight roles by authoritative discount source, including conditioned and directly shocked curves.
+   */
+  overnight_projections?: {
+    [k: string]: OvernightProjection;
+  };
+  /**
    * Market scalars and prices
    */
   prices: {
@@ -5769,6 +6116,10 @@ export interface MarketContextState {
    */
   series: ScalarTimeSeries[];
   /**
+   * Dated single-tranche Student-t fits in authored ID order.
+   */
+  student_t_fits?: StudentTFit[];
+  /**
    * Volatility surfaces
    */
   surfaces: VolSurface[];
@@ -5776,6 +6127,27 @@ export interface MarketContextState {
    * SABR volatility cubes
    */
   vol_cubes: VolCube[];
+}
+/**
+ * Complete fitted model for one cap/floor strip.
+ */
+export interface CapFloorHullWhiteModel {
+  /**
+   * Valuation date at which the volatility clock starts.
+   */
+  base_date: valuations.DateWire;
+  /**
+   * Mean reversion in inverse model years, finite and positive.
+   */
+  kappa: number;
+  /**
+   * Market roles identifying the fitted strip.
+   */
+  key: CapFloorHullWhiteKey;
+  /**
+   * Volatility fitted together with this mean reversion.
+   */
+  volatility: CapFloorHullWhiteVolatility;
 }
 /**
  * Serializable state for credit index data.
@@ -5788,6 +6160,10 @@ export interface CreditIndexState {
    * ID of the base correlation curve (must exist in context curves)
    */
   base_correlation_curve_id: string;
+  /**
+   * Exact dated correlation sources for calibrated tranches of this index.
+   */
+  correlation_bindings?: TrancheCorrelationBinding[];
   /**
    * Unique identifier for this credit index
    */
@@ -6011,6 +6387,59 @@ export interface ScalarTimeSeries {
    * Observations as (date, value) pairs
    */
   observations: [valuations.DateWire, number][];
+}
+/**
+ * Single-tranche Student-t fit on a dated index and a fixed asset correlation.
+ */
+export interface StudentTFit {
+  /**
+   * Original pool principal fraction at which losses begin to affect the tranche.
+   */
+  attachment: number;
+  /**
+   * Valuation close at calibration.
+   */
+  base_date: valuations.DateWire;
+  /**
+   * Fixed asset correlation applied at both active tranche boundaries.
+   */
+  correlation: number;
+  /**
+   * Unitless Student-t degrees of freedom inferred from the quote.
+   */
+  degrees_of_freedom: number;
+  /**
+   * Original pool principal fraction at which the tranche is exhausted.
+   */
+  detachment: number;
+  /**
+   * Discount role used to value premium, protection and settlement.
+   */
+  discount_curve_id: valuations.Id;
+  /**
+   * Authored identifier selected by trades using this fitted law.
+   */
+  id: string;
+  /**
+   * Market identifier of the index pool.
+   */
+  index_id: string;
+  /**
+   * Published version within the index series.
+   */
+  index_version: number;
+  /**
+   * Literal contractual maturity of the quoted tranche.
+   */
+  maturity: valuations.DateWire;
+  /**
+   * Identifier of the original tranche quote.
+   */
+  quote_id: string;
+  /**
+   * Published index series.
+   */
+  series: number;
 }
 /**
  * Volatility surface defined on an expiry × secondary-coordinate grid.
@@ -6278,9 +6707,17 @@ export interface CdsTrancheQuote {
    */
   coupon_bp: number;
   /**
+   * Recognized credit events as of the quote close, in original pool units.
+   */
+  credit_events: TrancheCreditEvent[];
+  /**
    * Detachment point (decimal, e.g. 0.07).
    */
   detachment: number;
+  /**
+   * Maximum accepted absolute repricing error as a fraction of original tranche notional.
+   */
+  fit_tolerance: number;
   /**
    * Unique identifier.
    */
@@ -6290,6 +6727,10 @@ export interface CdsTrancheQuote {
    */
   index: string;
   /**
+   * Published version of this index series, starting at one.
+   */
+  index_version: number;
+  /**
    * Maturity date.
    */
   maturity: valuations.DateWire;
@@ -6297,6 +6738,14 @@ export interface CdsTrancheQuote {
    * CDS index series number.
    */
   series: number;
+  /**
+   * Contractual buyer cash settlement date for this quote.
+   */
+  settlement_date: valuations.DateWire;
+  /**
+   * Whether the signed upfront is clean or actual buyer settlement cash.
+   */
+  upfront_basis: CdsUpfrontBasis;
   /**
    * Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
    */

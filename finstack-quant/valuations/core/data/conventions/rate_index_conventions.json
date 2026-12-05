@@ -18,10 +18,13 @@
         "default_reset_lag_days": 2,
         "ois_compounding": null,
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "30_360",
-        "default_fixed_leg_frequency": "6M"
+        "default_fixed_leg_frequency": "6M",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -39,10 +42,13 @@
         "default_reset_lag_days": 2,
         "ois_compounding": null,
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "30_360",
-        "default_fixed_leg_frequency": "6M"
+        "default_fixed_leg_frequency": "6M",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -61,10 +67,13 @@
         "default_reset_lag_days": 2,
         "ois_compounding": null,
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "30_360",
-        "default_fixed_leg_frequency": "6M"
+        "default_fixed_leg_frequency": "6M",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -82,10 +91,13 @@
         "default_reset_lag_days": 2,
         "ois_compounding": null,
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "30_360",
-        "default_fixed_leg_frequency": "6M"
+        "default_fixed_leg_frequency": "6M",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -103,10 +115,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "sofr",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -124,10 +139,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "sofr",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -144,10 +162,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -168,10 +189,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -190,10 +214,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "market_calendar_id": "gblo",
+        "fixing_calendar_id": "gblo",
         "market_settlement_days": 0,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_365f",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -215,10 +242,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "market_calendar_id": "target2",
+        "fixing_calendar_id": "target2",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -240,10 +270,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "market_calendar_id": "jpto",
+        "fixing_calendar_id": "jpto",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_365f",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -262,10 +295,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "market_calendar_id": "chzh",
+        "fixing_calendar_id": "chzh",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -282,10 +318,13 @@
         "default_reset_lag_days": 2,
         "ois_compounding": null,
         "market_calendar_id": "target2",
+        "fixing_calendar_id": "target2",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "30_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -302,10 +341,13 @@
         "default_reset_lag_days": 2,
         "ois_compounding": null,
         "market_calendar_id": "target2",
+        "fixing_calendar_id": "target2",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "30_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -323,10 +365,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": null,
         "market_calendar_id": "auce",
+        "fixing_calendar_id": "auce",
         "market_settlement_days": 1,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_365f",
-        "default_fixed_leg_frequency": "3M"
+        "default_fixed_leg_frequency": "3M",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -344,10 +389,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": null,
         "market_calendar_id": "auce",
+        "fixing_calendar_id": "auce",
         "market_settlement_days": 1,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_365f",
-        "default_fixed_leg_frequency": "6M"
+        "default_fixed_leg_frequency": "6M",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -370,10 +418,13 @@
           }
         },
         "market_calendar_id": "cato",
+        "fixing_calendar_id": "cato",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_365f",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     },
     {
@@ -391,10 +442,13 @@
         "default_reset_lag_days": 0,
         "ois_compounding": null,
         "market_calendar_id": "usny",
+        "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
         "market_business_day_convention": "modified_following",
         "default_fixed_leg_day_count": "act_360",
-        "default_fixed_leg_frequency": "1Y"
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": true,
+        "swap_stub": "short_front"
       }
     }
   ]

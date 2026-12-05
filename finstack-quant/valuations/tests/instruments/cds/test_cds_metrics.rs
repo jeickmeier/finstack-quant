@@ -572,18 +572,25 @@ fn test_bucketed_cs01_reconciles_with_parallel_under_cds_convention() {
     let source = MarketContext::new()
         .insert(discount)
         .expect("insert market curve");
-    let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve_with_pillars(
-        &source,
-        as_of,
-        hazard_id.as_str(),
-        hazard_id.as_str(),
-        discount_id.as_str(),
-        &[
-            (365, 50.0),
-            (3 * 365, 80.0),
-            (5 * 365, 120.0),
-            (7 * 365, 150.0),
-        ],
+    let pillars = [
+        (365, 50.0),
+        (3 * 365, 80.0),
+        (5 * 365, 120.0),
+        (7 * 365, 150.0),
+    ]
+    .map(|(days, spread)| (as_of + time::Duration::days(days), spread));
+    let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve_from_spec(
+        crate::instruments::test_support::credit::CalibratedHazardSpec {
+            source_market: &source,
+            base_date: as_of,
+            curve_id: hazard_id.as_str(),
+            entity: hazard_id.as_str(),
+            discount_curve_id: discount_id.as_str(),
+            pillars: &pillars,
+            recovery_rate: cds.protection_leg.recovery_rate,
+            cds_valuation_convention: Some(cds.valuation_convention),
+            doc_clause: cds.doc_clause,
+        },
     )
     .expect("hazard calibration should succeed");
     let market = source.insert(hazard).expect("insert market curve");
@@ -1653,8 +1660,12 @@ const RECALIBRATED_METRICS: [MetricId; 5] = [
 fn recalibrated_metrics_accept_a_concrete_doc_clause_recipe() {
     let as_of = date!(2024 - 03 - 20);
     let maturity = date!(2029 - 03 - 20);
-    for clause in [CdsDocClause::Cr14, CdsDocClause::Xr14] {
-        let market = market_with_clause_recipe(as_of, clause);
+    for (source, clause) in [
+        (CdsDocClause::Cr14, CdsDocClause::Cr14),
+        (CdsDocClause::Xr14, CdsDocClause::Xr14),
+        (CdsDocClause::IsdaNa, CdsDocClause::Xr14),
+    ] {
+        let market = market_with_clause_recipe(as_of, source);
         let mut cds = create_test_cds(as_of, maturity);
         cds.doc_clause = Some(clause);
         let result = cds
@@ -1671,6 +1682,25 @@ fn recalibrated_metrics_accept_a_concrete_doc_clause_recipe() {
                 "{clause:?} {id:?}"
             );
         }
+        cds.doc_clause = Some(if clause == CdsDocClause::Cr14 {
+            CdsDocClause::Xr14
+        } else {
+            CdsDocClause::Cr14
+        });
+        let mismatch = cds
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::Cs01],
+                crate::instruments::test_support::credit::pricing_options(),
+            )
+            .expect_err("different restructuring clause");
+        assert!(
+            mismatch
+                .to_string()
+                .contains("conflicts with stored clause"),
+            "{mismatch}"
+        );
     }
 }
 

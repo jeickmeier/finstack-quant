@@ -16,7 +16,9 @@
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::context::{
+    CapFloorHullWhiteKey, CapFloorHullWhiteModel, CapFloorHullWhiteVolatility, MarketContext,
+};
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
@@ -81,7 +83,7 @@ fn hw1f_market(as_of: Date) -> MarketContext {
         &discount,
         Some(finstack_quant_core::dates::Tenor::quarterly()),
     );
-    MarketContext::new()
+    let mut market = MarketContext::new()
         .insert(discount)
         .expect("insert market curve")
         .insert(fwd_6m)
@@ -91,15 +93,26 @@ fn hw1f_market(as_of: Date) -> MarketContext {
         .insert_price(
             "SOFR-RATE",
             MarketScalar::unitless(0.03).expect("valid scalar"),
-        )
-        .insert_price(
-            "USD-OIS_CAPFLOOR_HW1F_KAPPA",
-            MarketScalar::unitless(0.03).expect("valid scalar"),
-        )
-        .insert_price(
-            "USD-OIS_CAPFLOOR_HW1F_SIGMA",
-            MarketScalar::unitless(0.01).expect("valid scalar"),
-        )
+        );
+    for (forward, index) in [
+        ("USD-SOFR-6M", "USD-SOFR-6M"),
+        ("USD-SOFR-3M", "USD-SOFR-3M"),
+        ("USD-OIS", "SOFR"),
+    ] {
+        market
+            .insert_cap_floor_hw1f_mut(CapFloorHullWhiteModel {
+                key: CapFloorHullWhiteKey {
+                    discount_curve_id: "USD-OIS".into(),
+                    forward_curve_id: forward.into(),
+                    index_id: index.into(),
+                },
+                base_date: as_of,
+                kappa: 0.03,
+                volatility: CapFloorHullWhiteVolatility::Scalar(0.01),
+            })
+            .expect("benchmark model");
+    }
+    market
 }
 
 /// Equity-linked range-accrual market matching the instrument example IDs.
@@ -256,7 +269,7 @@ fn capture_hw1f<T: Instrument + serde::Serialize>(
     inst: &T,
     market: &MarketContext,
     as_of: Date,
-    discount_curve_id: &str,
+    key: CapFloorHullWhiteKey,
     model_config: &ModelConfig,
     result: &ValuationResult,
 ) {
@@ -267,8 +280,7 @@ fn capture_hw1f<T: Instrument + serde::Serialize>(
             model_config.mc_seed_scenario.as_deref(),
         );
         let parameters = resolve_hw1f_params(
-            Hw1fParamFamily::CapFloor,
-            discount_curve_id,
+            Hw1fParamFamily::CapFloor(key),
             model_config,
             None,
             case,
@@ -505,7 +517,15 @@ fn bench_callable_range_accrual_lsmc(c: &mut Criterion) {
                     &inst,
                     &market,
                     as_of,
-                    inst.range_accrual.discount_curve_id.as_str(),
+                    CapFloorHullWhiteKey {
+                        discount_curve_id: inst.range_accrual.discount_curve_id.clone(),
+                        forward_curve_id: inst
+                            .range_accrual
+                            .forward_curve_id
+                            .clone()
+                            .expect("rate projection"),
+                        index_id: inst.range_accrual.index_id.clone().expect("rate index"),
+                    },
                     &inst.instrument_pricing_overrides.model_config,
                     result,
                 );
@@ -551,7 +571,11 @@ fn bench_snowball_mc(c: &mut Criterion) {
                     &inst,
                     &market,
                     as_of,
-                    inst.discount_curve_id.as_str(),
+                    CapFloorHullWhiteKey {
+                        discount_curve_id: inst.discount_curve_id.clone(),
+                        forward_curve_id: inst.forward_curve_id.clone(),
+                        index_id: inst.forward_curve_id.as_str().into(),
+                    },
                     &inst.instrument_pricing_overrides.model_config,
                     result,
                 );
@@ -597,7 +621,11 @@ fn bench_tarn_mc(c: &mut Criterion) {
                     &inst,
                     &market,
                     as_of,
-                    inst.discount_curve_id.as_str(),
+                    CapFloorHullWhiteKey {
+                        discount_curve_id: inst.discount_curve_id.clone(),
+                        forward_curve_id: inst.forward_curve_id.clone(),
+                        index_id: inst.forward_curve_id.as_str().into(),
+                    },
                     &inst.instrument_pricing_overrides.model_config,
                     result,
                 );

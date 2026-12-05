@@ -8,7 +8,7 @@
 //! `CurveId`. Calendar identifiers remain `Option<&'static str>` for stable
 //! serde and lookups.
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -232,9 +232,14 @@ pub struct ConventionSwapParams {
 impl InterestRateSwap {
     /// Create an IRS from market conventions resolved via `ConventionRegistry`.
     ///
-    /// This is the preferred way to construct standard swaps. Conventions
-    /// (day counts, frequencies, calendars, lags) are resolved from the
-    /// registered rate index, matching QuantLib `MakeVanillaSwap` ergonomics.
+    /// The registered index supplies each leg's day count, frequency, calendars
+    /// and lags. Its business-day convention adjusts both legs' accrual dates
+    /// after the contractual coupon grid is generated.
+    ///
+    /// # Arguments
+    ///
+    /// - `params` - Swap notional and currency, pay/receive direction, decimal
+    ///   fixed rate, contractual dates, rate index, and discount and projection curve IDs.
     pub fn from_conventions(params: ConventionSwapParams) -> finstack_quant_core::Result<Self> {
         let ConventionSwapParams {
             id,
@@ -259,6 +264,8 @@ impl InterestRateSwap {
             .id(id)
             .notional(notional)
             .side(side)
+            .adjust_fixed_accrual_dates(true)
+            .adjust_float_accrual_dates(true)
             .fixed_leg(FixedLegSpec {
                 discount_curve_id: discount_curve_id.clone(),
                 rate: finstack_quant_core::decimal::f64_to_decimal(fixed_rate)?,
@@ -316,8 +323,7 @@ const MAX_RATE_MAGNITUDE: f64 = 100.0;
 /// A negative lag (e.g. `payment_lag_days < 0`) is a sentinel meaning "use the
 /// default of the float leg's rate index". Returns `Err` if a sentinel is present
 /// and the registry cannot provide a default, rather than leaving the sentinel to
-/// produce wildly wrong schedules downstream. A leg running end-of-month to
-/// end-of-month is rolled end-of-month.
+/// produce incorrect payment dates. The contractual roll flag is preserved.
 ///
 /// # Arguments
 ///
@@ -330,9 +336,6 @@ pub(crate) fn resolve_fixed_leg(
     owner: &dyn std::fmt::Display,
 ) -> finstack_quant_core::Result<FixedLegSpec> {
     let mut fixed = fixed.clone();
-    if fixed.start.end_of_month() == fixed.start && fixed.end.end_of_month() == fixed.end {
-        fixed.end_of_month = true;
-    }
     // Hit the convention registry only when a sentinel (`< 0`) actually needs
     // resolution. Calibration calls this repeatedly on the hot path, and the common
     // case (lags resolved at construction time) should not pay for a registry lookup
@@ -354,8 +357,7 @@ pub(crate) fn resolve_fixed_leg(
 /// Resolve a swap float leg, applying convention defaults for sentinel values.
 ///
 /// Negative `reset_lag_days` / `payment_lag_days` are sentinels resolved from the
-/// leg's own rate index; see [`resolve_fixed_leg`] for the error and
-/// end-of-month rules.
+/// leg's own rate index; see [`resolve_fixed_leg`] for the error rules.
 ///
 /// # Arguments
 ///
@@ -366,9 +368,6 @@ pub(crate) fn resolve_float_leg(
     owner: &dyn std::fmt::Display,
 ) -> finstack_quant_core::Result<FloatLegSpec> {
     let mut float = float.clone();
-    if float.start.end_of_month() == float.start && float.end.end_of_month() == float.end {
-        float.end_of_month = true;
-    }
     if float.reset_lag_days < 0 || float.payment_lag_days < 0 {
         let conv = overnight_conventions::rate_index_conventions(float.index_id.as_str())?
             .ok_or_else(|| {

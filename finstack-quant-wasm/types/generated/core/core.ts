@@ -16,6 +16,44 @@
 export type BusinessDayConvention =
   "unadjusted" | "following" | "modified_following" | "preceding" | "modified_preceding" | "nearest";
 /**
+ * A phantom-typed identifier that prevents mixing different kinds of IDs.
+ *
+ * This type wraps a string identifier with a phantom type parameter to ensure
+ * type safety at compile time. Different `Id<T>` types with different `T`
+ * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+ *
+ * # Type Parameters
+ *
+ * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+ *
+ * # Invariants
+ *
+ * - Storage uses `Arc<str>` for efficient cloning
+ * - The phantom marker has zero size and runtime cost
+ * - Two `Id<T>` values are equal if their string values are equal
+ * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+ *
+ * # Thread Safety
+ *
+ * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+ * safely share and clone IDs with minimal synchronization overhead.
+ */
+export type Id = string;
+/**
+ * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+ */
+export type DateWire = string;
+/**
+ * Absolute short-rate volatility per square root ACT/365F model year.
+ */
+export type CapFloorHullWhiteVolatility =
+  | {
+      scalar: number;
+    }
+  | {
+      piecewise: PiecewiseConstantCurve;
+    };
+/**
  * ISO 4217 currency enumeration
  */
 export type Currency =
@@ -432,10 +470,6 @@ export type CurveState =
       type: "parametric";
     };
 /**
- * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
- */
-export type DateWire = string;
-/**
  * Supported day-count conventions with industry-standard definitions.
  *
  * Each variant implements a specific day count convention as defined by
@@ -747,30 +781,6 @@ export type RateCalibrationQuote =
       };
     };
 /**
- * A phantom-typed identifier that prevents mixing different kinds of IDs.
- *
- * This type wraps a string identifier with a phantom type parameter to ensure
- * type safety at compile time. Different `Id<T>` types with different `T`
- * cannot be compared or mixed accidentally, preventing entire classes of bugs.
- *
- * # Type Parameters
- *
- * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
- *
- * # Invariants
- *
- * - Storage uses `Arc<str>` for efficient cloning
- * - The phantom marker has zero size and runtime cost
- * - Two `Id<T>` values are equal if their string values are equal
- * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
- *
- * # Thread Safety
- *
- * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
- * safely share and clone IDs with minimal synchronization overhead.
- */
-export type Id = string;
-/**
  * Typed maturity specification retained from an original market quote.
  */
 export type RateCalibrationPillar =
@@ -792,6 +802,23 @@ export type RateCalibrationCurveRole =
       discount: {
         /**
          * Projection curve identifier used by the calibration instruments.
+         */
+        projection_curve_id: Id;
+        [k: string]: unknown;
+      };
+    }
+  | {
+      linked_overnight: {
+        /**
+         * Source of the calibrated factors and original quote recipe.
+         */
+        discount_curve_id: Id;
+        /**
+         * Exact overnight fixing benchmark qualified by the calibration.
+         */
+        index_id: Id;
+        /**
+         * Identifier under which the overnight projection is queried.
          */
         projection_curve_id: Id;
         [k: string]: unknown;
@@ -1165,6 +1192,57 @@ export type TableColumnData =
 export type TableColumnRole = "dimension" | "index" | "measure" | "attribute";
 
 /**
+ * Market identities of a calibrated cap/floor volatility strip.
+ */
+export interface CapFloorHullWhiteKey {
+  /**
+   * Discount curve used for premium and coupon present values.
+   */
+  discount_curve_id: Id;
+  /**
+   * Projection curve used for the coupon's term forward rate.
+   */
+  forward_curve_id: Id;
+  /**
+   * Contractual rate index defining the quoted caplet schedule.
+   */
+  index_id: Id;
+}
+/**
+ * Complete fitted model for one cap/floor strip.
+ */
+export interface CapFloorHullWhiteModel {
+  /**
+   * Valuation date at which the volatility clock starts.
+   */
+  base_date: DateWire;
+  /**
+   * Mean reversion in inverse model years, finite and positive.
+   */
+  kappa: number;
+  /**
+   * Market roles identifying the fitted strip.
+   */
+  key: CapFloorHullWhiteKey;
+  /**
+   * Volatility fitted together with this mean reversion.
+   */
+  volatility: CapFloorHullWhiteVolatility;
+}
+/**
+ * A finite, right-continuous piecewise-constant curve.
+ */
+export interface PiecewiseConstantCurve {
+  /**
+   * @minItems 1
+   */
+  times: [number, ...number[]];
+  /**
+   * @minItems 1
+   */
+  values: [number, ...number[]];
+}
+/**
  * Versioned, namespaced extension map carried alongside the core config.
  *
  * Keys must match the `{crate}.{domain}.v{N}` pattern (one or more
@@ -1188,6 +1266,10 @@ export interface CreditIndexState {
    * ID of the base correlation curve (must exist in context curves)
    */
   base_correlation_curve_id: string;
+  /**
+   * Exact dated correlation sources for calibrated tranches of this index.
+   */
+  correlation_bindings?: TrancheCorrelationBinding[];
   /**
    * Unique identifier for this credit index
    */
@@ -1222,6 +1304,31 @@ export interface CreditIndexState {
    * Recovery rate
    */
   recovery_rate: number;
+}
+/**
+ * Exact contractual scope of one fitted base-correlation curve within an index.
+ */
+export interface TrancheCorrelationBinding {
+  /**
+   * Canonical digest of the pricing copula, including its fitted-model parameters.
+   */
+  copula_fingerprint: string;
+  /**
+   * Exact market ID of the fitted detachment curve.
+   */
+  curve_id: Id;
+  /**
+   * Published series version, starting at one.
+   */
+  index_version: number;
+  /**
+   * Literal contractual maturity before payment-date adjustment.
+   */
+  maturity: DateWire;
+  /**
+   * Published index series number.
+   */
+  series: number;
 }
 /**
  * An ordered `base/quote` currency pair parsed from host text.
@@ -1894,6 +2001,10 @@ export interface InflationObservation {
  */
 export interface MarketContextState {
   /**
+   * Complete cap/floor calibrations in deterministic market-role order.
+   */
+  cap_floor_hw1f_models?: CapFloorHullWhiteModel[];
+  /**
    * Credit index aggregates (references curves by ID)
    */
   credit_indices: CreditIndexState[];
@@ -1926,6 +2037,12 @@ export interface MarketContextState {
    */
   inflation_indices: InflationIndex[];
   /**
+   * Overnight roles by authoritative discount source, including conditioned and directly shocked curves.
+   */
+  overnight_projections?: {
+    [k: string]: OvernightProjection;
+  };
+  /**
    * Market scalars and prices
    */
   prices: {
@@ -1939,6 +2056,10 @@ export interface MarketContextState {
    * Generic time series
    */
   series: ScalarTimeSeries[];
+  /**
+   * Dated single-tranche Student-t fits in authored ID order.
+   */
+  student_t_fits?: StudentTFit[];
   /**
    * Volatility surfaces
    */
@@ -1961,6 +2082,19 @@ export interface MarketDataHierarchy {
    * Top-level ordered `(name, node)` entries.
    */
   roots: HierarchyNodeEntry[];
+}
+/**
+ * A named overnight projection role supplied by the fitted discount evaluator.
+ */
+export interface OvernightProjection {
+  /**
+   * Exact overnight fixing benchmark authorized for discount-backed projection.
+   */
+  index_id: Id;
+  /**
+   * Market identifier for the projection role. A distinct ID publishes an exact named view.
+   */
+  projection_curve_id: Id;
 }
 /**
  * Date-indexed time series with flexible interpolation.
@@ -2009,6 +2143,59 @@ export interface ScalarTimeSeries {
    * Observations as (date, value) pairs
    */
   observations: [DateWire, number][];
+}
+/**
+ * Single-tranche Student-t fit on a dated index and a fixed asset correlation.
+ */
+export interface StudentTFit {
+  /**
+   * Original pool principal fraction at which losses begin to affect the tranche.
+   */
+  attachment: number;
+  /**
+   * Valuation close at calibration.
+   */
+  base_date: DateWire;
+  /**
+   * Fixed asset correlation applied at both active tranche boundaries.
+   */
+  correlation: number;
+  /**
+   * Unitless Student-t degrees of freedom inferred from the quote.
+   */
+  degrees_of_freedom: number;
+  /**
+   * Original pool principal fraction at which the tranche is exhausted.
+   */
+  detachment: number;
+  /**
+   * Discount role used to value premium, protection and settlement.
+   */
+  discount_curve_id: Id;
+  /**
+   * Authored identifier selected by trades using this fitted law.
+   */
+  id: string;
+  /**
+   * Market identifier of the index pool.
+   */
+  index_id: string;
+  /**
+   * Published version within the index series.
+   */
+  index_version: number;
+  /**
+   * Literal contractual maturity of the quoted tranche.
+   */
+  maturity: DateWire;
+  /**
+   * Identifier of the original tranche quote.
+   */
+  quote_id: string;
+  /**
+   * Published index series.
+   */
+  series: number;
 }
 /**
  * Volatility surface defined on an expiry × secondary-coordinate grid.

@@ -155,6 +155,15 @@ export default [
     "description": "SVI-specific: cross-slice total variance ordering violated\n(calendar spread between SVI slices)."
   },
   {
+    "path": "#/properties/calendar_coverage_gaps",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/calendar_coverage_gaps",
+    "description": "Missing or point-only coverage between adjacent expiries for the common-support calendar check."
+  },
+  {
+    "path": "#/properties/calendar_coverage_gaps/items",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/calendar_coverage_gaps/items"
+  },
+  {
     "path": "#/properties/counts_by_severity",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/counts_by_severity",
     "description": "Count of violations by severity."
@@ -179,7 +188,7 @@ export default [
   {
     "path": "#/properties/passed",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/passed",
-    "description": "Whether the surface passes all checks (no violations above Negligible)."
+    "description": "Whether all selected checks have coverage and no violations above Negligible."
   },
   {
     "path": "#/properties/violations",

@@ -274,6 +274,21 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
   },
   {
+    "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloor/properties/index_id",
+    "description": "Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.\nWhen omitted the projection curve identifier is also the contractual index."
+  },
+  {
+    "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/index_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloor/properties/index_id/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/index_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloor/properties/index_id/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/instrument_pricing_overrides",
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloor/properties/instrument_pricing_overrides",
     "description": "Instrument-owned pricing inputs.",

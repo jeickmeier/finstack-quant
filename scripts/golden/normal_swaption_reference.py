@@ -121,7 +121,7 @@ if parser.parse_args().write:
         regen_command="uv run --no-sync python scripts/golden/normal_swaption_reference.py --write",
         source_detail=(
             f"Independent formula recapture {recaptured_on}: scripts/golden/normal_swaption_reference.py calibrates "
-            "the original market envelope and takes its forward and normal cube quote as inputs. It independently "
+            "the embedded market envelope and takes its forward and normal cube quote as inputs. It independently "
             "sums contractual ACT/360 annual fixed accruals times payment-date discount factors, computes receiver "
             "Bachelier N*A*((K-F)*Phi(-d)+sigmaN*sqrt(T)*phi(d)) with Python math.erfc, computes vega per 0.01 "
             "normal-vol change, and centrally reprices +/-1bp parallel rate-quote shocks (re-bootstrapping USD-OIS "
@@ -131,12 +131,8 @@ if parser.parse_args().write:
             f"(bachelierBlackFormula). Inputs: F={base[2]}, K={strike}, sigmaN={sigma} decimal rate/sqrt(year), "
             f"T={t} ACT/365F, A={base[3]} years, N={notional:.0f} USD. Reference NPV={base[0]} USD, "
             f"vega={base[1]} USD per 100bp normal vol, signed quote-shock DV01={dv01} USD per 1bp. "
-            "This reference isolates option quote-unit/pricing/risk correctness; its calibration and underlying "
-            "forward are not an independent external curve benchmark. Following commit 4d8466caa1, Swaption Dv01 "
-            "uses RateDv01(false) (quote-shock re-bootstrap parallel DV01 when rate_calibration recipes are present, "
-            "reconciling with BucketedDv01 and matching IRS/FRA/CapFloor). "
-            "Contract terms, market quotes, and tolerances are unchanged. "
-            "Old self-captured million-dollar price used a lognormal-equivalent vol as a normal quote."
+            "The check covers option price, normal volatility units and quote-shock risk. "
+            "Curve calibration and the underlying forward use Finstack market inputs."
         ),
     )
     fixture_path.write_text(json.dumps(f, indent=2, ensure_ascii=False) + "\n")

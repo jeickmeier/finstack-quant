@@ -6,6 +6,7 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.valuations import TrancheCreditEvent, TrancheCopula
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps
@@ -17,8 +18,8 @@ class CdsTranche(_FactoryOnly):
     Synthetic CDO / index tranche (typed wrapper for the canonical Rust
     ``CdsTranche``): protection on portfolio losses between ``attach_pct``
     and ``detach_pct`` (percent points), paying ``coupon_bp`` on the
-    surviving tranche notional, priced with the one-factor Gaussian copula
-    against the ``credit_index_id`` loss distribution.
+    surviving tranche notional. The selected copula and dated pool events
+    determine the loss distribution for ``credit_index_id``.
 
     Construct via :meth:`CdsTranche.standard` (standard quarterly ACT/360
     schedule), :meth:`CdsTranche.builder`, :meth:`CdsTranche.example` or
@@ -312,7 +313,7 @@ class CdsTranche(_FactoryOnly):
         >>> from finstack_quant.core.currency import Currency
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import CdsTranche, CdsTrancheParams
-        >>> params = CdsTrancheParams.mezzanine_tranche(
+        >>> params = CdsTrancheParams.gaussian_mezzanine_tranche(
         ...     "CDX.NA.IG", 42, Money(1e7, Currency("USD")), "2029-12-20", 100.0
         ... )
         >>> tranche = CdsTranche.standard("CDX-42-3X7", params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
@@ -552,18 +553,39 @@ class CdsTranche(_FactoryOnly):
         """
         ...
     @property
-    def realized_loss(self) -> float:
-        """
-        Realized portfolio loss so far.
+    def index_version(self) -> int:
+        """Identify the published index version within the series.
 
         Returns
         -------
-        float
-            Fraction of the original portfolio notional.
+        int
+            Positive version number, starting at one.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        This property does not raise.
+        """
+        ...
+    @property
+    def credit_events(self) -> list[TrancheCreditEvent]:
+        """Read the recognized loss and recovery history.
+
+        Returns
+        -------
+        list[TrancheCreditEvent]
+            Dated incremental loss and recovery fractions of original pool principal.
+
+        This property does not raise.
+        """
+        ...
+    @property
+    def copula(self) -> TrancheCopula:
+        """Identify the dependence model used for tranche valuation.
+
+        Returns
+        -------
+        TrancheCopula
+            Explicit copula specification or a fitted Student-t parameter reference.
+
+        This property does not raise.
         """
         ...
     @property
@@ -657,7 +679,7 @@ class CdsTrancheBuilder(_FactoryOnly):
     Fluent builder for :class:`CdsTranche`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.
 
-    The builder pre-seeds ``realized_loss(0.0)``; ``date_regime`` is
+    The builder requires the credit event history and copula. ``date_regime`` is
     required, ``stub`` defaults to ``"short_front"`` and
     ``business_day_convention`` to
     ``"modified_following"``. Builders are consumed by ``build()``; create a
@@ -678,6 +700,9 @@ class CdsTrancheBuilder(_FactoryOnly):
     ...     .id("CDX-IG-42-3-7")
     ...     .index_name("CDX.NA.IG")
     ...     .series(42)
+    ...     .index_version(1)
+    ...     .credit_events([])
+    ...     .copula({"type": "explicit", "spec": {"type": "gaussian"}})
     ...     .attach_pct(3.0)
     ...     .detach_pct(7.0)
     ...     .notional(Money(10_000_000.0, Currency("USD")))
@@ -1017,24 +1042,61 @@ class CdsTrancheBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or the date cannot be interpreted.
         """
         ...
-    def realized_loss(self, value: float) -> CdsTrancheBuilder:
-        """
-        Set the realized (settled) loss.
+    def index_version(self, value: int) -> CdsTrancheBuilder:
+        """Identify the published index version within the series.
 
         Parameters
         ----------
-        value : float
-            Realized loss as a fraction of the original portfolio notional; ``0.0`` when never set.
+        value : int
+            Positive version number, starting at one.
 
         Returns
         -------
         CdsTrancheBuilder
-            ``self``, for chaining.
+            The builder for further configuration.
 
         Raises
         ------
         ValueError
-            If the builder was already consumed by ``build()``.
+            If the value is invalid or the builder was consumed.
+        """
+        ...
+    def credit_events(self, value: list[TrancheCreditEvent]) -> CdsTrancheBuilder:
+        """Read the recognized loss and recovery history.
+
+        Parameters
+        ----------
+        value : list[TrancheCreditEvent]
+            Dated incremental loss and recovery fractions of original pool principal.
+
+        Returns
+        -------
+        CdsTrancheBuilder
+            The builder for further configuration.
+
+        Raises
+        ------
+        ValueError
+            If the value is invalid or the builder was consumed.
+        """
+        ...
+    def copula(self, value: TrancheCopula) -> CdsTrancheBuilder:
+        """Identify the dependence model used for tranche valuation.
+
+        Parameters
+        ----------
+        value : TrancheCopula
+            Explicit copula specification or a fitted Student-t parameter reference.
+
+        Returns
+        -------
+        CdsTrancheBuilder
+            The builder for further configuration.
+
+        Raises
+        ------
+        ValueError
+            If the value is invalid or the builder was consumed.
         """
         ...
     def date_regime(self, value: Literal["standard", "bespoke"]) -> CdsTrancheBuilder:
@@ -1238,7 +1300,7 @@ class CdsTrancheParams:
     >>> from finstack_quant.core.currency import Currency
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.valuations.instruments import CdsTrancheParams
-    >>> params = CdsTrancheParams.mezzanine_tranche(
+    >>> params = CdsTrancheParams.gaussian_mezzanine_tranche(
     ...     "CDX.NA.IG", 42, Money(10_000_000.0, Currency("USD")), datetime.date(2029, 12, 20), 100.0
     ... )
     >>> (params.attach_pct, params.detach_pct)
@@ -1255,14 +1317,15 @@ class CdsTrancheParams:
         notional: Money,
         maturity: datetime.date | str,
         coupon_bp: float,
-        realized_loss: float = 0.0,
+        index_version: int,
+        credit_events: list[TrancheCreditEvent],
+        copula: TrancheCopula,
     ) -> None:
         """
         Describe a tranche on a credit index.
 
         Every field is keyword-only: Rust reads the keywords as the
-        ``CdsTrancheParams`` wire struct, supplies ``realized_loss`` (0.0)
-        and rejects an unknown keyword.
+        ``CdsTrancheParams`` wire struct and rejects unknown keywords.
 
         Parameters
         ----------
@@ -1281,15 +1344,18 @@ class CdsTrancheParams:
             an ISO 8601 string.
         coupon_bp : float
             Running coupon in basis points (``100.0`` = 1%).
-        realized_loss : float, default 0.0
-            Realized portfolio loss so far as a fraction of the original
-            portfolio notional, in ``[0, 1]``.
+        index_version : int
+            Published index version, starting at one.
+        credit_events : list[TrancheCreditEvent]
+            Dated portfolio losses and recoveries in fractions of the original pool. Supply an empty list for a pristine index.
+        copula : TrancheCopula
+            Explicit dependence specification or a fitted Student-t reference.
 
         Raises
         ------
         ValueError
             If a required field is missing, a keyword is unknown,
-            ``realized_loss`` is outside ``[0, 1]`` or a date string is invalid.
+            the credit event history or copula is invalid or a date string is invalid.
         TypeError
             If a positional argument is passed, or a value is not
             JSON-encodable (neither a wire value nor a typed wrapper).
@@ -1302,6 +1368,9 @@ class CdsTrancheParams:
         >>> CdsTrancheParams(
         ...     index_name="CDX.NA.IG",
         ...     series=42,
+        ...     index_version=1,
+        ...     copula={"type": "explicit", "spec": {"type": "gaussian"}},
+        ...     credit_events=[],
         ...     attach_pct=7.0,
         ...     detach_pct=15.0,
         ...     notional=Money(5_000_000.0, Currency("USD")),
@@ -1312,7 +1381,7 @@ class CdsTrancheParams:
         """
         ...
     @staticmethod
-    def equity_tranche(
+    def gaussian_equity_tranche(
         index_name: str,
         series: int,
         notional: Money,
@@ -1355,14 +1424,14 @@ class CdsTrancheParams:
         >>> from finstack_quant.core.currency import Currency
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import CdsTrancheParams
-        >>> CdsTrancheParams.equity_tranche(
+        >>> CdsTrancheParams.gaussian_equity_tranche(
         ...     "CDX.NA.IG", 42, Money(1e7, Currency("USD")), "2029-12-20", 500.0
         ... ).detach_pct
         3.0
         """
         ...
     @staticmethod
-    def mezzanine_tranche(
+    def gaussian_mezzanine_tranche(
         index_name: str,
         series: int,
         notional: Money,
@@ -1405,7 +1474,7 @@ class CdsTrancheParams:
         >>> from finstack_quant.core.currency import Currency
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import CdsTrancheParams
-        >>> CdsTrancheParams.mezzanine_tranche(
+        >>> CdsTrancheParams.gaussian_mezzanine_tranche(
         ...     "CDX.NA.IG", 42, Money(1e7, Currency("USD")), "2029-12-20", 100.0
         ... ).attach_pct
         3.0
@@ -1519,18 +1588,39 @@ class CdsTrancheParams:
         """
         ...
     @property
-    def realized_loss(self) -> float:
-        """
-        Realized portfolio loss so far.
+    def index_version(self) -> int:
+        """Identify the published index version within the series.
 
         Returns
         -------
-        float
-            Fraction of the original portfolio notional in ``[0, 1]``.
+        int
+            Positive version number, starting at one.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        This property does not raise.
+        """
+        ...
+    @property
+    def credit_events(self) -> list[TrancheCreditEvent]:
+        """Read the recognized loss and recovery history.
+
+        Returns
+        -------
+        list[TrancheCreditEvent]
+            Dated incremental loss and recovery fractions of original pool principal.
+
+        This property does not raise.
+        """
+        ...
+    @property
+    def copula(self) -> TrancheCopula:
+        """Identify the dependence model used for tranche valuation.
+
+        Returns
+        -------
+        TrancheCopula
+            Explicit copula specification or a fitted Student-t parameter reference.
+
+        This property does not raise.
         """
         ...
     def __repr__(self) -> str:
@@ -1570,7 +1660,7 @@ class CdsTrancheParams:
         Parameters
         ----------
         json : str
-            A term object with attachment and detachment in percentage points, exact Money, ISO maturity, coupon in basis points, and realized loss as a decimal fraction.
+            A term object with attachment and detachment in percentage points, exact Money, ISO maturity, coupon in basis points, and explicit credit history and copula.
 
         Returns
         -------
@@ -1587,7 +1677,9 @@ class CdsTrancheParams:
         >>> from datetime import date
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import CdsTrancheParams
-        >>> params = CdsTrancheParams.equity_tranche("CDX.NA.IG", 42, Money(1000000, "USD"), date(2030, 6, 20), 500)
+        >>> params = CdsTrancheParams.gaussian_equity_tranche(
+        ...     "CDX.NA.IG", 42, Money(1000000, "USD"), date(2030, 6, 20), 500
+        ... )
         >>> CdsTrancheParams.from_json(params.to_json()).detach_pct
         3.0
         """

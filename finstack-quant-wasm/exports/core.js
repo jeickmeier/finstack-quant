@@ -222,6 +222,7 @@ export const core = {
   InflationIndex: wasm.InflationIndex,
   MarketContext: wasm.MarketContext,
   ConvertedMoney: wasm.ConvertedMoney,
+  Discounting: wasm.Discounting,
   FxConversionPolicy: wasm.FxConversionPolicy,
   FxRateResult: wasm.FxRateResult,
   FxMatrix: wasm.FxMatrix,

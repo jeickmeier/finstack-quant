@@ -82,6 +82,10 @@
             "quote_set": "usd_s531_rates",
             "kind": "discount",
             "curve_id": "USD-S531-SWAP",
+            "overnight_projection": {
+              "index_id": "USD-SOFR-OIS",
+              "projection_curve_id": "USD-S531-SWAP"
+            },
             "currency": "USD",
             "base_date": "2026-05-02",
             "method": "bootstrap",

@@ -4,9 +4,9 @@
     "name": "usd_cap_5y_atm_black",
     "domain": "rates.cap_floor",
     "description": "Bloomberg SWPM USD 5Y ATM SOFR cap captured from screens on 2026-05-02.",
-    "valuation_date": "2026-05-02",
+    "valuation_date": "2026-05-05",
     "source": "bloomberg-screen",
-    "source_detail": "Bloomberg SWPM USD SOFR cap, curve 490 USD SOFR discount/projection dated 2026-05-01, USD RFR BVOL Cube, trade date 2026-05-02, valuation date 2026-05-02. The legacy fixture filename is retained; the screen uses normal volatility/HW1F. The executable envelope calibrates a single discount/projection curve from all 26 visible Curve 490 market-rate points with the screen's one-day OIS cutoff; compounded-SOFR forwards are derived from its discount factors on contractual observation dates. The cap terms explicitly encode LongFront schedule generation, compounded SOFR with one-day cutoff, two-business-day payment delay, and excluded spread compounding. Kappa and sigma persist the output of the source normal-optionlet-strip calibration; pricing consumes those fitted parameters without sampling or fitting the volatility surface. Bloomberg market-vol vega remains source evidence, while the executable sensitivity is the distinct direct HW sigma vega.",
+    "source_detail": "Bloomberg SWPM shows trade and curve date 2026-05-02 and valuation date 2026-05-05. Curve 490 supplies 26 USD SOFR rates from the preceding business day, 2026-05-01. The screen specifies Smooth Forward (Cont), implemented by piecewise quadratic instantaneous forwards. The quarterly cap uses a backward schedule, Federal Reserve calculation and payment days (FD), Treasury repo fixing days (GT), one cutoff day and a two-business-day payment delay. The VCUB screen supplies ATM normal swaption volatilities. The retained optionlet strip and scalar Hull-White parameters are historical fixture inputs. Bloomberg reports market-normal volatility vega.",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-02",
     "last_reviewed_by": "jeickmeier",
@@ -36,7 +36,7 @@
         "path": "screenshots/usd_cap_5y_atm_black__vol_cube.png",
         "screen": "VCUB",
         "captured_on": "2026-05-02",
-        "description": "USD RFR BVOL Cube normal-vol table; fixture uses the visible 5Y tenor column as the caplet normal-vol term structure"
+        "description": "USD RFR BVOL Cube ATM normal swaption volatilities by option expiry and underlying swap tenor. The 5Y column quotes five-year underlying swaps."
       },
       {
         "path": "screenshots/usd_cap_5y_atm_black__contract_detail_1.png",
@@ -97,12 +97,15 @@
             "quote_set": "swpm_490_rates",
             "kind": "discount",
             "curve_id": "USD-SOFR",
+            "overnight_projection": {
+              "index_id": "USD-SOFR",
+              "projection_curve_id": "USD-SOFR"
+            },
             "currency": "USD",
             "base_date": "2026-05-01",
             "method": "bootstrap",
-            "interpolation": "log_linear",
+            "interpolation": "piecewise_quadratic_forward",
             "extrapolation": "extend",
-            "pricing_discount_id": null,
             "pricing_forward_id": null,
             "conventions": {
               "curve_day_count": "act_365f",
@@ -1294,7 +1297,7 @@
               "cutoff_days": 1
             }
           },
-          "fixing_calendar_id": "usny",
+          "fixing_calendar_id": "sofr",
           "payment_calendar_id": "usny",
           "payment_lag_days": 2,
           "spread_compounding": "exclude"
@@ -1325,7 +1328,7 @@
             "hw1f_source_quote": "Twenty-expiry normal optionlet strip retained in prior_market[USD-RFR-BVOL-CUBE-5Y].vols_row_major; the VCUB screenshot supplies the raw cube but does not expose Bloomberg's stripping recipe.",
             "hw1f_source_quote_normal_vol": "derived optionlet strip, 20 quarterly expiries; proprietary raw-cube stripping Jacobian unavailable",
             "hw1f_param_routing": "The pre-calibrated kappa and sigma pair is supplied through pricing_overrides.model_config. Pricing and nested repricing consume the pair without querying the normal-vol surface.",
-            "hw1f_calibration_note": "Bloomberg shows HW1F and normal VCUB inputs but not mean reversion or proprietary stripping settings. Kappa remains an explicit benchmark assumption and sigma persists the source optionlet-strip calibration output. The raw visible cube column is retained as calibration provenance.",
+            "hw1f_calibration_note": "SWPM identifies HW1F and the USD RFR BVOL cube. The capture omits fitted model parameters and a stripped overnight optionlet volatility grid. The persisted scalar is the historical fixture parameter.",
             "bloomberg_market_normal_vol_vega_per_1pct": "265946.0",
             "legacy_fixture_name": "usd_cap_5y_atm_black"
           }
