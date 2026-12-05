@@ -55,7 +55,7 @@ fn term_spec(reset: Tenor) -> FloatingRateSpec {
         fixing_calendar_id: None,
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     }
 }
 

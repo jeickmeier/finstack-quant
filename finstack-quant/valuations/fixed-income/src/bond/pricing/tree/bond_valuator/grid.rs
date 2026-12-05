@@ -65,7 +65,7 @@ impl BondValuator {
         let discount_curve = market_context.get_discount(&bond.discount_curve_id)?;
         // Grid times are measured on the discount curve's own day count.
         let grid_day_count = discount_curve.day_count();
-        let schedule = bond.full_cashflow_schedule(market_context)?;
+        let schedule = bond.full_cashflow_schedule(market_context, as_of)?;
         let flows = bond.pricing_dated_cashflows_from_schedule(&schedule, as_of, as_of)?;
         let event_dates = Self::exercise_event_dates(&schedule);
         let mut dates: Vec<Date> = flows

@@ -1639,14 +1639,14 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/d_a1f0b2382a0ae4ef0e72/oneOf/4/properties/monthly_cpr",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr"
         ],
         "business_day_convention": [
@@ -2044,7 +2044,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -2073,7 +2073,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -2226,7 +2226,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
           { "pointer": "#/$defs/FloatingLegCompounding", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
@@ -2629,6 +2628,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -2678,6 +2681,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -2948,6 +2955,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
@@ -2994,6 +3002,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           }
         ],
         "tenor": [
@@ -3063,7 +3075,6 @@
           { "pointer": "#/$defs/CreditRating", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/DealType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_41e4cae128a1dd3269e5", "keyword": "oneOf" },
@@ -4557,14 +4568,14 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/ReinvestmentPeriod/properties/amortizing_tranches",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr",
           "#/$defs/AfcSpec/properties/capped_tranches",
           "#/$defs/ShiftingInterestSpec/properties/triggers",
@@ -5173,7 +5184,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -5244,7 +5255,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -5527,7 +5538,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
           { "pointer": "#/$defs/FloatingLegCompounding", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
@@ -5977,6 +5987,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -6026,6 +6040,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -7228,6 +7246,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/ConversionSpec/properties/dilution_events",
           "#/$defs/LoanCallSchedule/properties/calls",
@@ -7312,6 +7331,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           },
           {
             "pointer": "#/$defs/InstrumentJson/oneOf/68/properties/spec",
@@ -7480,7 +7503,6 @@
           "#/$defs/FutureContractSpecs/properties/delivery_months"
         ],
         "unit-union": [
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
@@ -7495,6 +7517,7 @@
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/LevelPaymentResetPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/CFKind", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/CashflowRepresentation", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
@@ -7519,7 +7542,6 @@
             "pointer": "#/$defs/PrepaymentApplicationOrder",
             "keyword": "oneOf"
           },
-          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
           { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
@@ -8079,6 +8101,170 @@
           "#/$defs/d_67c3f0fee95f47938ab4/properties/ex_coupon_calendar_id",
           "#/$defs/d_67c3f0fee95f47938ab4/properties/settlement_calendar_id"
         ],
+        "currency": [
+          "#/$defs/d_be98333e68c25ab5ae57",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/0",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/1",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/2",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/3",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/4",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/5",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/6",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/7",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/8",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/9",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/10",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/11",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/12",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/13",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/14",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/15",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/16",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/17",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/18",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/19",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/20",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/21",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/22",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/23",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/24",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/25",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/26",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/27",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/28",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/29",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/30",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/31",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/32",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/33",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/34",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/35",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/36",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/37",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/38",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/39",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/40",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/41",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/42",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/43",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/44",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/45",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/46",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/47",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/48",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/49",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/50",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/51",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/52",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/53",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/54",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/55",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/56",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/57",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/58",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/59",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/60",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/61",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/62",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/63",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/64",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/65",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/66",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/67",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/68",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/69",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/70",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/71",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/72",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/73",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/74",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/75",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/76",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/77",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/78",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/79",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/80",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/81",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/82",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/83",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/84",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/85",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/86",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/87",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/88",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/89",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/90",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/91",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/92",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/93",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/94",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/95",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/96",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/97",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/98",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/99",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/100",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/101",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/102",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/103",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/104",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/105",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/106",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/107",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/108",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/109",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/110",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/111",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/112",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/113",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/114",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/115",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/116",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/117",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/118",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/119",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/120",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/121",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/122",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/123",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/124",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/125",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/126",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/127",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/128",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/129",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/130",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/131",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/132",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/133",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/134",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/135",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/136",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/137",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/138",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/139",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/140",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/141",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/142",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/143",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/144",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/145",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/146",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/147",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/148",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/149",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/150",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/151",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/152",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/153",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/154",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/155",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/156",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/157",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/158",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/159",
+          "#/$defs/d_be98333e68c25ab5ae57/oneOf/160"
+        ],
         "date": ["#/$defs/d_1b2ccb88c9229e7463e8"],
         "day_count": [
           "#/$defs/d_c0401254ec268b317b65",
@@ -8214,7 +8400,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_fdc93e7f46a410290e79", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_21bc542d2146358a7021", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_f9f50d7783abde820988", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_2aa2f1b15784c3fa7d81", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_b918fd4bb9781c83e339", "keyword": "oneOf" },
@@ -8477,6 +8662,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_afaff9b4b34177ac633e/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_afaff9b4b34177ac633e/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -8526,6 +8715,10 @@
           },
           {
             "pointer": "#/$defs/d_2cf3cdafb96f82a3c0c4/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_931ca4fd1b880c77b04d/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -8645,6 +8838,7 @@
           "#/$defs/d_5ac99974b71a6572dd47/properties/calls",
           "#/$defs/d_5ac99974b71a6572dd47/properties/puts",
           "#/$defs/d_7c4149870a1f77e1f644/properties/flows",
+          "#/$defs/d_ff91f56de5ec0b73d330/properties/overnight_coupons",
           "#/$defs/d_ff91f56de5ec0b73d330/properties/projected_fixings"
         ],
         "optional-property-record": [
@@ -8663,6 +8857,10 @@
           {
             "pointer": "#/$defs/d_3422fc770732b0ea327c/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/d_3422fc770732b0ea327c"
+          },
+          {
+            "pointer": "#/$defs/d_931ca4fd1b880c77b04d/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/d_931ca4fd1b880c77b04d"
           }
         ],
         "tenor": [
@@ -8706,7 +8904,6 @@
         ],
         "uint64": ["#/$defs/d_c3f3a48e07a8b1b0053a/properties/seed"],
         "unit-union": [
-          { "pointer": "#/$defs/d_354ab9ef8bf32579780f", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
@@ -8718,6 +8915,7 @@
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_44a21819ff26a905c1d2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_749f715e8def49c687d9", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_97c175b47f61799b9943", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
@@ -9094,7 +9292,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_25b398707671c80b3bd2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_74e12b9de60a5731f116", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_5290e45a5e42033d45dc", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_3c60928e1d0f7a794057", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_8583b7a59b906c56596c", "keyword": "oneOf" },
@@ -9363,6 +9560,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_0067baa6b86c47f45a9e/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_0067baa6b86c47f45a9e/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -9412,6 +9613,10 @@
           },
           {
             "pointer": "#/$defs/d_b6e0e2b400c3317cb7fe/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_7658f074507acce0d3be/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -9539,6 +9744,7 @@
           "#/$defs/d_f511cd9e47303dbb5ea1/properties/calls",
           "#/$defs/d_f511cd9e47303dbb5ea1/properties/puts",
           "#/$defs/d_610217a060f73ced8379/properties/flows",
+          "#/$defs/d_b298e98ea5050d260a3b/properties/overnight_coupons",
           "#/$defs/d_b298e98ea5050d260a3b/properties/projected_fixings",
           "#/$defs/d_d7f0aa83744a0794bfe5/properties/deliverable_basket"
         ],
@@ -9558,6 +9764,10 @@
           {
             "pointer": "#/$defs/d_69fe4858df98af83549f/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/d_69fe4858df98af83549f"
+          },
+          {
+            "pointer": "#/$defs/d_7658f074507acce0d3be/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/d_7658f074507acce0d3be"
           }
         ],
         "tenor": [
@@ -9601,7 +9811,6 @@
         ],
         "uint64": ["#/$defs/d_aaec871be443c63a3a1f/properties/seed"],
         "unit-union": [
-          { "pointer": "#/$defs/d_7d5a403675656baec230", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
@@ -9613,6 +9822,7 @@
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_1192ce1066fd4b487adc", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a6f0ee682ac8b0705992", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a0710aa4c2bb6b31e3aa", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
@@ -9628,7 +9838,6 @@
           { "pointer": "#/$defs/d_ec4e993309e09fe83294", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_f80f2b90e7af690c5898", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_b556bbeb1ecf96c44c5a", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_12e790abb6054974fe2d", "keyword": "oneOf" }
         ]
       }
@@ -16838,14 +17047,14 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/ReinvestmentPeriod/properties/amortizing_tranches",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr",
           "#/$defs/AfcSpec/properties/capped_tranches",
           "#/$defs/ShiftingInterestSpec/properties/triggers",
@@ -17457,7 +17666,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -17528,7 +17737,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -17809,7 +18018,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
           { "pointer": "#/$defs/FloatingLegCompounding", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
           { "pointer": "#/$defs/MertonBarrierType", "keyword": "oneOf" },
@@ -18314,6 +18522,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -18363,6 +18575,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -19509,6 +19725,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/ConversionSpec/properties/dilution_events",
           "#/$defs/LoanCallSchedule/properties/calls",
@@ -19593,6 +19810,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           },
           {
             "pointer": "#/$defs/ConstituentReference/oneOf/0/properties/value",
@@ -19773,7 +19994,6 @@
           { "pointer": "#/$defs/d_b556bbeb1ecf96c44c5a", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
@@ -20011,7 +20231,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_cdd9cb6ed505205e6ebe", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_3d3908223688cf141275", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_976448d34c87c31ecb4f", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_e25099d894855568a222", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_b60f4edf58b86395bec0", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_d77f713d18ae6c94da1a", "keyword": "oneOf" },
@@ -20258,6 +20477,10 @@
           },
           {
             "pointer": "#/$defs/d_14e8725a09f7b41c7021/properties/index_cap_bp",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_14e8725a09f7b41c7021/properties/index_day_count",
             "keyword": "anyOf"
           },
           {
@@ -32943,7 +33166,6 @@
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
           { "pointer": "#/$defs/FloatingLegCompounding", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
           { "pointer": "#/$defs/MertonBarrierType", "keyword": "oneOf" },
@@ -33297,6 +33519,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -33346,6 +33572,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -33512,6 +33742,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/LoanCallSchedule/properties/calls",
           "#/$defs/TermLoanCovenantEvents/properties/cash_sweeps",
@@ -33554,6 +33785,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           }
         ],
         "tenor": [
@@ -33623,7 +33858,6 @@
             "pointer": "#/$defs/RealEstateValuationMethod",
             "keyword": "oneOf"
           },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_41e4cae128a1dd3269e5", "keyword": "oneOf" },
@@ -37425,7 +37659,6 @@
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_301810df3ed02630df07", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_553b276d4726518cb3ad", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_8a16d1e28595b063e4d2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_2944ef422bb3b06c3ff8", "keyword": "oneOf" }
         ],
         "money": [
@@ -37753,6 +37986,10 @@
           },
           {
             "pointer": "#/$defs/d_879c942d15cfcad2445b/properties/index_cap_bp",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_879c942d15cfcad2445b/properties/index_day_count",
             "keyword": "anyOf"
           },
           {
@@ -38289,7 +38526,7 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -38313,7 +38550,7 @@
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr",
           "#/$defs/AfcSpec/properties/capped_tranches",
           "#/$defs/ShiftingInterestSpec/properties/triggers",
@@ -38554,7 +38791,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -38763,7 +39000,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -38955,7 +39192,6 @@
           { "pointer": "#/$defs/ClearingStatus", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
           { "pointer": "#/$defs/MertonBarrierType", "keyword": "oneOf" },
@@ -39518,6 +39754,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -39567,6 +39807,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -39872,6 +40116,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
@@ -39928,6 +40173,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           },
           {
             "pointer": "#/$defs/ReserveTarget/oneOf/3/properties/max/prefixItems/0",
@@ -40039,7 +40288,6 @@
           { "pointer": "#/$defs/LossAllocationPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/LossRecognition", "keyword": "oneOf" },
           { "pointer": "#/$defs/CreditRating", "keyword": "oneOf" },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_41e4cae128a1dd3269e5", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_8e27f171215cebb9cdba", "keyword": "oneOf" },
           {
@@ -40086,7 +40334,7 @@
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
           "#/$defs/DelinquencyModel/properties/cure_rates",
           "#/$defs/DelinquencyModel/properties/roll_rates",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -40110,7 +40358,7 @@
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
           "#/$defs/StochasticPrepaySpec/oneOf/0/oneOf/4/properties/monthly_cpr",
           "#/$defs/AfcSpec/properties/capped_tranches",
           "#/$defs/ShiftingInterestSpec/properties/triggers",
@@ -40351,7 +40599,7 @@
           "#/$defs/d_c367978e081b7093ec11/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/3/properties/severity",
-          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
+          "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
           "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/AdvancingPolicy/oneOf/1/properties/recoverability_cap_pct",
           "#/$defs/DelinquencyModel/properties/cure_rates/items",
@@ -40560,7 +40808,7 @@
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/2/properties/monthly_cdr/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/cumulative_net_loss_pct/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/3/properties/severity",
-          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+          "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
           "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/cumulative_default_rate",
           "#/$defs/StochasticDefaultSpec/oneOf/1/properties/base_cdr",
           "#/$defs/CopulaSpec/oneOf/1/properties/degrees_of_freedom",
@@ -40752,7 +41000,6 @@
           { "pointer": "#/$defs/ClearingStatus", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FloatingRateFallback", "keyword": "oneOf" },
           { "pointer": "#/$defs/AmortizationSpec", "keyword": "oneOf" },
           { "pointer": "#/$defs/DynamicRecoveryModel", "keyword": "oneOf" },
           { "pointer": "#/$defs/MertonBarrierType", "keyword": "oneOf" },
@@ -41315,6 +41562,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/FloatingRateSpec/properties/index_day_count",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
             "keyword": "anyOf"
           },
@@ -41364,6 +41615,10 @@
           },
           {
             "pointer": "#/$defs/DayCountContextState/properties/frequency",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period",
             "keyword": "anyOf"
           },
           {
@@ -41669,6 +41924,7 @@
           "#/$defs/CallPutSchedule/properties/calls",
           "#/$defs/CallPutSchedule/properties/puts",
           "#/$defs/CashFlowSchedule/properties/flows",
+          "#/$defs/CashFlowMeta/properties/overnight_coupons",
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
@@ -41725,6 +41981,10 @@
           {
             "pointer": "#/$defs/CashflowSpec/oneOf/3/properties/amortizing/properties/base",
             "ref": "#/$defs/CashflowSpec"
+          },
+          {
+            "pointer": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+            "ref": "#/$defs/CashFlowAccrual"
           },
           {
             "pointer": "#/$defs/ReserveTarget/oneOf/3/properties/max/prefixItems/0",
@@ -41836,7 +42096,6 @@
           { "pointer": "#/$defs/LossAllocationPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/LossRecognition", "keyword": "oneOf" },
           { "pointer": "#/$defs/CreditRating", "keyword": "oneOf" },
-          { "pointer": "#/$defs/AccrualMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_41e4cae128a1dd3269e5", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_8e27f171215cebb9cdba", "keyword": "oneOf" },
           {
@@ -42958,8 +43217,7 @@
           { "pointer": "#/$defs/d_c35eb82ebede5e9fd461", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_3c96817dfc7700fe5865", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_7ce89bf77e1734d78fe6", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_48b450a5545cd94d698f", "keyword": "oneOf" }
+          { "pointer": "#/$defs/d_7ce89bf77e1734d78fe6", "keyword": "oneOf" }
         ],
         "money": [
           "#/$defs/d_4ba43030fede59fe5993",
@@ -43307,6 +43565,10 @@
           },
           {
             "pointer": "#/$defs/d_082c9df57e6f2f432594/properties/index_cap_bp",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_082c9df57e6f2f432594/properties/index_day_count",
             "keyword": "anyOf"
           },
           {

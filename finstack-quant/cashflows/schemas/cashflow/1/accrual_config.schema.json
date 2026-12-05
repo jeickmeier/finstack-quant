@@ -1,23 +1,8 @@
 {
   "$defs": {
-    "AccrualMethod": {
-      "description": "Generic accrual method usable across instruments.\n\nThis mirrors the semantics of bond accrual methods but is defined at the\ncashflow layer so it can be reused by any instrument that exposes a\n`CashFlowSchedule`.",
-      "oneOf": [
-        {
-          "const": "linear",
-          "description": "Linear accrual (simple interest interpolation).\n\n`Accrued = Coupon × (elapsed / period)`",
-          "type": "string"
-        },
-        {
-          "const": "compounded",
-          "description": "Compounded accrual.\n\n`Accrued = N × expm1(f × ln1p(r))`\n\nwhich is the numerically stable form of\n`N × [(1 + r)^f − 1]`, where `r = coupon_amount / notional`\nand `f = elapsed / period` (time fraction within the current\ncoupon period).\n\nThe period rate must be finite and greater than `-1`; valid negative\nrates in `(-1, 0)` remain supported.\n\n**Note:** ICMA Rule 251.1 prescribes *linear* accrual for bond\nAI calculations. This variant uses true exponential compounding\nand should not be cited as ICMA-style. It is intended for\ninstruments that genuinely compound within a coupon period\n(e.g. some leveraged loans).\n\n**Ex-coupon window convention:** inside an ex-coupon window the\naccrued interest is the negative rebate of the *remaining* stub,\ncompounded on the same basis:\n\n`Accrued = −N × expm1((1 − f) × ln1p(r))`\n\nwhere `f = elapsed / period`. ICMA Rule 251.1 (and the UK DMO\ngilt convention) prescribe a *linear* ex-coupon rebate\n(`−C × (1 − f)`); use [`AccrualMethod::Linear`] for those markets.",
-          "type": "string"
-        }
-      ]
-    },
     "ExCouponRule": {
       "additionalProperties": false,
-      "description": "Ex-coupon rule applied to coupon flows.\n\nSettlement on or after the ex-coupon date and strictly before the coupon\npayment date trades ex-coupon, as in the UK gilt convention.",
+      "description": "Ex-coupon rule applied to coupon flows.\n\nSettlement on or after the ex-coupon date and strictly before the coupon\npayment date trades ex-coupon. Product terms resolve the first ex-date.",
       "properties": {
         "calendar_id": {
           "anyOf": [
@@ -31,7 +16,7 @@
           "description": "Optional calendar ID for business day calculation.\n\n- `Some(id)`: Subtract N business days from payment date.\n- `None`: Subtract N calendar days from payment date."
         },
         "days_before_coupon": {
-          "description": "Number of days from the coupon record date to payment.\n\nValues greater than 366 are rejected by [`ExCouponRule::ex_date`].",
+          "description": "Number of days from the first ex-dividend settlement date to payment.\n\nValues greater than 366 are rejected by [`ExCouponRule::ex_date`].",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -50,9 +35,7 @@
   "examples": [
     {
       "ex_coupon": null,
-      "frequency": null,
-      "include_pik": false,
-      "method": "linear"
+      "frequency": null
     }
   ],
   "properties": {
@@ -76,21 +59,9 @@
           "type": "null"
         }
       ],
-      "description": "Coupon frequency — required for ACT/ACT ISMA day count.\n\nWhen `None` and the schedule uses ACT/ACT ISMA, year-fraction\ncalculations return\n[`InputError::MissingFrequencyForActActIsma`](finstack_quant_core::InputError::MissingFrequencyForActActIsma);\nthere is no fallback to ISDA semantics."
-    },
-    "include_pik": {
-      "description": "Whether to include PIK interest in the accrued amount.",
-      "type": "boolean"
-    },
-    "method": {
-      "$ref": "#/$defs/AccrualMethod",
-      "description": "Accrual method (Linear or Compounded)."
+      "description": "Coupon frequency used where the original context supplies none.\n\nIf both frequency sources are absent, ACT/ACT ISMA returns\n[`InputError::MissingFrequencyForActActIsma`](finstack_quant_core::InputError::MissingFrequencyForActActIsma);\nOther day counts use their own contractual context."
     }
   },
-  "required": [
-    "method",
-    "include_pik"
-  ],
   "title": "AccrualConfig",
   "type": "object"
 }

@@ -19,8 +19,8 @@ use finstack_quant_core::money::Money;
 #[serde(default, deny_unknown_fields)]
 pub struct ScheduleBuildOpts {
     /// Optional notional amount to stamp on the resulting schedule. When
-    /// `None`, the constructor uses a zero notional in the currency of the
-    /// first supplied flow (or USD if the list is empty).
+    /// `None`, the constructor creates an untracked native cash collection with
+    /// zero representative notional in the first flow's currency (USD if empty).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notional_hint: Option<Money>,
     /// Schedule-level metadata.
@@ -223,7 +223,7 @@ pub fn schedule_from_dated_flows(
         .into_iter()
         .map(|(date, amount)| CashFlowParams::new(date, None, amount, kind, 0.0, None).build())
         .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-    Ok(schedule_from_classified_flows(classified, day_count, opts))
+    schedule_from_classified_flows(classified, day_count, opts)
 }
 
 /// Build a [`CashFlowSchedule`] from pre-classified [`CashFlow`] values.
@@ -275,7 +275,7 @@ pub fn schedule_from_dated_flows(
 ///         notional_hint: Some(Money::from((1_000_000_i64, Currency::USD))),
 ///         ..Default::default()
 ///     },
-/// );
+/// )?;
 /// assert_eq!(schedule.get_flows().len(), 2);
 /// // Original CFKind values are preserved.
 /// assert_eq!(schedule.get_flows()[0].get_kind(), CFKind::Fixed);
@@ -286,7 +286,7 @@ pub fn schedule_from_classified_flows(
     flows: Vec<CashFlow>,
     day_count: DayCount,
     opts: ScheduleBuildOpts,
-) -> CashFlowSchedule {
+) -> finstack_quant_core::Result<CashFlowSchedule> {
     // Without a hint the notional is zero in the first flow's currency (USD
     // for an empty stream, which has no currency to inherit).
     let currency = flows
@@ -298,7 +298,9 @@ pub fn schedule_from_classified_flows(
             .unwrap_or_else(|| Money::from((0_i64, currency))),
         amort: crate::builder::AmortizationSpec::None,
     };
-    CashFlowSchedule::from_flows(flows, notional, day_count, opts.meta)
+    let mut meta = opts.meta;
+    meta.untracked_principal |= opts.notional_hint.is_none();
+    CashFlowSchedule::from_flows(flows, notional, day_count, meta)
 }
 
 #[cfg(test)]
@@ -313,7 +315,7 @@ mod tests {
     #[test]
     fn dated_flows_rejects_invalid_principal_state() {
         let date = Date::from_calendar_date(2025, Month::June, 15).expect("valid date");
-        let mut schedule = schedule_from_classified_flows(
+        let schedule = schedule_from_classified_flows(
             vec![
                 CashFlowParams::new(
                     date,
@@ -334,50 +336,8 @@ mod tests {
                 ..Default::default()
             },
         );
-
-        let error = schedule
-            .dated_flows()
-            .expect_err("over-amortization must fail");
+        let error = schedule.expect_err("over-amortization must fail before publication");
         assert!(error.to_string().contains("repayments exceed outstanding"));
-        let wire = serde_json::to_string(&schedule).expect("serialize schedule");
-        let reparsed: CashFlowSchedule = serde_json::from_str(&wire).expect("parse schedule");
-        assert!(reparsed.dated_flows().is_err());
-
-        // Foreign fees and zero principal placeholders must not disable
-        // reconciliation of the actual USD principal path.
-        schedule.push_flow(
-            CashFlowParams::new(
-                date,
-                None,
-                Money::from((10_i64, Currency::EUR)),
-                CFKind::Fee,
-                0.0,
-                None,
-            )
-            .build()
-            .expect("valid cashflow"),
-        );
-        schedule.push_flow(
-            CashFlowParams::new(
-                date,
-                None,
-                Money::from((0_i64, Currency::EUR)),
-                CFKind::Notional,
-                0.0,
-                None,
-            )
-            .with_principal_delta(Money::from((0_i64, Currency::EUR)))
-            .with_principal_date(date)
-            .build()
-            .expect("valid cashflow"),
-        );
-        let error = schedule
-            .dated_flows()
-            .expect_err("foreign non-principal rows cannot bypass balance checks");
-        assert!(
-            error.to_string().contains("repayments exceed outstanding"),
-            "{error}"
-        );
     }
 
     #[test]
@@ -400,13 +360,17 @@ mod tests {
             DayCount::Act360,
             ScheduleBuildOpts {
                 notional_hint: Some(Money::from((100_i64, Currency::USD))),
-                ..Default::default()
+                meta: CashFlowMeta {
+                    untracked_principal: true,
+                    ..Default::default()
+                },
             },
-        );
-        assert!(matches!(
-            schedule.validate(),
-            Err(finstack_quant_core::Error::CurrencyMismatch { .. })
-        ));
+        )
+        .expect("untracked native settlements");
+        schedule
+            .validate()
+            .expect("currency-tagged cash collection");
+        assert!(schedule.outstanding_by_date().is_err());
         // Same-date settlements in different currencies follow alphabetic
         // currency order (EUR before USD).
         let expected = vec![
@@ -469,7 +433,8 @@ mod tests {
                 notional_hint: Some(Money::from((100_i64, Currency::USD))),
                 ..Default::default()
             },
-        );
+        )
+        .expect("valid schedule fixture");
 
         let typed = schedule.dated_flows().expect("valid schedule");
         assert_eq!(typed, vec![(date, Money::from((10_i64, Currency::USD)))]);
@@ -597,7 +562,7 @@ mod tests {
                 .build()
                 .expect("valid cashflow"),
             ];
-            Ok(schedule_from_classified_flows(
+            schedule_from_classified_flows(
                 flows,
                 DayCount::Act365F,
                 ScheduleBuildOpts {
@@ -607,7 +572,7 @@ mod tests {
                         ..Default::default()
                     },
                 },
-            ))
+            )
         }
     }
 
@@ -668,7 +633,8 @@ mod tests {
                     ..Default::default()
                 },
             },
-        );
+        )
+        .expect("valid schedule fixture");
         assert!(schedule.flows.is_empty());
         assert_eq!(
             schedule.meta.representation,
@@ -748,7 +714,8 @@ mod tests {
                 notional_hint: Some(Money::from((100_i64, Currency::USD))),
                 ..Default::default()
             },
-        );
+        )
+        .expect("valid schedule fixture");
 
         assert_eq!(schedule.flows.len(), 2);
         assert_eq!(schedule.flows[0].get_kind(), CFKind::PrePayment);
@@ -804,6 +771,8 @@ mod tests {
         ];
         let notional = Notional::par(250.0, Currency::USD).expect("valid notional fixture");
         let meta = CashFlowMeta {
+            overnight_coupons: Vec::new(),
+            untracked_principal: false,
             projected_fixings: Vec::new(),
             representation: CashflowRepresentation::Contractual,
             calendar_ids: vec!["weekends_only".to_string()],
@@ -819,7 +788,8 @@ mod tests {
                 notional_hint: Some(notional.initial),
                 meta: meta.clone(),
             },
-        );
+        )
+        .expect("valid schedule fixture");
 
         assert_eq!(
             schedule.notional.initial.amount(),

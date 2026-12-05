@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn example_wal_from_principal_flows() {
-        // Example: Calculating true WAL from a cashflow schedule
+        // Example: ACT/365F life of a tranche’s principal receipts
 
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
@@ -210,12 +210,15 @@ mod tests {
             ), // 4 years
         ];
 
-        // Calculate WAL using market-standard cashflow-based method
-        let wal = finstack_quant_cashflows::aggregation::weighted_average_life_from_principal(
+        // Use the tranche reporting clock and cash payment dates.
+        let wal = finstack_quant_cashflows::aggregation::repayment_life(
             cashflows.iter().copied(),
             as_of,
+            Currency::USD,
+            false,
         )
-        .expect("WAL");
+        .expect("valid principal repayments")
+        .expect("future repayments");
 
         // Expected WAL:
         // (20M×1 + 30M×2 + 30M×3 + 20M×4) / 100M
@@ -353,12 +356,15 @@ mod tests {
             ), // Year 5: 5%
         ];
 
-        // Calculate true WAL from cashflows
-        let wal = finstack_quant_cashflows::aggregation::weighted_average_life_from_principal(
+        // Measure ACT/365F life from the projected principal receipts.
+        let wal = finstack_quant_cashflows::aggregation::repayment_life(
             amortizing_cashflows.iter().copied(),
             as_of,
+            Currency::USD,
+            false,
         )
-        .expect("WAL");
+        .expect("valid principal repayments")
+        .expect("future repayments");
 
         // Expected WAL:
         // (25M×1 + 30M×2 + 25M×3 + 15M×4 + 5M×5) / 100M

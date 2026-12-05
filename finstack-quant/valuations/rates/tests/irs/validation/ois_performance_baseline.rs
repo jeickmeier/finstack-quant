@@ -604,15 +604,16 @@ fn compact_reference(market: &MarketContext, as_of: Date) -> (f64, Vec<Projected
     let mut product = 1.0;
     let mut observations = Vec::new();
     for (start, end, alpha) in compact_pairs() {
-        let rate = if start < as_of {
-            market
-                .get_series("FIXING:USD-OIS")
-                .unwrap()
-                .get_value_exact(start)
-                .unwrap()
-        } else {
-            (curve.df_on_date(start).unwrap() / curve.df_on_date(end).unwrap() - 1.0) / alpha
-        };
+        let rate =
+            if start < as_of || (start == as_of && market.get_fixing_published("USD-OIS", as_of)) {
+                market
+                    .get_series("FIXING:USD-OIS")
+                    .unwrap()
+                    .get_value_exact(start)
+                    .unwrap()
+            } else {
+                (curve.df_on_date(start).unwrap() / curve.df_on_date(end).unwrap() - 1.0) / alpha
+            };
         product *= 1.0 + rate * alpha;
         observations.push(ProjectedFixing {
             series_id: "FIXING:USD-OIS".into(),
@@ -786,7 +787,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         .get_meta()
         .projected_fixings
         .iter()
-        .filter(|fixing| fixing.date <= horizon)
+        .filter(|fixing| fixing.date < horizon)
         .map(|fixing| (fixing.date, fixing.value.unwrap()))
         .collect();
     assert_eq!(observations, expected_observations);
@@ -795,7 +796,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
             .iter()
             .map(|(date, _)| *date)
             .collect::<Vec<_>>(),
-        vec![origin, date!(2025 - 01 - 03), horizon]
+        vec![origin, date!(2025 - 01 - 03)]
     );
     let repeated = materialize_fixings(&materialized, [&schedule], origin, horizon).unwrap();
     assert_eq!(
@@ -832,16 +833,12 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
     );
 
     // A stored same-day observation must still be projected at start of day.
-    let mut same_day_values = observations.clone();
-    same_day_values
-        .iter_mut()
-        .find(|(date, _)| *date == horizon)
-        .unwrap()
-        .1 = 0.75;
+    let mut same_day_values = observations;
+    same_day_values.push((horizon, 0.75));
     let same_day_market = rolled.clone().insert_series(
         ScalarTimeSeries::new(
             "FIXING:USD-OIS",
-            same_day_values,
+            same_day_values.clone(),
             None,
             SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -853,9 +850,20 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         serde_json::to_value(swap.cashflow_schedule(&same_day_market, horizon).unwrap()).unwrap(),
     );
     let (_, same_day_record) = check_compact(&swap, &same_day_market, horizon);
+    let after_release = same_day_market
+        .with_published_fixings(horizon, vec!["USD-OIS".into()])
+        .unwrap();
+    let (after_release_schedule, _) = check_compact(&swap, &after_release, horizon);
+    assert!(
+        after_release_schedule
+            .get_meta()
+            .projected_fixings
+            .iter()
+            .any(|fixing| fixing.date == horizon && fixing.value == Some(0.75))
+    );
 
     // Adjacent observations plus interpolation cannot replace exact Jan3 data.
-    let missing_values = observations
+    let missing_values = same_day_values
         .into_iter()
         .filter(|(date, _)| *date != date!(2025 - 01 - 03))
         .collect();
@@ -869,7 +877,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         )
         .unwrap(),
     );
-    let expected_error = "Missing fixing for 'USD-OIS' on 2025-01-03 in series 'FIXING:USD-OIS': no exact observation: Requested item not found: series 'FIXING:USD-OIS' observation on 2025-01-03";
+    let expected_error = "Validation error: Missing fixing for 'USD-OIS' on 2025-01-03 in series 'FIXING:USD-OIS': no exact observation: Requested item not found: series 'FIXING:USD-OIS' observation on 2025-01-03 (valuation date: 2025-01-06)";
     for error in [
         swap.value(&missing, horizon).unwrap_err(),
         swap.cashflow_schedule(&missing, horizon).unwrap_err(),

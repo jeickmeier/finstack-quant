@@ -96,7 +96,8 @@ fn test_dm_missing_forward_curve_returns_error() {
     .unwrap();
 
     // Market with NO discount curves – any attempt to price from DM should fail
-    let market = finstack_quant_core::market_data::context::MarketContext::new();
+    let market = finstack_quant_core::market_data::context::MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2024 - 12 - 30), 0.03));
 
     // Build a minimal metric context without relying on successful base pricing;
     // base_value is arbitrary here since we're testing failure in the DM objective.
@@ -114,7 +115,6 @@ fn test_dm_missing_forward_curve_returns_error() {
     let result = calc.calculate(&mut mctx);
 
     // Expect a propagated input error (missing curve), never an apparent "perfect fit" DM of 0.0.
-    // With FloatingRateFallback::Error (the default), the forward curve lookup fails first.
     match result {
         Err(Error::Input(InputError::MissingCurve { requested, .. })) => {
             assert!(
@@ -167,6 +167,7 @@ fn test_dm_solver_convergence_across_spread_regimes() {
     let fwd =
         ForwardCurve::flat("USD-SOFR-3M", date!(2024 - 12 - 30), 0.03, DayCount::Act360).unwrap();
     let market = MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2024 - 12 - 30), 0.03))
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)
@@ -309,11 +310,10 @@ fn flat_frn_market(
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("flat discount curve should build");
-    // Base the projection curve a few days before `as_of` so the first
-    // coupon's lagged reset date is still projectable (no fixings needed).
     let fwd = ForwardCurve::flat("USD-SOFR-3M", date!(2024 - 12 - 28), rate, DayCount::Act360)
         .expect("flat forward curve should build");
     MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2024 - 12 - 30), rate))
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)
@@ -461,6 +461,7 @@ fn test_dm_monotone_residual_does_not_break_valid_solve() {
     let fwd = ForwardCurve::flat("USD-SOFR-3M", date!(2024 - 12 - 30), 0.03, DayCount::Act360)
         .expect("fwd curve");
     let market = MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2024 - 12 - 30), 0.03))
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)
@@ -553,6 +554,7 @@ fn test_dm_amortizing_frn_is_supported() {
     )
     .expect("forward curve should build");
     let market = finstack_quant_core::market_data::context::MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2024 - 12 - 30), rate))
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)

@@ -49,6 +49,9 @@ it(
     });
     const select = vi.fn(),
       rendered = render(<MarketContextBrowser state={market} />);
+    const selected = within(
+      screen.getByRole("region", { name: "Selected market field" }),
+    );
     for (const state of [
       fixture.calibrated as unknown as MarketContextStateWire,
       market,
@@ -71,14 +74,24 @@ it(
             renderObject={() => null}
           />,
         );
-        const view = screen.getByRole("region", {
-          name: "Selected stored value",
+        if (original === undefined) {
+          expect(
+            selected.getByText("Field unavailable in supplied state"),
+          ).toBeTruthy();
+          expect(
+            selected.queryByRole("region", { name: "Selected stored value" }),
+          ).toBeNull();
+          continue;
+        }
+        const view = selected.getByLabelText("Selected stored value");
+        const originalButton = within(view).queryByText("Original", {
+          selector: "button",
         });
-        showOriginal(view);
+        if (originalButton) fireEvent.click(originalButton);
         expect(view.querySelector("pre")!.textContent).toBe(
           serializeHost(original),
         );
-        fireEvent.click(within(view).getByRole("button", { name: "Copy" }));
+        fireEvent.click(within(view).getByText("Copy", { selector: "button" }));
         expect(copy).toHaveBeenLastCalledWith(serializeHost(original));
       }
     }

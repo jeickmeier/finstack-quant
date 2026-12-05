@@ -8,13 +8,6 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 
 use super::CashflowSpec;
 
-fn is_linear_accrual_method(method: &finstack_quant_cashflows::accrual::AccrualMethod) -> bool {
-    matches!(
-        method,
-        finstack_quant_cashflows::accrual::AccrualMethod::Linear
-    )
-}
-
 /// Bond settlement and ex-coupon conventions.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -30,6 +23,10 @@ pub struct BondSettlementConvention {
     /// Number of ex-coupon days before coupon date.
     #[serde(default)]
     pub ex_coupon_days: u32,
+    /// Whether the offset denotes the last settlement carrying the coupon. For gilts,
+    /// settlement goes ex on the next eligible business day after this record date.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ex_coupon_after_record: bool,
     /// Calendar identifier for ex-coupon day counting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ex_coupon_calendar_id: Option<finstack_quant_core::types::CalendarId>,
@@ -132,18 +129,6 @@ pub struct Bond {
     /// generating cashflows from the cashflow_spec.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_cashflows: Option<CashFlowSchedule>,
-    /// Accrual method for interest calculation between coupon dates.
-    ///
-    /// Determines how accrued interest is calculated:
-    /// - `Linear` (default): Simple interest interpolation (most bonds)
-    /// - `Compounded`: Actuarial accrual per ICMA Rule 251 (some European bonds)
-    ///
-    /// For inflation-linked bonds (TIPS, UK Linkers), use the dedicated
-    /// `InflationLinkedBond` instrument which handles index-ratio accrual.
-    #[serde(default, skip_serializing_if = "is_linear_accrual_method")]
-    #[cfg_attr(feature = "json-schema", schemars(extend("default" = "linear")))]
-    #[builder(default)]
-    pub accrual_method: finstack_quant_cashflows::accrual::AccrualMethod,
     /// Attributes for scenario selection and tagging.
     pub attributes: Attributes,
     /// Settlement and ex-coupon conventions.
@@ -185,12 +170,11 @@ impl<'de> serde::Deserialize<'de> for Bond {
             return_floor: Option<super::return_floor::ReturnFloorSpec>,
             #[serde(default)]
             custom_cashflows: Option<CashFlowSchedule>,
-            #[serde(default)]
-            accrual_method: finstack_quant_cashflows::accrual::AccrualMethod,
             attributes: Attributes,
             settlement_days: Option<u32>,
             settlement_calendar_id: Option<finstack_quant_core::types::CalendarId>,
             ex_coupon_days: Option<u32>,
+            ex_coupon_after_record: Option<bool>,
             ex_coupon_calendar_id: Option<String>,
         }
 
@@ -215,12 +199,14 @@ impl<'de> serde::Deserialize<'de> for Bond {
         let settlement_convention = if helper.settlement_days.is_some()
             || helper.settlement_calendar_id.is_some()
             || helper.ex_coupon_days.is_some()
+            || helper.ex_coupon_after_record.is_some()
             || helper.ex_coupon_calendar_id.is_some()
         {
             Some(BondSettlementConvention {
                 settlement_days: helper.settlement_days.unwrap_or(0),
                 settlement_calendar_id: helper.settlement_calendar_id,
                 ex_coupon_days: helper.ex_coupon_days.unwrap_or(0),
+                ex_coupon_after_record: helper.ex_coupon_after_record.unwrap_or(false),
                 ex_coupon_calendar_id: helper.ex_coupon_calendar_id.map(Into::into),
             })
         } else {
@@ -244,7 +230,6 @@ impl<'de> serde::Deserialize<'de> for Bond {
             call_put: helper.call_put,
             return_floor: helper.return_floor,
             custom_cashflows: helper.custom_cashflows,
-            accrual_method: helper.accrual_method,
             attributes: helper.attributes,
             settlement_convention,
         };

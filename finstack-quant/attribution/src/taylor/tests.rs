@@ -678,11 +678,11 @@ impl finstack_quant_cashflows::CashflowScheduleSource for MockInstrument {
                     .expect("valid cashflow")
             })
             .collect();
-        Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             DayCount::Act365F,
             finstack_quant_cashflows::ScheduleBuildOpts::default(),
-        ))
+        )
     }
 }
 

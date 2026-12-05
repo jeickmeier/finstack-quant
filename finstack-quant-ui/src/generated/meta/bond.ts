@@ -245,6 +245,39 @@ export default [
     "title": "Date"
   },
   {
+    "path": "#/$defs/d_1c492f73b65357b59d33",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/OvernightCoupon",
+    "description": "An original overnight coupon retained for cutoff-specific exercise claims."
+  },
+  {
+    "path": "#/$defs/d_1c492f73b65357b59d33/properties/accrual",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/OvernightCoupon/properties/accrual",
+    "description": "Original accrual period with its complete contractual day-count context.",
+    "ref": "#/$defs/CashFlowAccrual",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowAccrual"
+  },
+  {
+    "path": "#/$defs/d_1c492f73b65357b59d33/properties/currency",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/OvernightCoupon/properties/currency",
+    "description": "Currency of the funded balance to which the overnight rate applies.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_1c492f73b65357b59d33/properties/payment_date",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/OvernightCoupon/properties/payment_date",
+    "description": "Cash settlement date for this parent; PIK capitalizes on its accrual end.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_1c492f73b65357b59d33/properties/spec",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/OvernightCoupon/properties/spec",
+    "description": "Effective contractual rate, observation conventions and cash/PIK split.",
+    "ref": "#/$defs/FloatingCouponSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingCouponSpec"
+  },
+  {
     "path": "#/$defs/d_1d0c1815f8dd0715bd12",
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/BumpConfig",
     "description": "Bump sizes for finite-difference sensitivity calculations."
@@ -476,7 +509,7 @@ export default [
   {
     "path": "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/5",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/AmortizationSpec/oneOf/5",
-    "description": "Equal principal installments on coupon accrual boundaries in `(start, end]`.\nThe installment is fixed from outstanding after all start-date movements,\nincluding PIK and explicit principal events. Each subsequent funded draw\nadds equal installments over the remaining boundaries after its draw date.\nThe final installment pays the live remaining balance, including subsequent PIK.\nPrincipal changes economically on each accrual boundary; cash settles on\nthat coupon's adjusted, lagged payment date."
+    "description": "Pay the current outstanding principal in equal installments over the\nremaining coupon accrual boundaries in `(start, end]`. Each boundary\nuses the balance after that date's PIK, draws, and explicit repayments.\nThe final installment pays the remaining principal in full.\nPrincipal changes economically on each accrual boundary; cash settles on\nthat coupon's adjusted, lagged payment date."
   },
   {
     "path": "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/5/properties/linear_between",
@@ -914,23 +947,6 @@ export default [
     "description": "Amortization schedule.",
     "ref": "#/$defs/AmortizationSpec",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/AmortizationSpec"
-  },
-  {
-    "path": "#/$defs/d_354ab9ef8bf32579780f",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/AccrualMethod",
-    "description": "Generic accrual method usable across instruments.\n\nThis mirrors the semantics of bond accrual methods but is defined at the\ncashflow layer so it can be reused by any instrument that exposes a\n`CashFlowSchedule`."
-  },
-  {
-    "path": "#/$defs/d_354ab9ef8bf32579780f/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/AccrualMethod/oneOf/0",
-    "const": "linear",
-    "description": "Linear accrual (simple interest interpolation).\n\n`Accrued = Coupon × (elapsed / period)`"
-  },
-  {
-    "path": "#/$defs/d_354ab9ef8bf32579780f/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/AccrualMethod/oneOf/1",
-    "const": "compounded",
-    "description": "Compounded accrual.\n\n`Accrued = N × expm1(f × ln1p(r))`\n\nwhich is the numerically stable form of\n`N × [(1 + r)^f − 1]`, where `r = coupon_amount / notional`\nand `f = elapsed / period` (time fraction within the current\ncoupon period).\n\nThe period rate must be finite and greater than `-1`; valid negative\nrates in `(-1, 0)` remain supported.\n\n**Note:** ICMA Rule 251.1 prescribes *linear* accrual for bond\nAI calculations. This variant uses true exponential compounding\nand should not be cited as ICMA-style. It is intended for\ninstruments that genuinely compound within a coupon period\n(e.g. some leveraged loans).\n\n**Ex-coupon window convention:** inside an ex-coupon window the\naccrued interest is the negative rebate of the *remaining* stub,\ncompounded on the same basis:\n\n`Accrued = −N × expm1((1 − f) × ln1p(r))`\n\nwhere `f = elapsed / period`. ICMA Rule 251.1 (and the UK DMO\ngilt convention) prescribe a *linear* ex-coupon rebate\n(`−C × (1 − f)`); use [`AccrualMethod::Linear`] for those markets."
   },
   {
     "path": "#/$defs/d_3a368032b801d0279298",
@@ -1639,14 +1655,6 @@ export default [
     "description": "Bond instrument with fixed, floating, or amortizing cashflows.\n\nCashflow sign convention (holder view):\n- All contractual cashflows **received by a long holder** (coupons,\n  amortization, final redemption) are represented as **positive** amounts.\n- Cash outflows for the holder (e.g., purchase price, funding, short\n  positions) are represented as **negative** amounts and are handled at\n  trade level rather than in the bond's contractual schedule.\n\nSupports call/put schedules, quoted prices for yield-to-maturity calculations,\nand custom cashflow schedule overrides. Uses a clean `CashflowSpec` that wraps\nthe canonical builder coupon specs for maximum flexibility and parity.\n\n[`finstack_quant_valuations_core::instruments::Instrument::value`] is the **dirty NPV at `as_of`**,\nnot the market dirty quote at settlement. Quoted YTM, z-spread, and DM\nremain settlement-anchored."
   },
   {
-    "path": "#/$defs/d_67c3f0fee95f47938ab4/properties/accrual_method",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/Bond/properties/accrual_method",
-    "default": "linear",
-    "description": "Accrual method for interest calculation between coupon dates.\n\nDetermines how accrued interest is calculated:\n- `Linear` (default): Simple interest interpolation (most bonds)\n- `Compounded`: Actuarial accrual per ICMA Rule 251 (some European bonds)\n\nFor inflation-linked bonds (TIPS, UK Linkers), use the dedicated\n`InflationLinkedBond` instrument which handles index-ratio accrual.",
-    "ref": "#/$defs/AccrualMethod",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/AccrualMethod"
-  },
-  {
     "path": "#/$defs/d_67c3f0fee95f47938ab4/properties/attributes",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/Bond/properties/attributes",
     "description": "Attributes for scenario selection and tagging.",
@@ -1711,6 +1719,11 @@ export default [
     "description": "Discount curve identifier for pricing.",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_67c3f0fee95f47938ab4/properties/ex_coupon_after_record",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/Bond/properties/ex_coupon_after_record",
+    "description": "Whether the offset denotes the last settlement carrying the coupon. For gilts,\nsettlement goes ex on the next eligible business day after this record date."
   },
   {
     "path": "#/$defs/d_67c3f0fee95f47938ab4/properties/ex_coupon_calendar_id",
@@ -2527,6 +2540,21 @@ export default [
     "description": "The complete day-count context the accrual factor was calculated with\n(record CORE-CONVENTIONS-015 #7): the calendar for calendar-dependent\nconventions (BUS/252 requires it; joint calendars use `+`), the coupon\nfrequency and the regular ICMA reference period or full ACT/365L coupon\nbounds (`coupon_period`, retained for every subinterval of that\ncoupon), and whether `end` is the instrument termination date for the\n30E/360 ISDA February exception (`None` is unspecified, which that\nconvention rejects).",
     "ref": "#/$defs/DayCountContextState",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/DayCountContextState"
+  },
+  {
+    "path": "#/$defs/d_931ca4fd1b880c77b04d/properties/coupon_period",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowAccrual/properties/coupon_period",
+    "description": "Original payment-period accrual when this row represents only a component."
+  },
+  {
+    "path": "#/$defs/d_931ca4fd1b880c77b04d/properties/coupon_period/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+    "ref": "#/$defs/CashFlowAccrual",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowAccrual"
+  },
+  {
+    "path": "#/$defs/d_931ca4fd1b880c77b04d/properties/coupon_period/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/1"
   },
   {
     "path": "#/$defs/d_931ca4fd1b880c77b04d/properties/day_count",
@@ -3852,7 +3880,7 @@ export default [
   {
     "path": "#/$defs/d_afaff9b4b34177ac633e",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec",
-    "description": "Canonical floating rate specification for all instruments.\n\nUsed by bonds, swaps, credit facilities, and structured products.\nAll instruments should compose this type rather than defining their own\nfloating rate specifications.\n\n# Rate Calculation\n\nThe all-in rate is computed as:\n1. Look up forward rate from `forward_curve_id` curve for the accrual period\n2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),\n   BEFORE adding spread\n3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by\n   default, `index * gearing + spread` when `gearing_includes_spread` is false\n4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),\n   AFTER spread and gearing\n\nDefault formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`\n\n# Negative Rate Handling\n\nNegative index rates are supported and will flow through calculations\nunless constrained by floors. For markets with negative rates (EUR, JPY, CHF):\n\n- Set `index_floor_bp: Some(0.0)` to floor the index at zero\n- Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero\n- Omit floors to allow negative coupons (rare but valid in some structures)\n\nThe implementation does not reject negative rates; the policy is controlled\nby the floor configuration.\n\n# Seasoned Instruments (Historical Fixings)\n\nHistorical fixings **are supported** via the `MarketContext`: store a\n`ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see\n`finstack_quant_core::market_data::fixings`) containing realized index\nobservations. Observation dates strictly before the valuation cutoff then\nresolve from that series instead of the curve. The cutoff is the forward\ncurve base date under `build` and the valuation date under `build_as_of`:\n\n- **Overnight observations** (compounded/averaged paths) use exact-date\n  lookup on the index's fixing business days. Weekend and holiday carry\n  comes from each observation's accrual-day weight, so a missing required\n  business-day fixing is an error rather than reuse of an older fixing.\n  A partially seasoned compounding window mixes realized fixings and\n  curve-projected forwards with identical `(rate, days)` weighting.\n- **Term-rate resets** use exact-date lookup on the (business-day\n  adjusted) reset date — a term rate fixes on a specific published date.\n  The fixing is the index rate only; gearing/spread/floors/caps apply on\n  top exactly as for projected rates.\n\nAn observation exactly on the cutoff prefers a published same-day fixing\nwhen the series has one, otherwise projects on the curve clock.\n\nThe [`FloatingRateFallback`] policy applies when projection fails and never\nfills a gap in a supplied fixing series (see its doc): `Error` (the\ndefault) fails the build with a descriptive message naming the date,\nindex, and expected series id; `FixedRate(r)` uses `r` as the index rate\nfor the whole coupon; `SpreadOnly` projects spread-only.\n\n# Example\n\n```rust\nuse finstack_quant_core::dates::Tenor;\nuse finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};\nuse rust_decimal_macros::dec;\n\n// 3M SOFR + 200bps with 0% floor\nlet spec = FloatingRateSpec {\n    index_id: \"USD-SOFR-3M\".into(),\n    forward_curve_id: \"USD-SOFR-3M\".into(),\n    spread_bp: dec!(200.0),\n    gearing: dec!(1.0),\n    gearing_includes_spread: true,\n    index_floor_bp: Some(dec!(0.0)),\n    all_in_floor_bp: None,\n    all_in_cap_bp: None,\n    index_cap_bp: None,\n    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,\n    reset_frequency: Tenor::quarterly(),\n    index_tenor: None,\n    reset_lag_days: 2,\n    fixing_calendar_id: None,\n    compounding: None,\n    overnight_basis: None,\n    fallback: Default::default(),\n};\n```"
+    "description": "Canonical floating rate specification for all instruments.\n\nUsed by bonds, swaps, credit facilities, and structured products.\nAll instruments should compose this type rather than defining their own\nfloating rate specifications.\n\n# Rate Calculation\n\nThe all-in rate is computed as:\n1. Look up forward rate from `forward_curve_id` curve for the accrual period\n2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),\n   BEFORE adding spread\n3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by\n   default, `index * gearing + spread` when `gearing_includes_spread` is false\n4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),\n   AFTER spread and gearing\n\nDefault formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`\n\n# Negative Rate Handling\n\nNegative index rates are supported and will flow through calculations\nunless constrained by floors. For markets with negative rates (EUR, JPY, CHF):\n\n- Set `index_floor_bp: Some(0.0)` to floor the index at zero\n- Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero\n- Omit floors to allow negative coupons (rare but valid in some structures)\n\nThe implementation does not reject negative rates; the policy is controlled\nby the floor configuration.\n\n# Seasoned Instruments (Historical Fixings)\n\nHistorical fixings **are supported** via the `MarketContext`: store a\n`ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see\n`finstack_quant_core::market_data::fixings`) containing realized index\nobservations. Observation dates strictly before the valuation cutoff then\nresolve from that series instead of the curve. The cutoff is the forward\ncurve base date under `build` and the valuation date under `build_as_of`:\n\n- **Overnight observations** (compounded/averaged paths) use exact-date\n  lookup on the index's fixing business days. Weekend and holiday carry\n  comes from each observation's accrual-day weight, so a missing required\n  business-day fixing is an error rather than reuse of an older fixing.\n  A partially seasoned compounding window mixes realized fixings and\n  curve-projected forwards with identical `(rate, days)` weighting.\n- **Term-rate resets** use exact-date lookup on the (business-day\n  adjusted) reset date — a term rate fixes on a specific published date.\n  The fixing is the index rate only; gearing/spread/floors/caps apply on\n  top exactly as for projected rates.\n\nAn observation exactly on the cutoff prefers a published same-day fixing\nwhen the series has one, otherwise projects on the curve clock.\n\nPublished observations must be supplied exactly. Only pending observations\nuse a projection curve; missing dependencies are reported as errors.\n\n\n# Example\n\n```rust\nuse finstack_quant_core::dates::Tenor;\nuse finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};\nuse rust_decimal_macros::dec;\n\n// 3M SOFR + 200bps with 0% floor\nlet spec = FloatingRateSpec {\n    index_id: \"USD-SOFR-3M\".into(),\n    forward_curve_id: \"USD-SOFR-3M\".into(),\n    spread_bp: dec!(200.0),\n    gearing: dec!(1.0),\n    gearing_includes_spread: true,\n    index_floor_bp: Some(dec!(0.0)),\n    all_in_floor_bp: None,\n    all_in_cap_bp: None,\n    index_cap_bp: None,\n    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,\n    reset_frequency: Tenor::quarterly(),\n    index_tenor: None,\n    reset_lag_days: 2,\n    fixing_calendar_id: None,\n    compounding: None,\n    overnight_basis: None,\n    index_day_count: None,\n};\n```"
   },
   {
     "path": "#/$defs/d_afaff9b4b34177ac633e/properties/all_in_cap_bp",
@@ -3900,13 +3928,6 @@ export default [
   {
     "path": "#/$defs/d_afaff9b4b34177ac633e/properties/compounding/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/compounding/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_afaff9b4b34177ac633e/properties/fallback",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/fallback",
-    "description": "Policy when projecting a coupon fails; see [`FloatingRateFallback`]\nfor when it applies and what it replaces.\n\nDefaults to `Error`, which surfaces projection failures.\nSet to `SpreadOnly` for spread-only projection, or `FixedRate(r)`\nto use a fixed index rate.",
-    "ref": "#/$defs/FloatingRateFallback",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateFallback"
   },
   {
     "path": "#/$defs/d_afaff9b4b34177ac633e/properties/fixing_calendar_id",
@@ -3962,6 +3983,21 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/index_cap_bp/anyOf/1"
   },
   {
+    "path": "#/$defs/d_afaff9b4b34177ac633e/properties/index_day_count",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/index_day_count",
+    "description": "Annualization convention for a custom term benchmark. Registered indices\nrequire the registered day count if this is supplied. When the custom\nindex value period differs from the coupon period this field is required."
+  },
+  {
+    "path": "#/$defs/d_afaff9b4b34177ac633e/properties/index_day_count/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/index_day_count/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_afaff9b4b34177ac633e/properties/index_day_count/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/index_day_count/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_afaff9b4b34177ac633e/properties/index_floor_bp",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/index_floor_bp",
     "default": null,
@@ -3987,7 +4023,7 @@ export default [
   {
     "path": "#/$defs/d_afaff9b4b34177ac633e/properties/index_tenor",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/index_tenor",
-    "description": "Expected term-index tenor, checked against the resolved forward curve.\n\nThe named forward curve is already the term index (for example a 3M\nEURIBOR curve) and owns the quoted tenor. Projection is\n`fwd.rate(reset_date)`, not a FRA-style average over\n`[reset, reset + tenor]`. The builder and\n[`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)\nreject schedules when it disagrees with the resolved curve's tenor by\nmore than 10%; the curve remains authoritative. Ignored for\novernight-compounded legs."
+    "description": "Contractual term-index tenor. Registered indices derive this from the\nbenchmark conventions. An explicit tenor must match both the registry\nand any tenor on the resolved curve. A custom index without a specified\ntenor uses the contractual accrual interval. Ignored for overnight rates."
   },
   {
     "path": "#/$defs/d_afaff9b4b34177ac633e/properties/index_tenor/anyOf/0",
@@ -4024,7 +4060,7 @@ export default [
   {
     "path": "#/$defs/d_afaff9b4b34177ac633e/properties/reset_frequency",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateSpec/properties/reset_frequency",
-    "description": "Index reset cadence, for instruments that reset inside a payment period.\n\nThe bare cashflow builder does not read it: it observes one term fixing\nat each coupon period's accrual start, with the configured reset lag,\nand overnight methods observe their compiled daily fixing schedule. The\nrevolving credit facility builds its intra-period reset grid from it.",
+    "description": "Contractual reset frequency. A simple coupon uses one observation per\nreset component. A payment containing multiple resets requires its\ninstrument owner to supply the component dates. Overnight coupons\nobserve every fixing business day.",
     "ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json#"
   },
@@ -5345,6 +5381,983 @@ export default [
     "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
   },
   {
+    "path": "#/$defs/d_be98333e68c25ab5ae57",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#",
+    "description": "ISO 4217 currency code.",
+    "examples": [
+      "USD",
+      "EUR",
+      "JPY"
+    ],
+    "title": "Currency"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/0",
+    "const": "AED",
+    "description": "UAE Dirham (784)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/1",
+    "const": "AFN",
+    "description": "Afghani (971)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/10",
+    "const": "BAM",
+    "description": "Convertible Mark (977)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/100",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/100",
+    "const": "NIO",
+    "description": "Cordoba Oro (558)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/101",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/101",
+    "const": "NOK",
+    "description": "Norwegian Krone (578)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/102",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/102",
+    "const": "NPR",
+    "description": "Nepalese Rupee (524)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/103",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/103",
+    "const": "NZD",
+    "description": "New Zealand Dollar (554)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/104",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/104",
+    "const": "OMR",
+    "description": "Rial Omani (512)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/105",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/105",
+    "const": "PAB",
+    "description": "Balboa (590)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/106",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/106",
+    "const": "PEN",
+    "description": "Sol (604)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/107",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/107",
+    "const": "PGK",
+    "description": "Kina (598)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/108",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/108",
+    "const": "PHP",
+    "description": "Philippine Peso (608)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/109",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/109",
+    "const": "PKR",
+    "description": "Pakistan Rupee (586)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/11",
+    "const": "BBD",
+    "description": "Barbados Dollar (52)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/110",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/110",
+    "const": "PLN",
+    "description": "Zloty (985)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/111",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/111",
+    "const": "PYG",
+    "description": "Guarani (600)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/112",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/112",
+    "const": "QAR",
+    "description": "Qatari Rial (634)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/113",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/113",
+    "const": "RON",
+    "description": "Romanian Leu (946)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/114",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/114",
+    "const": "RSD",
+    "description": "Serbian Dinar (941)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/115",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/115",
+    "const": "RUB",
+    "description": "Russian Ruble (643)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/116",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/116",
+    "const": "RWF",
+    "description": "Rwanda Franc (646)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/117",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/117",
+    "const": "SAR",
+    "description": "Saudi Riyal (682)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/118",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/118",
+    "const": "SBD",
+    "description": "Solomon Islands Dollar (90)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/119",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/119",
+    "const": "SCR",
+    "description": "Seychelles Rupee (690)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/12",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/12",
+    "const": "BDT",
+    "description": "Taka (50)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/120",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/120",
+    "const": "SDG",
+    "description": "Sudanese Pound (938)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/121",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/121",
+    "const": "SEK",
+    "description": "Swedish Krona (752)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/122",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/122",
+    "const": "SGD",
+    "description": "Singapore Dollar (702)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/123",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/123",
+    "const": "SHP",
+    "description": "Saint Helena Pound (654)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/124",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/124",
+    "const": "SLE",
+    "description": "Leone (925)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/125",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/125",
+    "const": "SLL",
+    "description": "Leone (694)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/126",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/126",
+    "const": "SOS",
+    "description": "Somali Shilling (706)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/127",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/127",
+    "const": "SRD",
+    "description": "Surinam Dollar (968)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/128",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/128",
+    "const": "SSP",
+    "description": "South Sudanese Pound (728)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/129",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/129",
+    "const": "STN",
+    "description": "Dobra (930)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/13",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/13",
+    "const": "BGN",
+    "description": "Bulgarian Lev (975)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/130",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/130",
+    "const": "SYP",
+    "description": "Syrian Pound (760)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/131",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/131",
+    "const": "SZL",
+    "description": "Lilangeni (748)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/132",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/132",
+    "const": "THB",
+    "description": "Baht (764)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/133",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/133",
+    "const": "TJS",
+    "description": "Somoni (972)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/134",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/134",
+    "const": "TMT",
+    "description": "Turkmenistan New Manat (934)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/135",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/135",
+    "const": "TND",
+    "description": "Tunisian Dinar (788)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/136",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/136",
+    "const": "TOP",
+    "description": "Pa'anga (776)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/137",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/137",
+    "const": "TRY",
+    "description": "Turkish Lira (949)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/138",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/138",
+    "const": "TTD",
+    "description": "Trinidad and Tobago Dollar (780)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/139",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/139",
+    "const": "TWD",
+    "description": "New Taiwan Dollar (901)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/14",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/14",
+    "const": "BHD",
+    "description": "Bahraini Dinar (48)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/140",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/140",
+    "const": "TZS",
+    "description": "Tanzanian Shilling (834)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/141",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/141",
+    "const": "UAH",
+    "description": "Hryvnia (980)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/142",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/142",
+    "const": "UGX",
+    "description": "Uganda Shilling (800)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/143",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/143",
+    "const": "USD",
+    "description": "US Dollar (840)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/144",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/144",
+    "const": "UYU",
+    "description": "Peso Uruguayo (858)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/145",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/145",
+    "const": "UZS",
+    "description": "Uzbekistan Sum (860)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/146",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/146",
+    "const": "VED",
+    "description": "Bolívar Soberano (926)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/147",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/147",
+    "const": "VES",
+    "description": "Bolívar Soberano (928)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/148",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/148",
+    "const": "VND",
+    "description": "Dong (704)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/149",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/149",
+    "const": "VUV",
+    "description": "Vatu (548)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/15",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/15",
+    "const": "BIF",
+    "description": "Burundi Franc (108)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/150",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/150",
+    "const": "WST",
+    "description": "Tala (882)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/151",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/151",
+    "const": "XAF",
+    "description": "CFA Franc BEAC (950)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/152",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/152",
+    "const": "XCD",
+    "description": "East Caribbean Dollar (951)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/153",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/153",
+    "const": "XCG",
+    "description": "Caribbean Guilder (532)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/154",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/154",
+    "const": "XOF",
+    "description": "CFA Franc BCEAO (952)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/155",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/155",
+    "const": "XPF",
+    "description": "CFP Franc (953)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/156",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/156",
+    "const": "YER",
+    "description": "Yemeni Rial (886)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/157",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/157",
+    "const": "ZAR",
+    "description": "Rand (710)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/158",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/158",
+    "const": "ZMW",
+    "description": "Zambian Kwacha (967)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/159",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/159",
+    "const": "ZWG",
+    "description": "Zimbabwe Gold (924)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/16",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/16",
+    "const": "BMD",
+    "description": "Bermudian Dollar (60)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/160",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/160",
+    "const": "ZWL",
+    "description": "Zimbabwe Dollar (932)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/17",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/17",
+    "const": "BND",
+    "description": "Brunei Dollar (96)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/18",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/18",
+    "const": "BOB",
+    "description": "Boliviano (68)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/19",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/19",
+    "const": "BRL",
+    "description": "Brazilian Real (986)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/2",
+    "const": "ALL",
+    "description": "Lek (8)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/20",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/20",
+    "const": "BSD",
+    "description": "Bahamian Dollar (44)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/21",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/21",
+    "const": "BTN",
+    "description": "Ngultrum (64)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/22",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/22",
+    "const": "BWP",
+    "description": "Pula (72)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/23",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/23",
+    "const": "BYN",
+    "description": "Belarusian Ruble (933)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/24",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/24",
+    "const": "BZD",
+    "description": "Belize Dollar (84)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/25",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/25",
+    "const": "CAD",
+    "description": "Canadian Dollar (124)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/26",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/26",
+    "const": "CDF",
+    "description": "Congolese Franc (976)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/27",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/27",
+    "const": "CHF",
+    "description": "Swiss Franc (756)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/28",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/28",
+    "const": "CLF",
+    "description": "Unidad de Fomento (990)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/29",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/29",
+    "const": "CLP",
+    "description": "Chilean Peso (152)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/3",
+    "const": "AMD",
+    "description": "Armenian Dram (51)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/30",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/30",
+    "const": "CNY",
+    "description": "Yuan Renminbi (156)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/31",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/31",
+    "const": "COP",
+    "description": "Colombian Peso (170)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/32",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/32",
+    "const": "CRC",
+    "description": "Costa Rican Colon (188)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/33",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/33",
+    "const": "CUC",
+    "description": "Peso Convertible (931)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/34",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/34",
+    "const": "CUP",
+    "description": "Cuban Peso (192)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/35",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/35",
+    "const": "CVE",
+    "description": "Cabo Verde Escudo (132)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/36",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/36",
+    "const": "CZK",
+    "description": "Czech Koruna (203)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/37",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/37",
+    "const": "DJF",
+    "description": "Djibouti Franc (262)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/38",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/38",
+    "const": "DKK",
+    "description": "Danish Krone (208)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/39",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/39",
+    "const": "DOP",
+    "description": "Dominican Peso (214)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/4",
+    "const": "ANG",
+    "description": "Netherlands Antillean Guilder (532)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/40",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/40",
+    "const": "DZD",
+    "description": "Algerian Dinar (12)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/41",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/41",
+    "const": "EGP",
+    "description": "Egyptian Pound (818)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/42",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/42",
+    "const": "ERN",
+    "description": "Nakfa (232)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/43",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/43",
+    "const": "ETB",
+    "description": "Ethiopian Birr (230)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/44",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/44",
+    "const": "EUR",
+    "description": "Euro (978)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/45",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/45",
+    "const": "FJD",
+    "description": "Fiji Dollar (242)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/46",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/46",
+    "const": "FKP",
+    "description": "Falkland Islands Pound (238)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/47",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/47",
+    "const": "GBP",
+    "description": "Pound Sterling (826)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/48",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/48",
+    "const": "GEL",
+    "description": "Lari (981)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/49",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/49",
+    "const": "GHS",
+    "description": "Ghana Cedi (936)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/5",
+    "const": "AOA",
+    "description": "Kwanza (973)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/50",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/50",
+    "const": "GIP",
+    "description": "Gibraltar Pound (292)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/51",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/51",
+    "const": "GMD",
+    "description": "Dalasi (270)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/52",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/52",
+    "const": "GNF",
+    "description": "Guinean Franc (324)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/53",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/53",
+    "const": "GTQ",
+    "description": "Quetzal (320)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/54",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/54",
+    "const": "GYD",
+    "description": "Guyana Dollar (328)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/55",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/55",
+    "const": "HKD",
+    "description": "Hong Kong Dollar (344)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/56",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/56",
+    "const": "HNL",
+    "description": "Lempira (340)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/57",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/57",
+    "const": "HRK",
+    "description": "Kuna (191)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/58",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/58",
+    "const": "HTG",
+    "description": "Gourde (332)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/59",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/59",
+    "const": "HUF",
+    "description": "Forint (348)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/6",
+    "const": "ARS",
+    "description": "Argentine Peso (32)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/60",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/60",
+    "const": "IDR",
+    "description": "Rupiah (360)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/61",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/61",
+    "const": "ILS",
+    "description": "New Israeli Sheqel (376)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/62",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/62",
+    "const": "INR",
+    "description": "Indian Rupee (356)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/63",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/63",
+    "const": "IQD",
+    "description": "Iraqi Dinar (368)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/64",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/64",
+    "const": "IRR",
+    "description": "Iranian Rial (364)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/65",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/65",
+    "const": "ISK",
+    "description": "Iceland Krona (352)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/66",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/66",
+    "const": "JMD",
+    "description": "Jamaican Dollar (388)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/67",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/67",
+    "const": "JOD",
+    "description": "Jordanian Dinar (400)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/68",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/68",
+    "const": "JPY",
+    "description": "Yen (392)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/69",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/69",
+    "const": "KES",
+    "description": "Kenyan Shilling (404)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/7",
+    "const": "AUD",
+    "description": "Australian Dollar (36)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/70",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/70",
+    "const": "KGS",
+    "description": "Som (417)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/71",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/71",
+    "const": "KHR",
+    "description": "Riel (116)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/72",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/72",
+    "const": "KMF",
+    "description": "Comorian Franc (174)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/73",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/73",
+    "const": "KPW",
+    "description": "North Korean Won (408)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/74",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/74",
+    "const": "KRW",
+    "description": "Won (410)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/75",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/75",
+    "const": "KWD",
+    "description": "Kuwaiti Dinar (414)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/76",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/76",
+    "const": "KYD",
+    "description": "Cayman Islands Dollar (136)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/77",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/77",
+    "const": "KZT",
+    "description": "Tenge (398)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/78",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/78",
+    "const": "LAK",
+    "description": "Lao Kip (418)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/79",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/79",
+    "const": "LBP",
+    "description": "Lebanese Pound (422)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/8",
+    "const": "AWG",
+    "description": "Aruban Florin (533)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/80",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/80",
+    "const": "LKR",
+    "description": "Sri Lanka Rupee (144)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/81",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/81",
+    "const": "LRD",
+    "description": "Liberian Dollar (430)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/82",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/82",
+    "const": "LSL",
+    "description": "Loti (426)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/83",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/83",
+    "const": "LYD",
+    "description": "Libyan Dinar (434)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/84",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/84",
+    "const": "MAD",
+    "description": "Moroccan Dirham (504)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/85",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/85",
+    "const": "MDL",
+    "description": "Moldovan Leu (498)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/86",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/86",
+    "const": "MGA",
+    "description": "Malagasy Ariary (969)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/87",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/87",
+    "const": "MKD",
+    "description": "Denar (807)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/88",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/88",
+    "const": "MMK",
+    "description": "Kyat (104)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/89",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/89",
+    "const": "MNT",
+    "description": "Tugrik (496)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/9",
+    "const": "AZN",
+    "description": "Azerbaijan Manat (944)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/90",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/90",
+    "const": "MOP",
+    "description": "Pataca (446)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/91",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/91",
+    "const": "MRU",
+    "description": "Ouguiya (929)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/92",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/92",
+    "const": "MUR",
+    "description": "Mauritius Rupee (480)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/93",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/93",
+    "const": "MVR",
+    "description": "Rufiyaa (462)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/94",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/94",
+    "const": "MWK",
+    "description": "Malawi Kwacha (454)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/95",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/95",
+    "const": "MXN",
+    "description": "Mexican Peso (484)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/96",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/96",
+    "const": "MYR",
+    "description": "Malaysian Ringgit (458)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/97",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/97",
+    "const": "MZN",
+    "description": "Mozambique Metical (943)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/98",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/98",
+    "const": "NAD",
+    "description": "Namibia Dollar (516)"
+  },
+  {
+    "path": "#/$defs/d_be98333e68c25ab5ae57/oneOf/99",
+    "source": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#/oneOf/99",
+    "const": "NGN",
+    "description": "Naira (566)"
+  },
+  {
     "path": "#/$defs/d_bf3d60b7aa736f436254",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingCouponSpec",
     "description": "Floating coupon specification (composes FloatingRateSpec).\n\nUsed by the cashflow builder for instruments with floating rate coupons.\nEmbeds the canonical `FloatingRateSpec` for rate projection and adds\ncoupon-specific settings like payment frequency and PIK behavior."
@@ -5624,7 +6637,7 @@ export default [
   {
     "path": "#/$defs/d_c4190f1f5bda84c722e6/properties/value",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/ProjectedFixing/properties/value",
-    "description": "Raw observed quantity in the index convention: annualized decimal rate\nbefore spread/gearing/caps/floors for rates, or quote currency per base\ncurrency for an FX fixing series. The series identifier fixes orientation.\n`None` records an observation for which the coupon's fallback policy\nmasked a missing projection dependency; a time roll must supply an\nexisting fixing or fail explicitly when crossing that date. Serialization\nrejects non-finite values so they cannot be mistaken for an unavailable fixing.",
+    "description": "Raw observed quantity in the index convention: annualized decimal rate\nbefore spread/gearing/caps/floors for rates, or quote currency per base\ncurrency for an FX fixing series. The series identifier fixes orientation.\nA missing projection requires an existing fixing when a scenario roll\ncrosses publication. Serialization\nrejects non-finite values so they cannot be mistaken for an unavailable fixing.",
     "format": "double"
   },
   {
@@ -6016,34 +7029,6 @@ export default [
     "description": "Taylor approximation using sensitivities (Greeks).\n\nComputes first and second directional derivatives by selected-model\nrepricing along each exact historical shock. Curve interpolation support,\nquote calibration, surface nodes, and reporting-currency FX all remain\npart of the direction. It may be inaccurate for large nonlinear shocks\nand need not be faster than full revaluation. At zero volatility a\nsecond-order forward stencil replaces the central stencil."
   },
   {
-    "path": "#/$defs/d_f9f50d7783abde820988",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateFallback",
-    "description": "Policy for handling floating rate projection failures.\n\nThe cashflow builder consults it whenever projecting a floating coupon\nfails: a missing forward curve, a pre-cutoff observation with no\n`FIXING:{index_id}` series supplied, a reset before the curve base\ndate, or an overnight or day-count projection error. It never fills a gap\nin recorded history: when a curve and a fixing series are both supplied, a\nmissing pre-cutoff observation is an error under every policy.\n\nA non-`Error` policy replaces the index for the whole coupon (every\novernight observation of the period, not only a failing one), logs\n`warn!`, and the coupon still records the substituted index as its\n`projected_index_rate`. The default (`Error`) surfaces failures\nexplicitly; the other variants are explicit opt-in degradation modes. The\nbond LSMC pricer applies the policy per overnight observation instead.\n\n# References\n\n- `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`\n- `docs/REFERENCES.md#hull-options-futures`"
-  },
-  {
-    "path": "#/$defs/d_f9f50d7783abde820988/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateFallback/oneOf/0",
-    "const": "error",
-    "description": "Return an error with curve ID and reset date (strictest, safest)."
-  },
-  {
-    "path": "#/$defs/d_f9f50d7783abde820988/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateFallback/oneOf/1",
-    "const": "spread_only",
-    "description": "Treat the index component as zero, so the coupon rate is the spread\n(plus any floors/caps/gearing). An explicit opt-in for spread-only\nprojection when no forward curve is available; emits `warn!`."
-  },
-  {
-    "path": "#/$defs/d_f9f50d7783abde820988/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateFallback/oneOf/2",
-    "description": "Use a fixed rate as the index component; emits `warn!`.\n\nThe value is a **decimal annual rate**, not basis points: `0.045`\nmeans 4.5%. This differs from the bp-denominated spread/floor/cap\nfields on [`FloatingRateSpec`] because it substitutes directly for\nthe projected index rate."
-  },
-  {
-    "path": "#/$defs/d_f9f50d7783abde820988/oneOf/2/properties/fixed_rate",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/FloatingRateFallback/oneOf/2/properties/fixed_rate",
-    "ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
-  },
-  {
     "path": "#/$defs/d_fd618cd5743ec18a168f",
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/BondRiskBasis",
     "description": "Risk calculation basis for callable/putable bonds.\n\nSelects whether analytical risk metrics (duration, convexity, DV01) evaluate\nthe maturity/workout cashflow path under quoted yields or reprice the embedded\noption via the callable OAS/tree model."
@@ -6132,7 +7117,7 @@ export default [
   {
     "path": "#/$defs/d_ff91f56de5ec0b73d330/properties/issue_date",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowMeta/properties/issue_date",
-    "description": "Issue date of the instrument.\n\nRequired by accrual and by `outstanding_by_date` /\n`outstanding_at_dates`, which return an error when it is missing rather\nthan infer the first coupon period start from flow dates. `validate`\nand the public lifecycle normalization instead fall back to the first\nflow date to locate the issue funding row. Merging schedules keeps it\nonly when every input carries the same date."
+    "description": "Issue date of the instrument.\n\nUsed to validate that interest-bearing payments fall on or after issue.\nMerging schedules retains the date only when every input agrees. Each\ncash coupon carries its own accrual dates for quotation."
   },
   {
     "path": "#/$defs/d_ff91f56de5ec0b73d330/properties/issue_date/anyOf/0",
@@ -6160,6 +7145,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowMeta/properties/maturity/anyOf/1"
   },
   {
+    "path": "#/$defs/d_ff91f56de5ec0b73d330/properties/overnight_coupons",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowMeta/properties/overnight_coupons",
+    "description": "Original overnight parents used to replay earned interest at an exercise cutoff."
+  },
+  {
+    "path": "#/$defs/d_ff91f56de5ec0b73d330/properties/overnight_coupons/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowMeta/properties/overnight_coupons/items",
+    "ref": "#/$defs/OvernightCoupon",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/OvernightCoupon"
+  },
+  {
     "path": "#/$defs/d_ff91f56de5ec0b73d330/properties/projected_fixings",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowMeta/properties/projected_fixings",
     "description": "Raw index observations used by projected floating coupons, before spread,\ngearing, caps and floors; retained for deterministic time-roll fixings."
@@ -6177,6 +7173,11 @@ export default [
     "description": "Meaning of the schedule relative to waterfall policy.",
     "ref": "#/$defs/CashflowRepresentation",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashflowRepresentation"
+  },
+  {
+    "path": "#/$defs/d_ff91f56de5ec0b73d330/properties/untracked_principal",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/CashFlowMeta/properties/untracked_principal",
+    "description": "Whether this collection contains native cash/events without a tracked principal\naccount. Its representative notional supplies display currency only."
   },
   {
     "path": "#/properties/instrument",

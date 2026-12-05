@@ -115,7 +115,7 @@ fn floating_dv01_reflects_forward_reprojection() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         }),
     );
     let fixed = build("RC-DV01-FIXED", RateSpec::Fixed { rate });

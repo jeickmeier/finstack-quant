@@ -10,14 +10,12 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 /// `accrued`, `clean_price`, `dirty_price`, YTM, and spread metrics share one
 /// market convention regardless of whether the bond carries a quote override.
 ///
-/// The calculation uses the bond's accrual method (linear, compounded, or indexed)
-/// and respects ex-coupon conventions: inside the ex-coupon window accrued
-/// interest is **negative** (UK gilt / DMO convention:
-/// `AI = −C × days-to-coupon / days-in-period` for the linear method), since
-/// the seller retains the imminent coupon and compensates the buyer for the
-/// remaining stub.
+/// The original cash coupon accrues linearly on its contractual day count.
+/// Starting at the first ex-dividend settlement, the seller retains the full
+/// coupon. A gilt then quotes negative accrued interest equal to the coupon
+/// multiplied by the remaining fraction of its accrual period and negated.
 ///
-/// # See Also
+////// # See Also
 ///
 /// - [`Bond::accrual_config`] for accrual configuration
 /// - [`finstack_quant_cashflows::accrual`] for the accrual engine

@@ -47,7 +47,7 @@ pub(crate) fn rebuild_from_adjustments(
 ) -> Result<CashFlowSchedule> {
     let any = instrument.as_any();
     let rebuilt = if let Some(loan) = any.downcast_ref::<TermLoan>() {
-        loan.cashflow_schedule_with_adjustments(market, adjustments)
+        loan.cashflow_schedule_with_adjustments(market, as_of, adjustments)
     } else if let Some(revolver) = any.downcast_ref::<RevolvingCredit>() {
         if !adjustments.elections.is_empty() {
             return Err(Error::capital_structure(format!(
@@ -106,10 +106,11 @@ pub(crate) fn rebuild_from_adjustments(
             .build()?;
         moved[index] = true;
     }
-    Ok(CashFlowSchedule::from_flows(
+    CashFlowSchedule::from_flows(
         flows,
         rebuilt.get_notional().clone(),
         rebuilt.get_day_count(),
         rebuilt.get_meta().clone(),
-    ))
+    )
+    .map_err(Into::into)
 }

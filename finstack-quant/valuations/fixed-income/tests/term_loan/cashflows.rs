@@ -739,7 +739,7 @@ mod margin_stepup_period_semantics {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             }))
             .frequency(Tenor::quarterly())
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from decimal import Decimal
 from finstack_quant.attribution import PnlAttribution as _host_PnlAttribution
-from finstack_quant.cashflows.accrual import AccrualMethod as _host_AccrualMethod
 from finstack_quant.cashflows.builder import AmortizationSpec as _host_AmortizationSpec
 from finstack_quant.cashflows.builder import CashFlowMeta as _host_CashFlowMeta
 from finstack_quant.cashflows.builder import CashFlowSchedule as _host_CashFlowSchedule
@@ -17,7 +16,6 @@ from finstack_quant.cashflows.builder import DefaultModelSpec as _host_DefaultMo
 from finstack_quant.cashflows.builder import FixedCouponSpec as _host_FixedCouponSpec
 from finstack_quant.cashflows.builder import FloatingCouponSpec as _host_FloatingCouponSpec
 from finstack_quant.cashflows.builder import FloatingLegCompounding as _host_FloatingLegCompounding
-from finstack_quant.cashflows.builder import FloatingRateFallback as _host_FloatingRateFallback
 from finstack_quant.cashflows.builder import FloatingRateSpec as _host_FloatingRateSpec
 from finstack_quant.cashflows.builder import Notional as _host_Notional
 from finstack_quant.cashflows.builder import (
@@ -200,15 +198,6 @@ import datetime
 from typing import Any, Literal, NotRequired, TypedDict
 
 from finstack_quant._wire.statements import FinancialModelSpec
-
-AccrualMethod: TypeAlias = _host_AccrualMethod | Literal["linear", "compounded"]
-"""
-Generic accrual method usable across instruments.
-
-This mirrors the semantics of bond accrual methods but is defined at the
-cashflow layer so it can be reused by any instrument that exposes a
-`CashFlowSchedule`.
-"""
 
 class AdvancingPolicyNone(TypedDict):
     """
@@ -2246,10 +2235,10 @@ class DefaultModelSpecTiming(TypedDict):
     accrue linearly by month.
     """
 
-    annual_pct: list[float]
+    annual_weights: list[float]
     """
-    Share of lifetime defaults occurring in each year of seasoning, in
-    percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+    Nonnegative relative weights by seasoning year. At least one weight must
+    be positive. For instance, `[1, 3]` allocates 25% and 75%.
     """
     cumulative_default_rate: float
     """
@@ -2790,44 +2779,6 @@ Day counts are business days and must be non-negative.
 - ISDA 2021 Definitions, compounded RFR conventions `docs/REFERENCES.md#isda-2021-definitions`
 - ARRC (2020). "SOFR: A User's Guide." `docs/REFERENCES.md#arrc-sofr-users-guide`
 - BoE SONIA conventions `docs/REFERENCES.md#boe-sonia-key-features`
-"""
-
-class FloatingRateFallbackFixedRate(TypedDict):
-    """
-    Use a fixed rate as the index component; emits `warn!`.
-
-    The value is a **decimal annual rate**, not basis points: `0.045`
-    means 4.5%. This differs from the bp-denominated spread/floor/cap
-    fields on [`FloatingRateSpec`] because it substitutes directly for
-    the projected index rate.
-    """
-
-    fixed_rate: DecimalWire
-
-FloatingRateFallback: TypeAlias = (
-    _host_FloatingRateFallback | Literal["error"] | Literal["spread_only"] | FloatingRateFallbackFixedRate
-)
-"""
-Policy for handling floating rate projection failures.
-
-The cashflow builder consults it whenever projecting a floating coupon
-fails: a missing forward curve, a pre-cutoff observation with no
-`FIXING:{index_id}` series supplied, a reset before the curve base
-date, or an overnight or day-count projection error. It never fills a gap
-in recorded history: when a curve and a fixing series are both supplied, a
-missing pre-cutoff observation is an error under every policy.
-
-A non-`Error` policy replaces the index for the whole coupon (every
-overnight observation of the period, not only a failing one), logs
-`warn!`, and the coupon still records the substituted index as its
-`projected_index_rate`. The default (`Error`) surfaces failures
-explicitly; the other variants are explicit opt-in degradation modes. The
-bond LSMC pricer applies the policy per overnight observation instead.
-
-# References
-
-- `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`
-- `docs/REFERENCES.md#hull-options-futures`
 """
 
 class ForecastTimingDatedReceipts(TypedDict):
@@ -5144,9 +5095,8 @@ class ProjectedFixingDict(TypedDict):
     Raw observed quantity in the index convention: annualized decimal rate
     before spread/gearing/caps/floors for rates, or quote currency per base
     currency for an FX fixing series. The series identifier fixes orientation.
-    `None` records an observation for which the coupon's fallback policy
-    masked a missing projection dependency; a time roll must supply an
-    existing fixing or fail explicitly when crossing that date. Serialization
+    A missing projection requires an existing fixing when a scenario roll
+    crosses publication. Serialization
     rejects non-finite values so they cannot be mistaken for an unavailable fixing.
     """
 
@@ -6488,10 +6438,10 @@ class StochasticDefaultSpecDeterministic4(TypedDict):
     """
 
     model: Literal["deterministic"]
-    annual_pct: list[float]
+    annual_weights: list[float]
     """
-    Share of lifetime defaults occurring in each year of seasoning, in
-    percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+    Nonnegative relative weights by seasoning year. At least one weight must
+    be positive. For instance, `[1, 3]` allocates 25% and 75%.
     """
     cumulative_default_rate: float
     """
@@ -7953,11 +7903,10 @@ class LinearBetween(TypedDict):
 
 class AmortizationSpecLinearBetween(TypedDict):
     """
-    Equal principal installments on coupon accrual boundaries in `(start, end]`.
-    The installment is fixed from outstanding after all start-date movements,
-    including PIK and explicit principal events. Each subsequent funded draw
-    adds equal installments over the remaining boundaries after its draw date.
-    The final installment pays the live remaining balance, including subsequent PIK.
+    Pay the current outstanding principal in equal installments over the
+    remaining coupon accrual boundaries in `(start, end]`. Each boundary
+    uses the balance after that date's PIK, draws, and explicit repayments.
+    The final installment pays the remaining principal in full.
     Principal changes economically on each accrual boundary; cash settles on
     that coupon's adjusted, lagged payment date.
     """
@@ -8421,55 +8370,6 @@ class CarryDetail(TypedDict):
     Gross carry P&L. Equals `CarryTotal + FundingCost` on the metrics-based
     path, or the repricing-based time drift plus coupons paid on the
     reprice paths. The populated sub-lines always partition this total.
-    """
-
-class CashFlowMetaDict(TypedDict):
-    """
-    Metadata shared by an entire cashflow schedule.
-
-    Carries the representation tag, the issue and maturity dates, projected
-    fixings for time rolls, and two informational fields (`calendar_ids`,
-    `commitment`) that no Rust engine reads.
-    """
-
-    calendar_ids: list[str]
-    """
-    Holiday calendar IDs used for schedule adjustments.
-
-    Informational: carried through merge and host views, but no Rust
-    engine reads it; accrual uses each flow's `accrual.calendar_id`.
-    """
-    commitment: NotRequired[Money | None]
-    """
-    Total facility commitment for revolving and delayed-draw facilities;
-    `None` for instruments without one.
-
-    Informational: carried through merge and host views, but no Rust
-    engine reads it.
-    """
-    issue_date: NotRequired[DateWire | None]
-    """
-    Issue date of the instrument.
-
-    Required by accrual and by `outstanding_by_date` /
-    `outstanding_at_dates`, which return an error when it is missing rather
-    than infer the first coupon period start from flow dates. `validate`
-    and the public lifecycle normalization instead fall back to the first
-    flow date to locate the issue funding row. Merging schedules keeps it
-    only when every input carries the same date.
-    """
-    maturity: NotRequired[DateWire | None]
-    """
-    Contractual maturity date, distinct from an adjusted final payment date.
-    """
-    projected_fixings: NotRequired[list[ProjectedFixing]]
-    """
-    Raw index observations used by projected floating coupons, before spread,
-    gearing, caps and floors; retained for deterministic time-roll fixings.
-    """
-    representation: NotRequired[CashflowRepresentation]
-    """
-    Meaning of the schedule relative to waterfall policy.
     """
 
 class CashSweepEvent(TypedDict):
@@ -12435,11 +12335,8 @@ class FloatingRateSpecDict(TypedDict):
     An observation exactly on the cutoff prefers a published same-day fixing
     when the series has one, otherwise projects on the curve clock.
 
-    The [`FloatingRateFallback`] policy applies when projection fails and never
-    fills a gap in a supplied fixing series (see its doc): `Error` (the
-    default) fails the build with a descriptive message naming the date,
-    index, and expected series id; `FixedRate(r)` uses `r` as the index rate
-    for the whole coupon; `SpreadOnly` projects spread-only.
+    Published observations must be supplied exactly. Only pending observations
+    use a projection curve; missing dependencies are reported as errors.
     """
 
     all_in_cap_bp: NotRequired[DecimalWire | None]
@@ -12463,15 +12360,6 @@ class FloatingRateSpecDict(TypedDict):
     the period. `None` leaves the choice to the instrument: pricers that
     know the index resolve it from the rate-index convention registry, and
     the bare cashflow builder treats it as `simple`.
-    """
-    fallback: NotRequired[FloatingRateFallback]
-    """
-    Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-    for when it applies and what it replaces.
-
-    Defaults to `Error`, which surfaces projection failures.
-    Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-    to use a fixed index rate.
     """
     fixing_calendar_id: NotRequired[Id | None]
     """
@@ -12507,6 +12395,12 @@ class FloatingRateSpecDict(TypedDict):
     """
     Cap on index rate in basis points (applied to index component).
     """
+    index_day_count: NotRequired[DayCount | None]
+    """
+    Annualization convention for a custom term benchmark. Registered indices
+    require the registered day count if this is supplied. When the custom
+    index value period differs from the coupon period this field is required.
+    """
     index_floor_bp: NotRequired[DecimalWire | None]
     """
     Floor on index rate in basis points (applied to index component).
@@ -12519,16 +12413,10 @@ class FloatingRateSpecDict(TypedDict):
     """
     index_tenor: NotRequired[Tenor | None]
     """
-    Expected term-index tenor, checked against the resolved forward curve.
-
-    The named forward curve is already the term index (for example a 3M
-    EURIBOR curve) and owns the quoted tenor. Projection is
-    `fwd.rate(reset_date)`, not a FRA-style average over
-    `[reset, reset + tenor]`. The builder and
-    [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-    reject schedules when it disagrees with the resolved curve's tenor by
-    more than 10%; the curve remains authoritative. Ignored for
-    overnight-compounded legs.
+    Contractual term-index tenor. Registered indices derive this from the
+    benchmark conventions. An explicit tenor must match both the registry
+    and any tenor on the resolved curve. A custom index without a specified
+    tenor uses the contractual accrual interval. Ignored for overnight rates.
     """
     overnight_basis: NotRequired[DayCount | None]
     """
@@ -12555,12 +12443,10 @@ class FloatingRateSpecDict(TypedDict):
     """
     reset_frequency: Tenor
     """
-    Index reset cadence, for instruments that reset inside a payment period.
-
-    The bare cashflow builder does not read it: it observes one term fixing
-    at each coupon period's accrual start, with the configured reset lag,
-    and overnight methods observe their compiled daily fixing schedule. The
-    revolving credit facility builds its intra-period reset grid from it.
+    Contractual reset frequency. A simple coupon uses one observation per
+    reset component. A payment containing multiple resets requires its
+    instrument owner to supply the component dates. Overnight coupons
+    observe every fixing business day.
     """
     reset_lag_days: NotRequired[int]
     """
@@ -13703,11 +13589,8 @@ class RateSpecFloating(TypedDict):
     Floating index plus spread, with the canonical floor, cap, gearing and
     reset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).
 
-    [`RateSpec::rate_for_period`] aligns `compounding` (`None` or
-    `Simple`), `index_tenor` validation, and `fallback` for missing market
-    sources with the cashflow builder; single-period calls still treat
-    `reset_date <= as_of` as a required historical fixing and use the
-    weekends-only calendar when `fixing_calendar_id` is omitted.
+    Single-observation term coupons share the builder's benchmark projection
+    and fixing selection; without a fixing calendar they count weekdays.
     """
 
     floating: FloatingRateSpec
@@ -14831,7 +14714,8 @@ class TermLoanDict(TypedDict):
     """
     frequency: Tenor
     """
-    Payment frequency for coupons/fees
+    Payment frequency for coupons and fees. Simple term resets may be more
+    frequent, with their interest settling together on the payment date.
     """
     id: Id
     """
@@ -15310,7 +15194,7 @@ class XccySwapLeg(TypedDict):
 
     The leg's schedule, curves, spread, lags and compounding are a canonical
     [`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of
-    `0` fixes on the accrual start; negative reset lags are rejected.
+    `0` fixes on the business-day-adjusted accrual start; negative reset lags are rejected.
     """
 
     leg: FloatLegSpec
@@ -16464,6 +16348,10 @@ class CashFlowAccrualDict(TypedDict):
     coupon), and whether `end` is the instrument termination date for the
     30E/360 ISDA February exception (`None` is unspecified, which that
     convention rejects).
+    """
+    coupon_period: NotRequired[CashFlowAccrual | None]
+    """
+    Original payment-period accrual when this row represents only a component.
     """
     day_count: DayCount
     """
@@ -21482,6 +21370,28 @@ class LookbackOptionDict(TypedDict):
     Volatility surface ID
     """
 
+class OvernightCoupon(TypedDict):
+    """
+    An original overnight coupon retained for cutoff-specific exercise claims.
+    """
+
+    accrual: CashFlowAccrual
+    """
+    Original accrual period with its complete contractual day-count context.
+    """
+    currency: Currency
+    """
+    Currency of the funded balance to which the overnight rate applies.
+    """
+    payment_date: DateWire
+    """
+    Cash settlement date for this parent; PIK capitalizes on its accrual end.
+    """
+    spec: FloatingCouponSpec
+    """
+    Effective contractual rate, observation conventions and cash/PIK split.
+    """
+
 class RealEstateFinancingTermLoan(TypedDict):
     """
     Institutional term-loan financing.
@@ -21698,6 +21608,61 @@ class CashFlowDict(TypedDict):
     reset_date: NotRequired[DateWire | None]
     """
     Optional index reset date (for floating coupons).
+    """
+
+class CashFlowMetaDict(TypedDict):
+    """
+    Metadata shared by an entire cashflow schedule.
+
+    Carries the representation tag, the issue and maturity dates, projected
+    fixings for time rolls, and two informational fields (`calendar_ids`,
+    `commitment`) that no Rust engine reads.
+    """
+
+    calendar_ids: list[str]
+    """
+    Holiday calendar IDs used for schedule adjustments.
+
+    Informational: carried through merge and host views, but no Rust
+    engine reads it; accrual uses each flow's `accrual.calendar_id`.
+    """
+    commitment: NotRequired[Money | None]
+    """
+    Total facility commitment for revolving and delayed-draw facilities;
+    `None` for instruments without one.
+
+    Informational: carried through merge and host views, but no Rust
+    engine reads it.
+    """
+    issue_date: NotRequired[DateWire | None]
+    """
+    Issue date of the instrument.
+
+    Used to validate that interest-bearing payments fall on or after issue.
+    Merging schedules retains the date only when every input agrees. Each
+    cash coupon carries its own accrual dates for quotation.
+    """
+    maturity: NotRequired[DateWire | None]
+    """
+    Contractual maturity date, distinct from an adjusted final payment date.
+    """
+    overnight_coupons: NotRequired[list[OvernightCoupon]]
+    """
+    Original overnight parents used to replay earned interest at an exercise cutoff.
+    """
+    projected_fixings: NotRequired[list[ProjectedFixing]]
+    """
+    Raw index observations used by projected floating coupons, before spread,
+    gearing, caps and floors; retained for deterministic time-roll fixings.
+    """
+    representation: NotRequired[CashflowRepresentation]
+    """
+    Meaning of the schedule relative to waterfall policy.
+    """
+    untracked_principal: NotRequired[bool]
+    """
+    Whether this collection contains native cash/events without a tracked principal
+    account. Its representative notional supplies display currency only.
     """
 
 class CashFlowScheduleDict(TypedDict):
@@ -22204,17 +22169,6 @@ class BondDict(TypedDict):
     remain settlement-anchored.
     """
 
-    accrual_method: NotRequired[AccrualMethod]
-    """
-    Accrual method for interest calculation between coupon dates.
-
-    Determines how accrued interest is calculated:
-    - `Linear` (default): Simple interest interpolation (most bonds)
-    - `Compounded`: Actuarial accrual per ICMA Rule 251 (some European bonds)
-
-    For inflation-linked bonds (TIPS, UK Linkers), use the dedicated
-    `InflationLinkedBond` instrument which handles index-ratio accrual.
-    """
     attributes: Attributes
     """
     Attributes for scenario selection and tagging.
@@ -22240,6 +22194,11 @@ class BondDict(TypedDict):
     discount_curve_id: Id
     """
     Discount curve identifier for pricing.
+    """
+    ex_coupon_after_record: NotRequired[bool]
+    """
+    Whether the offset denotes the last settlement carrying the coupon. For gilts,
+    settlement goes ex on the next eligible business day after this record date.
     """
     ex_coupon_calendar_id: NotRequired[Id | None]
     """
@@ -23779,7 +23738,6 @@ __all__ = [
     "AblBalanceUpdate",
     "AblCollateralCategory",
     "AblReserve",
-    "AccrualMethod",
     "AdvanceRate",
     "AdvancingPolicy",
     "AfcSpec",
@@ -23988,7 +23946,6 @@ __all__ = [
     "FloatLegSpec",
     "FloatingCouponSpec",
     "FloatingLegCompounding",
-    "FloatingRateFallback",
     "FloatingRateSpec",
     "ForecastTiming",
     "ForwardRateAgreement",
@@ -24105,6 +24062,7 @@ __all__ = [
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
+    "OvernightCoupon",
     "OvernightCouponConvention",
     "OvernightIndexConstraintApplication",
     "OvernightSpreadCompounding",

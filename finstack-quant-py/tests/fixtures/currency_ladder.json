@@ -16,7 +16,10 @@
         "rate": null,
         "discount_factor": 1.0,
         "discount_curve_id": "USD-OIS",
-        "native_pv": 9.0,
+        "native_pv": {
+          "amount": "9.0",
+          "currency": "EUR"
+        },
         "pv": 18.0
       },
       {
@@ -29,7 +32,10 @@
         "rate": null,
         "discount_factor": 1.0,
         "discount_curve_id": "USD-OIS",
-        "native_pv": 18.0,
+        "native_pv": {
+          "amount": "18.0",
+          "currency": "USD"
+        },
         "pv": 36.0
       },
       {
@@ -42,7 +48,10 @@
         "rate": null,
         "discount_factor": 1.0,
         "discount_curve_id": "USD-OIS",
-        "native_pv": 80.0,
+        "native_pv": {
+          "amount": "80.0",
+          "currency": "EUR"
+        },
         "pv": 160.0
       }
     ],

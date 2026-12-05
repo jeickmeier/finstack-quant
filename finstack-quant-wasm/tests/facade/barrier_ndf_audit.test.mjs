@@ -216,7 +216,7 @@ test('fixed NDF exports signed settlement cash without principal', () => {
   assert.ok(Math.abs(row.amount - 10000000 * (1 / 7.3 - 1 / 7.25)) < 1e-8);
   assert.equal(row.principal_delta, undefined);
   assert.equal(row.principal_date, undefined);
-  assert.ok(Math.abs(row.native_pv - value(f, asOf)) < 1e-8);
+  assert.ok(Math.abs(Number(row.native_pv.amount) - value(f, asOf)) < 1e-8);
 });
 
 test('variance swap settles every target bar including the first overnight gap', () => {

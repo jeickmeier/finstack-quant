@@ -55,8 +55,8 @@ const callable = withSpec(bullet, {
 });
 const exampleFloating = native.Bond.exampleFloating();
 // Issued two business days after the valuation date, so its first reset (a
-// two-business-day lag) is the valuation date: the horizon reprice holds that
-// projected fixing and no published fixing is needed.
+// two-business-day lag) is the valuation date. The pre-release snapshot projects
+// that reset at trade, including for the OAS solver priced at settlement.
 const frn = withSpec(JSON.parse(exampleFloating.toJson()), {
   issue_date: "2024-07-17",
   instrument_pricing_overrides: {

@@ -55,6 +55,7 @@ fn overnight_projection_preserves_index_rates_across_curve_clocks() {
         let forward = bumped_curve(0.0);
         let project = |curve: &ForwardCurve| {
             project_overnight_coupon(OvernightCouponProjectionInput {
+                published_today: false,
                 curve: OvernightProjectionCurve::Forward(curve),
                 fixings: None,
                 fixing_id: "USD-SOFR",
@@ -126,6 +127,7 @@ fn discount_projection_uses_coupon_day_count_and_telescopes() {
         .expect("accrual fraction");
 
     let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Discount(&discount),
         fixings: None,
         fixing_id: "USD-SOFR",
@@ -189,10 +191,11 @@ fn assert_discount_identity_fixing_date(
     calendar: &dyn HolidayCalendar,
     accrual_start: Date,
     accrual_end: Date,
-) {
+) -> f64 {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     let project = |need_exposures: bool| {
         project_overnight_coupon(OvernightCouponProjectionInput {
+            published_today: false,
             curve: OvernightProjectionCurve::Discount(discount),
             fixings: None,
             fixing_id: "USD-SOFR",
@@ -237,6 +240,7 @@ fn assert_discount_identity_fixing_date(
     assert_eq!(identity.fixing_date, walked_last);
     assert!(identity.observation_exposures.is_empty());
     assert!(!walked.observation_exposures.is_empty());
+    identity.compound_factor
 }
 
 #[test]
@@ -260,14 +264,29 @@ fn discount_identity_matches_daily_walk_for_future_coupon() {
         date!(2025 - 01 - 02),
         date!(2026 - 01 - 02),
     );
-    // Accrual ends on Saturday so the last observation must be the prior Friday.
-    assert_discount_identity_fixing_date(
+    let friday = date!(2025 - 01 - 10);
+    let saturday = date!(2025 - 01 - 11);
+    let monday = date!(2025 - 01 - 13);
+    let tuesday = date!(2025 - 01 - 14);
+    let friday_to_monday = 1.0 / discount.df_between_dates(friday, monday).unwrap() - 1.0;
+    // The final Friday accrues one of its three days to the Saturday cutoff.
+    let trailing = assert_discount_identity_fixing_date(
         base_date,
         &discount,
         calendar,
         date!(2025 - 01 - 03),
-        date!(2025 - 01 - 11),
+        saturday,
     );
+    let full_days = 1.0
+        / discount
+            .df_between_dates(date!(2025 - 01 - 03), friday)
+            .unwrap();
+    assert!((trailing - full_days * (1.0 + friday_to_monday / 3.0)).abs() < 1e-12);
+    // A Saturday start accrues the other two days at the same Friday fixing.
+    let leading =
+        assert_discount_identity_fixing_date(base_date, &discount, calendar, saturday, tuesday);
+    let monday_factor = 1.0 / discount.df_between_dates(monday, tuesday).unwrap();
+    assert!((leading - (1.0 + 2.0 * friday_to_monday / 3.0) * monday_factor).abs() < 1e-12);
 }
 
 #[test]
@@ -310,6 +329,7 @@ fn compounded_coupon_parallel_sensitivity_matches_finite_difference() {
     let down = build_shifted_simple_curve(-1e-6);
     let project = |curve: &ForwardCurve| {
         project_overnight_coupon(OvernightCouponProjectionInput {
+            published_today: false,
             curve: OvernightProjectionCurve::Forward(curve),
             fixings: None,
             fixing_id: "USD-SOFR-OIS",
@@ -376,24 +396,32 @@ fn historical_observation_has_zero_stochastic_exposure() {
     let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
         .expect("USNY calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    let projection = project_overnight_coupon(OvernightCouponProjectionInput {
-        curve: OvernightProjectionCurve::Forward(&forward),
-        fixings: Some(&fixings),
-        fixing_id: "USD-SOFR-OIS",
-        as_of,
-        accrual_start,
-        accrual_end,
-        end_is_termination_date: None,
-        day_count: DayCount::Act360,
-        coupon_frequency: None,
-        coupon_period: (accrual_start, accrual_end),
-        compounding: &compounding,
-        fixing_calendar: calendar,
-        compounded_spread: 0.0,
-        need_observation_exposures: true,
-    })
-    .expect("projection");
+    let project = |published_today| {
+        project_overnight_coupon(OvernightCouponProjectionInput {
+            published_today,
+            curve: OvernightProjectionCurve::Forward(&forward),
+            fixings: Some(&fixings),
+            fixing_id: "USD-SOFR-OIS",
+            as_of,
+            accrual_start,
+            accrual_end,
+            end_is_termination_date: None,
+            day_count: DayCount::Act360,
+            coupon_frequency: None,
+            coupon_period: (accrual_start, accrual_end),
+            compounding: &compounding,
+            fixing_calendar: calendar,
+            compounded_spread: 0.0,
+            need_observation_exposures: true,
+        })
+        .expect("projection")
+    };
 
+    let before = project(false);
+    assert!(before.observation_exposures[0].coupon_forward_derivative > 0.0);
+    assert_ne!(before.observation_exposures[0].projected_rate, 0.035);
+    let projection = project(true);
+    assert_eq!(projection.observation_exposures[0].projected_rate, 0.035);
     assert_eq!(
         projection.observation_exposures[0].coupon_forward_derivative,
         0.0
@@ -420,6 +448,7 @@ fn rejects_non_positive_compounding_factor() {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 1 };
 
     let result = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&forward),
         fixings: None,
         fixing_id: "BAD-OVERNIGHT",
@@ -458,6 +487,7 @@ fn rejects_non_finite_projected_rate_or_compound_product() {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
 
     let result = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&forward),
         fixings: None,
         fixing_id: "OVERFLOW-OVERNIGHT",
@@ -516,6 +546,7 @@ fn projector_uses_fixing_calendar_for_business_252_accrual() {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
 
     let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&forward),
         fixings: None,
         fixing_id: "BRL-OVERNIGHT",
@@ -548,7 +579,7 @@ fn projector_uses_fixing_calendar_for_business_252_accrual() {
 
 #[test]
 fn projector_uses_coupon_frequency_for_act_act_isma_accrual() {
-    let as_of = date!(2025 - 01 - 01);
+    let as_of = date!(2025 - 01 - 02);
     let forward = ForwardCurve::flat("ICMA-OVERNIGHT", as_of, 0.03, DayCount::Act365F)
         .expect("forward curve");
     let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
@@ -556,16 +587,17 @@ fn projector_uses_coupon_frequency_for_act_act_isma_accrual() {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
 
     let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&forward),
         fixings: None,
         fixing_id: "ICMA-OVERNIGHT",
         as_of,
         accrual_start: as_of,
-        accrual_end: date!(2025 - 07 - 01),
+        accrual_end: date!(2025 - 07 - 02),
         end_is_termination_date: None,
         day_count: DayCount::ActActIsma,
         coupon_frequency: Some(Tenor::semi_annual()),
-        coupon_period: (as_of, date!(2025 - 07 - 01)),
+        coupon_period: (as_of, date!(2025 - 07 - 02)),
         compounding: &compounding,
         fixing_calendar: calendar,
         compounded_spread: 0.0,

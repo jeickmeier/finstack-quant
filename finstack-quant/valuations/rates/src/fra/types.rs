@@ -403,6 +403,10 @@ impl ForwardRateAgreement {
 
 // Explicit Instrument trait implementation (replaces macro for better IDE visibility)
 impl finstack_quant_valuations_core::instruments::Instrument for ForwardRateAgreement {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }
@@ -476,7 +480,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ForwardRateAgreement {
         self.validate()?;
         // Settlement at start of accrual period; if already settled, no flows
         if self.start_date <= as_of {
-            return Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+            return finstack_quant_cashflows::schedule_from_classified_flows(
                 Vec::new(),
                 self.day_count,
                 finstack_quant_cashflows::ScheduleBuildOpts {
@@ -487,7 +491,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ForwardRateAgreement {
                         ..Default::default()
                     },
                 },
-            ));
+            );
         }
 
         let flows = {

@@ -759,7 +759,7 @@ fn floating_facility_interest_is_tagged_floating() {
         fixing_calendar_id: None,
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     });
     let fwd = ForwardCurve::flat(
         "USD-SOFR-3M",

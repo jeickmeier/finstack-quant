@@ -62,6 +62,7 @@ fn cashflow_json_rejects_non_finite_rate_metadata() {
             day_count: DayCount::Act360,
             projected_index_rate: Some(rate),
             context: DayCountContextState::default(),
+            coupon_period: None,
             nominal_dates: None,
         };
         assert!(serde_json::to_string(&accrual).is_err());
@@ -131,6 +132,7 @@ fn cashflow_json_preserves_absent_and_finite_negative_rates() {
             day_count: DayCount::Act360,
             projected_index_rate: rate,
             context: DayCountContextState::default(),
+            coupon_period: None,
             nominal_dates: None,
         })
         .build()

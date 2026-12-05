@@ -240,9 +240,8 @@ impl ScheduleParams {
 
     /// Annual payments with ISDA Act/Act day count and Following BDC.
     ///
-    /// This is the ISDA Actual/Actual convention (`DayCount::ActAct`), not
-    /// ICMA Act/Act. Government-bond schedules use [`Self::eur_gov_bond`] or
-    /// [`Self::usd_treasury`].
+    /// This uses the ISDA Actual/Actual convention ([`DayCount::ActAct`]).
+    /// For a Treasury coupon select ICMA and the security's contractual roll.
     ///
     /// # Returns
     ///
@@ -338,38 +337,6 @@ impl ScheduleParams {
         Self::preset(
             Tenor::semi_annual(),
             DayCount::Thirty360,
-            BusinessDayConvention::Following,
-            "usny",
-        )
-    }
-
-    /// USD Treasury bond (semi-annual, Act/Act, Following, USNY).
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters for a USD Treasury-style coupon schedule.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::usd_treasury();
-    /// assert_eq!(params.frequency, Tenor::semi_annual());
-    /// assert_eq!(params.day_count, DayCount::ActActIsma);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::Following);
-    /// assert_eq!(params.calendar_id, "usny");
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#icma-rule-book`
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn usd_treasury() -> Self {
-        Self::preset(
-            Tenor::semi_annual(),
-            DayCount::ActActIsma,
             BusinessDayConvention::Following,
             "usny",
         )

@@ -197,7 +197,7 @@ fn test_wal_calculation_single_payment() {
 fn test_wal_calculation_empty_cashflows() {
     // Arrange: No principal payments
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let cashflows = TrancheCashflows {
+    let mut cashflows = TrancheCashflows {
         tranche_id: "TEST".to_string(),
         cashflows: vec![],
         detailed_flows: vec![],
@@ -224,6 +224,14 @@ fn test_wal_calculation_empty_cashflows() {
 
     // Assert
     assert_eq!(wal, 0.0);
+
+    cashflows.final_balance = Money::from((100_i64, Currency::USD));
+    assert!(
+        finstack_quant_valuations_structured_credit::structured_credit::calculate_tranche_wal(
+            &cashflows, as_of,
+        )
+        .is_err()
+    );
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! Principal intervals used by coupon and fee accrual.
 
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
 /// Partition an accrual window only where the economic balance changes.
@@ -39,10 +40,34 @@ pub(super) fn accrual_context_state(
 ) -> finstack_quant_core::Result<finstack_quant_core::dates::DayCountContextState> {
     finstack_quant_core::dates::DayCountContextState::new(
         Some(schedule.calendar_id.to_string()),
-        (schedule.day_count == finstack_quant_core::dates::DayCount::ActActIsma)
-            .then_some(schedule.frequency),
+        matches!(
+            schedule.day_count,
+            finstack_quant_core::dates::DayCount::ActActIsma
+                | finstack_quant_core::dates::DayCount::Act365L
+        )
+        .then_some(schedule.frequency),
         None,
         coupon_period,
         Some(is_termination),
     )
+}
+
+/// Close a model-generated stock change using Money's representational precision.
+/// Return the closing stock and the exact movement posted between the two stocks.
+pub(in crate::builder) fn post_modelled_principal(
+    opening: Money,
+    change: Money,
+) -> finstack_quant_core::Result<(Money, Money)> {
+    let closing = opening.checked_add(change).map_err(|error| {
+        finstack_quant_core::Error::Validation(format!(
+            "outstanding principal exceeds its supported precision: {error}"
+        ))
+    })?;
+    let posted = closing.checked_sum_exact([opening.checked_neg()])?;
+    if posted.amount_decimal().is_zero() && !change.amount_decimal().is_zero() {
+        return Err(finstack_quant_core::Error::Validation(
+            "nonzero modelled principal movement is below the representable stock precision".into(),
+        ));
+    }
+    Ok((closing, posted))
 }

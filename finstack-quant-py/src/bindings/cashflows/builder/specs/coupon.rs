@@ -3,8 +3,8 @@
 use crate::bindings::macros::{label_enum, py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{
-    CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateFallback,
-    FloatingRateSpec, OvernightIndexConstraintApplication, StepUpCouponSpec,
+    CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
+    OvernightIndexConstraintApplication, StepUpCouponSpec,
 };
 use pyo3::prelude::*;
 
@@ -190,58 +190,6 @@ label_enum!(
     }
 );
 
-#[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateFallback")]
-#[pyclass(
-    name = "FloatingRateFallback",
-    module = "finstack_quant.cashflows.builder",
-    frozen,
-    eq,
-    hash,
-    skip_from_py_object
-)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct PyFloatingRateFallback {
-    /// Inner fallback policy.
-    pub(crate) inner: FloatingRateFallback,
-}
-
-wire_methods!(
-    PyFloatingRateFallback,
-    FloatingRateFallback,
-    "FloatingRateFallback",
-    module = "finstack_quant.cashflows.builder._specs.coupon"
-);
-
-#[pymethods]
-impl PyFloatingRateFallback {
-    #[classattr]
-    const ERROR: Self = Self {
-        inner: FloatingRateFallback::Error,
-    };
-    #[classattr]
-    const SPREAD_ONLY: Self = Self {
-        inner: FloatingRateFallback::SpreadOnly,
-    };
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateFallback.fixed_rate")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(rate)")]
-    fn fixed_rate(rate: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: FloatingRateFallback::FixedRate(decimal_from_any(rate)?),
-        })
-    }
-}
-
-serde_repr!(PyFloatingRateFallback, "FloatingRateFallback", enum_fields);
-
-py_py_getters!(PyFloatingRateFallback("FloatingRateFallback", module = "finstack_quant.cashflows.builder._specs.coupon") |s, py, 'py| {
-    rate -> PyResult<Option<Bound<'py, PyAny>>> = match s.inner {
-        FloatingRateFallback::FixedRate(rate) => decimal_to_py(py, rate).map(Some),
-        _ => Ok(None),
-    };
-});
-
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FixedCouponSpec")]
 #[pyclass(
     name = "FixedCouponSpec",
@@ -326,7 +274,7 @@ impl PyFloatingRateSpec {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, index_id, forward_curve_id, spread_bp, reset_frequency, gearing='1', gearing_includes_spread=True, index_floor_bp=None, all_in_floor_bp=None, all_in_cap_bp=None, index_cap_bp=None, overnight_index_constraints='daily', index_tenor=None, reset_lag_days=2, fixing_calendar_id=None, compounding=None, overnight_basis=None, fallback='error')"
+        text_signature = "(*, index_id, forward_curve_id, spread_bp, reset_frequency, gearing='1', gearing_includes_spread=True, index_floor_bp=None, all_in_floor_bp=None, all_in_cap_bp=None, index_cap_bp=None, overnight_index_constraints='daily', index_tenor=None, reset_lag_days=2, fixing_calendar_id=None, compounding=None, overnight_basis=None, index_day_count=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: FloatingRateSpec = fields_with_decimal_from_py(
@@ -421,9 +369,7 @@ py_getters!(PyFloatingRateSpec("FloatingRateSpec", module = "finstack_quant.cash
 
     overnight_basis -> Option<PyDayCount> = s.inner.overnight_basis.map(PyDayCount::from_inner);
 
-    fallback -> PyFloatingRateFallback = PyFloatingRateFallback {
-        inner: s.inner.fallback.clone(),
-    };
+    index_day_count -> Option<PyDayCount> = s.inner.index_day_count.map(PyDayCount::from_inner);
 });
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingCouponSpec")]

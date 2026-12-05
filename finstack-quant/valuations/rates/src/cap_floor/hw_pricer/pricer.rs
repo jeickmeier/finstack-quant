@@ -305,14 +305,17 @@ impl CapFloorHullWhitePricer {
                         PricingErrorContext::default(),
                     )
                 })?;
-                let projection_df_as_of = fwd.df_on_date(as_of)?;
-                let pf_start = fwd.df_on_date(period.accrual_start)? / projection_df_as_of;
-                let pf_end = fwd.df_on_date(period.accrual_end)? / projection_df_as_of;
-                let t_end = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
-                    as_of,
-                    period.accrual_end,
-                    ctx,
+                let (index_start, index_end, index_alpha) = crate::swap_legs::term_index_interval(
+                    cap_floor.forward_curve_id.as_str(),
+                    fixing_date,
+                    period,
+                    cap_floor.resolved_schedule_calendar_id()?,
                 )?;
+                let projection_df_as_of = fwd.df_on_date(as_of)?;
+                let pf_start = fwd.df_on_date(index_start)? / projection_df_as_of;
+                let pf_end = fwd.df_on_date(index_end)? / projection_df_as_of;
+                let t_end = finstack_quant_core::dates::DayCount::Act365F
+                    .year_fraction(as_of, index_end, ctx)?;
                 let t_pay = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
                     as_of,
                     period.payment_date,
@@ -320,10 +323,11 @@ impl CapFloorHullWhitePricer {
                 )?;
                 let t_start = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
                     as_of,
-                    period.accrual_start,
+                    index_start,
                     ctx,
                 )?;
                 notional
+                    * (tau / index_alpha)
                     * hw1f_term_caplet_price_from_dfs_with_model(
                         &hw_model,
                         &TermCapletPeriod {
@@ -334,7 +338,7 @@ impl CapFloorHullWhitePricer {
                             t_start,
                             t_end,
                             t_pay,
-                            accrual: tau,
+                            accrual: index_alpha,
                         },
                         term_strike,
                         is_cap,

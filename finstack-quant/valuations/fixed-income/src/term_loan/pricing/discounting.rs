@@ -48,6 +48,7 @@
 //! - [`generate_cashflows`] for cashflow generation details
 //! - `TermLoan` for the instrument type
 
+#[cfg(test)]
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::cashflow::npv;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -349,146 +350,7 @@ impl TermLoanDiscountingPricer {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let mut schedule = generate_cashflows(loan, market)?;
-        Self::apply_fixings(loan, market, as_of, &mut schedule)?;
-        Ok(schedule)
-    }
-
-    /// Replace forward-projected rates with historical fixings for seasoned
-    /// floating-rate periods while retaining each period's effective margin.
-    fn apply_fixings(
-        loan: &TermLoan,
-        market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-        schedule: &mut finstack_quant_cashflows::builder::CashFlowSchedule,
-    ) -> finstack_quant_core::Result<()> {
-        use finstack_quant_core::cashflow::CFKind;
-        use std::collections::BTreeMap;
-
-        let float_spec = match &loan.rate {
-            RateSpec::Floating(spec) => spec,
-            RateSpec::Fixed { .. } => return Ok(()),
-        };
-
-        if loan.issue_date >= as_of {
-            return Ok(());
-        }
-
-        // Overnight coupons already contain the observation compiler's blend
-        // of historical fixings and projected observations. A single reset
-        // fixing cannot replace a daily average or compounded coupon (nor its
-        // lookback, cut-off, floors and segmented outstanding balance).
-        if float_spec.compounding.unwrap_or_default()
-            != finstack_quant_cashflows::builder::FloatingLegCompounding::Simple
-        {
-            return Ok(());
-        }
-
-        // Seasoned floating PIK cannot be repaired by rescaling: capitalized
-        // amounts fixed in the past compound into the outstanding path and the
-        // final redemption, which this post-hoc pass does not rebuild. Failing
-        // loudly beats silently pricing known principal off today's forwards.
-        let has_seasoned_pik = schedule.get_flows().iter().any(|flow| {
-            flow.get_kind() == CFKind::Pik
-                && flow
-                    .get_accrual()
-                    .as_ref()
-                    .map_or(flow.get_date() <= as_of, |accrual| {
-                        accrual.get_start() < as_of
-                    })
-        });
-        if has_seasoned_pik {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "TermLoan '{}' capitalizes floating-rate interest (PIK) in periods \
-                 whose resets are already fixed. Deterministic repricing cannot \
-                 restate the capitalized principal from historical fixings; price \
-                 the loan as of a date on or before its first floating PIK accrual \
-                 or model the seasoned balance with an updated notional.",
-                loan.id
-            )));
-        }
-
-        let has_past_reset = schedule.get_flows().iter().any(|flow| {
-            flow.get_kind() == CFKind::Floating
-                && flow.get_reset_date().is_some_and(|date| date < as_of)
-        });
-        if !has_past_reset {
-            return Ok(());
-        }
-
-        let fixing_series = finstack_quant_core::market_data::fixings::get_fixing_series(
-            market,
-            float_spec.index_id.as_str(),
-        )?;
-
-        // Margin events are effective from the start of the contractual accrual
-        // period. Combine coincident covenant changes before lookup.
-        let mut margin_deltas =
-            BTreeMap::<finstack_quant_core::dates::Date, rust_decimal::Decimal>::new();
-        if let Some(covenants) = &loan.covenants {
-            for step in &covenants.margin_steps {
-                *margin_deltas.entry(step.date).or_default() += step.delta_bp;
-            }
-        }
-
-        let base_params =
-            finstack_quant_cashflows::builder::FloatingRateParams::try_from(float_spec)?;
-
-        let outstanding_path = schedule.outstanding_by_date()?;
-        let initial_notional = schedule.get_notional().initial.amount();
-        let notional_before = |target: finstack_quant_core::dates::Date| -> f64 {
-            let mut last = initial_notional;
-            for (date, amount) in &outstanding_path {
-                if *date < target {
-                    last = amount.amount();
-                } else {
-                    break;
-                }
-            }
-            last
-        };
-
-        schedule.update_flows(|flow| {
-            if flow.kind != CFKind::Floating {
-                return Ok(());
-            }
-            let reset_date = match flow.reset_date {
-                Some(date) if date < as_of => date,
-                _ => return Ok(()),
-            };
-
-            let raw_fixing = finstack_quant_core::market_data::fixings::require_fixing_value_exact(
-                Some(fixing_series),
-                float_spec.index_id.as_str(),
-                reset_date,
-            )?;
-            let accrual_start = flow
-                .accrual
-                .as_ref()
-                .map_or(reset_date, |accrual| accrual.get_start());
-            let active_delta_bp: rust_decimal::Decimal = margin_deltas
-                .range(..=accrual_start)
-                .map(|(_, delta_bp)| *delta_bp)
-                .sum();
-            let mut params = base_params.clone();
-            params.spread_bp += active_delta_bp.as_f64();
-            let all_in_rate =
-                finstack_quant_cashflows::builder::calculate_floating_rate(raw_fixing, &params);
-
-            // Rescaling retains the builder's accrual notional and any
-            // intra-period balance segmentation. The balance fallback handles
-            // a projected coupon whose original rate was exactly zero.
-            let new_amount = match flow.rate {
-                Some(old_rate) if old_rate.is_finite() && old_rate.abs() > 1.0e-14 => {
-                    flow.amount.amount() * all_in_rate / old_rate
-                }
-                _ => notional_before(flow.date) * all_in_rate * flow.accrual_factor,
-            };
-            flow.rate = Some(all_in_rate);
-            flow.amount = Money::from_model_value(new_amount, flow.amount.currency())?;
-            Ok(())
-        })?;
-        Ok(())
+        generate_cashflows(loan, market, as_of)
     }
 }
 
@@ -553,7 +415,7 @@ mod tests {
         loan.coupon_type = CouponType::Pik;
         loan.discount_curve_id = CurveId::new("USD-OIS");
 
-        let schedule = generate_cashflows(&loan, &market).expect("cashflows");
+        let schedule = generate_cashflows(&loan, &market, as_of).expect("cashflows");
         assert!(
             schedule
                 .get_flows()
@@ -614,7 +476,7 @@ mod tests {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         };
 
         TermLoan::builder()
@@ -657,8 +519,7 @@ mod tests {
             .build()
             .expect("discount curve");
 
-        // Base the (flat) forward curve at the loan issue date: seasoned resets
-        // strictly before the curve base now error under the default fallback.
+        // Use a flat forward curve spanning the loan for its unpublished resets.
         let fwd = ForwardCurve::flat("USD-SOFR-3M", date(2024, 1, 1), 0.05, DayCount::Act360)
             .expect("forward curve");
 
@@ -673,17 +534,17 @@ mod tests {
     fn market_with_fixings(base: Date) -> MarketContext {
         let market = market_without_fixings(base);
 
-        // Historical fixings: quarterly reset dates for a loan issued 2024-01-01.
+        // New Year’s Day resets move to the next Term SOFR publication day.
         // Use a distinctly different rate (2%) vs the forward curve (5%) so the
         // test can clearly distinguish fixing-based vs forward-based amounts.
         let fixing_series = ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
             vec![
-                (date(2024, 1, 1), 0.02),  // Q1 2024 reset
+                (date(2024, 1, 2), 0.02),  // Q1 2024 reset
                 (date(2024, 4, 1), 0.02),  // Q2 2024 reset
                 (date(2024, 7, 1), 0.02),  // Q3 2024 reset
                 (date(2024, 10, 1), 0.02), // Q4 2024 reset
-                (date(2025, 1, 1), 0.02),  // Q1 2025 reset
+                (date(2025, 1, 2), 0.02),  // Q1 2025 reset
                 (date(2025, 4, 1), 0.02),  // Q2 2025 reset
             ],
             None,
@@ -735,19 +596,93 @@ mod tests {
     }
 
     #[test]
-    fn seasoned_floating_pik_is_rejected() {
-        // Capitalized floating interest fixed in the past compounds into the
-        // outstanding path; the post-hoc fixing pass cannot restate it, so the
-        // pricer must fail loudly instead of pricing known principal off
-        // today's forwards.
+    fn seasoned_pik_uses_the_fixed_rate_before_capitalization() {
         let as_of = date(2025, 4, 15);
         let mut loan = floating_loan_for_fixings();
         loan.coupon_type = CouponType::Pik;
-        let market = market_with_fixings(as_of);
+        let schedule =
+            TermLoanDiscountingPricer::pricing_schedule(&loan, &market_with_fixings(as_of), as_of)
+                .expect("seasoned PIK is rebuilt using exact historical resets");
+        let first = schedule
+            .get_flows()
+            .iter()
+            .find(|row| row.get_kind() == CFKind::Pik)
+            .expect("first interest capitalization");
+        let expected = 10_000_000.0 * 0.05 * 91.0 / 360.0;
+        assert!(
+            (first
+                .get_principal_delta()
+                .expect("capitalized interest")
+                .amount()
+                - expected)
+                .abs()
+                < 1e-7
+        );
+    }
 
-        let err = TermLoanDiscountingPricer::pricing_schedule(&loan, &market, as_of)
-            .expect_err("seasoned floating PIK must be rejected");
-        assert!(err.to_string().contains("PIK"), "unexpected error: {err}");
+    #[test]
+    fn quarterly_resets_settle_on_the_semiannual_payment_date() {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_core::market_data::context::MarketContextState;
+        let case: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/term_loan/quarterly_resets.json"
+        ))
+        .expect("reset case");
+        let mut loan: TermLoan =
+            serde_json::from_value(case["instrument"]["instrument"]["spec"].clone())
+                .expect("contract");
+        let state: MarketContextState =
+            serde_json::from_value(case["market"].clone()).expect("market state");
+        let market = MarketContext::try_from(state).expect("market");
+        let as_of = date(2025, 5, 1);
+        let schedule = loan
+            .raw_cashflow_schedule(&market, as_of)
+            .expect("resolved coupon");
+        let coupons: Vec<_> = schedule
+            .get_flows()
+            .iter()
+            .filter(|row| row.get_kind() == CFKind::Floating)
+            .collect();
+        assert_eq!(coupons.len(), 2);
+        assert_eq!(coupons[0].get_reset_date(), Some(date(2025, 1, 2)));
+        assert_eq!(coupons[1].get_reset_date(), Some(date(2025, 4, 2)));
+        assert!(coupons.iter().all(|row| row.get_date() == loan.maturity));
+        let cash: f64 = coupons.iter().map(|row| row.get_amount().amount()).sum();
+        assert!((cash - 2_000_000.0).abs() < 0.01);
+        let reset_boundary = date(2025, 4, 2);
+        let claims = crate::term_loan::pricing::call::ExerciseClaims::new(&loan, &schedule)
+            .expect("contractual exercise claims");
+        let (principal, earned_cash) = claims.at(reset_boundary).expect("first reset earned");
+        assert_eq!(principal, 100_000_000.0);
+        assert!((earned_cash - 500_000.0).abs() < 0.01);
+
+        let quoted = finstack_quant_cashflows::accrual::accrued_interest_amount(
+            &schedule,
+            reset_boundary,
+            &Default::default(),
+        )
+        .expect("linear whole-coupon quotation");
+        assert!((quoted.amount() - 1_000_000.0).abs() < 0.01);
+
+        loan.coupon_type = CouponType::Pik;
+        let capitalizing = loan
+            .raw_cashflow_schedule(&market, as_of)
+            .expect("capitalizing coupon");
+        let earnings: Vec<_> = capitalizing
+            .get_flows()
+            .iter()
+            .filter(|row| row.get_kind() == CFKind::Pik)
+            .collect();
+        assert!(
+            earnings
+                .iter()
+                .all(|row| row.get_balance_date() == Some(loan.maturity))
+        );
+        let capitalized: f64 = earnings
+            .iter()
+            .map(|row| row.get_principal_delta().expect("principal").amount())
+            .sum();
+        assert!((capitalized - 2_000_000.0).abs() < 0.01);
     }
 
     #[test]
@@ -819,11 +754,11 @@ mod tests {
         let fixing_series_low = ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
             vec![
-                (date(2024, 1, 1), 0.01),
+                (date(2024, 1, 2), 0.01),
                 (date(2024, 4, 1), 0.01),
                 (date(2024, 7, 1), 0.01),
                 (date(2024, 10, 1), 0.01),
-                (date(2025, 1, 1), 0.01),
+                (date(2025, 1, 2), 0.01),
                 (date(2025, 4, 1), 0.01),
             ],
             None,
@@ -838,11 +773,11 @@ mod tests {
         let fixing_series_high = ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
             vec![
-                (date(2024, 1, 1), 0.10),
+                (date(2024, 1, 2), 0.10),
                 (date(2024, 4, 1), 0.10),
                 (date(2024, 7, 1), 0.10),
                 (date(2024, 10, 1), 0.10),
-                (date(2025, 1, 1), 0.10),
+                (date(2025, 1, 2), 0.10),
                 (date(2025, 4, 1), 0.10),
             ],
             None,

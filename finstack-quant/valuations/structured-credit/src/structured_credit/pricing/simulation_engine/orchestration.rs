@@ -273,7 +273,7 @@ fn realize_principal_shortfall(state: &mut SimulationState<'_>, date: Date) -> R
     for i in order {
         let id = state.tranches.tranches[i].id.to_string();
         let current = state.tranche_balances[&id];
-        if current.amount() <= WRITEDOWN_DE_MINIMIS {
+        if current.amount_decimal() <= rust_decimal::Decimal::ZERO {
             continue;
         }
         let shortfall = current;
@@ -346,99 +346,79 @@ fn redeem(
     state.spread_account = zero;
     state.undistributed_interest = zero;
     state.undistributed_principal = zero;
-    let mut available = proceeds;
-
+    let mut available = Money::from_model_value(proceeds, state.currency)?;
+    // The deal validates one common currency for every claim and its proceeds.
+    let lesser = |left: Money, right: Money| {
+        if left.amount_decimal() <= right.amount_decimal() {
+            left
+        } else {
+            right
+        }
+    };
     let mut redemption_order: Vec<usize> = (0..state.tranches.tranches.len()).collect();
     redemption_order.sort_by_key(|&i| state.tranches.tranches[i].payment_priority);
 
     for &idx in &redemption_order {
-        if available <= WRITEDOWN_DE_MINIMIS {
+        if available.amount_decimal() <= zero.amount_decimal() {
             break;
         }
         let tranche = &state.tranches.tranches[idx];
-        let tranche_id_str = tranche.id.as_str();
-        let balance_amt = state
-            .tranche_balances
-            .get(tranche_id_str)
-            .map_or(0.0, |m| m.amount());
-        if balance_amt <= WRITEDOWN_DE_MINIMIS {
+        let id = tranche.id.as_str();
+        let balance = state.tranche_balances.get(id).copied().unwrap_or(zero);
+        if balance.amount_decimal() <= zero.amount_decimal() {
             continue;
         }
-        let deferred = state
-            .deferred_interest
-            .get(tranche_id_str)
-            .map_or(0.0, |m| m.amount());
-
-        // Equity is the residual holder: it is paid its balance at par from
-        // whatever is left, then the surplus below.
-        let price = if tranche.seniority == TrancheSeniority::Equity {
-            100.0
+        let deferred = state.deferred_interest.get(id).copied().unwrap_or(zero);
+        // A discount writes down part of face; a premium is an interest claim.
+        // Equity redeems at par and receives any residual after the notes.
+        let redemption_value = if tranche.seniority == TrancheSeniority::Equity {
+            balance
         } else {
-            redemption_price_pct
+            balance.checked_mul_f64(redemption_price_pct / 100.0)?
         };
-        let premium = balance_amt * (price / 100.0 - 1.0);
-        let principal_claim = balance_amt + premium.min(0.0);
-        let interest_claim = deferred + premium.max(0.0);
-        let redemption_amt = (principal_claim + interest_claim).min(available);
-        available -= redemption_amt;
-
-        // Interest (deferred + premium) is the senior claim within the
-        // redemption; the remainder retires principal.
-        let interest_paid = redemption_amt.min(interest_claim).max(0.0);
-        let principal_paid = (redemption_amt - interest_paid).max(0.0);
-        let haircut = (balance_amt - principal_claim).max(0.0);
+        let principal_claim = lesser(balance, redemption_value);
+        let haircut = balance.checked_sum_exact([principal_claim.checked_neg()])?;
+        let premium = redemption_value.checked_sum_exact([principal_claim.checked_neg()])?;
+        let interest_claim = deferred.checked_add(premium)?;
+        let interest_paid = lesser(available, interest_claim);
+        available = available.checked_sub(interest_paid)?;
+        let principal_paid = lesser(available, principal_claim);
+        available = available.checked_sub(principal_paid)?;
 
         state
             .pending_non_waterfall_payments
             .push(NonWaterfallPayment::new(
                 pay_date,
-                tranche_id_str,
+                id,
                 NonWaterfallSource::Redemption,
-                Money::from_model_value(interest_paid, state.currency)?,
-                Money::from_model_value(principal_paid, state.currency)?,
+                interest_paid,
+                principal_paid,
             ));
-        if let Some(res) = state.results.get_mut(tranche_id_str) {
-            res.cashflows.push((
-                pay_date,
-                Money::from_model_value(redemption_amt, state.currency)?,
-            ));
-            if interest_paid > 0.0 {
-                let interest_money = Money::from_model_value(interest_paid, state.currency)?;
-                res.interest_flows.push((pay_date, interest_money));
-                res.total_interest = res.total_interest.checked_add(interest_money)?;
+        if let Some(res) = state.results.get_mut(id) {
+            res.cashflows
+                .push((pay_date, interest_paid.checked_add(principal_paid)?));
+            if !interest_paid.amount_decimal().is_zero() {
+                res.interest_flows.push((pay_date, interest_paid));
+                res.total_interest = res.total_interest.checked_add(interest_paid)?;
             }
-            if principal_paid > 0.0 {
-                let principal_money = Money::from_model_value(principal_paid, state.currency)?;
-                res.principal_flows.push((pay_date, principal_money));
-                res.total_principal = res.total_principal.checked_add(principal_money)?;
+            if !principal_paid.amount_decimal().is_zero() {
+                res.principal_flows.push((pay_date, principal_paid));
+                res.total_principal = res.total_principal.checked_add(principal_paid)?;
             }
-            if haircut > WRITEDOWN_DE_MINIMIS {
-                let haircut_money = Money::from_model_value(haircut, state.currency)?;
-                res.writedown_flows.push((pay_date, haircut_money));
-                res.total_writedown = res.total_writedown.checked_add(haircut_money)?;
+            if !haircut.amount_decimal().is_zero() {
+                res.writedown_flows.push((pay_date, haircut));
+                res.total_writedown = res.total_writedown.checked_add(haircut)?;
             }
         }
-        // Deferred interest cured by this redemption is cleared.
-        if let Some(def) = state.deferred_interest.get_mut(tranche_id_str) {
-            let cured = interest_paid.min(deferred).max(0.0);
-            *def = def
-                .checked_sub(Money::from_model_value(cured, state.currency)?)
-                .unwrap_or(zero);
+        if let Some(def) = state.deferred_interest.get_mut(id) {
+            *def = def.checked_sub(lesser(deferred, interest_paid))?;
         }
-        // Principal paid and any call discount retire notional.
-        if let Some(bal) = state.tranche_balances.get_mut(tranche_id_str) {
-            *bal = bal
-                .checked_sub(Money::from_model_value(
-                    principal_paid + haircut,
-                    state.currency,
-                )?)
-                .unwrap_or(zero);
+        if let Some(stock) = state.tranche_balances.get_mut(id) {
+            *stock = principal_claim.checked_sum_exact([principal_paid.checked_neg()])?;
         }
     }
 
-    // Residual after full redemption goes to equity / most-junior (calls
-    // normally leave pool value above the note claim).
-    if available > WRITEDOWN_DE_MINIMIS {
+    if available.amount_decimal() > zero.amount_decimal() {
         let residual_id = state
             .tranches
             .tranches
@@ -446,11 +426,10 @@ fn redeem(
             .max_by_key(|t| t.payment_priority)
             .map(|t| t.id.as_str().to_string());
         if let Some(id) = residual_id {
-            let residual = Money::from_model_value(available, state.currency)?;
             append_residual_principal(
                 state,
                 &id,
-                residual,
+                available,
                 pay_date,
                 NonWaterfallSource::Redemption,
             )?;

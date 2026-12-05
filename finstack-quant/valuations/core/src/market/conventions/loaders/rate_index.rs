@@ -21,8 +21,18 @@ struct RateIndexConventionsRecord {
     default_reset_lag_days: i32,
     #[serde(default)]
     ois_compounding: Option<FloatingLegCompounding>,
+    #[serde(default, rename = "publication_calendar_id")]
+    _publication_calendar_id: Option<String>,
+    #[serde(default, rename = "publication_lag_days")]
+    _publication_lag_days: u32,
     market_calendar_id: String,
     market_settlement_days: i32,
+    #[serde(default, rename = "index_settlement_days")]
+    _index_settlement_days: Option<i32>,
+    #[serde(default, rename = "index_calendar_id")]
+    _index_calendar_id: Option<String>,
+    #[serde(default, rename = "index_business_eom")]
+    _index_business_eom: bool,
     market_business_day_convention: BusinessDayConvention,
     default_fixed_leg_day_count: DayCount,
     default_fixed_leg_frequency: String,
@@ -112,7 +122,7 @@ impl RateIndexConventionsRecord {
 
 /// Load the rate index conventions from the embedded JSON registry.
 pub(crate) fn load_registry() -> Result<FxHashMap<IndexId, RateIndexConventions>, Error> {
-    let json = include_str!("../../../../data/conventions/rate_index_conventions.json");
+    let json = finstack_quant_cashflows::builder::RATE_INDEX_CONVENTIONS_JSON;
     super::json::parse_and_rekey(
         json,
         "rate index",

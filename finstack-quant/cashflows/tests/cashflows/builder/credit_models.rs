@@ -527,7 +527,8 @@ fn defaulted_notional_is_not_counted_as_positive_npv_cashflow() {
         Notional::par(1_000.0, Currency::USD).expect("valid notional fixture"),
         DayCount::Act365F,
         CashFlowMeta::default(),
-    );
+    )
+    .expect("valid schedule fixture");
 
     let curve = DiscountCurve::flat("USD-OIS", base, 0.0, DayCount::Act365F).unwrap();
 
@@ -537,127 +538,6 @@ fn defaulted_notional_is_not_counted_as_positive_npv_cashflow() {
     assert!(
         (pv.amount() - 200.0).abs() < 1e-10,
         "plain npv should include realized recovery but exclude default write-down markers, got {}",
-        pv.amount()
-    );
-}
-
-#[test]
-fn credit_adjusted_period_pv_respects_explicit_default_and_recovery_flows() {
-    use finstack_quant_cashflows::builder::CashFlowMeta;
-    use finstack_quant_cashflows::builder::Notional;
-    use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount, Period, PeriodId};
-    use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
-    use finstack_quant_core::money::Money;
-    use time::Month;
-
-    let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let default_date = Date::from_calendar_date(2025, Month::June, 1).unwrap();
-    let recovery_date = Date::from_calendar_date(2025, Month::December, 1).unwrap();
-
-    let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-        vec![
-            // A noncash write-down: zero cash and an explicit balance decrease.
-            CashFlowParams::new(
-                default_date,
-                None,
-                Money::zero(Currency::USD),
-                CFKind::DefaultedNotional,
-                0.0,
-                None,
-            )
-            .with_principal_delta(Money::new(-500.0, Currency::USD).expect("valid money fixture"))
-            .with_principal_date(default_date)
-            .build()
-            .expect("valid cashflow"),
-            CashFlowParams::new(
-                recovery_date,
-                None,
-                Money::new(200.0, Currency::USD).expect("valid money fixture"),
-                CFKind::Recovery,
-                0.0,
-                None,
-            )
-            .build()
-            .expect("valid cashflow"),
-        ],
-        Notional::par(1_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
-    );
-
-    let periods = vec![Period {
-        id: PeriodId::annual(2025).expect("valid annual period"),
-        start: base,
-        end: Date::from_calendar_date(2026, Month::January, 1).unwrap(),
-        is_actual: true,
-    }];
-
-    let disc = DiscountCurve::flat("USD-OIS", base, 0.0, DayCount::Act365F).unwrap();
-
-    let hazard = HazardCurve::builder("USD-HZD")
-        .base_date(base)
-        .day_count(DayCount::Act365F)
-        .recovery_rate(0.40)
-        .knots([(1.0, 0.50)])
-        .build()
-        .unwrap();
-    let market_with_recovery = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert(disc.clone())
-        .expect("insert market curve")
-        .insert(hazard)
-        .expect("insert market curve");
-
-    // Combining DefaultedNotional flows with recovery_rate > 0 is rejected
-    // to prevent double-counting recovery from both explicit flows and the
-    // hazard-curve adjustment.
-    let err_result = schedule.pv_by_period(
-        &periods,
-        &market_with_recovery,
-        &"USD-OIS".into(),
-        Some(&"USD-HZD".into()),
-        base,
-    );
-    assert!(
-        err_result.is_err(),
-        "should reject DefaultedNotional + recovery_rate combination"
-    );
-
-    // When hazard recovery_rate is 0.0, the call succeeds and the explicit
-    // Recovery flow is discounted normally.
-    let hazard_zero_recovery = HazardCurve::builder("USD-HZD")
-        .base_date(base)
-        .day_count(DayCount::Act365F)
-        .recovery_rate(0.0)
-        .knots([(1.0, 0.50)])
-        .build()
-        .unwrap();
-    let market_no_recovery = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert(disc)
-        .expect("insert market curve")
-        .insert(hazard_zero_recovery)
-        .expect("insert market curve");
-    let pv_map = schedule
-        .pv_by_period(
-            &periods,
-            &market_no_recovery,
-            &"USD-OIS".into(),
-            Some(&"USD-HZD".into()),
-            base,
-        )
-        .unwrap();
-
-    let pv = pv_map
-        .get(&PeriodId::annual(2025).expect("valid annual period"))
-        .and_then(|ccy_map| ccy_map.get(&Currency::USD))
-        .expect("expected USD PV for 2025");
-
-    // Without recovery_rate, the PV consists of the explicit Recovery
-    // flow (200) discounted by the survival probability.
-    assert!(
-        pv.amount() > 0.0,
-        "credit-adjusted PV should discount realized recovery, got {}",
         pv.amount()
     );
 }

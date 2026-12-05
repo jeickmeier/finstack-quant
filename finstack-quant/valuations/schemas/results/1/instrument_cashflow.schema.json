@@ -262,9 +262,15 @@
           "description": "`CFKind` discriminator (serde rename: `fixed`, `notional`, …)."
         },
         "native_pv": {
-          "description": "Present value in row currency, before FX conversion and before any\nscenario price shock.",
-          "format": "double",
-          "type": "number"
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present value in row currency, before FX conversion and before any\nscenario price shock. Absent when the pricer excludes this source row."
         },
         "prepayment_smm": {
           "description": "Single Monthly Mortality for the period (populated for agency MBS).",
@@ -294,7 +300,7 @@
           ]
         },
         "pv": {
-          "description": "Per-flow present value in the envelope reporting currency, after FX\nconversion and any scenario price shock. Sums to `total_pv`.",
+          "description": "Per-flow present value in the envelope reporting currency, after FX\nconversion and any scenario price shock. Model recovery is attributed separately.",
           "format": "double",
           "type": "number"
         },
@@ -340,6 +346,30 @@
         "year_fraction",
         "discount_factor",
         "discount_curve_id",
+        "pv"
+      ],
+      "type": "object"
+    },
+    "RecoveryContribution": {
+      "additionalProperties": false,
+      "description": "A model recovery PV attributed to defaults in the interval ending on `date`.",
+      "properties": {
+        "date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Last day of the default interval, independent of contractual settlements."
+        },
+        "native_pv": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Model PV at valuation in the recoverable claim's own currency, before scenario shocks."
+        },
+        "pv": {
+          "description": "Scenario-adjusted PV in the envelope reporting currency.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
         "native_pv",
         "pv"
       ],
@@ -368,7 +398,10 @@
           "discount_curve_id": "USD-OIS",
           "discount_factor": 0.9789,
           "kind": "fixed",
-          "native_pv": 20801.625,
+          "native_pv": {
+            "amount": "20801.625",
+            "currency": "USD"
+          },
           "pv": 20801.625,
           "rate": 0.0425,
           "year_fraction": 0.495890410959
@@ -401,8 +434,15 @@
       "description": "Reporting currency used for row PVs and `total_pv`."
     },
     "discount_curve_id": {
-      "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-      "description": "Discount curve ID used."
+      "anyOf": [
+        {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Primary discount curve assigned to a native leg in the reporting currency.\nAbsent when both legs settle in other currencies. Each row names its actual curve."
     },
     "flows": {
       "description": "Per-row enriched cashflows.",
@@ -423,6 +463,13 @@
       "description": "`true` when `total_pv` agrees with the instrument's canonical\n`base_value` (`Instrument::value`) within rounding tolerance. The\nexporter returns an error instead of emitting a non-reconciling\nenvelope, so every successful response carries `true`.",
       "type": "boolean"
     },
+    "recovery": {
+      "description": "Separately attributed default-time recovery, excluded from contractual cash.",
+      "items": {
+        "$ref": "#/$defs/RecoveryContribution"
+      },
+      "type": "array"
+    },
     "recovery_rate": {
       "description": "Recovery rate from the hazard curve (omitted for `discounting` model).",
       "format": "double",
@@ -440,7 +487,7 @@
       ]
     },
     "total_pv": {
-      "description": "Sum of `flows[i].pv`. Matches `base_value` for supported products.",
+      "description": "Total reporting-currency PV of promised cash and model recovery.",
       "format": "double",
       "type": "number"
     }
@@ -450,7 +497,6 @@
     "currency",
     "model",
     "as_of",
-    "discount_curve_id",
     "flows",
     "total_pv",
     "reconciles_with_base_value"

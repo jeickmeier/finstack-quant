@@ -12,6 +12,10 @@
     }
   ],
   "properties": {
+    "ex_coupon_after_record": {
+      "description": "Whether the offset denotes the last settlement carrying the coupon. For gilts,\nsettlement goes ex on the next eligible business day after this record date.",
+      "type": "boolean"
+    },
     "ex_coupon_calendar_id": {
       "anyOf": [
         {

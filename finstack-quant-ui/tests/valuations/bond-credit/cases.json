@@ -586,7 +586,7 @@
           "metric": "oas",
           "value": {
             "ok": true,
-            "value": 0.013148723256522393
+            "value": 0.013148723256522391
           }
         },
         {
@@ -1019,14 +1019,14 @@
           "metric": "z_spread",
           "value": {
             "ok": true,
-            "value": 0.01230130465658521
+            "value": 0.012301304656585103
           }
         },
         {
           "metric": "i_spread",
           "value": {
             "ok": true,
-            "value": 0.012337619144660517
+            "value": 0.012337619144660143
           }
         },
         {
@@ -1062,7 +1062,7 @@
           "metric": "asw_market",
           "value": {
             "ok": true,
-            "value": 0.012302801233061775
+            "value": 0.01230280123306168
           }
         },
         {
@@ -1087,28 +1087,28 @@
           "metric": "duration_mod",
           "value": {
             "ok": true,
-            "value": 7.744668451488018
+            "value": 7.744668451488024
           }
         },
         {
           "metric": "duration_mac",
           "value": {
             "ok": true,
-            "value": 7.910039048090286
+            "value": 7.910039048090289
           }
         },
         {
           "metric": "convexity",
           "value": {
             "ok": true,
-            "value": 0.7103465049902491
+            "value": 0.7103465049902496
           }
         },
         {
           "metric": "dv01",
           "value": {
             "ok": true,
-            "value": -764.0653065764345
+            "value": -764.0653065763763
           }
         },
         {
@@ -1133,14 +1133,14 @@
           "metric": "jump_to_default",
           "value": {
             "ok": true,
-            "value": -598439.0310809418
+            "value": -598439.0310809425
           }
         },
         {
           "metric": "theta",
           "value": {
             "ok": true,
-            "value": 10750.413228582824
+            "value": 10750.41322858259
           }
         },
         {
@@ -1154,14 +1154,14 @@
           "metric": "theta_roll_down",
           "value": {
             "ok": true,
-            "value": 10750.413228582824
+            "value": 10750.41322858259
           }
         },
         {
           "metric": "carry_total",
           "value": {
             "ok": true,
-            "value": 10750.413228582474
+            "value": 10750.41322858259
           }
         },
         {
@@ -1175,14 +1175,14 @@
           "metric": "pull_to_par",
           "value": {
             "ok": true,
-            "value": 10603.445529666975
+            "value": 10603.44552966676
           }
         },
         {
           "metric": "roll_down",
           "value": {
             "ok": true,
-            "value": 146.96769891549957
+            "value": 146.96769891583062
           }
         },
         {
@@ -1252,14 +1252,14 @@
           "metric": "z_spread",
           "value": {
             "ok": true,
-            "value": 0.02622629871654076
+            "value": 0.0262269129678471
           }
         },
         {
           "metric": "i_spread",
           "value": {
             "ok": true,
-            "value": 0.025105158929384683
+            "value": 0.025105764685566634
           }
         },
         {
@@ -1277,7 +1277,7 @@
           "metric": "oas",
           "value": {
             "ok": true,
-            "value": 0.02594515929417226
+            "value": 0.02594576499408215
           }
         },
         {
@@ -1295,14 +1295,14 @@
           "metric": "asw_market",
           "value": {
             "ok": true,
-            "value": 0.025798025818031405
+            "value": 0.02579862695033685
           }
         },
         {
           "metric": "discount_margin",
           "value": {
             "ok": true,
-            "value": 0.026226298717587374
+            "value": 0.026226912968893693
           }
         },
         {
@@ -1316,35 +1316,35 @@
           "metric": "duration_mod",
           "value": {
             "ok": true,
-            "value": 4.014865610214872
+            "value": 4.014859556020031
           }
         },
         {
           "metric": "duration_mac",
           "value": {
             "ok": true,
-            "value": 4.070764616560266
+            "value": 4.07075908607932
           }
         },
         {
           "metric": "convexity",
           "value": {
             "ok": true,
-            "value": 0.18320355420258772
+            "value": 0.18320319148692576
           }
         },
         {
           "metric": "dv01",
           "value": {
             "ok": true,
-            "value": -399.47912821609555
+            "value": -399.47852582370774
           }
         },
         {
           "metric": "cs01",
           "value": {
             "ok": true,
-            "value": -393.8469222879503
+            "value": -393.84632765164133
           }
         },
         {
@@ -1373,14 +1373,14 @@
           "metric": "theta",
           "value": {
             "ok": true,
-            "value": 13914.810327843883
+            "value": 13915.887601443537
           }
         },
         {
           "metric": "theta_carry",
           "value": {
             "ok": true,
-            "value": 13612.3404210005
+            "value": 13613.417694600153
           }
         },
         {
@@ -1394,28 +1394,28 @@
           "metric": "carry_total",
           "value": {
             "ok": true,
-            "value": 13914.810327843883
+            "value": 13915.887601443537
           }
         },
         {
           "metric": "coupon_income",
           "value": {
             "ok": true,
-            "value": 13612.3404210005
+            "value": 13613.417694600153
           }
         },
         {
           "metric": "pull_to_par",
           "value": {
             "ok": true,
-            "value": 548.7229980591928
+            "value": 547.799776417778
           }
         },
         {
           "metric": "roll_down",
           "value": {
             "ok": true,
-            "value": -246.25309121580904
+            "value": -245.32986957439425
           }
         },
         {
@@ -1436,7 +1436,7 @@
           "metric": "breakeven",
           "value": {
             "ok": true,
-            "value": 34.832383834373346
+            "value": 34.835133059404306
           }
         }
       ]

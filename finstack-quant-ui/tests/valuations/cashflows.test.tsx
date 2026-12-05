@@ -216,7 +216,7 @@ it("presents returned numbers, row currencies, zero and absent diagnostics witho
         year_fraction: 1.0000000000000002,
         discount_factor: 0,
         discount_curve_id: "EUR-OIS",
-        native_pv: 0,
+        native_pv: null,
         pv: 0,
         rate: null,
         survival_probability: 0,
@@ -347,8 +347,15 @@ it("omits absent optional columns and retains zero total for an empty native sch
 });
 const { discount_curve_id: _omitted, ...withoutCurve } =
   fixture.cases[0].cashflows!;
+it("renders discounted rows without an envelope-wide curve", async () => {
+  suppliedExport(withoutCurve);
+  expect(
+    await screen.findByRole("table", { name: "Cashflow schedule" }),
+  ).toBeTruthy();
+});
+const { currency: _missingCurrency, ...withoutCurrency } = withoutCurve;
 it.each([
-  withoutCurve,
+  withoutCurrency,
   { flows: [] },
   {
     ...fixture.cases[0].cashflows,

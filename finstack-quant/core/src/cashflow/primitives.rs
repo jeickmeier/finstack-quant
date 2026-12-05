@@ -403,6 +403,9 @@ pub struct CashFlowAccrual {
         serialize_with = "serialize_optional_rate"
     )]
     pub(super) projected_index_rate: Option<f64>,
+    /// Original payment-period accrual when this row represents only a component.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) coupon_period: Option<std::sync::Arc<CashFlowAccrual>>,
     /// The complete day-count context the accrual factor was calculated with
     /// (record CORE-CONVENTIONS-015 #7): the calendar for calendar-dependent
     /// conventions (BUS/252 requires it; joint calendars use `+`), the coupon
@@ -429,6 +432,8 @@ struct CashFlowAccrualWire {
     projected_index_rate: Option<f64>,
     context: DayCountContextState,
     #[serde(default)]
+    coupon_period: Option<Box<CashFlowAccrual>>,
+    #[serde(default)]
     nominal_dates: Vec<Date>,
 }
 
@@ -436,14 +441,18 @@ impl TryFrom<CashFlowAccrualWire> for CashFlowAccrual {
     type Error = crate::Error;
 
     fn try_from(wire: CashFlowAccrualWire) -> crate::Result<Self> {
-        Self::from_fields(
+        let accrual = Self::from_fields(
             wire.start,
             wire.end,
             wire.day_count,
             wire.projected_index_rate,
             wire.context,
             wire.nominal_dates,
-        )
+        )?;
+        match wire.coupon_period {
+            Some(parent) => accrual.with_coupon_period(&parent),
+            None => Ok(accrual),
+        }
     }
 }
 
@@ -543,10 +552,37 @@ impl CashFlowAccrual {
             day_count,
             projected_index_rate,
             context,
+            coupon_period: None,
             nominal_dates: (!nominal_dates.is_empty()).then(|| std::sync::Arc::new(nominal_dates)),
         };
         accrual.validate()?;
         Ok(accrual)
+    }
+
+    /// Retain the original accrual period used to quote the whole coupon.
+    ///
+    /// # Arguments
+    ///
+    /// * `original` - Complete payment-period accrual that contains this earning
+    ///   component, with the same contractual day count, before resets or balance changes.
+    ///   An equal interval already represents the whole coupon.
+    pub fn with_coupon_period(mut self, original: &Self) -> crate::Result<Self> {
+        if original.coupon_period.is_some()
+            || self.start < original.start
+            || self.end > original.end
+            || self.day_count != original.day_count
+        {
+            return Err(crate::Error::Validation("coupon quotation period must be an original period containing the component on the same day count".into()));
+        }
+        self.coupon_period = (self.start != original.start || self.end != original.end)
+            .then(|| std::sync::Arc::new(original.clone()));
+        Ok(self)
+    }
+
+    /// Original payment-period context when the row is a reset or principal segment.
+    #[must_use]
+    pub fn get_coupon_period(&self) -> Option<&Self> {
+        self.coupon_period.as_deref()
     }
 
     /// Actual accrual-slice start date.
@@ -718,7 +754,7 @@ impl CashFlowAccrual {
                 .get_end_is_termination_date()
                 .map(|terminal| terminal && end == self.end),
         )?;
-        if dates.len() > 2 {
+        let mut slice = if dates.len() > 2 {
             Self::from_nominal_dates(
                 start,
                 end,
@@ -735,7 +771,9 @@ impl CashFlowAccrual {
                 self.projected_index_rate,
                 context,
             )
-        }
+        }?;
+        slice.coupon_period.clone_from(&self.coupon_period);
+        Ok(slice)
     }
 
     /// Calculate the fraction over this interval using each applicable nominal denominator.

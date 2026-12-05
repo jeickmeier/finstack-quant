@@ -322,7 +322,8 @@ class TermLoan(_FactoryOnly):
     @property
     def frequency(self) -> Tenor:
         """
-        Payment frequency.
+        Coupon and fee payment frequency. A simple floating loan can reset several times
+        within one payment period and settles the accrued interest together.
 
         Returns
         -------
@@ -905,7 +906,8 @@ class TermLoanBuilder(_FactoryOnly):
         Parameters
         ----------
         value : Tenor | str
-            Payment frequency (e.g. ``Tenor.quarterly()``).
+            Coupon and fee payment frequency (e.g. ``Tenor.quarterly()``). A semiannual
+            payment with quarterly term resets settles both components on the payment date.
 
         Returns
         -------

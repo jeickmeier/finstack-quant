@@ -171,6 +171,8 @@ pub(crate) struct FloatSchedule {
     pub(crate) calendar: &'static dyn HolidayCalendar,
     pub(crate) fixing_calendar: &'static dyn HolidayCalendar,
     pub(crate) rate_params: FloatingRateParams,
+    /// Contractual starts of separately observed simple term components.
+    pub(crate) term_reset_starts: Option<std::sync::Arc<[Date]>>,
     pub(crate) periods: Vec<CompiledPeriod>,
     /// Terminal accrual end.
     pub(crate) terminal_accrual_end: Option<Date>,
@@ -440,6 +442,16 @@ pub(super) fn compute_coupon_schedules(
     issue: Date,
     maturity: Date,
 ) -> finstack_quant_core::Result<CompiledSchedules> {
+    if let Some(starts) = &builder.term_reset_starts
+        && (starts.is_empty()
+            || starts.windows(2).any(|dates| dates[0] >= dates[1])
+            || starts.first().is_some_and(|start| *start < issue)
+            || starts.last().is_some_and(|start| *start >= maturity))
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "term reset starts must increase strictly within the instrument horizon".into(),
+        ));
+    }
     let coupon_pieces: Vec<_> = builder
         .coupon_program
         .iter()
@@ -504,6 +516,7 @@ pub(super) fn compute_coupon_schedules(
 
     let mut fixed_schedules: Vec<FixedSchedule> = Vec::new();
     let mut float_schedules: Vec<FloatSchedule> = Vec::new();
+    let mut previous_accrual_end = None;
 
     for w in grid.windows(2) {
         let s = w[0];
@@ -519,9 +532,19 @@ pub(super) fn compute_coupon_schedules(
             _ => s,
         };
         let periods = build_compiled_periods(DateWindow::new(s, e), &schedule)?;
-        if periods.is_empty() {
+        let (Some(first), Some(last)) = (periods.first(), periods.last()) else {
             return Err(InputError::TooFewPoints.into());
+        };
+        let accrual_start = first.period.accrual_start;
+        if let Some(previous_end) = previous_accrual_end
+            && previous_end != accrual_start
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "discontinuous coupon accrual at window boundary {s}: preceding accrual ends \
+                 {previous_end}, next accrual starts {accrual_start}"
+            )));
         }
+        previous_accrual_end = Some(last.period.accrual_end);
         let calendar = calendar_by_id_strict(&schedule.calendar_id)?;
 
         match &chosen_coupon.coupon {
@@ -567,6 +590,32 @@ pub(super) fn compute_coupon_schedules(
                     coupon_type: split,
                     schedule: schedule.clone(),
                 };
+                if spec.rate_spec.compounding.unwrap_or_default()
+                    == super::FloatingLegCompounding::Simple
+                {
+                    let reset = spec.rate_spec.reset_frequency;
+                    let payment = schedule.frequency;
+                    let same_cadence =
+                        reset.months() == payment.months() && reset.days() == payment.days();
+                    if let Some(starts) = &builder.term_reset_starts {
+                        for entry in &periods {
+                            if starts.binary_search(&entry.period.accrual_start).is_err() {
+                                return Err(finstack_quant_core::Error::Validation(format!(
+                                    "term reset grid is missing coupon start {}",
+                                    entry.period.accrual_start
+                                )));
+                            }
+                        }
+                    } else if !same_cadence {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "term reset cadence {reset} differs from payment cadence {payment}; supply the instrument's resolved reset starts"
+                        )));
+                    }
+                } else if builder.term_reset_starts.is_some() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "term reset components cannot be applied to an overnight coupon".into(),
+                    ));
+                }
                 let rate_params = FloatingRateParams::try_from(&spec.rate_spec)?;
                 let fixing_calendar_id = spec
                     .rate_spec
@@ -581,6 +630,7 @@ pub(super) fn compute_coupon_schedules(
                     calendar,
                     fixing_calendar,
                     rate_params,
+                    term_reset_starts: builder.term_reset_starts.clone(),
                     periods,
                     terminal_accrual_end: terminal,
                 });

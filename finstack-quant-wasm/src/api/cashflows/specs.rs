@@ -253,12 +253,36 @@ pub fn notional_par(
 
 // --- DefaultModelSpec ------------------------------------------------------------
 
+/// Construct a default model with normalized yearly timing weights.
+///
+/// @param cumulativeDefaultRate - Lifetime defaults as a fraction of original par in [0, 1].
+/// @param annualWeights - Finite nonnegative relative weights for consecutive seasoning years. At least one year must have positive weight.
+/// @returns A validated default timing model with the original relative weights.
+/// @throws If an input has the wrong type or any rate, weight or horizon is invalid.
+#[wasm_bindgen(js_name = defaultModelSpecTiming, unchecked_return_type = "generated.cashflows.DefaultModelSpec")]
+pub fn default_model_spec_timing(
+    #[wasm_bindgen(js_name = "cumulativeDefaultRate", unchecked_param_type = "number")]
+    cumulative_default_rate: JsValue,
+    #[wasm_bindgen(
+        js_name = "annualWeights",
+        unchecked_param_type = "number[] | Float64Array"
+    )]
+    annual_weights: JsValue,
+) -> Result<JsValue, JsValue> {
+    let model = DefaultModelSpec::timing(
+        js_f64(&cumulative_default_rate, "cumulativeDefaultRate")?,
+        crate::utils::input::js_f64_seq(&annual_weights, "annualWeights")?,
+    );
+    model.validate().map_err(to_js_err)?;
+    to_js_value(&model)
+}
+
 /// Monthly default rate (MDR) of a default model at a seasoning month.
 ///
 /// @param spec - `DefaultModelSpec` wire object.
 /// @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
 /// @returns Monthly default rate as a decimal; a constant CDR converts as `1 - (1 - CDR)^(1/12)`.
-/// @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid or `seasoningMonths` is `0` (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+/// @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, or a positive timing result is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
 #[wasm_bindgen(js_name = defaultModelSpecMdr)]
 pub fn default_model_spec_mdr(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.DefaultModelSpec")] spec: JsValue,
@@ -279,8 +303,8 @@ pub fn default_model_spec_mdr(
 /// @param spec - `DefaultModelSpec` wire object.
 /// @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
 /// @param survivingBalanceFraction - Current pool balance divided by the balance the curve is expressed against, as a finite non-negative decimal (may exceed 1.0 after par build).
-/// @returns Monthly default rate as a decimal in `[0, 1]`; zero once the surviving balance is exhausted.
-/// @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, or `survivingBalanceFraction` is negative or non-finite (kind `validation`); if `seasoningMonths` is not a non-negative integer or `survivingBalanceFraction` is not a number (kind `invalid_type`).
+/// @returns Monthly default rate as a decimal in `[0, 1]`. A timing curve returns zero in months with no scheduled defaults.
+/// @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, `survivingBalanceFraction` is negative or non-finite, default demand exceeds survival, or a positive timing result is too small to represent (kind `validation`); if `seasoningMonths` is not a non-negative integer or `survivingBalanceFraction` is not a number (kind `invalid_type`).
 #[wasm_bindgen(js_name = defaultModelSpecMdrWithSurvival)]
 pub fn default_model_spec_mdr_with_survival(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.DefaultModelSpec")] spec: JsValue,
@@ -302,7 +326,7 @@ pub fn default_model_spec_mdr_with_survival(
 /// @param spec - `DefaultModelSpec` wire object.
 /// @param seasoningMonths - Months since origination (non-negative integer); month 0 is before any default.
 /// @returns The fraction for cumulative-loss and timing curves (may exceed 1.0 with replenishment or par build); `undefined` for rate-based curves.
-/// @throws If `spec` is not a `DefaultModelSpec` or its curve parameters are invalid (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+/// @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, or a positive timing target is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
 #[wasm_bindgen(js_name = defaultModelSpecCumulativeDefaultFraction)]
 pub fn default_model_spec_cumulative_default_fraction(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.DefaultModelSpec")] spec: JsValue,
@@ -366,8 +390,7 @@ zero_arg_specs! { ScheduleParams, "generated.cashflows.ScheduleParams" => {
 
     /// Annual ISDA Act/Act schedule with Following on a weekends-only calendar.
     ///
-    /// This is ISDA Actual/Actual, not ICMA; government bonds use
-    /// `scheduleParamsEurGovBond` or `scheduleParamsUsdTreasury`.
+    /// Treasury schedules require ICMA and the security's contractual roll.
     ///
     /// @returns `ScheduleParams` wire object: short-front stubs, no end-of-month roll, no payment lag.
     /// @throws If the parameters cannot be serialized.
@@ -384,12 +407,6 @@ zero_arg_specs! { ScheduleParams, "generated.cashflows.ScheduleParams" => {
     /// @returns `ScheduleParams` wire object for a plain USD corporate coupon schedule.
     /// @throws If the parameters cannot be serialized.
     usd_corporate_bond as schedule_params_usd_corporate_bond => scheduleParamsUsdCorporateBond;
-
-    /// USD Treasury bond: semi-annual, Act/Act, Following, USNY.
-    ///
-    /// @returns `ScheduleParams` wire object for a Treasury-style coupon schedule.
-    /// @throws If the parameters cannot be serialized.
-    usd_treasury as schedule_params_usd_treasury => scheduleParamsUsdTreasury;
 
     /// EUR €STR swap leg: annual, Act/360, Modified Following, TARGET2, T+2 payment lag (LCH template).
     ///

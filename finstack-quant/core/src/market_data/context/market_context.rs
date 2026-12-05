@@ -40,6 +40,37 @@ pub struct ConvertedMoney {
     pub rate: Option<crate::money::fx::FxRateResult>,
 }
 
+/// Exact benchmark observations and the dated releases available in one market snapshot.
+/// Restoring these together preserves the information set used to price floating resets.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RateFixingSnapshot {
+    series: FxHashMap<CurveId, ScalarTimeSeries>,
+    publications: Arc<std::collections::BTreeMap<String, Date>>,
+}
+
+impl RateFixingSnapshot {
+    /// Whether the snapshot contains neither benchmark observations nor release markers.
+    pub fn is_empty(&self) -> bool {
+        self.series.is_empty() && self.publications.is_empty()
+    }
+
+    /// Replace the target market's benchmark observations and dated publication markers.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market whose `FIXING:` series and benchmark release cutoffs
+    ///   take the snapshot's values. Other scalar series and curves retain their values.
+    pub fn restore(&self, market: &mut MarketContext) {
+        let series = Arc::make_mut(&mut market.series);
+        series.retain(|id, _| {
+            !id.as_str()
+                .starts_with(super::super::fixings::FIXING_PREFIX)
+        });
+        series.extend(self.series.clone());
+        market.published_fixings = Arc::clone(&self.publications);
+    }
+}
+
 /// Reversible in-place bump token for scratch market-context workflows.
 ///
 /// This is intended for hot-path finite-difference calculations that need to
@@ -96,6 +127,8 @@ pub(in super::super) enum ScratchBumpState {
 /// construct a base context at scenario initialisation and reuse it across
 /// pricing engines.
 pub struct MarketContext {
+    /// Benchmark releases explicitly available at a given same-day valuation cutoff.
+    pub(super) published_fixings: Arc<std::collections::BTreeMap<String, Date>>,
     // Each map is wrapped in `Arc` so cloning the context (e.g. per finite-
     // difference greek bump) is a refcount bump rather than re-allocating and
     // rehashing every map. Mutators use `Arc::make_mut`, so a bump that touches
@@ -146,6 +179,7 @@ pub struct MarketContext {
 impl Default for MarketContext {
     fn default() -> Self {
         Self {
+            published_fixings: Arc::default(),
             curves: Arc::default(),
             fx: None,
             surfaces: Arc::default(),
@@ -167,6 +201,7 @@ impl Default for MarketContext {
 impl Clone for MarketContext {
     fn clone(&self) -> Self {
         Self {
+            published_fixings: Arc::clone(&self.published_fixings),
             curves: Arc::clone(&self.curves),
             fx: self.fx.clone(),
             surfaces: Arc::clone(&self.surfaces),
@@ -198,6 +233,75 @@ impl MarketContext {
     /// Create an empty market context.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Select benchmark releases that are already available on a valuation date.
+    ///
+    /// An unmarked index is before its scheduled release on that date. Past
+    /// publication dates always require their exact observations. This selection
+    /// replaces previous same-day release markers without modifying fixing values.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date to which this publication selection applies.
+    /// * `index_ids` - Exact contractual benchmark identifiers, without a FIXING prefix.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a blank, untrimmed, or prefixed identifier.
+    pub fn with_published_fixings(
+        mut self,
+        as_of: Date,
+        index_ids: Vec<String>,
+    ) -> crate::Result<Self> {
+        let mut published = std::collections::BTreeMap::new();
+        for id in index_ids {
+            crate::market_data::fixings::validate_fixing_index_id(&id)?;
+            published.insert(id, as_of);
+        }
+        self.published_fixings = Arc::new(published);
+        Ok(self)
+    }
+
+    /// Capture the exact benchmark observations and their same-day release cutoffs.
+    pub fn get_rate_fixings(&self) -> RateFixingSnapshot {
+        RateFixingSnapshot {
+            series: self
+                .series_iter()
+                .filter(|(id, _)| {
+                    id.as_str()
+                        .starts_with(super::super::fixings::FIXING_PREFIX)
+                })
+                .map(|(id, value)| (id.clone(), value.clone()))
+                .collect(),
+            publications: Arc::clone(&self.published_fixings),
+        }
+    }
+
+    /// Whether the benchmark has released its fixing scheduled for this valuation date.
+    ///
+    /// # Arguments
+    ///
+    /// * `index_id` - Exact contractual benchmark identifier, without a FIXING prefix.
+    /// * `as_of` - Date of the selected information cutoff.
+    pub fn get_fixing_published(&self, index_id: &str, as_of: Date) -> bool {
+        self.published_fixings.get(index_id) == Some(&as_of)
+    }
+
+    /// Carry an explicitly selected publication phase to a realized-forward scenario date.
+    ///
+    /// # Arguments
+    ///
+    /// * `from` - Opening valuation date whose benchmark release phase is being simulated.
+    /// * `to` - Closing valuation date evaluated at the corresponding benchmark phase.
+    pub fn roll_fixing_publications(&self, from: Date, to: Date) -> Self {
+        let mut rolled = self.clone();
+        for date in Arc::make_mut(&mut rolled.published_fixings).values_mut() {
+            if *date == from {
+                *date = to;
+            }
+        }
+        rolled
     }
 
     /// Copy the context for independent market updates. Immutable market data

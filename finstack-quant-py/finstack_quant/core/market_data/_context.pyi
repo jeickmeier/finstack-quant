@@ -483,6 +483,61 @@ class MarketContext:
         """
         ...
 
+    def with_published_fixings(self, as_of: DateLike, index_ids: list[str]) -> MarketContext:
+        """
+        Create a market snapshot with a same-day fixing publication cutoff.
+
+        Parameters
+        ----------
+        as_of : DateLike
+            Calendar release date as a date or ISO YYYY-MM-DD string.
+        index_ids : list[str]
+            Exact contractual benchmark IDs whose scheduled releases have
+            occurred. These replace the snapshot's publication markers. An
+            empty list selects the pre-release cutoff.
+
+        Returns
+        -------
+        MarketContext
+            A new context with the listed same-day releases marked. Supply
+            the published observations separately with ``insert_fixing``.
+
+        Raises
+        ------
+        ValueError
+            If the date is invalid or an ID is empty, untrimmed or prefixed
+            with ``FIXING:``.
+        TypeError
+            If the date is not date-like or the IDs are not strings.
+        """
+        ...
+
+    def get_fixing_published(self, index_id: str, as_of: DateLike) -> bool:
+        """
+        Check the snapshot's publication marker for a benchmark and release date.
+
+        Parameters
+        ----------
+        index_id : str
+            Exact contractual benchmark identifier, such as ``USD-SOFR``.
+        as_of : DateLike
+            Calendar release date as a date or ISO YYYY-MM-DD string.
+
+        Returns
+        -------
+        bool
+            True if the release was marked as published on this date,
+            independently of whether the observation is present.
+
+        Raises
+        ------
+        ValueError
+            If the date is invalid.
+        TypeError
+            If the date is not date-like or the ID is not a string.
+        """
+        ...
+
     def insert_inflation_index(self, index: InflationIndex) -> MarketContext:
         """
         Insert an inflation index under its own id (fluent).

@@ -1097,10 +1097,10 @@ class DefaultModelSpecTiming(TypedDict):
     accrue linearly by month.
     """
 
-    annual_pct: list[float]
+    annual_weights: list[float]
     """
-    Share of lifetime defaults occurring in each year of seasoning, in
-    percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+    Nonnegative relative weights by seasoning year. At least one weight must
+    be positive. For instance, `[1, 3]` allocates 25% and 75%.
     """
     cumulative_default_rate: float
     """
@@ -4505,10 +4505,10 @@ class StochasticDefaultSpecDeterministic4(TypedDict):
     """
 
     model: Literal["deterministic"]
-    annual_pct: list[float]
+    annual_weights: list[float]
     """
-    Share of lifetime defaults occurring in each year of seasoning, in
-    percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+    Nonnegative relative weights by seasoning year. At least one weight must
+    be positive. For instance, `[1, 3]` allocates 25% and 75%.
     """
     cumulative_default_rate: float
     """

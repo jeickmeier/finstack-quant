@@ -298,13 +298,16 @@ def _cashflow_blocks(
         amt = None if fmt._missing(amount) else float(amount)
         pv = None if fmt._missing(native_pv) else float(native_pv)
         if include_ladder and envelope is None:
-            if amt is None or pv is None:
+            # An exported row excluded from valuation has no native PV and zero reporting PV.
+            reporting_pv = r.get("pv")
+            ladder_pv = 0.0 if pv is None and not fmt._missing(reporting_pv) and float(reporting_pv) == 0 else pv
+            if amt is None or ladder_pv is None:
                 raise ValueError(f"cashflow ladder requires an amount and native PV for {currency} on {d}")
             dates, kinds, amounts, pvs = grouped.setdefault(currency, ([], [], [], []))
             dates.append(d)
             kinds.append(kind)
             amounts.append(amt)
-            pvs.append(pv)
+            pvs.append(ladder_pv)
         rate = r.get("rate")
         discount_factor = r.get("discount_factor")
         schedule.append({
@@ -579,8 +582,9 @@ def instrument_tearsheet(
         must give its currency. The ladder and schedule show PV in the row
         currency, using ``native_pv`` when supplied. A frame with only ``pv``
         must provide that value in the row currency. A chart built from tabular
-        cashflows requires an amount and native PV on every row. The schedule
-        can display placeholders for unavailable values.
+        cashflows requires an amount and native PV on each priced row. A row
+        excluded from valuation has missing ``native_pv`` and zero ``pv``.
+        Its cash appears in the ladder and its schedule PV stays blank.
     definition : dict or None
         Optional instrument definition (the ``instrument`` object of an
         envelope: ``{"type": ..., "spec": {...}}``) used to enrich the

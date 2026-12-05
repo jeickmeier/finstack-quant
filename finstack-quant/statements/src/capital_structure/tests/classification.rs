@@ -27,15 +27,18 @@ fn row(kind: CFKind, date: Date, cash: f64, principal: Option<(f64, Date)>) -> C
 }
 
 fn debt(flows: Vec<CashFlow>) -> ScheduleInstrument {
-    ScheduleInstrument::new(CashFlowSchedule::from_flows(
-        flows,
-        Notional::par(100.0, Currency::USD).expect("valid principal"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            issue_date: Some(date!(2025 - 01 - 01)),
-            ..Default::default()
-        },
-    ))
+    ScheduleInstrument::new(
+        CashFlowSchedule::from_flows(
+            flows,
+            Notional::par(100.0, Currency::USD).expect("valid principal"),
+            DayCount::Act365F,
+            CashFlowMeta {
+                issue_date: Some(date!(2025 - 01 - 01)),
+                ..Default::default()
+            },
+        )
+        .expect("valid schedule fixture"),
+    )
 }
 
 fn months(range: &str) -> Vec<Period> {
@@ -233,7 +236,26 @@ fn every_kind_is_classified_with_its_sign() {
     // The lender receives a 2 fee and a 3 inflation-linked coupon.
     let (paid, _, _) = flows(vec![
         row(CFKind::Fee, on, 2.0, None),
-        row(CFKind::InflationCoupon, on, 3.0, None),
+        CashFlowParams::new(
+            on,
+            None,
+            usd(3.0),
+            CFKind::InflationCoupon,
+            40.0 / 365.0,
+            None,
+        )
+        .with_accrual(
+            finstack_quant_core::cashflow::CashFlowAccrual::new(
+                date!(2025 - 01 - 01),
+                on,
+                DayCount::Act365F,
+                None,
+                Default::default(),
+            )
+            .expect("coupon period"),
+        )
+        .build()
+        .expect("inflation coupon"),
     ])
     .expect("payable rows");
     assert_eq!(paid.fees, usd(2.0));

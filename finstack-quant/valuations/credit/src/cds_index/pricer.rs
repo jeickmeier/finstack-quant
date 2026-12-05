@@ -233,7 +233,7 @@ impl CdsIndex {
                         notional_hint: Some(index.notional),
                         ..Default::default()
                     },
-                )
+                )?
             }
             IndexPricing::Constituents => {
                 let mut cds = index.to_synthetic_cds()?;
@@ -248,14 +248,14 @@ impl CdsIndex {
                             notional_hint: Some(index.notional),
                             ..Default::default()
                         },
-                    ));
+                    )?);
                     Ok(())
                 })?;
                 merge_cashflow_schedules(
                     schedules,
                     Notional::par(index.notional.amount(), index.notional.currency())?,
                     index.premium_leg.day_count,
-                )
+                )?
             }
         };
         // The synthetic CDS carries no upfront, so the index upfront is added
@@ -273,7 +273,7 @@ impl CdsIndex {
                     None,
                 )
                 .build()?,
-            );
+            )?;
         }
         Ok(schedule)
     }
@@ -533,7 +533,7 @@ fn project_cds_flows(
 
     schedule.retain_flows(|flow| {
         crate::cds::cash_is_eligible(flow.get_date(), as_of, cds.include_valuation_date_cashflows)
-    });
+    })?;
     let mut prev_survival = if as_of <= survival.base_date() {
         1.0
     } else {

@@ -98,20 +98,70 @@ impl TreePricer {
         }
     }
 
-    fn final_adjusted_payment_date(
+    fn rates_credit_horizon(
         bond: &Bond,
         market_context: &MarketContext,
         origin: Date,
     ) -> Result<Option<Date>> {
-        let schedule = bond.full_cashflow_schedule(market_context)?;
-        if let Some(date) = schedule
+        let schedule = bond.full_cashflow_schedule(market_context, origin)?;
+        if let Some(mut horizon) = schedule
             .get_flows()
             .iter()
             .filter(|flow| flow.get_date() > origin && flow.get_kind().is_cash_settlement())
             .map(|flow| flow.get_date())
             .max()
         {
-            return Ok(Some(date));
+            if let Some(spec) = bond.cashflow_spec.floating_coupon_spec() {
+                let calendar = finstack_quant_core::dates::calendar_by_id_strict(
+                    spec.rate_spec
+                        .fixing_calendar_id
+                        .as_deref()
+                        .unwrap_or(&spec.schedule.calendar_id),
+                )?;
+                if spec
+                    .rate_spec
+                    .compounding
+                    .is_some_and(|method| method.is_overnight())
+                {
+                    use finstack_quant_core::dates::DateExt;
+                    if let Some(last) = schedule
+                        .get_meta()
+                        .projected_fixings
+                        .iter()
+                        .map(|fixing| fixing.date)
+                        .filter(|&d| d >= origin)
+                        .max()
+                    {
+                        horizon = horizon.max(last.add_business_days(1, calendar)?);
+                    }
+                } else {
+                    for flow in schedule.get_flows() {
+                        let (Some(reset), Some(accrual)) =
+                            (flow.get_reset_date(), flow.get_accrual().as_ref())
+                        else {
+                            continue;
+                        };
+                        if reset < origin || flow.get_date() < origin {
+                            continue;
+                        }
+                        let (_, maturity, _) =
+                            finstack_quant_cashflows::builder::term_index_interval(
+                                spec.rate_spec.index_id.as_str(),
+                                spec.rate_spec.index_tenor,
+                                spec.rate_spec.index_day_count,
+                                reset,
+                                (
+                                    accrual.get_start(),
+                                    accrual.get_end(),
+                                    flow.get_accrual_factor(),
+                                ),
+                                calendar,
+                            )?;
+                        horizon = horizon.max(maturity);
+                    }
+                }
+            }
+            return Ok(Some(horizon));
         }
         // Same-day scheduled cash is excluded by the public settlement
         // convention. A synthetic one-day grid is needed only to represent a
@@ -417,8 +467,7 @@ impl TreePricer {
         }
 
         if let Some(hc) = hazard_curve.as_ref() {
-            let Some(horizon_date) =
-                Self::final_adjusted_payment_date(&tree_bond, market_context, as_of)?
+            let Some(horizon_date) = Self::rates_credit_horizon(&tree_bond, market_context, as_of)?
             else {
                 return Ok(pricer(PreparedTree::Zero));
             };

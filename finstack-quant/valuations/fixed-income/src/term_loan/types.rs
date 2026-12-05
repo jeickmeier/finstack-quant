@@ -141,7 +141,8 @@ pub struct TermLoan {
     /// Rate specification (fixed or floating)
     pub rate: RateSpec,
 
-    /// Payment frequency for coupons/fees
+    /// Payment frequency for coupons and fees. Simple term resets may be more
+    /// frequent, with their interest settling together on the payment date.
     pub frequency: Tenor,
 
     /// Quote compounding of the discount margin and z-spread (pricing,
@@ -838,7 +839,7 @@ impl TermLoan {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         };
 
         let ddtl = DdtlSpec {
@@ -982,9 +983,7 @@ impl TermLoan {
     /// than being paid to the seller as cash accrued.
     pub fn accrual_config(&self) -> finstack_quant_cashflows::accrual::AccrualConfig {
         finstack_quant_cashflows::accrual::AccrualConfig {
-            method: finstack_quant_cashflows::accrual::AccrualMethod::Linear,
             ex_coupon: None,
-            include_pik: false,
             frequency: Some(self.frequency),
         }
     }
@@ -1002,10 +1001,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
         finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
     > {
         use finstack_quant_cashflows::CashflowProvider;
-        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
-                self.cashflow_schedule(market, as_of)?,
-            )
-            .with_schedule_balances()
+        let mut terms = finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
+            self.cashflow_schedule(market, as_of)?);
+        terms.discount_curve_id = Some(self.discount_curve_id.clone());
+        terms.with_schedule_balances()
     }
 
     impl_instrument_base!(
@@ -1013,15 +1012,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
         crate::FIXED_INCOME
     );
 
-    fn contractual_accrual_config(
+    fn earned_cash_interest(
         &self,
-    ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        Some(finstack_quant_cashflows::accrual::AccrualConfig {
-            method: finstack_quant_cashflows::accrual::AccrualMethod::Linear,
-            ex_coupon: None,
-            include_pik: false,
-            frequency: Some(self.frequency),
-        })
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        date: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        crate::earned_interest::EarnedCoupons::cash(schedule, date, self.currency)
     }
 
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
@@ -1100,9 +1096,9 @@ impl finstack_quant_cashflows::CashflowScheduleSource for TermLoan {
     fn raw_cashflow_schedule(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
+        as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = crate::term_loan::cashflows::generate_cashflows(self, curves)?;
+        let schedule = crate::term_loan::cashflows::generate_cashflows(self, curves, as_of)?;
 
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
@@ -1139,6 +1135,7 @@ impl TermLoan {
     ///
     /// * `market` - Market the loan's floating coupons and fixings are read
     ///   from; a fixed-rate loan needs none of it.
+    /// * `as_of` - Market information cutoff for realized and projected interest rates.
     /// * `adjustments` - Off-schedule principal postings, dated PIK coupon
     ///   elections (with optional spread step-ups), dynamic margin steps,
     ///   draw-stop date, and accelerated maturity date.
@@ -1153,11 +1150,13 @@ impl TermLoan {
     pub fn cashflow_schedule_with_adjustments(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
         adjustments: &crate::loan_terms::LoanScheduleAdjustments<'_>,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let schedule = crate::term_loan::cashflows::generate_cashflows_with_adjustments(
             self,
             market,
+            as_of,
             adjustments,
         )?;
         Ok(schedule.with_representation(

@@ -2,11 +2,8 @@
 
 use super::types::*;
 use crate::builder::Notional;
-use finstack_quant_core::cashflow::CashFlow;
-use finstack_quant_core::dates::{Date, DayCount, Period};
-use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::CurveId;
 
 pub(super) fn merge_representation(
     current: Option<CashflowRepresentation>,
@@ -68,10 +65,10 @@ pub fn outstanding_on(path: &[(Date, Money)], date: Date, initial: f64) -> f64 {
 /// # Arguments
 ///
 /// * `schedules` - Iterable of [`CashFlowSchedule`] values to combine.
-/// * `notional` - Notional stamped on the merged schedule. The caller is
-///   responsible for choosing a representative notional that makes sense for
-///   the composite (this function does not aggregate input notionals or require
-///   row currencies to match it).
+/// * `notional` - Opening principal of a tracked composite. Nonzero principal
+///   movements must use its currency and yield a nonnegative closing balance
+///   on every economic date. If any input is untracked, the composite is an
+///   untracked cash collection and this notional is representative only.
 /// * `day_count` - Day count convention attached to the merged schedule.
 ///
 /// # Returns
@@ -86,9 +83,8 @@ pub fn outstanding_on(path: &[(Date, Money)], date: Date, initial: f64) -> f64 {
 /// - `calendar_ids`: union of all inputs, sorted and deduplicated.
 /// - `commitment`, `issue_date`, `maturity`: kept only if every input agrees,
 ///   where an input without a value disagrees with one that has it;
-///   mismatches → `None`. A merged schedule without `issue_date` fails
-///   accrual and `outstanding_by_date`, so give every input the same
-///   `issue_date` (for example by copying the instrument's meta).
+///   mismatches give `None`.
+/// - `overnight_coupons`: original observation and accrual conventions retained per parent.
 /// - `projected_fixings`: union of all inputs, normalized.
 ///
 /// Empty input yields an empty schedule with default metadata.
@@ -96,13 +92,15 @@ pub fn merge_cashflow_schedules<I>(
     schedules: I,
     notional: Notional,
     day_count: DayCount,
-) -> CashFlowSchedule
+) -> finstack_quant_core::Result<CashFlowSchedule>
 where
     I: IntoIterator<Item = CashFlowSchedule>,
 {
     let mut flows = Vec::new();
+    let mut untracked_principal = false;
     let mut calendar_ids = Vec::new();
     let mut projected_fixings = Vec::new();
+    let mut overnight_coupons = Vec::new();
     let mut commitment: Option<Option<Money>> = None;
     let mut issue_date: Option<Option<Date>> = None;
     let mut maturity_date: Option<Option<Date>> = None;
@@ -115,9 +113,11 @@ where
         ));
         let schedule_flows = schedule.flows;
         let schedule_meta = schedule.meta;
+        untracked_principal |= schedule_meta.untracked_principal;
         flows.extend(schedule_flows);
         calendar_ids.extend(schedule_meta.calendar_ids);
         projected_fixings.extend(schedule_meta.projected_fixings);
+        overnight_coupons.extend(schedule_meta.overnight_coupons);
         merge_matching_option(&mut commitment, schedule_meta.commitment);
         merge_matching_option(&mut issue_date, schedule_meta.issue_date);
         merge_matching_option(&mut maturity_date, schedule_meta.maturity);
@@ -132,6 +132,8 @@ where
         notional,
         day_count,
         CashFlowMeta {
+            overnight_coupons,
+            untracked_principal,
             projected_fixings,
             representation: representation.unwrap_or_default(),
             calendar_ids,
@@ -142,96 +144,7 @@ where
     )
 }
 
-/// Validate and dust-settle the rebased balance in `initial` currency during
-/// [`CashFlowSchedule::normalize_public`] at an economic date boundary or end of
-/// the pre-`as_of` prefix.
-pub(super) fn settle_rebased_balance(
-    balance: &mut Money,
-    currency: finstack_quant_core::currency::Currency,
-    max_scale: f64,
-    date: Date,
-    as_of: Date,
-) -> finstack_quant_core::Result<()> {
-    let tol = (1e-12 * max_scale).max(1e-9);
-    if balance.amount() < -tol {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "principal repayments exceed rebased outstanding before {as_of} on {date}: {}",
-            balance.amount()
-        )));
-    }
-    if balance.amount() < 0.0 {
-        *balance = Money::zero(currency);
-    }
-    Ok(())
-}
-
-/// Apply one flow's explicit principal delta during *reconstruction* of the
-/// outstanding path from `notional.initial` and the finalized flow list.
-/// Only the explicit delta moves the balance; nothing is inferred from cash or
-/// kind (record CORE-CONVENTIONS-015 #4).
-pub(super) fn apply_flow_to_outstanding(
-    outstanding: &mut Money,
-    cf: &CashFlow,
-) -> finstack_quant_core::Result<()> {
-    if let Some(delta) = cf.get_principal_delta()
-        && delta.amount() != 0.0
-    {
-        *outstanding = outstanding.checked_add(delta)?;
-    }
-    Ok(())
-}
-
 impl CashFlowSchedule {
-    /// Periodized PVs from a market context.
-    ///
-    /// Cashflows are grouped into the supplied reporting periods using
-    /// half-open period boundaries. Plain discounting uses relative discount
-    /// factors from `base`. With `credit_curve_id`, flows are also
-    /// survival-weighted and funded principal earns the hazard curve's recovery
-    /// assumption. Discount and survival times use each curve's own day count.
-    ///
-    /// # Arguments
-    ///
-    /// * `periods` - Reporting periods that define the output buckets.
-    /// * `market` - Market context containing the discount (and optional hazard) curves.
-    /// * `disc_curve_id` - Discount curve identifier resolved against `market`.
-    /// * `credit_curve_id` - Optional hazard curve identifier for credit-adjusted PV.
-    /// * `base` - Valuation date: discount factors and survival are relative to
-    ///   it, and flows on or before it have zero PV.
-    ///
-    /// # Returns
-    ///
-    /// [`crate::aggregation::PeriodAggregation`] mapping `PeriodId` to
-    /// per-currency present-value totals. Empty periods are omitted.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if curve lookup fails, a discount factor or survival
-    /// probability is invalid, or credit-adjusted inputs are internally
-    /// inconsistent.
-    pub fn pv_by_period(
-        &self,
-        periods: &[Period],
-        market: &MarketContext,
-        disc_curve_id: &CurveId,
-        credit_curve_id: Option<&CurveId>,
-        base: Date,
-    ) -> finstack_quant_core::Result<crate::aggregation::PeriodAggregation> {
-        let discount = market.get_discount(disc_curve_id.as_str())?;
-        let hazard = credit_curve_id
-            .map(|id| market.get_hazard(id.as_str()))
-            .transpose()?;
-        let hazard = hazard.as_deref();
-        crate::aggregation::pv_by_period(
-            &self.flows,
-            periods,
-            discount.as_ref(),
-            hazard,
-            hazard.map(|curve| curve.recovery_rate()),
-            base,
-        )
-    }
-
     /// Calendar-year ladder of this schedule's flows against caller-supplied PVs.
     ///
     /// Buckets every flow by the Gregorian year of its payment date and sums

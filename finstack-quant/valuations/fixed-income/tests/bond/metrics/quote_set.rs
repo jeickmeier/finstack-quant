@@ -48,6 +48,7 @@ fn market() -> MarketContext {
     let forward = ForwardCurve::flat("USD-SOFR-3M", date!(2024 - 12 - 30), 0.03, DayCount::Act360)
         .expect("forward curve");
     MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2025 - 01 - 13), 0.03))
         .insert(discount)
         .expect("insert market curve")
         .insert(forward)

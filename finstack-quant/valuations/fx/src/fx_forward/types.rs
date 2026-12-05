@@ -471,7 +471,15 @@ impl FxForward {
     /// - Required discount curves are not found
     /// - FX rate is not available and no spot override is set
     pub fn market_forward_rate(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        crate::market_inputs::covered_interest_parity_forward(
+        Ok(self.pricing_inputs(market, as_of)?.forward_rate())
+    }
+
+    fn pricing_inputs(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<crate::market_inputs::forward::FxForwardInputs> {
+        crate::market_inputs::collect_fx_forward_inputs(
             crate::market_inputs::FxForwardRateRequest {
                 market,
                 as_of,
@@ -516,6 +524,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
             .insert(self.quote_currency, self.domestic_discount_curve_id.clone());
         terms.discount_curve_id = Some(self.domestic_discount_curve_id.clone());
         terms.reporting_currency = Some(self.quote_currency);
+        if !terms.schedule.get_flows().is_empty() {
+            terms
+                .reporting_fx_rates
+                .insert(self.base_currency, self.pricing_inputs(market, as_of)?.spot);
+        }
         Ok(terms)
     }
 
@@ -583,20 +596,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
             )));
         }
 
-        let inputs = crate::market_inputs::collect_fx_forward_inputs(
-            crate::market_inputs::FxForwardRateRequest {
-                market,
-                as_of,
-                maturity: self.maturity,
-                base_currency: self.base_currency,
-                quote_currency: self.quote_currency,
-                domestic_discount_curve_id: &self.domestic_discount_curve_id,
-                foreign_discount_curve_id: &self.foreign_discount_curve_id,
-                quoted_spot: self.quoted_spot,
-                spot_basis: self.spot_basis,
-                context: "FxForward",
-            },
-        )?;
+        let inputs = self.pricing_inputs(market, as_of)?;
         let pv = self.contract_rate.map_or(0.0, |contract_rate| {
             self.notional.amount()
                 * (inputs.spot * inputs.df_foreign - contract_rate * inputs.df_domestic)
@@ -677,11 +677,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxForward {
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: Some(Money::from((0_i64, self.base_currency))),
                 meta: finstack_quant_cashflows::builder::CashFlowMeta {
+                    untracked_principal: true,
                     representation,
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule)
     }
 }

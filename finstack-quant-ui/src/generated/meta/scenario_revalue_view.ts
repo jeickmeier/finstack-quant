@@ -738,7 +738,7 @@ export default [
   {
     "path": "#/$defs/d_35c446142142801cbb82/oneOf/0/properties/survival_probability",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/TraceEntry/oneOf/0/properties/survival_probability",
-    "description": "Conditional survival probability to the payment date, `S(date) / S(as_of)`.\n\nPresent only for credit-risky valuations. `pv_amount` then also\nincludes the recovery leg, so it is not `cashflow_amount ×\ndiscount_factor × survival_probability`.",
+    "description": "Conditional survival probability to the payment date, `S(date) / S(as_of)`.\n\nPresent for credit-risky valuations. Model default recovery is\nattributed separately from the promised contractual payment.",
     "format": "double"
   },
   {

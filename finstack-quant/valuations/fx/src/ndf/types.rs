@@ -722,6 +722,21 @@ impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
         self.validate()
     }
 
+    fn cashflow_export_terms(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        use finstack_quant_cashflows::CashflowProvider;
+        let mut terms = finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
+            self.cashflow_schedule(market, as_of)?);
+        terms.discount_curve_id = Some(self.domestic_discount_curve_id.clone());
+        terms.reporting_currency = Some(self.settlement_currency);
+        Ok(terms)
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -836,6 +851,11 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Ndf {
         }
         let settlement_amount = self.settlement_amount(market, as_of)?;
         let ccy = self.settlement_currency;
+        let representation = if self.observed_fixing.is_some() {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+        } else {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+        };
         let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
             vec![
                 finstack_quant_core::cashflow::CashFlowParams::new(
@@ -852,12 +872,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Ndf {
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: Some(Money::from((0_i64, ccy))),
                 meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                    untracked_principal: true,
+                    representation,
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule)
     }
 }
@@ -1176,7 +1196,7 @@ mod tests {
     fn test_cashflow_provider_emits_post_fixing_settlement_flow() {
         use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
-        let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
+        let as_of = Date::from_calendar_date(2025, Month::March, 14).expect("valid date");
         let maturity = Date::from_calendar_date(2025, Month::March, 15).expect("valid date");
         let fixing_date = Date::from_calendar_date(2025, Month::March, 13).expect("valid date");
         let curve = DiscountCurve::builder("USD-OIS")
@@ -1221,10 +1241,11 @@ mod tests {
         assert_eq!(cash.get_principal_delta(), None);
         assert_eq!(cash.get_balance_date(), None);
         assert_eq!(
-            schedule.outstanding_at_dates(&[maturity]).unwrap()[0].amount(),
-            0.0
+            schedule.get_meta().representation,
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
         );
-        assert_eq!(schedule.wal(as_of).unwrap(), 0.0);
+        assert!(schedule.get_meta().untracked_principal);
+        assert!(schedule.outstanding_at_dates(&[maturity]).is_err());
         // CNY weakens: the long-CNY settlement loses 10m * (1/7.30 - 1/7.25) USD.
         assert!((flows[0].1.amount() + 500_000.0 / 52.925).abs() < 1e-8);
     }

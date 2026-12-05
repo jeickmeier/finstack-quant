@@ -63,7 +63,9 @@ fn historical_sofr_coupon(start: Date, end: Date) -> f64 {
     let market = MarketContext::new()
         .insert(forward)
         .expect("insert market curve")
-        .insert_series(fixings);
+        .insert_series(fixings)
+        .with_published_fixings(end, vec!["USD-SOFR".into()])
+        .expect("Monday SOFR release");
     let spec = FloatingCouponSpec {
         rate_spec: FloatingRateSpec::sofr(dec!(0)),
         coupon_type: CouponType::Cash,

@@ -281,28 +281,6 @@ class ScheduleParams:
         ...
 
     @staticmethod
-    def usd_treasury() -> ScheduleParams:
-        """
-        USD Treasury: semi-annual, Act/Act ISMA, Following, USNY.
-
-        Returns
-        -------
-        ScheduleParams
-            Market-convention preset for US Treasury securities.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.usd_treasury().calendar_id
-        'usny'
-        """
-        ...
-
-    @staticmethod
     def eur_estr_swap() -> ScheduleParams:
         """
         EUR ESTR swap: annual, Act/360, MF, TARGET2, T+2 lag, adjusted accruals.

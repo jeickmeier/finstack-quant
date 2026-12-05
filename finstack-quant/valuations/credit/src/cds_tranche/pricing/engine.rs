@@ -125,12 +125,14 @@ impl CdsTranchePricer {
     ) -> Result<CashFlowSchedule> {
         tranche.validate()?;
         if as_of >= tranche.maturity {
-            return Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+            return finstack_quant_cashflows::schedule_from_classified_flows(
                 Vec::new(),
                 tranche.day_count,
                 finstack_quant_cashflows::ScheduleBuildOpts {
                     notional_hint: Some(tranche.notional),
                     meta: CashFlowMeta {
+                        overnight_coupons: Vec::new(),
+                        untracked_principal: false,
                         projected_fixings: Vec::new(),
                         representation:
                             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
@@ -144,7 +146,7 @@ impl CdsTranchePricer {
                         maturity: Some(tranche.maturity),
                     },
                 },
-            ));
+            );
         }
         let inputs = self.prepare_projection_inputs(tranche, market, as_of)?;
         let valuation_date = inputs.valuation_date;
@@ -159,12 +161,14 @@ impl CdsTranchePricer {
             .map(|row| row.cashflow)
             .collect();
 
-        Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             tranche.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: Some(tranche.notional),
                 meta: CashFlowMeta {
+                    overnight_coupons: Vec::new(),
+                    untracked_principal: false,
                     projected_fixings: Vec::new(),
                     representation:
                         finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
@@ -178,7 +182,7 @@ impl CdsTranchePricer {
                     maturity: Some(tranche.maturity),
                 },
             },
-        ))
+        )
     }
 
     #[cfg(test)]
