@@ -1355,7 +1355,7 @@
           "execution_policy": "serial",
           "notes": [
             "Taylor attribution: -4.94% residual (6 factors, 29 repricings)",
-            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; rates/credit/vol remain sensitivity × observed move."
+            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
           ]
         },
         "result_invalid": false

@@ -138,6 +138,109 @@ mod tests {
     }
 
     #[test]
+    fn preceding_redemption_settles_cash_once_and_retires_principal_at_maturity() {
+        use finstack_quant_cashflows::CashflowProvider;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::dates::BusinessDayConvention;
+
+        let drawn = Money::from((100_i64, Currency::USD));
+        let zero = Money::zero(Currency::USD);
+        let cash_date = date(2027, 1, 29);
+        let maturity = date(2027, 1, 31);
+        let mut facility = RevolvingCredit::example().unwrap();
+        facility.issue_date = date(2026, 10, 31);
+        facility.maturity = maturity;
+        facility.frequency = Tenor::quarterly();
+        facility.commitment = Money::from((200_i64, Currency::USD));
+        facility.drawn = drawn;
+        facility.rate = RateSpec::Fixed { rate: 0.0 };
+        facility.fees = RevolvingCreditFees::default();
+        facility.business_day_convention = BusinessDayConvention::Preceding;
+        facility.payment_lag_days = 0;
+        facility.credit_curve_id = None;
+        facility.instrument_pricing_overrides =
+            facility.instrument_pricing_overrides.with_mc_paths(4);
+
+        for spec in [
+            DrawRepaySpec::Deterministic(vec![]),
+            DrawRepaySpec::Stochastic(create_zero_vol_stochastic(0.5)),
+        ] {
+            facility.draw_repay_spec = spec;
+            for (as_of, row_date, cash) in [
+                (date(2027, 1, 28), cash_date, drawn),
+                (cash_date, maturity, zero),
+                (date(2027, 1, 30), maturity, zero),
+            ] {
+                let market = create_test_market(as_of);
+                let schedule = facility.cashflow_schedule(&market, as_of).unwrap();
+                let principal: Vec<_> = schedule
+                    .get_flows()
+                    .iter()
+                    .filter(|flow| flow.get_kind() == CFKind::Notional)
+                    .collect();
+                assert_eq!(principal.len(), 1, "principal rows as of {as_of}");
+                let row = principal[0];
+                assert_eq!(row.get_date(), row_date);
+                assert_eq!(row.get_amount(), cash);
+                assert_eq!(row.get_balance_date(), Some(maturity));
+                assert_eq!(row.get_principal_delta(), Some(drawn.checked_neg()));
+                assert_eq!(
+                    schedule
+                        .outstanding_at_dates(&[date(2027, 1, 30), maturity])
+                        .unwrap(),
+                    [drawn, zero],
+                );
+                assert_eq!(
+                    schedule
+                        .dated_flows()
+                        .unwrap()
+                        .iter()
+                        .any(|(_, value)| *value == drawn),
+                    as_of < cash_date,
+                );
+            }
+        }
+
+        // A commitment increase funds a separate draw on Sunday. Averaging the
+        // paths must keep that cash draw apart from the cashless retirement.
+        let as_of = date(2027, 1, 30);
+        facility.commitment_steps = vec![
+            finstack_quant_valuations_fixed_income::loan_terms::CommitmentStep {
+                date: maturity,
+                amount: Money::from((300_i64, Currency::USD)),
+                reduction_fee_bp: 0.into(),
+            },
+        ];
+        let schedule = facility
+            .cashflow_schedule(&create_test_market(as_of), as_of)
+            .unwrap();
+        let sunday: Vec<_> = schedule
+            .get_flows()
+            .iter()
+            .filter(|row| row.get_kind() == CFKind::Notional && row.get_date() == maturity)
+            .collect();
+        assert_eq!(sunday.len(), 2);
+        let draw = sunday
+            .iter()
+            .find(|row| row.get_amount().amount_decimal().is_sign_negative())
+            .expect("lender funds the incremental draw");
+        let retirement = sunday
+            .iter()
+            .find(|row| row.get_amount() == zero)
+            .expect("terminal stock retires without cash");
+        assert_eq!(draw.get_amount(), Money::from((-50_i64, Currency::USD)));
+        assert_eq!(
+            draw.get_principal_delta(),
+            Some(Money::from((50_i64, Currency::USD)))
+        );
+        assert_eq!(
+            retirement.get_principal_delta(),
+            Some(Money::from((-150_i64, Currency::USD)))
+        );
+        assert_eq!(schedule.outstanding_at_dates(&[maturity]).unwrap(), [zero]);
+    }
+
+    #[test]
     fn test_parity_simple_fixed_rate() {
         let start = date(2025, 1, 1);
         let end = date(2026, 1, 1);

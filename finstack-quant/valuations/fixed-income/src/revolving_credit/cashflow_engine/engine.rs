@@ -174,21 +174,23 @@ impl<'a> CashflowEngine<'a> {
             .payment_periods
             .last()
             .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
-        if terminal.payment_date > self.as_of && !drawn.amount_decimal().is_zero() {
-            flows.push(
-                CashFlowParams::new(
-                    terminal.payment_date,
-                    None,
-                    drawn,
-                    CFKind::Notional,
-                    0.0,
-                    None,
-                )
+        if drawn.amount_decimal().is_zero() {
+            return Ok(());
+        }
+        let (row_date, cash) = if terminal.payment_date > self.as_of {
+            (terminal.payment_date, drawn)
+        } else if terminal.accrual_end >= self.as_of {
+            // Preceding settlement can retire cash before contractual principal.
+            (terminal.accrual_end, Money::zero(drawn.currency()))
+        } else {
+            return Ok(());
+        };
+        flows.push(
+            CashFlowParams::new(row_date, None, cash, CFKind::Notional, 0.0, None)
                 .with_principal_delta(drawn.checked_neg())
                 .with_principal_date(terminal.accrual_end)
                 .build()?,
-            );
-        }
+        );
         Ok(())
     }
 

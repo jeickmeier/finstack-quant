@@ -66,7 +66,7 @@
 
 use crate::AttributionFactor;
 use finstack_quant_core::FxHashMap;
-use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
+use finstack_quant_core::market_data::context::{CurveStorage, MarketContext, RateFixingSnapshot};
 use finstack_quant_core::market_data::dividends::DividendSchedule;
 use finstack_quant_core::market_data::scalars::InflationIndex;
 use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
@@ -252,15 +252,11 @@ pub struct MarketSnapshot {
     pub prices: FxHashMap<CurveId, MarketScalar>,
     /// Scalar time series excluding rate fixings (populated when the
     /// `SCALARS` flag is set). `FIXING:`-prefixed series belong to the rates
-    /// family — see [`Self::fixing_series`].
+    /// family — see [`Self::rate_fixings`].
     pub series: FxHashMap<CurveId, ScalarTimeSeries>,
-    /// Historical rate fixing series (`FIXING:{forward_curve_id}` convention,
-    /// populated when the `FORWARD` flag is set). Quant review Note: a
-    /// floating-rate reset observed between T0 and T1 is RATES P&L, so fixing
-    /// series restore with the forward curves, not with market scalars —
-    /// otherwise a single economic rate move is split across two factor lines
-    /// with a cross term.
-    pub fixing_series: FxHashMap<CurveId, ScalarTimeSeries>,
+    /// Exact benchmark observations and their dated publication cutoffs. Both
+    /// restore with forward curves so a newly published reset contributes to rates.
+    pub rate_fixings: RateFixingSnapshot,
     /// Published inflation indices (populated when the `INFLATION` flag is set).
     pub inflation_indices: FxHashMap<CurveId, Arc<InflationIndex>>,
     /// Dividend schedules (populated when the `SCALARS` flag is set)
@@ -275,7 +271,7 @@ impl MarketSnapshot {
             || (selected(MarketRestoreFlags::FORWARD)
                 && (!self.forward_curves.is_empty()
                     || !self.parametric_curves.is_empty()
-                    || !self.fixing_series.is_empty()))
+                    || !self.rate_fixings.is_empty()))
             || (selected(MarketRestoreFlags::HAZARD) && !self.hazard_curves.is_empty())
             || (selected(MarketRestoreFlags::INFLATION)
                 && (!self.inflation_curves.is_empty() || !self.inflation_indices.is_empty()))
@@ -430,14 +426,7 @@ impl MarketSnapshot {
         }
 
         if flags.contains(MarketRestoreFlags::FORWARD) {
-            snapshot.fixing_series = market
-                .series_iter()
-                .filter(|(k, _)| {
-                    k.as_str()
-                        .starts_with(finstack_quant_core::market_data::fixings::FIXING_PREFIX)
-                })
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
+            snapshot.rate_fixings = market.get_rate_fixings();
         }
 
         if flags.contains(MarketRestoreFlags::SCALARS) {
@@ -664,13 +653,7 @@ impl MarketSnapshot {
         // floating-rate reset between T0 and T1 is attributed to rates, not
         // market scalars.
         if restore_flags.contains(MarketRestoreFlags::FORWARD) {
-            new_market.retain_series_mut(|id, _| {
-                !id.as_str()
-                    .starts_with(finstack_quant_core::market_data::fixings::FIXING_PREFIX)
-            });
-            for series in snapshot.fixing_series.values() {
-                new_market.insert_series_mut(series.clone());
-            }
+            snapshot.rate_fixings.restore(&mut new_market);
         }
 
         Ok(new_market)

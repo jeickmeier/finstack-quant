@@ -69,9 +69,12 @@ fn reconcile_expected_principal(
                     .filter_map(|&index| flows[index].principal_delta.map(Money::checked_neg)),
             ),
         )?;
+        // A par cash repayment follows the corrected principal; a cashless
+        // retirement after preceding settlement must stay cashless.
+        if flows[last].principal_delta == Some(flows[last].amount.checked_neg()) {
+            flows[last].amount = delta.checked_neg();
+        }
         flows[last].principal_delta = Some(delta);
-        // Revolver principal rows settle the opposite signed lender cash.
-        flows[last].amount = delta.checked_neg();
         previous = closing;
     }
     Ok(())
@@ -164,13 +167,15 @@ impl RevolvingCreditPricer {
         // Insertion order of the first appearance keeps the schedule stable
         // (paths share dates and emission order).
         // A principal row's balance date is part of its identity, so rows
-        // sharing a payment but not a balance date stay apart.
+        // sharing a payment but not a balance date stay apart. Keep cashless
+        // retirements separate from same-day cash draw or repayment rows.
         type Key = (
             Date,
             Option<Date>,
             CFKind,
             Option<Date>,
             Option<(Date, Date)>,
+            bool,
         );
         let mut order: Vec<Key> = Vec::new();
         let mut buckets: FxHashMap<Key, ExpectedFlow> = FxHashMap::default();
@@ -184,6 +189,10 @@ impl RevolvingCreditPricer {
                     cf.get_accrual()
                         .as_ref()
                         .map(|a| (a.get_start(), a.get_end())),
+                    cf.get_amount().amount_decimal().is_zero()
+                        && cf
+                            .get_principal_delta()
+                            .is_some_and(|delta| !delta.amount_decimal().is_zero()),
                 );
                 let entry = buckets.entry(key).or_insert_with(|| {
                     order.push(key);

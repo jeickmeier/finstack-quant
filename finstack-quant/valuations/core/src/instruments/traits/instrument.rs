@@ -720,8 +720,24 @@ pub trait Instrument: CashflowProvider + Send + Sync {
     ///
     /// Return `true` when a scheduled payment dated on the valuation date
     /// remains in holder PV. Return `false` when that payment is settled.
-    /// Period-cash metrics use this election at both horizon endpoints.
+    /// This is the default used by [`Self::includes_cashflows_on`] for each date.
     fn includes_valuation_date_cashflows(&self) -> bool;
+
+    /// Whether cash due on this valuation date is still included in holder PV.
+    ///
+    /// Row valuation and period returns share this boundary. By default the
+    /// instrument uses its same-day convention on every date.
+    ///
+    /// # Arguments
+    ///
+    /// * `_as_of` - Valuation date on which the scheduled cash is payable.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the product cannot resolve its settlement calendar.
+    fn includes_cashflows_on(&self, _as_of: Date) -> finstack_quant_core::Result<bool> {
+        Ok(self.includes_valuation_date_cashflows())
+    }
 
     /// Copy of this instrument whose observation state covers a theta roll.
     ///
@@ -955,10 +971,9 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         discount: &dyn finstack_quant_core::market_data::traits::Discounting,
         as_of: Date,
     ) -> finstack_quant_core::Result<Option<Money>> {
-        let include_today = self.includes_valuation_date_cashflows();
         if !flow.get_kind().is_cash_settlement()
             || flow.get_date() < as_of
-            || (flow.get_date() == as_of && !include_today)
+            || (flow.get_date() == as_of && !self.includes_cashflows_on(as_of)?)
         {
             return Ok(None);
         }
@@ -966,7 +981,7 @@ pub trait Instrument: CashflowProvider + Send + Sync {
             discount,
             as_of,
             &[(flow.get_date(), flow.get_amount())],
-            include_today,
+            true,
         )
         .map(Some)
     }

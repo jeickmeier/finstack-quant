@@ -40,6 +40,37 @@ pub struct ConvertedMoney {
     pub rate: Option<crate::money::fx::FxRateResult>,
 }
 
+/// Exact benchmark observations and the dated releases available in one market snapshot.
+/// Restoring these together preserves the information set used to price floating resets.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RateFixingSnapshot {
+    series: FxHashMap<CurveId, ScalarTimeSeries>,
+    publications: Arc<std::collections::BTreeMap<String, Date>>,
+}
+
+impl RateFixingSnapshot {
+    /// Whether the snapshot contains neither benchmark observations nor release markers.
+    pub fn is_empty(&self) -> bool {
+        self.series.is_empty() && self.publications.is_empty()
+    }
+
+    /// Replace the target market's benchmark observations and dated publication markers.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market whose `FIXING:` series and benchmark release cutoffs
+    ///   take the snapshot's values. Other scalar series and curves retain their values.
+    pub fn restore(&self, market: &mut MarketContext) {
+        let series = Arc::make_mut(&mut market.series);
+        series.retain(|id, _| {
+            !id.as_str()
+                .starts_with(super::super::fixings::FIXING_PREFIX)
+        });
+        series.extend(self.series.clone());
+        market.published_fixings = Arc::clone(&self.publications);
+    }
+}
+
 /// Reversible in-place bump token for scratch market-context workflows.
 ///
 /// This is intended for hot-path finite-difference calculations that need to
@@ -230,6 +261,21 @@ impl MarketContext {
         }
         self.published_fixings = Arc::new(published);
         Ok(self)
+    }
+
+    /// Capture the exact benchmark observations and their same-day release cutoffs.
+    pub fn get_rate_fixings(&self) -> RateFixingSnapshot {
+        RateFixingSnapshot {
+            series: self
+                .series_iter()
+                .filter(|(id, _)| {
+                    id.as_str()
+                        .starts_with(super::super::fixings::FIXING_PREFIX)
+                })
+                .map(|(id, value)| (id.clone(), value.clone()))
+                .collect(),
+            publications: Arc::clone(&self.published_fixings),
+        }
     }
 
     /// Whether the benchmark has released its fixing scheduled for this valuation date.

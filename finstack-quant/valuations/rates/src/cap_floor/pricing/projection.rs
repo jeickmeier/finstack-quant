@@ -144,25 +144,7 @@ pub(crate) fn resolve_optioned_coupon(
     }
 
     let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
-    let index_id = cap_floor.forward_curve_id.as_str();
-    let fixing = finstack_quant_cashflows::builder::observed_index_fixing(
-        fixing_date,
-        crate::swap_legs::optional_fixing_series(market, index_id)?,
-        index_id,
-        as_of,
-        market.get_fixing_published(index_id, as_of),
-    )?;
-    let index_forward = if let Some(observed) = fixing {
-        observed
-    } else {
-        let fwd = crate::swap_legs::ResolvedProjectionCurve::Forward(market.get_forward(index_id)?);
-        fwd.term_rate(
-            index_id,
-            fixing_date,
-            period,
-            cap_floor.resolved_schedule_calendar_id()?,
-        )?
-    };
+    let index_forward = term_index_rate(cap_floor, period, market, as_of)?;
 
     Ok(OptionedCouponProjection {
         forward: index_forward + spread,
@@ -175,6 +157,35 @@ pub(crate) fn resolve_optioned_coupon(
         is_compounded_overnight: false,
         observation_exposures: Vec::new(),
     })
+}
+
+/// Raw contractual term fixing before coupon spread, at the opening publication cutoff.
+pub(in crate::cap_floor) fn term_index_rate(
+    cap_floor: &CapFloor,
+    period: &SchedulePeriod,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<f64> {
+    let index_id = cap_floor.forward_curve_id.as_str();
+    let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
+    let fixing = finstack_quant_cashflows::builder::observed_index_fixing(
+        fixing_date,
+        crate::swap_legs::optional_fixing_series(market, index_id)?,
+        index_id,
+        as_of,
+        market.get_fixing_published(index_id, as_of),
+    )?;
+    if let Some(observed) = fixing {
+        Ok(observed)
+    } else {
+        let fwd = crate::swap_legs::ResolvedProjectionCurve::Forward(market.get_forward(index_id)?);
+        fwd.term_rate(
+            index_id,
+            fixing_date,
+            period,
+            cap_floor.resolved_schedule_calendar_id()?,
+        )
+    }
 }
 
 /// Resolve the complete path-independent coupon, fixing, payment, and discount inputs.

@@ -72,7 +72,10 @@ pub fn materialize_fixings<'a>(
     old_date: Date,
     new_date: Date,
 ) -> Result<MarketContext> {
-    fill_crossed_fixings(market, schedules, old_date, new_date, true)
+    let observations = schedules
+        .into_iter()
+        .flat_map(|schedule| &schedule.get_meta().projected_fixings);
+    fill_crossed_fixings(market, observations, old_date, new_date, true)
 }
 
 /// Freeze opening projections for repricing the same contract on a later date.
@@ -99,12 +102,41 @@ pub fn project_fixings(
     old_date: Date,
     new_date: Date,
 ) -> Result<MarketContext> {
-    fill_crossed_fixings(market, [schedule], old_date, new_date, false)
+    project_fixing_observations(
+        market,
+        &schedule.get_meta().projected_fixings,
+        old_date,
+        new_date,
+    )
+}
+
+/// Freeze raw option or coupon observations as their publications cross a pricing horizon.
+///
+/// # Arguments
+///
+/// * `market` - Opening market whose dated benchmark release markers define which
+///   observations are already known. Existing series retain their metadata.
+/// * `observations` - Opening projections keyed by fixing series and value date,
+///   expressed as raw index quotes before any spread, gearing or strike.
+/// * `old_date` - Opening valuation date at the market's publication phase.
+/// * `new_date` - Rolled valuation date, at the same benchmark publication phase.
+///
+/// # Errors
+///
+/// Returns an error for a backward roll, invalid fixing key, or conflicting,
+/// non-finite or missing projections for a crossed release.
+pub fn project_fixing_observations(
+    market: &MarketContext,
+    observations: &[ProjectedFixing],
+    old_date: Date,
+    new_date: Date,
+) -> Result<MarketContext> {
+    fill_crossed_fixings(market, observations, old_date, new_date, false)
 }
 
 fn fill_crossed_fixings<'a>(
     market: &MarketContext,
-    schedules: impl IntoIterator<Item = &'a CashFlowSchedule>,
+    observations: impl IntoIterator<Item = &'a ProjectedFixing>,
     old_date: Date,
     new_date: Date,
     use_existing_observations: bool,
@@ -119,61 +151,58 @@ fn fill_crossed_fixings<'a>(
     }
     let mut projected = market.roll_fixing_publications(old_date, new_date);
     let mut crossed: BTreeMap<(String, Date), Option<f64>> = BTreeMap::new();
-    for schedule in schedules {
-        for fixing in &schedule.get_meta().projected_fixings {
-            let Some(raw_suffix) = fixing.series_id.strip_prefix(FIXING_PREFIX) else {
+    for fixing in observations {
+        let Some(raw_suffix) = fixing.series_id.strip_prefix(FIXING_PREFIX) else {
+            return Err(Error::Validation(format!(
+                "invalid projected fixing series '{}'",
+                fixing.series_id
+            )));
+        };
+        if raw_suffix.trim().is_empty()
+            || raw_suffix.trim() != raw_suffix
+            || raw_suffix.starts_with(FIXING_PREFIX)
+        {
+            return Err(Error::Validation(format!(
+                "invalid projected fixing series '{}'",
+                fixing.series_id
+            )));
+        }
+        let publication = crate::builder::rate_publication_date(raw_suffix, fixing.date)?;
+        let already_published = publication < old_date
+            || (publication == old_date && market.get_fixing_published(raw_suffix, old_date));
+        let released = publication < new_date
+            || (publication == new_date && projected.get_fixing_published(raw_suffix, new_date));
+        if already_published || !released {
+            continue;
+        }
+        crate::builder::validate_term_fixing_key(raw_suffix, fixing.date)?;
+        if use_existing_observations
+            && market
+                .get_series(&fixing.series_id)
+                .ok()
+                .is_some_and(|series| series.get_value_exact(fixing.date).is_ok())
+        {
+            continue;
+        }
+        let entry = crossed
+            .entry((fixing.series_id.clone(), fixing.date))
+            .or_default();
+        if let Some(value) = fixing.value {
+            if !value.is_finite() {
                 return Err(Error::Validation(format!(
-                    "invalid projected fixing series '{}'",
-                    fixing.series_id
+                    "non-finite pre-roll projection for '{}' on {}",
+                    fixing.series_id, fixing.date
                 )));
-            };
-            if raw_suffix.trim().is_empty()
-                || raw_suffix.trim() != raw_suffix
-                || raw_suffix.starts_with(FIXING_PREFIX)
+            }
+            if let Some(previous) = *entry
+                && !previous.total_cmp(&value).is_eq()
             {
                 return Err(Error::Validation(format!(
-                    "invalid projected fixing series '{}'",
-                    fixing.series_id
+                    "conflicting pre-roll projections for '{}' on {}: {} and {}",
+                    fixing.series_id, fixing.date, previous, value
                 )));
             }
-            let publication = crate::builder::rate_publication_date(raw_suffix, fixing.date)?;
-            let already_published = publication < old_date
-                || (publication == old_date && market.get_fixing_published(raw_suffix, old_date));
-            let released = publication < new_date
-                || (publication == new_date
-                    && projected.get_fixing_published(raw_suffix, new_date));
-            if already_published || !released {
-                continue;
-            }
-            crate::builder::validate_term_fixing_key(raw_suffix, fixing.date)?;
-            if use_existing_observations
-                && market
-                    .get_series(&fixing.series_id)
-                    .ok()
-                    .is_some_and(|series| series.get_value_exact(fixing.date).is_ok())
-            {
-                continue;
-            }
-            let entry = crossed
-                .entry((fixing.series_id.clone(), fixing.date))
-                .or_default();
-            if let Some(value) = fixing.value {
-                if !value.is_finite() {
-                    return Err(Error::Validation(format!(
-                        "non-finite pre-roll projection for '{}' on {}",
-                        fixing.series_id, fixing.date
-                    )));
-                }
-                if let Some(previous) = *entry
-                    && !previous.total_cmp(&value).is_eq()
-                {
-                    return Err(Error::Validation(format!(
-                        "conflicting pre-roll projections for '{}' on {}: {} and {}",
-                        fixing.series_id, fixing.date, previous, value
-                    )));
-                }
-                *entry = Some(value);
-            }
+            *entry = Some(value);
         }
     }
     let mut by_series: BTreeMap<String, Vec<(Date, f64)>> = BTreeMap::new();
