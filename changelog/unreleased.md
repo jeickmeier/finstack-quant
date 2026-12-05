@@ -2,6 +2,21 @@
 
 ## Itemized changes
 
+### QuantLib goldens follow the contractual term coupon and exact-date trees
+
+- The QuantLib golden generator now uses QuantLib indexed coupons: a term
+  coupon projects its index over the index tenor from the fixing's spot value
+  date, as CASHFLOWS-006 requires and Finstack does since #200. QuantLib's
+  default par coupons project over the accrual period. The term SOFR IRS, both
+  floating-rate bonds and the attribution IRS fixture are regenerated (the IRS
+  moves 1e-3 relative and now matches Finstack to 4e-9). CMS swap-rate
+  fixings keep par coupons, since a swap-rate fixing is the forward par swap
+  rate.
+- The Bermudan equity put golden runs QuantLib's Leisen-Reimer tree on the
+  step count Finstack uses since #202 (365 steps, every exercise date on a
+  node) instead of 201.
+- The Black cap golden fixes on business days and rolls on weekdays only.
+
 ### CDS `quant_lib_isda_parity`: a forward-starting CDS is covered from the day before its protection start
 
 - The QuantLib parity convention now bounds the protection-leg integral the

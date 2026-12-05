@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": -0.0016880330664648113,
-    "npv": 106.03642910217685
+    "dv01": -0.0016859283005103975,
+    "npv": 106.03688690063028
   },
   "instrument": {
     "instrument": {
@@ -218,7 +218,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43; deterministic flat-curve native instrument benchmark.",
+    "source_detail": "QuantLib 1.43 FloatingRateBond on flat curves. Floating coupons are QuantLib indexed coupons: each projects its index over the index tenor from the fixing's spot value date, as the contract defines it (CASHFLOWS-006 decision 3).",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",

@@ -4,28 +4,29 @@
     "day_count_fixed": "30_360",
     "day_count_float": "act_360",
     "fixed_frequency": "Semiannual",
+    "float_coupons": "indexed",
     "float_frequency": "Quarterly",
     "settlement_days": 2,
     "swap_type": "Payer"
   },
   "currency": "USD",
   "expected_attribution": {
-    "actual_pnl": 4266.30267171585,
-    "carry_pnl": 68.36153094819747,
-    "rates_pnl_first_order": 4198.310814164874,
-    "residual_first_order": -0.3696733972210495
+    "actual_pnl": 4266.553789417958,
+    "carry_pnl": 68.37033811653964,
+    "rates_pnl_first_order": 4198.552864729954,
+    "residual_first_order": -0.3694134285360633
   },
   "instrument": "VanillaSwap",
   "name": "USD-IRS-5Y-PAYER",
   "quantlib": {
     "t0": {
-      "dv01": 4198.310814165045,
-      "fair_rate": 0.05127212254710099,
-      "npv": 492168.8428086594,
-      "theta_one_day": 68.36153094819747
+      "dv01": 4198.552864730125,
+      "fair_rate": 0.05127357475970093,
+      "npv": 492232.25001451955,
+      "theta_one_day": 68.37033811653964
     },
     "t1": {
-      "npv": 496435.1454803753
+      "npv": 496498.8038039375
     },
     "version": "1.43"
   },

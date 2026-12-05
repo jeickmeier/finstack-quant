@@ -1,10 +1,10 @@
 {
   "expected": {
-    "delta": -42.85621265491572,
-    "gamma": 2.0444342294843265,
-    "npv": 695.0758880260851,
-    "rho": -0.4001822849253811,
-    "vega": 38.36067522018865
+    "delta": -42.87161861082636,
+    "gamma": 2.0564157636161484,
+    "npv": 695.0606012435878,
+    "rho": -0.39989925599572107,
+    "vega": 38.35585307588283
   },
   "instrument": {
     "instrument": {
@@ -123,7 +123,7 @@
   "metadata": {
     "captured_by": "finstack-quant",
     "captured_on": "2026-12-05",
-    "description": "One-year ATM Bermudan equity put exercisable quarterly, on a 201-step Leisen-Reimer tree.",
+    "description": "One-year ATM Bermudan equity put exercisable quarterly, on a Leisen-Reimer tree whose 365 steps put every exercise date on a node.",
     "domain": "equity.equity_option",
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-05",
@@ -132,7 +132,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 BinomialVanillaEngine('lr', 201); Greeks by repricing at Finstack's tree bumps. Converged QdFpAmericanEngine American value 701.8037180517479 for comparison.",
+    "source_detail": "QuantLib 1.43 BinomialVanillaEngine('lr', 365); Greeks by repricing at Finstack's tree bumps. Converged QdFpAmericanEngine American value 701.8037180517479 for comparison.",
     "valuation_date": "2026-04-30"
   },
   "model": "black76",
@@ -140,23 +140,23 @@
   "tolerances": {
     "delta": {
       "abs": 1e-07,
-      "tolerance_reason": "QuantLib runs the same 201-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
+      "tolerance_reason": "QuantLib runs the same 365-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
     },
     "gamma": {
       "abs": 1e-07,
-      "tolerance_reason": "QuantLib runs the same 201-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
+      "tolerance_reason": "QuantLib runs the same 365-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
     },
     "npv": {
       "abs": 1e-07,
-      "tolerance_reason": "QuantLib runs the same 201-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
+      "tolerance_reason": "QuantLib runs the same 365-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
     },
     "rho": {
       "abs": 1e-07,
-      "tolerance_reason": "QuantLib runs the same 201-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
+      "tolerance_reason": "QuantLib runs the same 365-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
     },
     "vega": {
       "abs": 1e-07,
-      "tolerance_reason": "QuantLib runs the same 201-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
+      "tolerance_reason": "QuantLib runs the same 365-step Leisen-Reimer tree and the same bump-and-reprice stencils; tolerance permits only floating-point residual."
     }
   }
 }

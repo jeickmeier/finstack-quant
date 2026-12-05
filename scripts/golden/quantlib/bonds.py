@@ -338,6 +338,10 @@ def build_floating_risk_free_bond() -> dict[str, Any]:
             name="usd_floating_5y_risk_free_quantlib",
             domain="fixed_income.bond",
             description="QuantLib native five-year USD floating-rate risk-free bond.",
+            source_detail=(
+                f"QuantLib {ql.__version__} FloatingRateBond on flat curves. "
+                "Floating coupons are QuantLib indexed coupons: each projects its index over the index tenor from the fixing's spot value date, as the contract defines it (CASHFLOWS-006 decision 3)."
+            ),
             product="floating_risk_free_bond",
         ),
         "kind": "pricing",
@@ -380,6 +384,10 @@ def build_floating_hazard_bond() -> dict[str, Any]:
         name="usd_floating_5y_hazard_quantlib",
         domain="fixed_income.bond",
         description="QuantLib native five-year USD floating-rate hazard bond with zero recovery.",
+        source_detail=(
+            f"QuantLib {ql.__version__} FloatingRateBond on flat curves. "
+            "Floating coupons are QuantLib indexed coupons: each projects its index over the index tenor from the fixing's spot value date, as the contract defines it (CASHFLOWS-006 decision 3)."
+        ),
         product="floating_hazard_bond",
     )
     fixture["market"]["data"]["curves"].append(_hazard_curve("USD-CREDIT", hazard_rate))

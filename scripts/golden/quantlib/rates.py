@@ -215,6 +215,10 @@ def build_irs() -> dict[str, Any]:
             domain="rates.irs",
             description="QuantLib native five-year USD receive-fixed term-SOFR-style swap.",
             product="irs",
+            source_detail=(
+                f"QuantLib {ql.__version__} VanillaSwap with DiscountingSwapEngine on flat curves. "
+                "Floating coupons are QuantLib indexed coupons: each projects its index over the index tenor from the fixing's spot value date, as the contract defines it (CASHFLOWS-006 decision 3)."
+            ),
         ),
         "kind": "pricing",
         "model": "discounting",

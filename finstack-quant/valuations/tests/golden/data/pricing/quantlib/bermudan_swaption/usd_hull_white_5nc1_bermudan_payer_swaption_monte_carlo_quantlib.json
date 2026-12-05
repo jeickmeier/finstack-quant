@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": 1797.9372688263393,
-    "npv": 214697.467143019
+    "dv01": 1797.9372688269796,
+    "npv": 214697.46714303436
   },
   "instrument": {
     "instrument": {
@@ -140,7 +140,7 @@
       "tolerance_reason": "Three standard deviations of 24 independently simulated cubic-policy estimates with 100000 antithetic groups each, plus the QuantLib finite-difference reference's 1e-6 relative error, capped at the original dollar qualification limit. Each replication refits the stopping rule on both 1bp shifts using common Gaussian paths and exact joint Hull-White factor and bank-account transitions."
     },
     "npv": {
-      "abs": 960.214697467143,
+      "abs": 960.2146974671431,
       "tolerance_reason": "Three standard deviations of 24 independently simulated cubic-policy estimates with 100000 antithetic groups each, plus the QuantLib finite-difference reference's 1e-6 relative error, capped at the original dollar qualification limit."
     }
   }

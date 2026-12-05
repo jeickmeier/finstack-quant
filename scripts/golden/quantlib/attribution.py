@@ -269,6 +269,7 @@ def build_irs_fixture() -> dict[str, Any]:
             "float_frequency": "Quarterly",
             "swap_type": "Payer",
             "settlement_days": 2,
+            "float_coupons": "indexed",
         },
         "spec": {
             "trade_date": ql_date_to_iso(t0),

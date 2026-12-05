@@ -41,6 +41,7 @@ from .common import (
     flat_discount_curve,
     market_snapshot,
     metadata,
+    par_swap_rate_coupons,
     ql_date,
     ql_date_to_iso,
 )
@@ -198,6 +199,7 @@ def _meta(*, name: str, domain: str, description: str, product: str, detail: str
     return meta
 
 
+@par_swap_rate_coupons
 def build_cms_caplet() -> dict[str, Any]:
     """Build a 10Y CMS caplet fixing in one year, paid at the end of a six-month accrual."""
     evaluation_date = ql_date(VALUATION_DATE)
@@ -258,6 +260,7 @@ def build_cms_caplet() -> dict[str, Any]:
     }
 
 
+@par_swap_rate_coupons
 def build_cms_swap() -> dict[str, Any]:
     """Build a two-year swap receiving four semiannual 10Y CMS coupons against a fixed leg."""
     evaluation_date = ql_date(VALUATION_DATE)

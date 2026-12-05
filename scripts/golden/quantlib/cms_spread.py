@@ -32,6 +32,7 @@ from .common import (
     flat_discount_curve,
     market_snapshot,
     metadata,
+    par_swap_rate_coupons,
     ql_date,
     ql_date_to_iso,
 )
@@ -159,6 +160,7 @@ def _value(shift: float) -> tuple[float, float, dict[int, float], dict[int, floa
     return npv, gap, means_quantlib, means_finstack
 
 
+@par_swap_rate_coupons
 def build_cms_spread_call() -> dict[str, Any]:
     """Build a one-year 10Y-2Y CMS spread call struck at 25bp."""
     npv, gap, means_quantlib, means_finstack = _value(0.0)

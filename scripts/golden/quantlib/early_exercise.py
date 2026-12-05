@@ -2,9 +2,11 @@
 
 Two kinds of fixture cover Finstack's two early-exercise engines.
 
-The ``black76`` model routes American and Bermudan exercise to a 201-step
-Leisen-Reimer tree. Its fixtures compare with QuantLib's ``BinomialVanillaEngine`` on the
-same ``lr`` tree and step count, and the Greeks with QuantLib repricing at
+The ``black76`` model routes American and Bermudan exercise to a Leisen-Reimer
+tree with a 201-step target. Finstack places each exercise date exactly on a
+node: it takes the least odd step count at or above the target for which every
+date falls on the grid (``aligned_lr_nodes``). Its fixtures compare with
+QuantLib's ``BinomialVanillaEngine`` on the same ``lr`` tree and step count, and the Greeks with QuantLib repricing at
 Finstack's documented bumps (delta at 1% of spot, gamma at 2% of spot, vega
 at one vol point, rho at one rate point; see ``tree_finite_difference_greeks``
 in the equity option pricer). The algorithms are the same, so the tolerance
@@ -95,19 +97,34 @@ def _price(
     return option.NPV()
 
 
-def _tree(process: Any) -> Any:
-    return ql.BinomialVanillaEngine(process, "lr", TREE_STEPS)
+def aligned_tree_steps(dates: list[str]) -> int:
+    """Return the least odd step count at or above ``TREE_STEPS`` putting every date on a node.
+
+    Times are Actual/365F days from the valuation date over the days to expiry,
+    so a date sits on a node when ``steps * days`` is a whole multiple of the
+    days to expiry. With no exercise dates (American exercise) this is the target.
+    """
+    total = (EXPIRY - ql_date(VALUATION_DATE)) if dates else 1
+    offsets = [ql_date(date) - ql_date(VALUATION_DATE) for date in dates]
+    steps = TREE_STEPS if TREE_STEPS % 2 else TREE_STEPS + 1
+    while any(steps * offset % total for offset in offsets):
+        steps += 2
+    return steps
+
+
+def _tree(steps: int) -> Callable[[Any], Any]:
+    return lambda process: ql.BinomialVanillaEngine(process, "lr", steps)
 
 
 def _converged(process: Any) -> Any:
     return ql.QdFpAmericanEngine(process, ql.QdFpAmericanEngine.highPrecisionScheme())
 
 
-def _tree_expected(option_type: int, rate: float, q: float, bermudan: bool) -> dict[str, float]:
+def _tree_expected(option_type: int, rate: float, q: float, bermudan: bool, steps: int) -> dict[str, float]:
     """Return the tree price and Finstack's bump-and-reprice Greeks, scaled by quantity."""
 
     def price(spot: float = SPOT, r: float = rate, vol: float = VOLATILITY) -> float:
-        return _price(_tree, option_type, spot, r, q, vol, bermudan)
+        return _price(_tree(steps), option_type, spot, r, q, vol, bermudan)
 
     base = price()
     h_delta = 0.01 * SPOT
@@ -187,12 +204,13 @@ def _tree_fixture(
     *, product: str, name: str, description: str, option_type: str, rate: float, q: float, bermudan: bool = False
 ) -> dict[str, Any]:
     ql_type = ql.Option.Call if option_type == "call" else ql.Option.Put
-    expected = _tree_expected(ql_type, rate, q, bermudan)
+    steps = aligned_tree_steps(BERMUDAN_DATES if bermudan else [])
+    expected = _tree_expected(ql_type, rate, q, bermudan, steps)
     # The converged American value bounds a Bermudan's from above.
     converged = _price(_converged, ql_type, SPOT, rate, q, VOLATILITY) * QUANTITY
     comparison = "Converged QdFpAmericanEngine American value" if bermudan else "Converged QdFpAmericanEngine value"
     reason = (
-        "QuantLib runs the same 201-step Leisen-Reimer tree and the same bump-and-reprice stencils; "
+        f"QuantLib runs the same {steps}-step Leisen-Reimer tree and the same bump-and-reprice stencils; "
         "tolerance permits only floating-point residual."
     )
     return _fixture(
@@ -204,7 +222,7 @@ def _tree_fixture(
         rate=rate,
         dividend_yield=q,
         source_detail=(
-            f"QuantLib {ql.__version__} BinomialVanillaEngine('lr', {TREE_STEPS}); Greeks by repricing at "
+            f"QuantLib {ql.__version__} BinomialVanillaEngine('lr', {steps}); Greeks by repricing at "
             f"Finstack's tree bumps. {comparison} {converged!r} for comparison."
         ),
         expected=expected,
@@ -245,7 +263,10 @@ def build_bermudan_equity_put() -> dict[str, Any]:
     return _tree_fixture(
         product="bermudan_equity_put",
         name="spx_bermudan_atm_put_1y_quarterly_quantlib",
-        description="One-year ATM Bermudan equity put exercisable quarterly, on a 201-step Leisen-Reimer tree.",
+        description=(
+            "One-year ATM Bermudan equity put exercisable quarterly, on a Leisen-Reimer tree whose "
+            "365 steps put every exercise date on a node."
+        ),
         option_type="put",
         rate=0.04,
         q=0.02,

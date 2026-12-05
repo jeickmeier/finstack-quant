@@ -220,10 +220,18 @@ def build_bachelier_floorlet() -> dict[str, Any]:
     )
 
 
+# Every quarterly roll of this cap falls on a weekday, so each caplet fixes on
+# its accrual start in both libraries. An accrual start on a weekend would fix
+# on an adjusted business day, where QuantLib projects the index from that
+# fixing date and Finstack's unregistered series from the accrual start.
+CAP_START = "2026-07-29"
+CAP_END = "2027-07-29"
+
+
 def _cap_schedule() -> ql.Schedule:
     return ql.Schedule(
-        ql.Date(30, 7, 2026),
-        ql.Date(30, 7, 2027),
+        ql_date(CAP_START),
+        ql_date(CAP_END),
         ql.Period(3, ql.Months),
         ql.WeekendsOnly(),
         ql.Unadjusted,
@@ -261,7 +269,7 @@ def _quantlib_multi_period_cap(
         ql.Period(3, ql.Months),
         0,
         ql.USDCurrency(),
-        ql.NullCalendar(),
+        ql.WeekendsOnly(),
         ql.Unadjusted,
         False,
         accrual_day_count,
@@ -350,8 +358,8 @@ def build_black_cap() -> dict[str, Any]:
                     "rate_option_type": "cap",
                     "notional": {"amount": "10000000", "currency": "USD"},
                     "strike": str(strike),
-                    "start_date": "2026-07-30",
-                    "maturity": "2027-07-30",
+                    "start_date": CAP_START,
+                    "maturity": CAP_END,
                     "frequency": {"count": 3, "unit": "months"},
                     "day_count": "act_360",
                     "calendar_id": "weekends_only",

@@ -28,7 +28,7 @@ from .commodity import (
     build_commodity_spread_put,
 )
 from .commodity_swaption import build_commodity_swaption_call, build_commodity_swaption_put
-from .common import require_supported_quantlib, write_or_check
+from .common import configure_quantlib, write_or_check
 from .convertible import (
     build_tf_convertible_at_the_money,
     build_tf_convertible_in_the_money,
@@ -365,7 +365,7 @@ def generate(
     - `family`: ``pricing`` (golden schema) or ``attribution`` (T0/T1 parity JSON).
     - `check`: When true, fail if committed content differs instead of writing.
     """
-    require_supported_quantlib()
+    configure_quantlib()
     if family not in FAMILIES:
         msg = f"Unknown QuantLib fixture family: {family}"
         raise ValueError(msg)

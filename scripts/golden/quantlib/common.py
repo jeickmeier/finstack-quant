@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import functools
 from itertools import pairwise
 import json
 import math
@@ -17,12 +18,44 @@ CAPTURE_DATE = "2026-07-11"
 MIN_QUANTLIB_VERSION = (1, 41)
 
 
-def require_supported_quantlib() -> None:
-    """Reject QuantLib versions below the project's supported floor."""
+def configure_quantlib() -> None:
+    """Check the QuantLib version and select the contractual term-rate coupon.
+
+    Rejects QuantLib versions below the project's supported floor. Term-rate
+    (Ibor) coupons are switched to indexed coupons: each projects its index
+    over the index's own tenor from the fixing's spot value date, as the
+    contract defines it (CASHFLOWS-006 decision 3). QuantLib's default "par"
+    coupons project over the coupon's accrual period instead, an
+    approximation Finstack does not make.
+    """
     version = tuple(int(part) for part in ql.__version__.split(".")[:2])
     if version < MIN_QUANTLIB_VERSION:
         msg = f"QuantLib >= 1.41 is required, found {ql.__version__}"
         raise RuntimeError(msg)
+    ql.IborCoupon.createIndexedCoupons()
+
+
+def par_swap_rate_coupons(builder: Callable[[], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
+    """Run a CMS builder with QuantLib's par coupons inside its swap indices.
+
+    A CMS rate fixes on the forward par swap rate, (P(start) - P(end)) / annuity
+    on a single curve: the floating leg of the underlying swap telescopes. With
+    indexed coupons QuantLib's swap index would project each floating coupon
+    over its index tenor instead, which is not how a swap-rate fixing is
+    defined. The previous coupon setting is restored afterwards.
+    """
+
+    @functools.wraps(builder)
+    def wrapped() -> dict[str, Any]:
+        indexed = not ql.IborCoupon.usingAtParCoupons()
+        ql.IborCoupon.createAtParCoupons()
+        try:
+            return builder()
+        finally:
+            if indexed:
+                ql.IborCoupon.createIndexedCoupons()
+
+    return wrapped
 
 
 def ql_date(iso_date: str) -> ql.Date:
