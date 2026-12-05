@@ -623,7 +623,7 @@ impl MetricCalculator for AssetSwapMarketCalculator {
             }
         }
         let (coupon_pv, float_pv, float_annuity) =
-            settlement_asw_components(bond, &context.curves, quote_ctx.quote_date)?;
+            settlement_asw_components(bond, &context.curves, quote_ctx.quote_date, context.as_of)?;
         let dirty_at_settlement = super::quote_date_dirty_target(bond, context, &quote_ctx)?;
         Ok((coupon_pv + 1.0 - dirty_at_settlement / notional_amt - float_pv) / float_annuity)
     }

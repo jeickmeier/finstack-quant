@@ -491,7 +491,7 @@ fn test_mc_stochastic_floating_rate_index_cap() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         }
     };
 
@@ -603,7 +603,7 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
         fixing_calendar_id: Some("usny".into()),
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     };
     let fwd = ForwardCurve::flat("USD-SOFR-OIS", val_date, 0.04, DayCount::Act360)
         .expect("sofr ois forward");

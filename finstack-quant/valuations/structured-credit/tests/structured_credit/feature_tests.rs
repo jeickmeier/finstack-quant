@@ -244,19 +244,43 @@ fn no_writedown_without_defaults() {
         .map(|run| run.tranches)
         .unwrap();
 
-    for (tranche_id, tc) in &results {
-        assert!(
-            tc.total_writedown.amount() < 0.01,
-            "Tranche {}: no write-down expected without defaults, got {}",
-            tranche_id,
-            tc.total_writedown.amount(),
+    for tranche in &clo.tranches.tranches {
+        let tranche_id = tranche.id.as_str();
+        let tc = &results[tranche_id];
+        assert_eq!(
+            tc.total_writedown,
+            Money::zero(Currency::USD),
+            "{tranche_id}"
         );
         assert!(
             tc.writedown_flows.is_empty(),
-            "Tranche {}: no write-down flows expected without defaults",
-            tranche_id,
+            "{tranche_id} has a write-down without defaults"
+        );
+        assert_eq!(
+            tc.total_principal, tranche.current_balance,
+            "{tranche_id} principal at maturity"
         );
     }
+}
+
+#[test]
+fn unfunded_equity_principal_is_recognized_below_one_cent() {
+    let mut clo = build_clo(0.10, 0.0, 0.40, 6);
+    let gap = Money::from_decimal_str("0.001", Currency::USD).unwrap();
+    let loan = &mut clo.pool.assets[0];
+    loan.balance = loan.balance.checked_sum_exact([gap.checked_neg()]).unwrap();
+
+    let results = clo
+        .run_simulation(&flat_market(), as_of())
+        .unwrap()
+        .tranches;
+    for id in ["SR", "MZ"] {
+        assert!(results[id].writedown_flows.is_empty());
+    }
+    let equity = &results["EQ"];
+    assert_eq!(equity.total_writedown, gap);
+    assert_eq!(equity.writedown_flows.len(), 1);
+    assert_eq!(equity.writedown_flows[0].1, gap);
 }
 
 #[test]
@@ -890,7 +914,7 @@ mod excess_spread_tests {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         }
     }
 

@@ -114,9 +114,9 @@ impl MetricCalculator for ThetaCalculator {
                 // The underlying schedule supplies crossed index observations only.
                 // Its coupons belong to the bond holder, not the future holder.
                 let schedule = ctd.cashflow_schedule(&context.curves, context.as_of)?;
-                finstack_quant_cashflows::fixings::materialize_fixings(
+                finstack_quant_cashflows::fixings::project_fixings(
                     &context.curves,
-                    [&schedule],
+                    &schedule,
                     context.as_of,
                     rolled_date,
                 )?

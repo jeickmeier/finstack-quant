@@ -36,6 +36,7 @@ fn test_attribution_envelope_json_roundtrip() {
         instrument: InstrumentJson::Bond(bond),
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: MarketContextState {
+                published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![],
                 fx: None,
@@ -50,6 +51,7 @@ fn test_attribution_envelope_json_roundtrip() {
                 vol_cubes: vec![],
             },
             market_t1: MarketContextState {
+                published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![],
                 fx: None,
@@ -116,6 +118,7 @@ fn test_attribution_envelope_deserialization_rejects_unknown_schema() {
         instrument: InstrumentJson::Bond(bond),
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: MarketContextState {
+                published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![],
                 fx: None,
@@ -130,6 +133,7 @@ fn test_attribution_envelope_deserialization_rejects_unknown_schema() {
                 vol_cubes: vec![],
             },
             market_t1: MarketContextState {
+                published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![],
                 fx: None,
@@ -182,6 +186,7 @@ fn test_attribution_envelope_waterfall_roundtrip() {
         instrument: InstrumentJson::Bond(bond),
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: MarketContextState {
+                published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![],
                 fx: None,
@@ -196,6 +201,7 @@ fn test_attribution_envelope_waterfall_roundtrip() {
                 vol_cubes: vec![],
             },
             market_t1: MarketContextState {
+                published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![],
                 fx: None,
@@ -301,6 +307,7 @@ fn test_attribution_envelope_to_from_json_helpers() {
         instrument: InstrumentJson::Bond(bond),
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: MarketContextState {
+                published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![],
                 fx: None,
@@ -315,6 +322,7 @@ fn test_attribution_envelope_to_from_json_helpers() {
                 vol_cubes: vec![],
             },
             market_t1: MarketContextState {
+                published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![],
                 fx: None,

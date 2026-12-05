@@ -24,6 +24,51 @@ fn date(year: i32, month: Month, day: u8) -> Date {
 }
 
 #[test]
+fn good_friday_term_xccy_swap_uses_both_fixing_calendars() {
+    let mut swap = XccySwap::example().expect("cross-currency swap");
+    swap.leg1.leg.start = date(2024, Month::March, 29);
+    swap.leg1.leg.end = date(2024, Month::June, 29);
+    swap.leg2.leg.start = swap.leg1.leg.start;
+    swap.leg2.leg.end = swap.leg1.leg.end;
+    swap.leg1.leg.calendar_id = Some("usny".into());
+    swap.leg1.leg.fixing_calendar_id = Some("gblo".into());
+    swap.leg1.leg.business_day_convention = BusinessDayConvention::Following;
+    swap.leg1.leg.day_count = DayCount::Act365F;
+    swap.validate_invariants()
+        .expect("named term fixing calendar");
+    let periods = swap.leg_build_periods(&swap.leg1, "usny").expect("periods");
+    // Good Friday is closed for publication; Easter Monday is closed in London.
+    assert_eq!(periods[0].accrual_start, date(2024, Month::March, 29));
+    assert_eq!(periods[0].reset_date, Some(date(2024, Month::April, 2)));
+    let as_of = date(2024, Month::March, 27);
+    let curve = ForwardCurve::flat("USD-SOFR-3M", as_of, 0.03, DayCount::Act365F)
+        .expect("projection curve");
+    let expected = curve
+        .rate_between_dates(
+            date(2024, Month::April, 4),
+            date(2024, Month::July, 5),
+            92.0 / 360.0,
+        )
+        .expect("three-month quoted index rate");
+    let projection = swap
+        .projected_leg_period(
+            &swap.leg1,
+            &crate::swap_legs::ResolvedProjectionCurve::Forward(std::sync::Arc::new(curve)),
+            None,
+            &periods[0],
+            as_of,
+            crate::xccy_swap::types::XccyPeriodProjectionArgs {
+                published_today: false,
+                end_is_termination_date: true,
+                projected_fixings: None,
+            },
+        )
+        .expect("term coupon");
+    assert!((projection.rate - expected).abs() < 1e-12);
+    assert_eq!(projection.year_fraction, 92.0 / 365.0);
+}
+
+#[test]
 fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
     let as_of = date(2025, Month::January, 1);
     let market = MarketContext::new()
@@ -674,6 +719,7 @@ fn overnight_estr_leg_matches_shared_compounding_engine() {
             &mismatched,
             start,
             crate::xccy_swap::types::XccyPeriodProjectionArgs {
+                published_today: false,
                 end_is_termination_date: false,
                 projected_fixings: None,
             },
@@ -681,6 +727,7 @@ fn overnight_estr_leg_matches_shared_compounding_engine() {
         .expect("overnight xccy period");
     let calendar = calendar_by_id_strict("target2").expect("target2");
     let expected = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&fwd),
         fixings: None,
         fixing_id: "EUR-ESTR-OIS",
@@ -769,6 +816,7 @@ fn overnight_unresolvable_calendar_without_fallback_errors() {
             &period,
             start,
             crate::xccy_swap::types::XccyPeriodProjectionArgs {
+                published_today: false,
                 end_is_termination_date: false,
                 projected_fixings: None,
             },

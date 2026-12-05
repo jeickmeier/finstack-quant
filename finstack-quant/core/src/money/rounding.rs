@@ -62,6 +62,26 @@ fn linear(
     }
     let align = |d: Decimal| BigInt::from(d.mantissa()) * pow10(scale - d.scale());
     let exact = combine(align(a), align(b));
+    represent_sum(exact, scale, minor_unit_scale)
+}
+
+pub(super) fn repr_sum(
+    amounts: impl IntoIterator<Item = Decimal>,
+    minor_unit_scale: u32,
+) -> Result<Decimal, Error> {
+    let mut scale = 0;
+    let mut exact = BigInt::from(0);
+    for amount in amounts {
+        if amount.scale() > scale {
+            exact *= pow10(amount.scale() - scale);
+            scale = amount.scale();
+        }
+        exact += BigInt::from(amount.mantissa()) * pow10(scale - amount.scale());
+    }
+    represent_sum(exact, scale, minor_unit_scale)
+}
+
+fn represent_sum(exact: BigInt, scale: u32, minor_unit_scale: u32) -> Result<Decimal, Error> {
     let negative = exact.sign() == num_bigint::Sign::Minus;
     let magnitude = if negative { -exact } else { exact };
     // Below the minor unit's scale, strip only exact trailing zeros.

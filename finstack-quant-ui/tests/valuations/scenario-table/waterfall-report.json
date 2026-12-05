@@ -169,7 +169,7 @@
               [
                 "2024-04-01",
                 {
-                  "amount": "7163491.2920566321",
+                  "amount": "7163491.2920566331",
                   "currency": "USD"
                 }
               ],
@@ -183,14 +183,14 @@
               [
                 "2024-10-01",
                 {
-                  "amount": "6359999.0511622868",
+                  "amount": "6359999.0511622788",
                   "currency": "USD"
                 }
               ],
               [
                 "2025-01-02",
                 {
-                  "amount": "5984612.929624669",
+                  "amount": "5984612.929624667",
                   "currency": "USD"
                 }
               ],
@@ -228,7 +228,7 @@
                 "date": "2024-04-01",
                 "reset_date": null,
                 "amount": {
-                  "amount": "1516666.6666666671",
+                  "amount": "1516666.6666666665",
                   "currency": "USD"
                 },
                 "kind": "fixed",
@@ -238,13 +238,13 @@
                 "date": "2024-04-01",
                 "reset_date": null,
                 "amount": {
-                  "amount": "5646824.625389965",
+                  "amount": "5646824.6253899666",
                   "currency": "USD"
                 },
                 "kind": "amortization",
                 "accrual_factor": 0,
                 "principal_delta": {
-                  "amount": "-5646824.625389965",
+                  "amount": "-5646824.6253899666",
                   "currency": "USD"
                 },
                 "principal_date": "2024-04-01"
@@ -253,7 +253,7 @@
                 "date": "2024-07-01",
                 "reset_date": null,
                 "amount": {
-                  "amount": "1431023.1598482527",
+                  "amount": "1431023.1598482523",
                   "currency": "USD"
                 },
                 "kind": "fixed",
@@ -263,13 +263,13 @@
                 "date": "2024-07-01",
                 "reset_date": null,
                 "amount": {
-                  "amount": "5309657.501080659",
+                  "amount": "5309657.5010806594",
                   "currency": "USD"
                 },
                 "kind": "amortization",
                 "accrual_factor": 0,
                 "principal_delta": {
-                  "amount": "-5309657.501080659",
+                  "amount": "-5309657.5010806594",
                   "currency": "USD"
                 },
                 "principal_date": "2024-07-01"
@@ -278,7 +278,7 @@
                 "date": "2024-10-01",
                 "reset_date": null,
                 "amount": {
-                  "amount": "1365333.9407274498",
+                  "amount": "1365333.9407274504",
                   "currency": "USD"
                 },
                 "kind": "fixed",
@@ -288,13 +288,13 @@
                 "date": "2024-10-01",
                 "reset_date": null,
                 "amount": {
-                  "amount": "4994665.110434837",
+                  "amount": "4994665.1104348284",
                   "currency": "USD"
                 },
                 "kind": "amortization",
                 "accrual_factor": 0,
                 "principal_delta": {
-                  "amount": "-4994665.110434837",
+                  "amount": "-4994665.1104348284",
                   "currency": "USD"
                 },
                 "principal_date": "2024-10-01"
@@ -303,7 +303,7 @@
                 "date": "2025-01-02",
                 "reset_date": null,
                 "amount": {
-                  "amount": "1288749.075700783",
+                  "amount": "1288749.0757007827",
                   "currency": "USD"
                 },
                 "kind": "fixed",
@@ -313,13 +313,13 @@
                 "date": "2025-01-02",
                 "reset_date": null,
                 "amount": {
-                  "amount": "4695863.853923886",
+                  "amount": "4695863.8539238843",
                   "currency": "USD"
                 },
                 "kind": "amortization",
                 "accrual_factor": 0,
                 "principal_delta": {
-                  "amount": "-4695863.853923886",
+                  "amount": "-4695863.8539238843",
                   "currency": "USD"
                 },
                 "principal_date": "2025-01-02"
@@ -394,7 +394,7 @@
                 "kind": "defaulted_notional",
                 "accrual_factor": 0,
                 "principal_delta": {
-                  "amount": "-78246780.0249778678",
+                  "amount": "-78246780.0249778761",
                   "currency": "USD"
                 },
                 "principal_date": "2026-01-02"
@@ -417,7 +417,7 @@
                 "end": "2024-07-01",
                 "payment_date": "2024-07-01",
                 "opening_balance": {
-                  "amount": "94353175.374610035",
+                  "amount": "94353175.3746100334",
                   "currency": "USD"
                 },
                 "coupon_rate": 0.06,
@@ -428,7 +428,7 @@
                 "end": "2024-10-01",
                 "payment_date": "2024-10-01",
                 "opening_balance": {
-                  "amount": "89043517.873529376",
+                  "amount": "89043517.873529374",
                   "currency": "USD"
                 },
                 "coupon_rate": 0.06,
@@ -439,7 +439,7 @@
                 "end": "2025-01-01",
                 "payment_date": "2025-01-02",
                 "opening_balance": {
-                  "amount": "84048852.763094539",
+                  "amount": "84048852.7630945456",
                   "currency": "USD"
                 },
                 "coupon_rate": 0.06,
@@ -450,28 +450,28 @@
               [
                 "2024-04-01",
                 {
-                  "amount": "1516666.6666666671",
+                  "amount": "1516666.6666666665",
                   "currency": "USD"
                 }
               ],
               [
                 "2024-07-01",
                 {
-                  "amount": "1431023.1598482527",
+                  "amount": "1431023.1598482523",
                   "currency": "USD"
                 }
               ],
               [
                 "2024-10-01",
                 {
-                  "amount": "1365333.9407274498",
+                  "amount": "1365333.9407274504",
                   "currency": "USD"
                 }
               ],
               [
                 "2025-01-02",
                 {
-                  "amount": "1288749.075700783",
+                  "amount": "1288749.0757007827",
                   "currency": "USD"
                 }
               ]
@@ -480,28 +480,28 @@
               [
                 "2024-04-01",
                 {
-                  "amount": "5646824.625389965",
+                  "amount": "5646824.6253899666",
                   "currency": "USD"
                 }
               ],
               [
                 "2024-07-01",
                 {
-                  "amount": "5309657.501080659",
+                  "amount": "5309657.5010806594",
                   "currency": "USD"
                 }
               ],
               [
                 "2024-10-01",
                 {
-                  "amount": "4994665.110434837",
+                  "amount": "4994665.1104348284",
                   "currency": "USD"
                 }
               ],
               [
                 "2025-01-02",
                 {
-                  "amount": "4695863.853923886",
+                  "amount": "4695863.8539238843",
                   "currency": "USD"
                 }
               ],
@@ -550,11 +550,11 @@
               "currency": "USD"
             },
             "total_interest": {
-              "amount": "5601772.8429431526",
+              "amount": "5601772.8429431519",
               "currency": "USD"
             },
             "total_principal": {
-              "amount": "21753219.9750221322",
+              "amount": "21753219.9750221239",
               "currency": "USD"
             },
             "total_pik": {
@@ -588,7 +588,7 @@
                 "currency": "USD"
               },
               "principal_collections": {
-                "amount": "5398504.028275879",
+                "amount": "5398504.02827588",
                 "currency": "USD"
               },
               "defaults": {
@@ -640,7 +640,7 @@
               "waterfall": {
                 "payment_date": "2024-04-01",
                 "total_available": {
-                  "amount": "7163491.2920566321",
+                  "amount": "7163491.2920566331",
                   "currency": "USD"
                 },
                 "tier_allocations": [
@@ -661,7 +661,7 @@
                   [
                     "principal",
                     {
-                      "amount": "5398504.028275879",
+                      "amount": "5398504.02827588",
                       "currency": "USD"
                     }
                   ],
@@ -726,15 +726,15 @@
                       "tranche": "CLONOTES-A"
                     },
                     "requested_amount": {
-                      "amount": "99751679.40288591",
+                      "amount": "99751679.4028859134",
                       "currency": "USD"
                     },
                     "paid_amount": {
-                      "amount": "5398504.028275879",
+                      "amount": "5398504.02827588",
                       "currency": "USD"
                     },
                     "shortfall": {
-                      "amount": "94353175.374610031",
+                      "amount": "94353175.3746100334",
                       "currency": "USD"
                     },
                     "diverted": false,
@@ -920,7 +920,7 @@
                       "tranche": "CLONOTES-A"
                     },
                     "requested_amount": {
-                      "amount": "94353175.37461004",
+                      "amount": "94353175.3746100334",
                       "currency": "USD"
                     },
                     "paid_amount": {
@@ -928,7 +928,7 @@
                       "currency": "USD"
                     },
                     "shortfall": {
-                      "amount": "94123386.0855138506",
+                      "amount": "94123386.085513844",
                       "currency": "USD"
                     },
                     "diverted": true,
@@ -942,7 +942,7 @@
                       "tranche": "CLONOTES-A"
                     },
                     "requested_amount": {
-                      "amount": "94123386.08551385",
+                      "amount": "94123386.085513844",
                       "currency": "USD"
                     },
                     "paid_amount": {
@@ -950,7 +950,7 @@
                       "currency": "USD"
                     },
                     "shortfall": {
-                      "amount": "89043517.87352938",
+                      "amount": "89043517.873529374",
                       "currency": "USD"
                     },
                     "diverted": false,
@@ -1020,7 +1020,7 @@
                 "currency": "USD"
               },
               "principal_collections": {
-                "amount": "4780039.232344828",
+                "amount": "4780039.23234482",
                 "currency": "USD"
               },
               "defaults": {
@@ -1063,16 +1063,16 @@
               "coverage_tests": [
                 {
                   "test_id": "OC_CLONOTES-A",
-                  "ratio": 0.9989728298809728,
+                  "ratio": 0.9989728298809727,
                   "trigger_level": 2,
-                  "cushion": -1.0010271701190272,
+                  "cushion": -1.0010271701190274,
                   "passing": false
                 }
               ],
               "waterfall": {
                 "payment_date": "2024-10-01",
                 "total_available": {
-                  "amount": "6359999.0511622868",
+                  "amount": "6359999.0511622788",
                   "currency": "USD"
                 },
                 "tier_allocations": [
@@ -1093,7 +1093,7 @@
                   [
                     "principal",
                     {
-                      "amount": "4780039.232344828",
+                      "amount": "4780039.23234482",
                       "currency": "USD"
                     }
                   ],
@@ -1136,7 +1136,7 @@
                       "tranche": "CLONOTES-A"
                     },
                     "requested_amount": {
-                      "amount": "89043517.87352937",
+                      "amount": "89043517.873529374",
                       "currency": "USD"
                     },
                     "paid_amount": {
@@ -1144,7 +1144,7 @@
                       "currency": "USD"
                     },
                     "shortfall": {
-                      "amount": "88828891.9954393616",
+                      "amount": "88828891.9954393656",
                       "currency": "USD"
                     },
                     "diverted": true,
@@ -1158,15 +1158,15 @@
                       "tranche": "CLONOTES-A"
                     },
                     "requested_amount": {
-                      "amount": "88828891.99543937",
+                      "amount": "88828891.9954393656",
                       "currency": "USD"
                     },
                     "paid_amount": {
-                      "amount": "4780039.232344828",
+                      "amount": "4780039.23234482",
                       "currency": "USD"
                     },
                     "shortfall": {
-                      "amount": "84048852.763094542",
+                      "amount": "84048852.7630945456",
                       "currency": "USD"
                     },
                     "diverted": false,
@@ -1174,7 +1174,7 @@
                   }
                 ],
                 "coverage_tests": [
-                  ["OC_CLONOTES-A", 0.9989728298809728, false]
+                  ["OC_CLONOTES-A", 0.9989728298809727, false]
                 ],
                 "diverted_cash": {
                   "amount": "214625.8780900084",
@@ -1236,7 +1236,7 @@
                 "currency": "USD"
               },
               "principal_collections": {
-                "amount": "4497907.053740232",
+                "amount": "4497907.05374023",
                 "currency": "USD"
               },
               "defaults": {
@@ -1279,16 +1279,16 @@
               "coverage_tests": [
                 {
                   "test_id": "OC_CLONOTES-A",
-                  "ratio": 0.999467728306921,
+                  "ratio": 0.9994677283069208,
                   "trigger_level": 2,
-                  "cushion": -1.000532271693079,
+                  "cushion": -1.0005322716930793,
                   "passing": false
                 }
               ],
               "waterfall": {
                 "payment_date": "2025-01-02",
                 "total_available": {
-                  "amount": "5984612.929624669",
+                  "amount": "5984612.929624667",
                   "currency": "USD"
                 },
                 "tier_allocations": [
@@ -1309,7 +1309,7 @@
                   [
                     "principal",
                     {
-                      "amount": "4497907.053740232",
+                      "amount": "4497907.05374023",
                       "currency": "USD"
                     }
                   ],
@@ -1352,7 +1352,7 @@
                       "tranche": "CLONOTES-A"
                     },
                     "requested_amount": {
-                      "amount": "84048852.76309454",
+                      "amount": "84048852.7630945456",
                       "currency": "USD"
                     },
                     "paid_amount": {
@@ -1360,7 +1360,7 @@
                       "currency": "USD"
                     },
                     "shortfall": {
-                      "amount": "83850895.9629108857",
+                      "amount": "83850895.9629108913",
                       "currency": "USD"
                     },
                     "diverted": true,
@@ -1374,22 +1374,24 @@
                       "tranche": "CLONOTES-A"
                     },
                     "requested_amount": {
-                      "amount": "83850895.96291089",
+                      "amount": "83850895.9629108913",
                       "currency": "USD"
                     },
                     "paid_amount": {
-                      "amount": "4497907.053740232",
+                      "amount": "4497907.05374023",
                       "currency": "USD"
                     },
                     "shortfall": {
-                      "amount": "79352988.909170658",
+                      "amount": "79352988.9091706613",
                       "currency": "USD"
                     },
                     "diverted": false,
                     "is_principal": true
                   }
                 ],
-                "coverage_tests": [["OC_CLONOTES-A", 0.999467728306921, false]],
+                "coverage_tests": [
+                  ["OC_CLONOTES-A", 0.9994677283069208, false]
+                ],
                 "diverted_cash": {
                   "amount": "197956.8001836543",
                   "currency": "USD"

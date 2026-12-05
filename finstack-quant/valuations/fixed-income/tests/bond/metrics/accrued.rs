@@ -126,8 +126,7 @@ fn test_quoted_price_accrued_uses_settlement_date() {
 }
 
 #[test]
-fn test_accrued_frn_uses_forward_rate() {
-    // FRN accrued should use forward rate from the last reset period
+fn test_accrued_frn_uses_published_reset() {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
@@ -145,6 +144,7 @@ fn test_accrued_frn_uses_forward_rate() {
         .unwrap();
     let fwd = ForwardCurve::flat("USD-SOFR-3M", issue, 0.05, DayCount::Act360).unwrap();
     let market = MarketContext::new()
+        .insert_series(super::sofr_3m_fixing(date!(2025 - 01 - 02), 0.04))
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)
@@ -187,8 +187,11 @@ fn test_accrued_frn_uses_forward_rate() {
         .unwrap();
     let accrued = *result.measures.get("accrued").unwrap();
 
-    // Expect non-zero accrued consistent with ~5% * fraction of quarter * notional
-    assert!(accrued > 0.0, "FRN accrued should be > 0");
+    let expected = 100.0 * 0.04 * (as_of - issue).whole_days() as f64 / 360.0;
+    assert!(
+        (accrued - expected).abs() < 1e-12,
+        "{accrued} != {expected}"
+    );
 }
 
 #[test]

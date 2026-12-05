@@ -2,7 +2,7 @@
 
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::accrual::{
-    AccrualConfig, AccrualIndex, AccrualMethod, ExCouponRule,
+    AccrualConfig, AccrualIndex, ExCouponRule,
     accrued_interest_amount as rust_accrued_interest_amount,
 };
 use pyo3::prelude::*;
@@ -12,35 +12,8 @@ use crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule;
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{label_enum, py_getters, wire_methods};
+use crate::bindings::macros::{py_getters, wire_methods};
 use crate::errors::core_to_py;
-
-#[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualMethod")]
-#[pyclass(
-    name = "AccrualMethod",
-    module = "finstack_quant.cashflows.accrual",
-    frozen,
-    eq,
-    hash,
-    skip_from_py_object
-)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct PyAccrualMethod {
-    /// Inner accrual method.
-    pub(crate) inner: AccrualMethod,
-}
-
-label_enum!(
-    PyAccrualMethod,
-    AccrualMethod,
-    "AccrualMethod",
-    module = "finstack_quant.cashflows.accrual",
-    serde_label,
-    {
-        LINEAR => Linear,
-        COMPOUNDED => Compounded,
-    }
-);
 
 #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule")]
 #[pyclass(
@@ -131,23 +104,16 @@ impl PyAccrualConfig {
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualConfig.__init__")]
     #[new]
     #[pyo3(
-        // `include_pik`'s runtime default tracks `AccrualConfig::default()`;
-        // the static text_signature literal must be kept in sync by hand.
-        signature = (method=None, ex_coupon=None, include_pik=AccrualConfig::default().include_pik, frequency=None),
-        text_signature = "(method=None, ex_coupon=None, include_pik=False, frequency=None)"
+        signature = (ex_coupon=None, frequency=None),
+        text_signature = "(ex_coupon=None, frequency=None)"
     )]
     fn new(
-        method: Option<PyRef<'_, PyAccrualMethod>>,
         ex_coupon: Option<PyRef<'_, PyExCouponRule>>,
-        include_pik: bool,
         frequency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let default = AccrualConfig::default();
         Ok(Self {
             inner: AccrualConfig {
-                method: method.map_or(default.method, |m| m.inner.clone()),
                 ex_coupon: ex_coupon.map(|r| r.inner.clone()),
-                include_pik,
                 frequency: frequency.map(extract_tenor).transpose()?,
             },
         })
@@ -163,17 +129,12 @@ wire_methods!(
     module = "finstack_quant.cashflows.accrual"
 );
 py_getters!(PyAccrualConfig("AccrualConfig", module = "finstack_quant.cashflows.accrual") |s| {
-    method -> PyAccrualMethod = PyAccrualMethod {
-        inner: s.inner.method.clone(),
-    };
-
     ex_coupon -> Option<PyExCouponRule> = s
         .inner
         .ex_coupon
         .clone()
         .map(|inner| PyExCouponRule { inner });
 
-    include_pik -> bool = s.inner.include_pik;
 
     frequency -> Option<PyTenor> = s.inner.frequency.map(PyTenor::from_inner);
 });
@@ -256,7 +217,6 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
         "__doc__",
         pydoc!("finstack_quant.cashflows.accrual", "__module__"),
     )?;
-    module.add_class::<PyAccrualMethod>()?;
     module.add_class::<PyExCouponRule>()?;
     module.add_class::<PyAccrualConfig>()?;
     module.add_class::<PyAccrualIndex>()?;
@@ -267,7 +227,6 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
         [
             "AccrualConfig",
             "AccrualIndex",
-            "AccrualMethod",
             "ExCouponRule",
             "accrued_interest_amount",
         ],

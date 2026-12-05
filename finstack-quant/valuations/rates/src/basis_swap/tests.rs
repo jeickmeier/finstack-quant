@@ -19,6 +19,46 @@ fn date(year: i32, month: u8, day: u8) -> Date {
 }
 
 #[test]
+fn good_friday_term_basis_swap_prices_the_published_coupon() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    let mut swap = BasisSwap::example().expect("basis swap");
+    let leg = &mut swap.primary_leg;
+    leg.start = date(2024, 3, 29);
+    leg.end = date(2024, 6, 29);
+    leg.calendar_id = Some("usny".into());
+    leg.business_day_convention = BusinessDayConvention::Following;
+    leg.spread_bp = Decimal::ZERO;
+    let fixing_date = date(2024, 4, 1);
+    let as_of = date(2024, 4, 2);
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR-3M",
+        vec![(date(2024, 3, 29), 0.90), (fixing_date, 0.06)],
+        Some(Currency::USD),
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("discount"))
+        .expect("insert discount")
+        .insert(ForwardCurve::flat("USD-SOFR-3M", as_of, 0.02, DayCount::Act360).expect("forward"))
+        .expect("insert forward")
+        .insert_series(fixings);
+    let pv = swap
+        .pv_float_leg(&swap.primary_leg, &market, as_of)
+        .expect("term PV");
+    let schedule = swap
+        .floating_leg_schedule(&swap.primary_leg, &market, as_of)
+        .expect("cashflows");
+    let coupon = schedule.get_flows().first().expect("coupon");
+    assert_eq!(coupon.get_reset_date(), Some(fixing_date));
+    assert_eq!(coupon.get_rate(), Some(0.06));
+    assert!((pv.amount() - coupon.get_amount().amount()).abs() < 1e-8);
+}
+
+#[test]
 fn test_basis_swap_pricing() {
     let base_date = date(2024, 1, 1);
     let start_date = date(2024, 1, 3);
@@ -921,6 +961,7 @@ fn overnight_rfr_leg_matches_shared_compounding_engine() {
         )
         .expect("accrual window");
     let expected = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&ois),
         fixings: None,
         fixing_id: "USD-SOFR-OIS",
@@ -1056,6 +1097,7 @@ fn overnight_rfr_honors_distinct_fixing_calendar() {
         )
         .expect("accrual window");
     let expected = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&ois),
         fixings: None,
         fixing_id: "USD-SOFR-OIS",
@@ -1191,6 +1233,7 @@ fn overnight_annuity_uses_projector_year_fraction() {
             .expect("adjust");
         let projection = finstack_quant_valuations_core::instruments::pricing::overnight::project_overnight_coupon(
             finstack_quant_valuations_core::instruments::pricing::overnight::OvernightCouponProjectionInput {
+                published_today: false,
                 curve: finstack_quant_valuations_core::instruments::pricing::overnight::OvernightProjectionCurve::Forward(
                     fwd.as_ref(),
                 ),

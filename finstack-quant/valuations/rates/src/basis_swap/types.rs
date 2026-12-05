@@ -27,7 +27,7 @@ use finstack_quant_core::{
 };
 
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, FloatingRateFallback, Notional, PrincipalExchange, merge_cashflow_schedules,
+    CashFlowSchedule, Notional, PrincipalExchange, merge_cashflow_schedules,
 };
 use finstack_quant_core::validation;
 use finstack_quant_valuations_core::impl_instrument_base;
@@ -432,9 +432,6 @@ impl BasisSwap {
         )?;
 
         let calendar_id = self.resolve_leg_calendar("priced", leg)?;
-        let fixing_calendar = finstack_quant_core::dates::calendar_by_id_strict(
-            leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id),
-        )?;
         // The fixing calendar can differ from the payment calendar. Compute
         // resets below without altering the canonical payments.
         let periods = finstack_quant_cashflows::builder::build_periods(leg.schedule_params(
@@ -450,38 +447,23 @@ impl BasisSwap {
             if period.payment_date <= as_of {
                 continue;
             }
-            let reset_date = finstack_quant_cashflows::builder::compute_reset_date(
-                period.accrual_start,
-                leg.reset_lag_days,
-                leg.business_day_convention,
-                fixing_calendar,
-            )?;
+            let reset_date = leg.term_reset_date(period.accrual_start, calendar_id)?;
             let index_rate = if let Some(fixing) =
                 finstack_quant_cashflows::builder::observed_index_fixing(
                     reset_date,
                     fixings,
                     leg.index_id.as_str(),
                     as_of,
+                    market.get_fixing_published(leg.index_id.as_str(), as_of),
                 )? {
                 fixing
             } else {
-                match &fwd {
-                    crate::swap_legs::ResolvedProjectionCurve::Forward(fwd_arc) => {
-                        finstack_quant_cashflows::builder::project_index_rate(
-                            reset_date,
-                            fwd_arc,
-                            period.accrual_start,
-                            period.accrual_end,
-                            period.accrual_year_fraction,
-                        )?
-                    }
-                    crate::swap_legs::ResolvedProjectionCurve::Discount(_) => fwd
-                        .rate_between_dates(
-                            period.accrual_start,
-                            period.accrual_end,
-                            period.accrual_year_fraction,
-                        )?,
-                }
+                fwd.term_rate(
+                    leg.index_id.as_str(),
+                    reset_date,
+                    &period,
+                    leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id),
+                )?
             };
             let coupon = self.notional.amount()
                 * (index_rate + spread_bp * finstack_quant_core::math::units::ONE_BASIS_POINT)
@@ -555,26 +537,28 @@ impl BasisSwap {
                 continue;
             }
             let df = disc.as_ref().df_between_dates(as_of, period.payment_date)?;
-            let year_fraction =
-                if let (Some(calendar), Some(fwd)) = (overnight_calendar, overnight_fwd.as_ref()) {
-                    match crate::swap_legs::project_float_leg_overnight(
-                        leg,
-                        &period,
-                        fwd,
-                        overnight_fixings,
-                        as_of,
-                        crate::swap_legs::OvernightPeriodParams {
-                            fixing_calendar: calendar,
-                            end_is_termination_date: Some(period.accrual_end) == final_period_end,
-                            need_observation_exposures: false,
-                        },
-                    )? {
-                        Some(projection) => projection.accrual_year_fraction,
-                        None => continue,
-                    }
-                } else {
-                    period.accrual_year_fraction
-                };
+            let year_fraction = if let (Some(calendar), Some(fwd)) =
+                (overnight_calendar, overnight_fwd.as_ref())
+            {
+                match crate::swap_legs::project_float_leg_overnight(
+                    leg,
+                    &period,
+                    fwd,
+                    overnight_fixings,
+                    as_of,
+                    crate::swap_legs::OvernightPeriodParams {
+                        published_today: market.get_fixing_published(leg.index_id.as_str(), as_of),
+                        fixing_calendar: calendar,
+                        end_is_termination_date: Some(period.accrual_end) == final_period_end,
+                        need_observation_exposures: false,
+                    },
+                )? {
+                    Some(projection) => projection.accrual_year_fraction,
+                    None => continue,
+                }
+            } else {
+                period.accrual_year_fraction
+            };
             annuity += year_fraction * df;
         }
 
@@ -604,12 +588,7 @@ impl BasisSwap {
         let _ = builder
             .principal(self.notional, leg.start, leg.end)
             .principal_exchange(PrincipalExchange::None)
-            .floating_cf(float_leg_coupon_spec(
-                leg,
-                calendar_id,
-                false,
-                FloatingRateFallback::Error,
-            ));
+            .floating_cf(float_leg_coupon_spec(leg, calendar_id, false));
         builder.build_as_of(market, as_of)
     }
 
@@ -654,6 +633,7 @@ impl BasisSwap {
                 fixings,
                 as_of,
                 crate::swap_legs::OvernightPeriodParams {
+                    published_today: market.get_fixing_published(leg.index_id.as_str(), as_of),
                     fixing_calendar: calendar,
                     end_is_termination_date: Some(period.accrual_end) == final_period_end,
                     need_observation_exposures: true,
@@ -685,7 +665,7 @@ impl BasisSwap {
                 .build()?,
             );
         }
-        Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             leg.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
@@ -695,7 +675,7 @@ impl BasisSwap {
                     ..Default::default()
                 },
             },
-        ))
+        )
     }
 }
 
@@ -713,6 +693,47 @@ impl finstack_quant_valuations_core::instruments::Instrument for BasisSwap {
 
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         BasisSwap::validate(self)
+    }
+
+    fn cashflow_export_terms(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms>
+    {
+        use finstack_quant_cashflows::CashflowProvider;
+        let mut terms = finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
+            self.cashflow_schedule(market, as_of)?);
+        let primary = &self.primary_leg.discount_curve_id;
+        let reference = &self.reference_leg.discount_curve_id;
+        terms.discount_curve_id = Some(primary.clone());
+        if primary != reference {
+            let primary_leg = self.floating_leg_schedule(&self.primary_leg, market, as_of)?;
+            let mut primary_rows = primary_leg
+                .get_flows()
+                .iter()
+                .filter(|row| row.get_date() >= as_of)
+                .peekable();
+            // The merged schedule is a stable merge of two sorted legs, primary first.
+            // An identical row on each leg therefore consumes the primary source first.
+            let mut assignments = Vec::with_capacity(terms.schedule.get_flows().len());
+            for row in terms.schedule.get_flows() {
+                let curve = if primary_rows.next_if(|next| *next == row).is_some() {
+                    primary
+                } else {
+                    reference
+                };
+                assignments.push(curve.clone());
+            }
+            if primary_rows.next().is_some() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "basis swap export could not align its primary leg to the signed schedule"
+                        .into(),
+                ));
+            }
+            terms.row_discount_curves = Some(assignments);
+        }
+        Ok(terms)
     }
 
     fn market_dependencies(
@@ -770,14 +791,16 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BasisSwap {
         _as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         let primary = self.floating_leg_schedule(&self.primary_leg, market, _as_of)?;
-        let reference = self
-            .floating_leg_schedule(&self.reference_leg, market, _as_of)?
-            .scale_amounts(-1.0)?;
+        let reference = crate::swap_legs::pay_leg_schedule(self.floating_leg_schedule(
+            &self.reference_leg,
+            market,
+            _as_of,
+        )?)?;
         Ok(merge_cashflow_schedules(
             [primary, reference],
             Notional::par(self.notional.amount(), self.notional.currency())?,
             self.primary_leg.day_count,
-        )
+        )?
         .with_representation(finstack_quant_cashflows::builder::CashflowRepresentation::Projected))
     }
 }

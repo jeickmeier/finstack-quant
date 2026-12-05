@@ -10,15 +10,13 @@ use finstack_quant_cashflows::accrual::{
 };
 use wasm_bindgen::prelude::*;
 
-/// Coupon record date for a coupon paid on a date.
+/// First settlement date on which the buyer forfeits the coupon.
 ///
-/// Settlement on the returned date keeps the coupon; settlement strictly
-/// after it and before the payment date trades ex-coupon, and accrued
-/// interest is then negative.
+/// The ex-coupon window starts on the returned date and ends before payment.
 ///
 /// @param rule - `ExCouponRule` wire object: `days_before_coupon` and an optional `calendar_id` (business days when set, calendar days otherwise).
 /// @param paymentDate - ISO-8601 coupon payment date the window is counted back from.
-/// @returns ISO-8601 record date.
+/// @returns ISO-8601 first ex-coupon settlement date.
 /// @throws If `rule` is not an `ExCouponRule`, `days_before_coupon` exceeds 366, the calendar id cannot be resolved (kind `validation`), or `paymentDate` is not an ISO-8601 string (kind `invalid_type` or `validation`).
 #[wasm_bindgen(js_name = exCouponRuleExDate, unchecked_return_type = "generated.core.DateWire")]
 pub fn ex_coupon_rule_ex_date(
@@ -61,9 +59,9 @@ pub fn ex_coupon_rule_is_ex_coupon(
 ///
 /// @param schedule - `CashFlowSchedule` handle.
 /// @param asOf - ISO-8601 accrual snapshot date; interest accrues through accrual end and stays accrued until payment.
-/// @param config - Optional `AccrualConfig` wire object (`{ method, ex_coupon, include_pik, frequency }`); omitted means linear accrual with the Rust defaults (`include_pik` defaults to `false`).
+/// @param config - Optional cash-coupon quotation inputs (`ex_coupon`, `frequency`). Without an ex-coupon rule, entitlement is retained until payment.
 /// @returns `Money` wire object in the indexed coupon currency (falling back to the schedule's notional currency when no matching coupon flows exist); negative inside an ex-coupon window.
-/// @throws If the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
+/// @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
 #[wasm_bindgen(js_name = accruedInterestAmount, unchecked_return_type = "MoneyValue")]
 pub fn accrued_interest_amount(
     schedule: &JsCashFlowSchedule,
@@ -106,9 +104,9 @@ impl JsAccrualIndex {
     /// Build reusable accrual state for a schedule.
     ///
     /// @param schedule - `CashFlowSchedule` handle with coupon, PIK and notional flows.
-    /// @param config - Optional `AccrualConfig` wire object bound into the index; omitted means linear accrual with the Rust defaults (`include_pik` defaults to `false`). Build another index to accrue under a different configuration.
+    /// @param config - Optional cash-coupon quotation inputs (`ex_coupon`, `frequency`) bound into the index. Without an ex-coupon rule, entitlement is retained until payment.
     /// @returns An `AccrualIndex` handle; release it with free().
-    /// @throws If the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or the outstanding path or a day-count calculation fails (kind `validation`).
+    /// @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or the outstanding path or a day-count calculation fails (kind `validation`).
     #[wasm_bindgen]
     pub fn build(
         schedule: &JsCashFlowSchedule,

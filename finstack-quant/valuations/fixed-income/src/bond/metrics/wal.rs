@@ -36,7 +36,7 @@ pub(crate) struct BondWalCalculator;
 impl MetricCalculator for BondWalCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = context.instrument_as()?;
-        let schedule = bond.full_cashflow_schedule(&context.curves)?;
+        let schedule = bond.full_cashflow_schedule(&context.curves, context.as_of)?;
 
         let mut weighted_sum = 0.0;
         let mut total_principal = 0.0;

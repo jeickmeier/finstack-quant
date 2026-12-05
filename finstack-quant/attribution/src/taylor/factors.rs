@@ -619,8 +619,38 @@ pub(super) fn compute_model_params_factor(
 /// is non-deterministic).
 pub(super) struct ThetaFactorOutcome {
     pub(super) factor: TaylorFactorResult,
+    pub(super) frozen: MarketContext,
     pub(super) coupon_income: Money,
     pub(super) cash_paid: Money,
+}
+
+/// Measure the discrete fixing surprise with all closing curves and other factors held fixed.
+pub(super) fn record_fixing_factor(
+    acc: &mut TaylorAttributionResult,
+    request: &AttributionRequest<'_>,
+    frozen: &MarketContext,
+    pv_t1: Money,
+) {
+    let expected = frozen.get_rate_fixings();
+    if expected == request.market_t1.get_rate_fixings() {
+        return;
+    }
+    let mut market = request.market_t1.clone();
+    expected.restore(&mut market);
+    let name = "Rate fixings";
+    let result = request
+        .instrument
+        .value(&market, request.as_of_t1)
+        .and_then(|pv| {
+            Ok(TaylorFactorResult {
+                factor: AttributionFactor::RatesCurves,
+                factor_name: name.to_string(),
+                explained_pnl: pv_t1.checked_sub(pv)?.amount(),
+                gamma_pnl: None,
+                working: FactorWorking::Repriced { pv },
+            })
+        });
+    acc.record("rate fixing", name, result, 1);
 }
 
 /// Compute theta (time decay + realized cashflows) by repricing at T1 date
@@ -636,9 +666,10 @@ pub(super) fn compute_theta_factor(
     use finstack_quant_valuations::metrics::collect_period_cash;
 
     *repricings += 1;
+    let frozen = frozen_market_at_horizon(instrument.as_ref(), market_t0, as_of_t0, as_of_t1)?;
     let pv_t0_at_t1 = crate::pnl_support::horizon_value(
         instrument.as_ref(),
-        market_t0,
+        &frozen,
         Some(market_t0),
         as_of_t0,
         as_of_t1,
@@ -662,6 +693,7 @@ pub(super) fn compute_theta_factor(
             gamma_pnl: None,
             working: FactorWorking::Repriced { pv: pv_t0_at_t1 },
         },
+        frozen,
         coupon_income: cash.income,
         cash_paid: cash.total,
     })

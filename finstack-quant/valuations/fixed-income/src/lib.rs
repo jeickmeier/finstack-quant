@@ -80,6 +80,8 @@ use crate as fi;
 #[path = "../tests/performance/cashflow_accrual_support.rs"]
 mod cashflow_accrual_support;
 
+mod earned_interest;
+
 #[doc(hidden)]
 pub mod cs01_direct_hazard;
 #[doc(hidden)]

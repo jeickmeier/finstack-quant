@@ -142,7 +142,7 @@
     },
     {
       "additionalProperties": false,
-      "description": "Equal principal installments on coupon accrual boundaries in `(start, end]`.\nThe installment is fixed from outstanding after all start-date movements,\nincluding PIK and explicit principal events. Each subsequent funded draw\nadds equal installments over the remaining boundaries after its draw date.\nThe final installment pays the live remaining balance, including subsequent PIK.\nPrincipal changes economically on each accrual boundary; cash settles on\nthat coupon's adjusted, lagged payment date.",
+      "description": "Pay the current outstanding principal in equal installments over the\nremaining coupon accrual boundaries in `(start, end]`. Each boundary\nuses the balance after that date's PIK, draws, and explicit repayments.\nThe final installment pays the remaining principal in full.\nPrincipal changes economically on each accrual boundary; cash settles on\nthat coupon's adjusted, lagged payment date.",
       "properties": {
         "linear_between": {
           "additionalProperties": false,

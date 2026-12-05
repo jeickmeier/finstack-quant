@@ -261,7 +261,8 @@
         "theta",
         "theta_carry",
         "theta_period_days",
-        "theta_roll_down"
+        "theta_roll_down",
+        "wal"
       ],
       "models": [
         "discounting"

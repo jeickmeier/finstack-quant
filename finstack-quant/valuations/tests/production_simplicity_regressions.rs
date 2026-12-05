@@ -47,7 +47,8 @@ fn tied_custom_coupon_intervals_choose_shorter_frequency() {
             maturity: Some(dates[2]),
             ..CashFlowMeta::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
     let bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
         "TIED",
         schedule,

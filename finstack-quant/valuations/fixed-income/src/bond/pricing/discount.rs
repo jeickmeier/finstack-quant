@@ -80,30 +80,40 @@ pub(crate) fn price_with_oas(
             "discounting OAS must be finite, got {oas_quote_decimal}"
         )));
     }
-    let compounding = bond
-        .instrument_pricing_overrides
-        .model_config
-        .oas_quote_compounding;
     let flows = bond.pricing_dated_cashflows(context, as_of)?;
     let discount = context.get_discount(bond.discount_curve_id.as_str())?;
     let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     for (date, amount) in flows {
-        let time = discount.day_count().year_fraction(
-            as_of,
-            date,
-            finstack_quant_core::dates::DayCountContext::default(),
+        pv.add(
+            amount.amount() * cash_factor(bond, discount.as_ref(), as_of, date, oas_quote_decimal)?,
         )?;
-        // The spread is added to the zero rate to each cashflow date on
-        // the quote compounding.
-        let curve_df = discount.df_between_dates(as_of, date)?;
-        let oas_shift = if time > 0.0 && curve_df > 0.0 {
-            compounding.continuous_spread_shift(-curve_df.ln() / time, oas_quote_decimal)?
-        } else {
-            compounding.continuous_spread_shift(0.0, oas_quote_decimal)?
-        };
-        pv.add(amount.amount() * curve_df * (-oas_shift * time).exp())?;
     }
     pv.get_total()
+}
+
+/// Discount factor including the bond's OAS in its declared quote compounding.
+pub(crate) fn cash_factor(
+    bond: &Bond,
+    discount: &dyn Discounting,
+    as_of: Date,
+    date: Date,
+    oas_quote_decimal: f64,
+) -> Result<f64> {
+    let time = discount
+        .day_count()
+        .year_fraction(as_of, date, discount.day_count_context())?;
+    let curve_df = discount.df_between_dates(as_of, date)?;
+    let zero_rate = if time > 0.0 {
+        -curve_df.ln() / time
+    } else {
+        0.0
+    };
+    let oas_shift = bond
+        .instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding
+        .continuous_spread_shift(zero_rate, oas_quote_decimal)?;
+    Ok(curve_df * (-oas_shift * time).exp())
 }
 
 #[cfg(test)]

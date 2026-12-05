@@ -48,8 +48,7 @@ fn floating_coupon_spec_rejects_misspelled_schedule_field() {
             "index_id": "SOFR", "forward_curve_id": "SOFR",
             "spread_bp": "10",
             "reset_frequency": {"count": 3, "unit": "months"},
-            "reset_lag_days": 0,
-            "fallback": "spread_only"
+            "reset_lag_days": 0
         },
         "frequency": {"count": 3, "unit": "months"},
         "day_count": "act_360",
@@ -64,14 +63,14 @@ fn floating_coupon_spec_rejects_misspelled_schedule_field() {
 }
 
 #[test]
-fn floating_coupon_spec_rejects_pascal_case_fallback() {
+fn floating_coupon_spec_rejects_obsolete_fallback_field() {
     let json = r#"{
         "rate_spec": {
             "index_id": "SOFR", "forward_curve_id": "SOFR",
             "spread_bp": "10",
             "reset_frequency": {"count": 3, "unit": "months"},
             "reset_lag_days": 0,
-            "fallback": "SpreadOnly"
+            "fallback": "spread_only"
         },
         "coupon_type": "cash",
         "frequency": {"count": 3, "unit": "months"},
@@ -81,8 +80,8 @@ fn floating_coupon_spec_rejects_pascal_case_fallback() {
         "stub": "none"
     }"#;
     let error = serde_json::from_str::<FloatingCouponSpec>(json)
-        .expect_err("legacy PascalCase fallback must be rejected");
-    assert!(error.to_string().contains("SpreadOnly"));
+        .expect_err("the obsolete fallback field must be rejected");
+    assert!(error.to_string().contains("fallback"));
 }
 
 #[test]

@@ -194,7 +194,7 @@
           "metric": "ytm",
           "value": {
             "ok": true,
-            "value": 0.07778868929684075
+            "value": 0.07778930250953439
           }
         },
         {
@@ -215,56 +215,56 @@
           "metric": "yt2y",
           "value": {
             "ok": true,
-            "value": 0.0763614235658472
+            "value": 0.07636192174194828
           }
         },
         {
           "metric": "yt3y",
           "value": {
             "ok": true,
-            "value": 0.0772190400782913
+            "value": 0.07721958594692985
           }
         },
         {
           "metric": "yt4y",
           "value": {
             "ok": true,
-            "value": 0.07764340884902839
+            "value": 0.07764408689886167
           }
         },
         {
           "metric": "discount_margin",
           "value": {
             "ok": true,
-            "value": 0.046379444111404156
+            "value": 0.04638003193563572
           }
         },
         {
           "metric": "all_in_rate",
           "value": {
             "ok": true,
-            "value": 0.08186572352178556
+            "value": 0.08186631664087742
           }
         },
         {
           "metric": "oid_eir_rate",
           "value": {
             "ok": true,
-            "value": 0.0848674232760453
+            "value": 0.08486797163987816
           }
         },
         {
           "metric": "oid_eir_amortization",
           "value": {
             "ok": true,
-            "value": 150000.00000000122
+            "value": 149999.99999999706
           }
         },
         {
           "metric": "embedded_option_value",
           "value": {
             "ok": true,
-            "value": -84125.97062134184
+            "value": -84147.82239062153
           }
         },
         {
@@ -469,7 +469,7 @@
           "metric": "ytm",
           "value": {
             "ok": true,
-            "value": 0.07778868929684075
+            "value": 0.07778930250953439
           }
         },
         {
@@ -490,49 +490,49 @@
           "metric": "yt2y",
           "value": {
             "ok": true,
-            "value": 0.0763614235658472
+            "value": 0.07636192174194828
           }
         },
         {
           "metric": "yt3y",
           "value": {
             "ok": true,
-            "value": 0.0772190400782913
+            "value": 0.07721958594692985
           }
         },
         {
           "metric": "yt4y",
           "value": {
             "ok": true,
-            "value": 0.07764340884902839
+            "value": 0.07764408689886167
           }
         },
         {
           "metric": "discount_margin",
           "value": {
             "ok": true,
-            "value": 0.046379444111404156
+            "value": 0.04638003193563572
           }
         },
         {
           "metric": "all_in_rate",
           "value": {
             "ok": true,
-            "value": 0.08186572352178556
+            "value": 0.08186631664087742
           }
         },
         {
           "metric": "oid_eir_rate",
           "value": {
             "ok": true,
-            "value": 0.0848674232760453
+            "value": 0.08486797163987816
           }
         },
         {
           "metric": "oid_eir_amortization",
           "value": {
             "ok": true,
-            "value": 150000.00000000122
+            "value": 149999.99999999706
           }
         },
         {
@@ -748,7 +748,7 @@
           "metric": "ytm",
           "value": {
             "ok": true,
-            "value": 0.06950357282734253
+            "value": 0.06950417355826362
           }
         },
         {
@@ -769,21 +769,21 @@
           "metric": "yt2y",
           "value": {
             "ok": true,
-            "value": 0.05954388872103495
+            "value": 0.05954437955592655
           }
         },
         {
           "metric": "yt3y",
           "value": {
             "ok": true,
-            "value": 0.06551086431221616
+            "value": 0.06551139965027285
           }
         },
         {
           "metric": "yt4y",
           "value": {
             "ok": true,
-            "value": 0.06848727469682328
+            "value": 0.06848794010173767
           }
         },
         {
@@ -801,28 +801,28 @@
           "metric": "all_in_rate",
           "value": {
             "ok": true,
-            "value": 0.08186572352178556
+            "value": 0.08186631664087742
           }
         },
         {
           "metric": "oid_eir_rate",
           "value": {
             "ok": true,
-            "value": 0.0848674232760453
+            "value": 0.08486797163987816
           }
         },
         {
           "metric": "oid_eir_amortization",
           "value": {
             "ok": true,
-            "value": 150000.00000000122
+            "value": 149999.99999999706
           }
         },
         {
           "metric": "embedded_option_value",
           "value": {
             "ok": true,
-            "value": -1602282.591698058
+            "value": -1602307.0432792343
           }
         },
         {
@@ -1570,14 +1570,14 @@
           "metric": "recovery01",
           "value": {
             "ok": true,
-            "value": 7109.563406300551
+            "value": 7109.563406296535
           }
         },
         {
           "metric": "jump_to_default",
           "value": {
             "ok": true,
-            "value": -648686.801779956
+            "value": -648686.801779943
           }
         }
       ]

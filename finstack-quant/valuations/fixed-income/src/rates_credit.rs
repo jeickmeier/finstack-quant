@@ -44,16 +44,26 @@ pub(crate) fn continuous_frp_weight(discount: f64, survival: f64) -> Result<f64>
     }
     let survival = survival.min(1.0);
     let integrated_hazard = -survival.ln();
+    Ok(frp_from_integrated_hazard(discount.ln(), integrated_hazard))
+}
+
+/// Within-interval recovery weight from the owner's local integrated intensity.
+///
+/// # Arguments
+///
+/// * `log_discount` - Natural logarithm of the risk-free-plus-OAS relative discount factor.
+/// * `integrated_hazard` - Nonnegative integrated intensity over this same interval.
+pub(crate) fn frp_from_integrated_hazard(log_discount: f64, integrated_hazard: f64) -> f64 {
     if integrated_hazard == 0.0 {
-        return Ok(0.0);
+        return 0.0;
     }
-    let total_exponent = -(discount * survival).ln();
+    let total_exponent = integrated_hazard - log_discount;
     let exponential_average = if total_exponent.abs() < 1.0e-8 {
         1.0 - 0.5 * total_exponent + total_exponent * total_exponent / 6.0
     } else {
         -(-total_exponent).exp_m1() / total_exponent
     };
-    Ok(integrated_hazard * exponential_average)
+    integrated_hazard * exponential_average
 }
 
 /// Build conditional targets on the canonical ACT/365F bond exercise grid.
@@ -130,7 +140,7 @@ pub(crate) fn build_daily_bond_rates_credit_targets(
 /// # Errors
 ///
 /// Returns [`Error::Validation`] when the grid is empty or reversed, or when
-/// either curve produces a non-positive or non-finite target.
+/// the discount curve gives a non-positive or non-finite factor or local hazard integration fails.
 pub(crate) fn build_rates_credit_targets(
     discount: &dyn Discounting,
     hazard: &HazardCurve,
@@ -177,30 +187,24 @@ pub(crate) fn build_rates_credit_targets(
         brackets.push((lower_index, upper_index, weight));
     }
 
-    let unconditional_survival = hazard.survival_at_dates(&dates)?;
-    let origin_survival = hazard.survival_at_dates(&[origin])?[0];
-    validate_positive_target("survival probability at origin", origin_survival)?;
-
     let mut discount_factors = Vec::with_capacity(steps + 1);
     let mut survival_probabilities = Vec::with_capacity(steps + 1);
     for &(lower_index, upper_index, weight) in &brackets {
         let lower_date = dates[lower_index];
         let lower_df = discount.df_between_dates(origin, lower_date)?;
         validate_positive_target("discount factor", lower_df)?;
-        let lower_survival = unconditional_survival[lower_index] / origin_survival;
-        validate_positive_target("conditional survival probability", lower_survival)?;
+        let lower_hazard = hazard.integrated_hazard_between_dates(origin, lower_date)?;
 
         if upper_index == lower_index {
             discount_factors.push(lower_df);
-            survival_probabilities.push(lower_survival);
+            survival_probabilities.push((-lower_hazard).exp());
         } else {
             let upper_df = discount.df_between_dates(origin, dates[upper_index])?;
             validate_positive_target("discount factor", upper_df)?;
-            let upper_survival = unconditional_survival[upper_index] / origin_survival;
-            validate_positive_target("conditional survival probability", upper_survival)?;
-
+            let daily_hazard =
+                hazard.integrated_hazard_between_dates(lower_date, dates[upper_index])?;
             discount_factors.push(log_interpolate(lower_df, upper_df, weight));
-            survival_probabilities.push(log_interpolate(lower_survival, upper_survival, weight));
+            survival_probabilities.push((-(lower_hazard + weight * daily_hazard)).exp());
         }
     }
 

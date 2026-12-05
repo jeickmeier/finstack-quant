@@ -414,7 +414,8 @@ fn accrued_and_ex_coupon_follow_payment_date() {
         100000.0 * 181.0 / 360.0,
     );
     close(accrued_json(&raw, "2025-07-03", None).expect("AI"), 0.0);
-    let ex=json!({"method":"linear","ex_coupon":{"days_before_coupon":7,"calendar_id":null},"include_pik":true,"frequency":null}).to_string();
+    let ex = json!({"ex_coupon":{"days_before_coupon":7,"calendar_id":null},"frequency":null})
+        .to_string();
     close(
         accrued_json(&raw, "2025-06-25", Some(&ex)).expect("cum"),
         100000.0 * 175.0 / 360.0,
@@ -450,48 +451,6 @@ fn pik_funded_repayment_validates() {
             .amount(),
         0.0,
     );
-}
-#[test]
-fn funding_outflow_has_no_default_recovery_payment() {
-    let hazard =
-        finstack_quant_core::market_data::term_structures::HazardCurve::from_survival_probs(
-            "test-survival",
-            date("2025-01-01"),
-            &[(181.0 / 365.0, 0.8), (1.0, 0.64)],
-            0.4,
-            finstack_quant_core::dates::DayCount::Act365F,
-        )
-        .expect("valid hazard curve");
-    let mut v = spec("2025-01-01", "2026-01-01");
-    v["coupon_program"] = json!([]);
-    v["principal_events"] = json!([{"date":"2025-07-01", "payment_date": "2025-07-01","delta":{"amount":"100","currency":"USD"},"kind":"notional"}]);
-    let s = build(v);
-    let draw_index = s
-        .get_flows()
-        .iter()
-        .position(|f| f.get_date() == date("2025-07-01"))
-        .expect("draw");
-    let as_of = date("2025-01-01");
-    let flat_disc =
-        finstack_quant_core::market_data::term_structures::DiscountCurve::builder("FLAT")
-            .base_date(as_of)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .knots([(0.0, 1.0), (5.0, 1.0)])
-            .build()
-            .expect("valid flat discount curve");
-    let curves: Vec<&dyn finstack_quant_core::market_data::traits::Discounting> =
-        vec![&flat_disc; s.get_flows().len()];
-    let pvs = cf::aggregation::credit_adjusted_cashflow_pvs(
-        s.get_flows(),
-        &curves,
-        Some(&hazard),
-        Some(0.4),
-        as_of,
-    )
-    .expect("PV");
-    close(pvs[draw_index], -80.0);
 }
 #[test]
 fn issue_amortization_updates_fee_history() {
@@ -601,11 +560,31 @@ fn terminal_window_payment_lag_redeems_final_pik() {
                 json!({
                     "index_id":"TEST-3M", "forward_curve_id":"TEST-3M", "spread_bp":"0", "gearing":"1",
                     "reset_frequency":{"count":3,"unit":"months"},
-                    "reset_lag_days":0, "fallback":{"fixed_rate":"0.1"}
+                    "reset_lag_days":0, "index_day_count":"act_360"
                 }),
             );
         }
-        let s = build(v);
+        let s = if floating {
+            use finstack_quant_core::market_data::scalars::{
+                ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+            };
+            let series = ScalarTimeSeries::new(
+                "FIXING:TEST-3M",
+                vec![(date("2025-04-01"), 0.1)],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap();
+            let market = finstack_quant_core::market_data::context::MarketContext::new()
+                .insert_series(series);
+            serde_json::from_value::<cf::CashflowScheduleBuildSpec>(v)
+                .unwrap()
+                .build(Some(&market), Some(date("2025-04-02")))
+                .unwrap()
+        } else {
+            build(v)
+        };
         let redemption = s
             .get_flows()
             .iter()
@@ -684,14 +663,27 @@ fn floating_coupon_and_periodic_fee_emit_their_icma_long_stub_grid() {
     coupon["stub"] = json!("long_back");
     coupon["rate_spec"] = json!({
         "index_id":"TERM", "forward_curve_id":"TERM", "spread_bp":"100",
-        "reset_frequency":frequency, "reset_lag_days":0, "fallback":"spread_only"
+        "reset_frequency":frequency, "reset_lag_days":0
     });
     value["fees"] = json!([{"periodic_bp":{
         "base":"drawn", "bp":"100", "frequency":frequency, "day_count":"act_act_isma",
         "business_day_convention":"unadjusted", "calendar_id":"weekends_only",
         "stub":"long_back", "accrual_basis":"point_in_time"
     }}]);
-    let schedule = build(value);
+    let curve = finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+        "TERM",
+        date("2025-01-15"),
+        0.,
+        finstack_quant_core::dates::DayCount::Act360,
+    )
+    .unwrap();
+    let market = finstack_quant_core::market_data::context::MarketContext::new()
+        .insert(curve)
+        .unwrap();
+    let schedule = serde_json::from_value::<cf::CashflowScheduleBuildSpec>(value)
+        .unwrap()
+        .build(Some(&market), None)
+        .unwrap();
     for kind in [CFKind::Floating, CFKind::Fee] {
         let flow = schedule
             .get_flows()
@@ -720,7 +712,7 @@ fn accrued_interest_preserves_icma_long_stub_reference_on_roundtrip() {
         v["coupon_program"][0]["spec"]["day_count"] = json!("act_act_isma");
         v["coupon_program"][0]["spec"]["stub"] = json!(stub);
         let raw = serde_json::to_string(&build(v)).expect("serialize");
-        let cfg = json!({"method":"linear", "ex_coupon":null, "include_pik":true, "frequency":{"count":6,"unit":"months"}}).to_string();
+        let cfg = json!({ "ex_coupon":null,  "frequency":{"count":6,"unit":"months"}}).to_string();
         let expected = if stub == "long_back" {
             50_000.0
         } else {
@@ -1250,7 +1242,7 @@ mod slice2_regressions {
     }
 
     #[test]
-    fn replay_and_balances_reject_negative_end_of_day_principal() {
+    fn construction_rejects_negative_end_of_day_principal() {
         let overpay_date = Date::from_calendar_date(2025, Month::April, 15).unwrap();
 
         let flow = CashFlowParams::new(
@@ -1266,15 +1258,18 @@ mod slice2_regressions {
         .build()
         .unwrap();
 
-        let sched = CashFlowSchedule::from_flows(
+        let error = CashFlowSchedule::from_flows(
             vec![flow],
             Notional::par(100_000.0, Currency::USD).unwrap(),
             DayCount::Act360,
             Default::default(),
+        )
+        .expect_err("reject overpayment before the schedule can be used");
+        assert!(
+            error
+                .to_string()
+                .contains("principal repayments exceed outstanding")
         );
-
-        assert!(sched.outstanding_by_date().is_err());
-        assert!(sched.balances_by_flow().is_err());
     }
 }
 
@@ -1282,7 +1277,7 @@ mod slice3_regressions {
     use super::cf;
     use cf::builder::{
         CashFlowMeta, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-        FloatingRateFallback, FloatingRateSpec, Notional, RateSpec, ScheduleParams,
+        FloatingRateSpec, Notional, RateSpec, ScheduleParams,
     };
     use cf::fixings::{ProjectedFixing, materialize_fixings};
     use finstack_quant_core::cashflow::CFKind;
@@ -1304,7 +1299,6 @@ mod slice3_regressions {
     fn base_term_spec(
         index_tenor: Option<Tenor>,
         compounding: Option<FloatingLegCompounding>,
-        fallback: FloatingRateFallback,
     ) -> FloatingRateSpec {
         FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
@@ -1323,7 +1317,7 @@ mod slice3_regressions {
             fixing_calendar_id: Some("weekends_only".into()),
             compounding,
             overnight_basis: None,
-            fallback,
+            index_day_count: None,
         }
     }
 
@@ -1347,7 +1341,6 @@ mod slice3_regressions {
         let mut mismatch = base_term_spec(
             Some(Tenor::semi_annual()),
             Some(FloatingLegCompounding::Simple),
-            FloatingRateFallback::Error,
         );
         let mut b = CashFlowSchedule::builder();
         let _ = b
@@ -1359,9 +1352,9 @@ mod slice3_regressions {
             });
         let err = b
             .build(Some(&market))
-            .expect_err("index_tenor mismatch >10% must fail loudly");
+            .expect_err("inconsistent contracted index tenor must fail");
         assert!(err.to_string().contains("USD-SOFR-3M"));
-        assert!(err.to_string().contains("disagrees"));
+        assert!(err.to_string().contains("tenor"), "{err}");
 
         mismatch.index_tenor = Some(Tenor::quarterly());
         let mut ok_builder = CashFlowSchedule::builder();
@@ -1376,7 +1369,7 @@ mod slice3_regressions {
     }
 
     #[test]
-    fn spread_only_fallback_does_not_mask_supplied_curve_or_series_errors() {
+    fn floating_projection_propagates_curve_and_fixing_errors() {
         // Case 1: Curve is present and covers observations from `base_date`,
         // but fails projection mid-window under `ExtrapolationPolicy::Error`.
         // Fallback must NOT mask that curve-projection failure.
@@ -1398,7 +1391,6 @@ mod slice3_regressions {
         let on_spec = base_term_spec(
             None,
             Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
-            FloatingRateFallback::SpreadOnly,
         );
         let mut b1 = CashFlowSchedule::builder();
         let _ = b1
@@ -1410,11 +1402,11 @@ mod slice3_regressions {
             });
         assert!(
             b1.build(Some(&market)).is_err(),
-            "computational curve projection error must not be hidden by SpreadOnly"
+            "the curve must report its projection error"
         );
 
         // Case 2: Curve omitted (`None`), fixing series supplied with a gap before `as_of`:
-        // `SpreadOnly` must not mask missing observations in a supplied fixing series.
+        // An incomplete history must name the missing observation.
         let issue = d(2025, Month::January, 15);
         let maturity = d(2025, Month::July, 15);
         let as_of = d(2025, Month::June, 1);
@@ -1435,7 +1427,7 @@ mod slice3_regressions {
             "coupon_program": [{
                 "kind": "floating",
                 "spec": FloatingCouponSpec {
-                    rate_spec: base_term_spec(None, None, FloatingRateFallback::SpreadOnly),
+                    rate_spec: base_term_spec(None, None),
                     coupon_type: CouponType::Cash,
                     schedule: ScheduleParams::quarterly_act360(),
                 }
@@ -1444,13 +1436,13 @@ mod slice3_regressions {
         let spec: cf::CashflowScheduleBuildSpec = serde_json::from_value(spec_json).unwrap();
         let err = spec
             .build(Some(&fixings_only), Some(as_of))
-            .expect_err("incomplete supplied fixing series must fail under SpreadOnly");
+            .expect_err("incomplete fixing series must fail");
         assert!(err.to_string().contains("2025-04-11"));
         assert!(issue < maturity);
     }
 
     #[test]
-    fn rate_spec_aligns_simple_tenor_and_missing_market_fallback() {
+    fn rate_spec_validates_simple_tenor_and_requires_market_data() {
         let base = d(2025, Month::January, 2);
         let start = d(2025, Month::April, 4);
         let end = d(2025, Month::July, 4);
@@ -1468,17 +1460,12 @@ mod slice3_regressions {
             .expect("insert market curve");
 
         // `Simple` compounding matches `None`.
-        let r_none = RateSpec::Floating(base_term_spec(
-            Some(Tenor::quarterly()),
-            None,
-            FloatingRateFallback::Error,
-        ))
-        .rate_for_period(start, end, 91.0 / 360.0, base, &market)
-        .unwrap();
+        let r_none = RateSpec::Floating(base_term_spec(Some(Tenor::quarterly()), None))
+            .rate_for_period(start, end, 91.0 / 360.0, base, &market)
+            .unwrap();
         let r_simple = RateSpec::Floating(base_term_spec(
             Some(Tenor::quarterly()),
             Some(FloatingLegCompounding::Simple),
-            FloatingRateFallback::Error,
         ))
         .rate_for_period(start, end, 91.0 / 360.0, base, &market)
         .unwrap();
@@ -1489,31 +1476,22 @@ mod slice3_regressions {
             RateSpec::Floating(base_term_spec(
                 Some(Tenor::semi_annual()),
                 Some(FloatingLegCompounding::Simple),
-                FloatingRateFallback::Error,
             ))
             .rate_for_period(start, end, 91.0 / 360.0, base, &market)
             .is_err()
         );
 
-        // Absent curve or absent fixing series honors fallback (`FixedRate(0.045)` + 100bp spread = 0.055).
         let empty = MarketContext::new();
-        let r_missing_curve = RateSpec::Floating(base_term_spec(
-            None,
-            Some(FloatingLegCompounding::Simple),
-            FloatingRateFallback::FixedRate(dec!(0.045)),
-        ))
-        .rate_for_period(start, end, 91.0 / 360.0, base, &empty)
-        .unwrap();
-        assert!((r_missing_curve - 0.055).abs() < 1e-12);
-
-        let r_missing_series = RateSpec::Floating(base_term_spec(
-            None,
-            None,
-            FloatingRateFallback::FixedRate(dec!(0.045)),
-        ))
-        .rate_for_period(start, end, 91.0 / 360.0, start, &market)
-        .unwrap();
-        assert!((r_missing_series - 0.055).abs() < 1e-12);
+        assert!(
+            RateSpec::Floating(base_term_spec(None, Some(FloatingLegCompounding::Simple)))
+                .rate_for_period(start, end, 91.0 / 360.0, base, &empty)
+                .is_err()
+        );
+        assert!(
+            RateSpec::Floating(base_term_spec(None, None))
+                .rate_for_period(start, end, 91.0 / 360.0, end, &market)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1532,6 +1510,7 @@ mod slice3_regressions {
                     ..Default::default()
                 },
             )
+            .expect("valid schedule fixture")
         };
         let s1 = s(0.03);
         let s2 = s(0.03 + 1e-13);
@@ -1539,7 +1518,7 @@ mod slice3_regressions {
             &MarketContext::new(),
             [&s1, &s2],
             d(2025, Month::January, 2),
-            d(2025, Month::January, 6),
+            d(2025, Month::January, 7),
         )
         .expect_err("1e-13 disagreement must fail without epsilon tolerance");
         assert!(err.to_string().contains("conflicting pre-roll projections"));
@@ -1674,13 +1653,18 @@ mod slice3_regressions {
         .with_principal_date(d2)
         .build()
         .unwrap();
-        let overpay_src = StaticSource(CashFlowSchedule::from_flows(
+        let error = CashFlowSchedule::from_flows(
             vec![overpay, subsequent_draw],
             Notional::par(100.0, Currency::USD).unwrap(),
             DayCount::Act360,
             CashFlowMeta::default(),
-        ));
-        assert!(overpay_src.cashflow_schedule(&ctx, as_of).is_err());
+        )
+        .expect_err("a later draw cannot repair a negative prior closing stock");
+        assert!(
+            error
+                .to_string()
+                .contains("principal repayments exceed outstanding")
+        );
 
         // 2. Multi-currency FX schedule (EUR initial notional + USD CFKind::Notional principal_delta) succeeds.
         let fx_eur = CashFlowParams::new(
@@ -1707,12 +1691,18 @@ mod slice3_regressions {
         .with_principal_date(d3)
         .build()
         .unwrap();
-        let fx_src = StaticSource(CashFlowSchedule::from_flows(
-            vec![fx_eur, fx_usd],
-            Notional::par(100.0, Currency::EUR).unwrap(),
-            DayCount::Act360,
-            CashFlowMeta::default(),
-        ));
+        let fx_src = StaticSource(
+            CashFlowSchedule::from_flows(
+                vec![fx_eur, fx_usd],
+                Notional::par(100.0, Currency::EUR).unwrap(),
+                DayCount::Act360,
+                CashFlowMeta {
+                    untracked_principal: true,
+                    ..CashFlowMeta::default()
+                },
+            )
+            .expect("valid schedule fixture"),
+        );
         assert_eq!(
             fx_src
                 .cashflow_schedule(&ctx, as_of)
@@ -1731,16 +1721,19 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-125_i64, Currency::USD)))
+        .with_principal_delta(Money::from((-100_i64, Currency::USD)))
         .with_principal_date(d3)
         .build()
         .unwrap();
-        let tips_src = StaticSource(CashFlowSchedule::from_flows(
-            vec![tips_redemption],
-            Notional::par(100.0, Currency::USD).unwrap(),
-            DayCount::Act360,
-            CashFlowMeta::default(),
-        ));
+        let tips_src = StaticSource(
+            CashFlowSchedule::from_flows(
+                vec![tips_redemption],
+                Notional::par(100.0, Currency::USD).unwrap(),
+                DayCount::Act360,
+                CashFlowMeta::default(),
+            )
+            .expect("valid schedule fixture"),
+        );
         assert_eq!(
             tips_src.cashflow_schedule(&ctx, as_of).unwrap().get_flows()[0]
                 .get_amount()
@@ -1834,7 +1827,7 @@ mod slice5_regressions {
     #[test]
     fn accrual_config_defaults_to_excluding_pik_flows() {
         let cfg = AccrualConfig::default();
-        assert!(!cfg.include_pik);
+        assert!(serde_json::from_str::<AccrualConfig>(r#"{"include_pik":true}"#).is_err());
 
         let issue = d(2025, Month::January, 1);
         let maturity = d(2026, Month::January, 1);
@@ -1869,22 +1862,12 @@ mod slice5_regressions {
                 issue_date: Some(issue),
                 ..Default::default()
             },
-        );
+        )
+        .expect("valid schedule fixture");
         let mid = d(2025, Month::July, 2);
         let default_ai = accrued_interest_amount(&schedule, mid, &cfg).expect("default AI");
         assert_eq!(default_ai.currency(), Currency::USD);
         assert_eq!(default_ai.amount(), 0.0);
-
-        let with_pik = accrued_interest_amount(
-            &schedule,
-            mid,
-            &AccrualConfig {
-                include_pik: true,
-                ..cfg
-            },
-        )
-        .expect("pik AI");
-        close(with_pik.amount(), 60.0 * 182.0 / 365.0);
     }
 
     #[test]
@@ -1934,13 +1917,15 @@ mod slice5_regressions {
                 issue_date: Some(issue),
                 ..Default::default()
             },
-        );
+        )
+        .expect("valid schedule fixture");
         // Merged schedule with USD notional header but single-currency EUR coupons.
         let merged = merge_cashflow_schedules(
             [eur_sched],
             Notional::par(10_000.0, Currency::USD).expect("usd notional header"),
             DayCount::Thirty360,
-        );
+        )
+        .expect("valid schedule fixture");
         let cfg = AccrualConfig::default();
         let idx = AccrualIndex::build(&merged, &cfg).expect("EUR coupon schedule builds");
         assert_eq!(idx.get_currency(), Currency::EUR);
@@ -1967,7 +1952,8 @@ mod slice5_regressions {
                 issue_date: Some(issue),
                 ..Default::default()
             },
-        );
+        )
+        .expect("valid schedule fixture");
         assert!(matches!(
             AccrualIndex::build(&mixed, &cfg),
             Err(Error::CurrencyMismatch { .. })
@@ -2007,7 +1993,8 @@ mod slice5_regressions {
                 issue_date: Some(start),
                 ..Default::default()
             },
-        );
+        )
+        .expect("valid schedule fixture");
         let ai = accrued_interest_amount(&schedule, mid, &AccrualConfig::default())
             .expect("OneOne mid-period AI");
         close(ai.amount(), 50.0);
@@ -2017,13 +2004,9 @@ mod slice5_regressions {
 mod slice6_regressions {
     use super::date;
     use finstack_quant_cashflows as cf;
-    use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{DayCount, DayCountContext, Period, PeriodId};
-    use finstack_quant_core::market_data::term_structures::HazardCurve;
-    use finstack_quant_core::market_data::traits::Discounting;
+    use finstack_quant_core::dates::{Period, PeriodId};
     use finstack_quant_core::money::Money;
-    use finstack_quant_core::types::CurveId;
     use rust_decimal_macros::dec;
 
     #[test]
@@ -2055,96 +2038,6 @@ mod slice6_regressions {
         assert_eq!(
             by_period[&periods[0].id][&Currency::USD].amount_decimal(),
             dec!(300.00)
-        );
-    }
-
-    #[test]
-    fn ten_year_default_time_recovery_matches_continuous_integral() {
-        struct FlatRateDiscount {
-            base: finstack_quant_core::dates::Date,
-            rate: f64,
-        }
-
-        impl Discounting for FlatRateDiscount {
-            fn id(&self) -> &CurveId {
-                static ID: std::sync::LazyLock<CurveId> =
-                    std::sync::LazyLock::new(|| "flat-5pct".into());
-                &ID
-            }
-
-            fn base_date(&self) -> finstack_quant_core::dates::Date {
-                self.base
-            }
-
-            fn df(&self, t: f64) -> finstack_quant_core::Result<f64> {
-                Ok((-self.rate * t).exp())
-            }
-
-            fn instantaneous_forward(&self, _t: f64) -> finstack_quant_core::Result<f64> {
-                Ok(self.rate)
-            }
-        }
-
-        let as_of = date("2025-01-01");
-        let maturity = date("2035-01-01");
-        let r = 0.05_f64;
-        let lambda = 0.03_f64;
-        let recovery_rate = 0.40_f64;
-        let notional = 1_000_000.0_f64;
-
-        let disc = FlatRateDiscount {
-            base: as_of,
-            rate: r,
-        };
-        let hazard =
-            HazardCurve::flat("flat-3pct", as_of, lambda, recovery_rate, DayCount::Act365F)
-                .expect("valid hazard curve");
-
-        let repayment = CashFlowParams::new(
-            maturity,
-            None,
-            Money::from_decimal(dec!(1_000_000), Currency::USD),
-            CFKind::Notional,
-            0.0,
-            None,
-        )
-        .with_principal_delta(Money::from_decimal(dec!(-1_000_000), Currency::USD))
-        .with_principal_date(maturity)
-        .build()
-        .expect("repayment flow");
-
-        let flows = [repayment];
-        let curves: [&dyn Discounting; 1] = [&disc];
-        let pvs = cf::aggregation::credit_adjusted_cashflow_pvs(
-            &flows,
-            &curves,
-            Some(&hazard),
-            Some(recovery_rate),
-            as_of,
-        )
-        .expect("credit-adjusted PVs");
-
-        let t_end = DayCount::Act365F
-            .year_fraction(as_of, maturity, DayCountContext::default())
-            .expect("valid Act365F fraction");
-        let df_end = disc.df(t_end).expect("discount factor");
-        let sp_end = hazard.sp_on_date(maturity).expect("valid survival");
-        let settlement_pv = notional * df_end * sp_end;
-        let actual_recovery_pv = pvs[0] - settlement_pv;
-
-        let analytic_recovery_pv = recovery_rate
-            * notional
-            * (lambda / (r + lambda))
-            * (1.0 - (-(r + lambda) * t_end).exp());
-        let terminal_recovery_pv = recovery_rate * notional * df_end * (1.0 - sp_end);
-
-        assert!(
-            (actual_recovery_pv - analytic_recovery_pv).abs() < 1.0,
-            "actual recovery {actual_recovery_pv} differed from analytic {analytic_recovery_pv}"
-        );
-        assert!(
-            actual_recovery_pv - terminal_recovery_pv > 19_000.0,
-            "expected >$19k improvement over terminal discounting: actual={actual_recovery_pv}, terminal={terminal_recovery_pv}"
         );
     }
 }

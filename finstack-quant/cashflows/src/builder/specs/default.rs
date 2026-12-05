@@ -1,6 +1,8 @@
 //! Default model specifications for credit instruments.
 
 use super::vector_at;
+use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
+use num_rational::BigRational;
 
 /// Default curve shape.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -44,9 +46,9 @@ pub enum DefaultModelSpec {
     Timing {
         /// Lifetime defaults as a decimal fraction of the original balance.
         cumulative_default_rate: f64,
-        /// Share of lifetime defaults occurring in each year of seasoning, in
-        /// percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
-        annual_pct: Vec<f64>,
+        /// Nonnegative relative weights by seasoning year. At least one weight must
+        /// be positive. For instance, `[1, 3]` allocates 25% and 75%.
+        annual_weights: Vec<f64>,
     },
 }
 
@@ -98,6 +100,8 @@ impl DefaultModelSpec {
     /// - a vector curve is empty or holds an invalid value
     /// - cumulative-loss severity is outside `(0, 1]`, the implied defaults
     ///   are non-finite, or the monthly default share exceeds the surviving balance
+    /// - any annual timing weight is invalid, all weights are zero, or the requested
+    ///   positive conditional default rate is too small to represent
     ///
     /// Returns `Error::Validation` if the constant `cdr` is negative or
     /// non-finite.
@@ -107,6 +111,7 @@ impl DefaultModelSpec {
     /// - `docs/REFERENCES.md#isda-cds-standard-model`
     /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
     pub fn mdr(&self, seasoning_months: u32) -> finstack_quant_core::Result<f64> {
+        self.validate()?;
         self.mdr_impl(seasoning_months, None)
     }
 
@@ -135,8 +140,9 @@ impl DefaultModelSpec {
     ///
     /// Returns `Error::Validation` if `seasoning_months == 0`,
     /// `surviving_balance_fraction` is not a finite non-negative number, or
-    /// positive scheduled defaults (`> 1e-12`) exceed `surviving_balance_fraction`
-    /// (pool exhaustion breach), plus every error of [`Self::mdr`].
+    /// the allocated timing demand exceeds the supplied balance, or the
+    /// cumulative-loss curve breaches its balance tolerance of `1e-12`.
+    /// The errors of [`Self::mdr`] also apply.
     pub fn mdr_with_survival(
         &self,
         seasoning_months: u32,
@@ -147,6 +153,7 @@ impl DefaultModelSpec {
                 "surviving_balance_fraction ({surviving_balance_fraction}) must be finite and non-negative"
             )));
         }
+        self.validate()?;
         self.mdr_impl(seasoning_months, Some(surviving_balance_fraction))
     }
 
@@ -193,7 +200,38 @@ impl DefaultModelSpec {
             DefaultModelSpec::Vector { monthly_cdr } => {
                 vector_at(monthly_cdr, seasoning_months, "monthly_cdr")?
             }
-            DefaultModelSpec::CumulativeLoss { .. } | DefaultModelSpec::Timing { .. } => {
+            DefaultModelSpec::Timing {
+                cumulative_default_rate,
+                annual_weights,
+            } => {
+                let year = ((seasoning_months - 1) / 12) as usize;
+                let weight = annual_weights.get(year).copied().unwrap_or(0.0);
+                let annual_total = timing_weight_total(annual_weights)?;
+                let annual_mass = rational(*cumulative_default_rate)? * rational(weight)?;
+                let demand = annual_mass / (rational(12.0)? * &annual_total);
+                let capacity = match surviving_balance_fraction {
+                    Some(available) => rational(available)?,
+                    None => {
+                        rational(1.0)?
+                            - timing_target(
+                                *cumulative_default_rate,
+                                annual_weights,
+                                &annual_total,
+                                seasoning_months - 1,
+                            )?
+                    }
+                };
+                if demand > capacity {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "timing default demand exceeds surviving balance".into(),
+                    ));
+                }
+                if demand == BigRational::default() {
+                    return Ok(0.0);
+                }
+                return timing_result(&(demand / capacity));
+            }
+            DefaultModelSpec::CumulativeLoss { .. } => {
                 let before = self.cumulative_default_fraction_checked(seasoning_months - 1)?;
                 let after = self.cumulative_default_fraction_checked(seasoning_months)?;
                 let defaulted = (after - before).max(0.0);
@@ -288,31 +326,13 @@ impl DefaultModelSpec {
             }
             DefaultModelSpec::Timing {
                 cumulative_default_rate,
-                annual_pct,
-            } => {
-                if !cumulative_default_rate.is_finite()
-                    || !(0.0..=1.0).contains(cumulative_default_rate)
-                {
-                    return Err(invalid(format!(
-                        "timing cumulative_default_rate ({cumulative_default_rate}) must be a decimal in [0, 1]"
-                    )));
-                }
-                if annual_pct.is_empty() {
-                    return Err(invalid("timing annual_pct must not be empty".to_string()));
-                }
-                let mut share = 0.0_f64;
-                for (year, pct) in annual_pct.iter().enumerate() {
-                    if !pct.is_finite() || *pct < 0.0 {
-                        return Err(invalid(format!(
-                            "timing annual_pct[{year}] ({pct}) must be finite and non-negative"
-                        )));
-                    }
-                    let year_start = 12 * year as u32;
-                    let elapsed = seasoning_months.saturating_sub(year_start).min(12);
-                    share += pct / 100.0 * f64::from(elapsed) / 12.0;
-                }
-                Ok((cumulative_default_rate * share).clamp(0.0, 1.0))
-            }
+                annual_weights,
+            } => timing_result(&timing_target(
+                *cumulative_default_rate,
+                annual_weights,
+                &timing_weight_total(annual_weights)?,
+                seasoning_months,
+            )?),
             _ => Ok(0.0),
         }
     }
@@ -325,9 +345,8 @@ impl DefaultModelSpec {
     /// an invalid SDA multiplier, a vector curve that is empty or holds a
     /// value outside `[0, 1]`, a cumulative-loss curve that is empty,
     /// decreasing, negative, paired with a severity outside `(0, 1]`, or
-    /// producing non-finite defaults, or a timing curve whose `annual_pct`
-    /// does not sum to 100 or whose cumulative default rate is outside
-    /// `[0, 1]`.
+    /// producing non-finite defaults. A timing curve requires finite nonnegative
+    /// weights with a positive total and a lifetime default rate in `[0, 1]`.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         let invalid = |msg: String| finstack_quant_core::Error::Validation(msg);
         match self {
@@ -350,24 +369,25 @@ impl DefaultModelSpec {
                 let last = cumulative_net_loss_pct.len() as u32;
                 self.cumulative_default_fraction_checked(last.max(1))?;
             }
-            DefaultModelSpec::Timing { annual_pct, .. } => {
-                let total: f64 = annual_pct.iter().sum();
-                if (total - 100.0).abs() > 1e-6 {
-                    return Err(invalid(format!(
-                        "timing annual_pct must sum to 100, got {total}"
-                    )));
+            DefaultModelSpec::Timing {
+                cumulative_default_rate,
+                annual_weights,
+            } => {
+                if !cumulative_default_rate.is_finite()
+                    || !(0.0..=1.0).contains(cumulative_default_rate)
+                {
+                    return Err(invalid(
+                        "timing lifetime default rate must be in [0, 1]".into(),
+                    ));
                 }
-                let last = 12 * annual_pct.len() as u32;
-                self.cumulative_default_fraction_checked(last.max(1))?;
+                timing_weight_total(annual_weights)?;
             }
-            _ => {}
-        }
-        // Month 1 and the SDA peak cover every branch of the piecewise curves;
-        // par-build cumulative-loss curves can exceed 100% intrinsic defaults
-        // and are validated against live pool survival via `mdr_with_survival`.
-        if !matches!(self, DefaultModelSpec::CumulativeLoss { .. }) {
-            self.mdr(1)?;
-            self.mdr(30)?;
+            DefaultModelSpec::Sda { .. } => {
+                self.mdr_impl(30, None)?;
+            }
+            DefaultModelSpec::Constant { cdr } => {
+                crate::builder::annual_to_monthly(*cdr)?;
+            }
         }
         Ok(())
     }
@@ -496,8 +516,8 @@ impl DefaultModelSpec {
     ///
     /// * `cumulative_default_rate` - Lifetime defaults as a decimal fraction
     ///   of the original balance in `[0, 1]`.
-    /// * `annual_pct` - Share of lifetime defaults in each year of seasoning,
-    ///   in percent (e.g. `[15, 30, 30, 15, 10]`), summing to 100.
+    /// * `annual_weights` - Nonnegative relative weights for consecutive years of seasoning;
+    ///   their sum must be positive. Each year is allocated over twelve months.
     ///
     /// # Returns
     ///
@@ -512,12 +532,58 @@ impl DefaultModelSpec {
     /// assert_eq!(spec.cumulative_default_fraction(60)?, Some(0.06));
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn timing(cumulative_default_rate: f64, annual_pct: Vec<f64>) -> Self {
+    pub fn timing(cumulative_default_rate: f64, annual_weights: Vec<f64>) -> Self {
         Self::Timing {
             cumulative_default_rate,
-            annual_pct,
+            annual_weights,
         }
     }
+}
+
+fn timing_result(exact: &BigRational) -> finstack_quant_core::Result<f64> {
+    rational_to_f64(exact).map_err(|_| finstack_quant_core::Error::Validation(
+        "the requested nonzero default timing result cannot be represented as a finite binary64 value".into(),
+    ))
+}
+
+fn timing_weight_total(weights: &[f64]) -> finstack_quant_core::Result<BigRational> {
+    if weights.len() > (u32::MAX / 12) as usize {
+        return Err(finstack_quant_core::Error::Validation(
+            "timing horizon exceeds supported months".into(),
+        ));
+    }
+    let mut total = BigRational::default();
+    for &weight in weights {
+        if !weight.is_finite() || weight < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "annual timing weights must be finite and nonnegative".into(),
+            ));
+        }
+        total += rational(weight)?;
+    }
+    if total == BigRational::default() {
+        return Err(finstack_quant_core::Error::Validation(
+            "annual timing weights need a positive total".into(),
+        ));
+    }
+    Ok(total)
+}
+
+fn timing_target(
+    lifetime_rate: f64,
+    weights: &[f64],
+    total: &BigRational,
+    month: u32,
+) -> finstack_quant_core::Result<BigRational> {
+    let mut elapsed_weight = BigRational::default();
+    for (year, &weight) in weights.iter().enumerate() {
+        let elapsed = month.saturating_sub(12 * year as u32).min(12);
+        if elapsed == 0 {
+            break;
+        }
+        elapsed_weight += rational(weight)? * rational(f64::from(elapsed))?;
+    }
+    Ok(rational(lifetime_rate)? * elapsed_weight / (rational(12.0)? * total))
 }
 
 #[cfg(test)]
@@ -558,7 +624,7 @@ mod tests {
         for spec in [
             DefaultModelSpec::cumulative_loss(vec![1.0, 0.5], 0.5),
             DefaultModelSpec::cumulative_loss(Vec::new(), 0.5),
-            DefaultModelSpec::timing(0.1, vec![50.0]),
+            DefaultModelSpec::timing(0.1, vec![0.0]),
         ] {
             for month in [0, 1, 12] {
                 assert!(spec.cumulative_default_fraction(month).is_err());

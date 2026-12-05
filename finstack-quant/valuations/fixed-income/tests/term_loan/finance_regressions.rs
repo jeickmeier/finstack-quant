@@ -139,8 +139,15 @@ fn seasoned_compounded_coupon_matches_daily_product_and_tree() {
             end += Duration::DAY;
         }
         end = end.min(loan.maturity);
-        let rate = if start == loan.issue_date { 0.01 } else { 0.1 };
-        product *= 1.0 + rate * (end - start).whole_days() as f64 / 360.0;
+        let days = (end - start).whole_days() as f64;
+        // Observed overnight quotes accrue simply over their business-day interval.
+        // The exponential projection curve implies the full Friday-to-Monday factor.
+        product *= if start < as_of {
+            let rate = if start == loan.issue_date { 0.01 } else { 0.1 };
+            1.0 + rate * days / 360.0
+        } else {
+            (1.0_f64 + 0.1 / 360.0).powf(days)
+        };
         start = end;
     }
     let expected = 1_000_000.0 * product;

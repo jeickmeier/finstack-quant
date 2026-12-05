@@ -51,7 +51,6 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
             "FixedCouponSpec",
             "FloatingCouponSpec",
             "FloatingLegCompounding",
-            "FloatingRateFallback",
             "FloatingRateSpec",
             "Notional",
             "OvernightIndexConstraintApplication",

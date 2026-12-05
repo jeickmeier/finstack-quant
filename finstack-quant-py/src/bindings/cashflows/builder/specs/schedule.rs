@@ -110,7 +110,6 @@ schedule_params_presets! {
     annual_actact,
     usd_sofr_swap,
     usd_corporate_bond,
-    usd_treasury,
     eur_estr_swap,
     eur_gov_bond,
     gbp_sonia_swap,

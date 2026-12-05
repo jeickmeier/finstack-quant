@@ -40,7 +40,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::money::Money;
 
-use crate::rates_credit::{build_daily_bond_rates_credit_targets, continuous_frp_weight};
+use crate::rates_credit::{build_daily_bond_rates_credit_targets, frp_from_integrated_hazard};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 
 use crate::bond::Bond;
@@ -84,7 +84,20 @@ fn build_schedules(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<(Vec<(Date, Money)>, CashFlowSchedule)> {
-    let schedule = bond.full_cashflow_schedule(market)?;
+    let schedule = bond.full_cashflow_schedule(market, as_of)?;
+    if schedule.get_flows().iter().any(|flow| {
+        matches!(
+            flow.get_kind(),
+            finstack_quant_core::cashflow::CFKind::Recovery
+                | finstack_quant_core::cashflow::CFKind::DefaultedNotional
+                | finstack_quant_core::cashflow::CFKind::AccruedOnDefault
+                | finstack_quant_core::cashflow::CFKind::ProtectionPayment
+        )
+    }) {
+        return Err(finstack_quant_core::Error::Validation(
+            "the straight-bond hazard model requires promised performing cash and cannot combine explicit credit-event claims with fractional recovery of par".into()
+        ));
+    }
     let flows = bond.pricing_dated_cashflows_from_schedule(&schedule, as_of, as_of)?;
     Ok((flows, schedule))
 }
@@ -113,6 +126,18 @@ pub(crate) fn price_raw_with_oas(
     market: &MarketContext,
     as_of: Date,
     oas_quote_decimal: f64,
+) -> Result<f64> {
+    price_with_components(bond, market, as_of, oas_quote_decimal, |_, _, _, _| Ok(()))
+}
+
+// The observer receives each day's cash factor and survival plus the recovery
+// attributed to defaults during the interval ending on that day.
+pub(crate) fn price_with_components(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    oas_quote_decimal: f64,
+    mut observe: impl FnMut(Date, f64, f64, f64) -> Result<()>,
 ) -> Result<f64> {
     reject_embedded_options(bond)?;
     if !oas_quote_decimal.is_finite() {
@@ -166,22 +191,7 @@ pub(crate) fn price_raw_with_oas(
     })?;
     let substeps_per_day = steps / span_days;
 
-    let mut cash_by_step = vec![0.0; steps + 1];
-    for (date, amount) in flows {
-        let day = usize::try_from((date - as_of).whole_days()).map_err(|_| {
-            finstack_quant_core::Error::Validation(
-                "hazard bond cashflow predates the valuation date".to_string(),
-            )
-        })?;
-        let step = day.checked_mul(substeps_per_day).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "hazard bond cashflow grid index overflow".to_string(),
-            )
-        })?;
-        if let Some(total) = cash_by_step.get_mut(step) {
-            *total += amount.amount();
-        }
-    }
+    let mut remaining_cash = flows.into_iter().peekable();
 
     // `outstanding_by_date` is the canonical after-event balance replay;
     // it includes historical and future amortization, PIK, draws, and
@@ -194,49 +204,56 @@ pub(crate) fn price_raw_with_oas(
         balance_cursor += 1;
     }
 
-    let recovery = targets.recovery_rate.clamp(0.0, 1.0);
+    let recovery = targets.recovery_rate;
     let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-    for (step, cash) in cash_by_step.iter().copied().enumerate() {
+    let mut daily_recovery = finstack_quant_core::math::summation::NeumaierAccumulator::default();
+    let mut step_intensity = 0.0;
+    for step in 0..=steps {
         let oas_discount = (-continuous_oas * targets.times[step]).exp();
-        pv.add(
-            cash * targets.discount_factors[step]
-                * targets.survival_probabilities[step]
-                * oas_discount,
-        )?;
-        if step == steps {
-            break;
-        }
-
-        let whole_day_boundary = step % substeps_per_day == 0;
-        if whole_day_boundary {
-            let day = step / substeps_per_day;
-            let date = as_of + time::Duration::days(day as i64);
+        let survival = targets.survival_probabilities[step];
+        let cash_factor = targets.discount_factors[step] * survival * oas_discount;
+        let day = step / substeps_per_day;
+        let date = as_of + time::Duration::days(day as i64);
+        if step % substeps_per_day == 0 {
+            while let Some((_, amount)) = remaining_cash.next_if(|(payment, _)| *payment == date) {
+                pv.add(amount.amount() * cash_factor)?;
+            }
+            observe(date, cash_factor, survival, daily_recovery.get_total()?)?;
+            daily_recovery = Default::default();
+            if step == steps {
+                break;
+            }
             while balance_cursor < outstanding_path.len()
                 && outstanding_path[balance_cursor].0 <= date
             {
                 outstanding = outstanding_path[balance_cursor].1.amount();
                 balance_cursor += 1;
             }
+            step_intensity = hazard
+                .integrated_hazard_between_dates(date, date + time::Duration::DAY)?
+                / substeps_per_day as f64;
         }
 
-        if recovery > 0.0 && outstanding > 0.0 {
-            let interval_discount = targets.discount_factors[step + 1]
-                / targets.discount_factors[step]
-                * (-continuous_oas * (targets.times[step + 1] - targets.times[step])).exp();
-            let interval_survival =
-                targets.survival_probabilities[step + 1] / targets.survival_probabilities[step];
-            let default_weight = continuous_frp_weight(interval_discount, interval_survival)?;
-            pv.add(
-                targets.discount_factors[step]
-                    * targets.survival_probabilities[step]
-                    * oas_discount
-                    * recovery
-                    * outstanding
-                    * default_weight,
-            )?;
+        // Opening face on the schedule is funded only at issuance. Position
+        // direction is applied to the complete claim by the portfolio owner.
+        if date >= bond.issue_date && recovery > 0.0 && outstanding != 0.0 {
+            let log_interval_discount = targets.discount_factors[step + 1].ln()
+                - targets.discount_factors[step].ln()
+                - continuous_oas * (targets.times[step + 1] - targets.times[step]);
+            let recovery_pv = cash_factor
+                * recovery
+                * outstanding
+                * frp_from_integrated_hazard(log_interval_discount, step_intensity);
+            pv.add(recovery_pv)?;
+            daily_recovery.add(recovery_pv)?;
         }
     }
 
+    if remaining_cash.next().is_some() {
+        return Err(finstack_quant_core::Error::Validation(
+            "bond payment dates could not be aligned to the hazard valuation grid".into(),
+        ));
+    }
     pv.get_total()
 }
 
@@ -1059,18 +1076,41 @@ mod tests {
         );
     }
 
-    /// Regression test: when the hazard curve implies the bond has already
-    /// defaulted at `as_of` (survival probability at as_of underflows to 0),
-    /// the engine must return an explicit error rather than silently returning
-    /// PV = 0.0. The previous behavior masked malformed credit curves as
-    /// valid zero valuations.
     #[test]
-    fn hazard_engine_errors_on_prior_default() {
-        // Push as_of well past the curve's last knot so FlatForward
-        // extrapolation drives `S(as_of) = exp(-lambda*t)` below f64's
-        // underflow threshold (~exp(-745)). This keeps the curve builder
-        // happy (lambda stays inside the default sanity bound) while still
-        // producing a true zero at evaluation time.
+    fn local_intensity_preserves_small_default_mass_and_zero_terminal_survival() {
+        let issue = time::macros::date!(2025 - 04 - 02);
+        let maturity = time::macros::date!(2026 - 04 - 02);
+        let bond = build_test_bond(issue, maturity);
+        let discount = DiscountCurve::builder("USD-OIS")
+            .base_date(issue)
+            .knots([(0.0, 1.0), (2.0, 1.0)])
+            .interp(InterpStyle::LogLinear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        for hazard in [2_f64.powi(-54), 1000.0] {
+            let market = MarketContext::new()
+                .insert(discount.clone())
+                .unwrap()
+                .insert(build_flat_hazard("USD-CREDIT", issue, hazard, 0.4))
+                .unwrap();
+            let mut recovery = 0.0;
+            price_with_components(&bond, &market, issue, 0.0, |_, _, _, value| {
+                recovery += value;
+                Ok(())
+            })
+            .unwrap();
+            let expected = 400_000.0 * -(-hazard).exp_m1();
+            assert!(
+                (recovery - expected).abs() <= 1e-12 * expected,
+                "{recovery} vs {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn remote_origin_survival_underflow_still_prices_the_living_claim() {
         let issue = Date::from_calendar_date(2020, Month::January, 1).expect("valid date");
         let as_of = Date::from_calendar_date(2100, Month::January, 1).expect("valid date");
         let maturity = Date::from_calendar_date(2110, Month::January, 1).expect("valid date");
@@ -1094,14 +1134,7 @@ mod tests {
             .insert(hazard)
             .expect("insert market curve");
 
-        let result = price(&bond, &market, as_of);
-        let err = result.expect_err("prior-default curve must error, not return Ok(0.0)");
-        let msg = err.to_string();
-        assert!(
-            msg.contains("zero survival probability")
-                || msg.contains("already-defaulted")
-                || msg.contains("survival probability at origin must be positive"),
-            "error should explain prior default; got: {msg}"
-        );
+        let value = price(&bond, &market, as_of).expect("locally conditioned price");
+        assert!(value.amount() > 0.0);
     }
 }

@@ -2,8 +2,7 @@
 //!
 //! Submodules: `coupons`, `amortization`, `fees`, and `balances`. Each
 //! `emit_*_on` function pushes the flows for one date into the build state;
-//! the coupon emitters also return any PIK amount to capitalize into the
-//! outstanding balance.
+//! the pipeline posts coupon capitalization before scheduled principal movements.
 
 mod amortization;
 mod balances;
@@ -20,3 +19,4 @@ pub(super) use amortization::{AmortizationContext, emit_amortization_on};
 pub(super) use fees::emit_fees_on;
 
 use balances::accrual_context_state;
+pub(super) use balances::post_modelled_principal;

@@ -20,20 +20,18 @@ every financial convention.
 
 | Group | Case suffixes and measured operation |
 | --- | --- |
-| `cashflow_pv_by_period` | `5y_q_22rows`: public reporting-period PV, no credit curve |
-| `cashflow_pv_by_period_credit` | `{no_recovery,with_recovery}/5y_q_22rows`: public reporting PV with flat 1.5% hazard and 0%/40% recovery |
 | `cashflow_build_fixed` | `5y_q`: complete fluent fixed-bullet build, 20 coupons |
 | `cashflow_build_floating` | `term_5y_q`, `overnight_arrears_5y_q`, `overnight_lookback5_5y_q`: complete projected floating builds |
 | `cashflow_build_structured` | `amortizing_linear_5y_q`, `fixed_plus_periodic_fee_5y_q`: complete deterministic amortization/fee builds |
 | `cashflow_json_bridge` | `build_5y_q`, `validate_5y_q`, `dated_flows_5y_q`: parse/build/serialize, canonical validation/serialize, and cash extraction/serialize |
 | `cashflow_calendar_year_ladder` | `10y_q_42rows`: canonical CFKind label parsing and calendar-year aggregation over prepared arrays |
-| `cashflow_accrued_variants` | `compounded_5y`, `ex_coupon_rule_outside_window_usny_5y`, `ex_coupon_active_negative_usny_5y`: index build plus one AI query |
+| `cashflow_accrued_variants` | `ex_coupon_rule_outside_window_usny_5y`, `ex_coupon_active_negative_usny_5y`: index build plus one AI query |
 | `cashflow_aggregate_by_period` | `120inputs_20periods_20included`: nominal aggregation; only 20 of 120 prepared rows fall into the reporting windows |
 | `cashflow_aggregate_precise` | `120`: compensated, currency-checked sum of 120 rows |
 | `cashflow_extract_and_npv` | `5y_semiannual_12rows`: validated dated-cash extraction, then core Money NPV |
 | `cashflow_clone_and_merge_schedules` | `20schedules_240rows`: deep input clone, Notional construction, consuming merge and canonical sort |
 | `cashflow_outstanding_by_date` | `40`: economic balance replay over 40 equal amortization rows |
-| `cashflow_wal` | `40`: Act/365F WAL over the same principal rows |
+| `cashflow_repayment_life` | `40`: ACT/365F repayment life over 40 dated USD principal receipts |
 | `ccm_build_term_history`, `ccm_build_overnight_history` | `mixed_p{P}_extra{H}`: complete mixed historical/projected builds, 64 coupons each; cells `(P,H)=(16,0),(16,250),(16,2500),(16,10000),(1,2500),(64,2500)` |
 
 The five-year quarterly fixed bullet has 20 coupons and two principal rows; the
@@ -61,7 +59,6 @@ invoke the JSON Schema validator. No DataFrame export is measured.
 | `scaling_accrued_single_query` | 60/120/240/480 | Schedule coupons; one index build plus one AI query |
 | `scaling_accrued_per_exercise_date` | `{per_call_rebuild,prebuilt_index}/{60,120,240,480}` | Queries; N index-build/query calls versus one index build plus N lookups |
 | `ccm_accrued_contractual_band` | `{early,middle,late}/{60,120,240,480}` | Queries; one index build plus N queries in a fixed contractual band |
-| `scaling_pv_by_period` | 60/120/240/480 | Coupons, plus two principal input rows; complete risk-free reporting PV |
 | `scaling_outstanding_by_date` | 40/80/160/320 | Synthetic amortization rows; complete balance replay |
 
 The amortizing builder configuration remains outside timing but inside the
@@ -105,10 +102,9 @@ are dropped before the loop.
 
 [checks.rs](support/checks.rs) checks counts, USD amounts, contractual dates,
 principal signs, fixed coupon formulas, term reset dates and overnight weighted
-products. Reporting PV uses a separate direct row/period sum with the canonical
-DF primitive and explicit flat-hazard survival/recovery formula. AI uses a
-separate linear days-ratio oracle; compounded AI uses a direct power formula.
-Synthetic balance paths and WAL use the closed-form equal-installment results.
+products. AI uses a
+separate linear days-ratio oracle.
+Synthetic balance paths use the closed-form equal-installment results.
 JSON and merge preflights check complete row correspondence and metadata.
 Output comparisons use explicit absolute tolerances in currency units or the
 stated dimensionless units; none are performance acceptance thresholds.

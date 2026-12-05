@@ -674,7 +674,7 @@ fn sofr_plus(spread_bp: i64) -> RateSpec {
         fixing_calendar_id: None,
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     })
 }
 
@@ -1043,11 +1043,11 @@ fn discount_margin_and_price_from_dm_round_trip_a_quote() {
 /// inside a T+5 settlement window still reprices at zero model margin.
 #[test]
 fn model_discount_margin_excludes_flows_inside_the_settlement_window() {
-    // The coupon paid on 2025-01-20 reset on 2024-10-20, before the valuation.
+    // The October 20 accrual start falls on Sunday. Its term rate fixes on Monday, October 21.
     let m = flat_consistent_market().insert_series(
         finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
-            vec![(date!(2024 - 10 - 20), 0.04)],
+            vec![(date!(2024 - 10 - 21), 0.04)],
             None,
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,

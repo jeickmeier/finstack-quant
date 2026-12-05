@@ -589,9 +589,10 @@ impl MetricContext {
     /// observation at its as-of projection, for repricing at `horizon` with
     /// the market held fixed.
     ///
-    /// Existing observations keep priority and the context market is
-    /// unchanged. Theta rolls the returned market's curves; carry
-    /// decomposition and iterative breakeven reprice on it unrolled.
+    /// Observations already published at the opening retain their recorded values.
+    /// Crossed releases use opening projections even if the input series contains
+    /// later observations. Theta rolls the returned market's curves. Carry
+    /// decomposition and iterative breakeven reprice on its opening curves.
     ///
     /// # Arguments
     ///
@@ -602,14 +603,14 @@ impl MetricContext {
     ///
     /// Returns an error when the schedule cannot be built or a crossed
     /// fixing has no finite as-of projection (see
-    /// `finstack_quant_cashflows::fixings::materialize_fixings`).
+    /// `finstack_quant_cashflows::fixings::project_fixings`).
     pub fn fixings_held_market(&self, horizon: Date) -> finstack_quant_core::Result<MarketContext> {
         let schedule = self
             .instrument
             .cashflow_schedule(&self.curves, self.as_of)?;
-        finstack_quant_cashflows::fixings::materialize_fixings(
+        finstack_quant_cashflows::fixings::project_fixings(
             &self.curves,
-            [&schedule],
+            &schedule,
             self.as_of,
             horizon,
         )

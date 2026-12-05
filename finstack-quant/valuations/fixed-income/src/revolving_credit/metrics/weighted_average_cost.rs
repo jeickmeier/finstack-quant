@@ -114,7 +114,6 @@ fn average_forward_rate(
             DayCountContext::default(),
         )?;
         let rate = finstack_quant_cashflows::builder::project_index_rate(
-            remaining_start,
             forward,
             period.accrual_start,
             period.accrual_end,

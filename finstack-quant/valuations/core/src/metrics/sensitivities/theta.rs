@@ -65,9 +65,9 @@
 //! The `as_of` valuation and the period cash use the instrument unchanged,
 //! and ordinary pricing still requires recorded state for past observations.
 //! Coupon fixings the roll crosses are projected from the pre-roll cashflow
-//! schedule and written into the rolled market (existing observations on the
-//! same date keep priority), so theta across a rate fixing date does not need
-//! that fixing supplied. Historical price series are not extended: an
+//! schedule and written into the rolled market. The opening publication phase
+//! determines which rates are already known. A later release uses the opening
+//! forecast even when the input series includes it. Historical price series are not extended: an
 //! instrument that reads one gets its rolled observations only through
 //! `theta_observed_state`.
 //!

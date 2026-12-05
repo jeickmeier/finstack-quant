@@ -16,7 +16,6 @@
 
 use crate::capital_structure::cashflows::CashflowBreakdown;
 use crate::error::Result;
-use finstack_quant_cashflows::accrual::accrued_interest_amount;
 use finstack_quant_cashflows::builder::{CashFlowSchedule, CashflowRepresentation};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::cashflow::CashFlow;
@@ -687,26 +686,20 @@ pub fn calculate_period_flows(
     };
     breakdown.debt_balance = closing_balance;
 
-    // Contractual cash interest earned through the period close and due
-    // after it, from the instrument's own earning terms: its accrual method
-    // and coupon frequency (which ACT/ACT ISMA needs), with no settlement
-    // ex-coupon window and no PIK. An instrument that does not state those
-    // terms cannot be accrued. A hedge's merged legs are not a debt schedule
-    // and need a separate valuation accrual policy.
-    let accrued_interest = if !is_debt {
-        0.0
+    // The product owns its earned-cash calculation, including observed overnight
+    // rates and the balances remaining after contractual postings.
+    breakdown.accrued_interest = if is_debt {
+        let earned = instrument.earned_cash_interest(&full_schedule, snapshot_date)?;
+        if earned.currency() != currency {
+            return Err(crate::error::Error::CurrencyMismatch(
+                currency,
+                earned.currency(),
+            ));
+        }
+        earned
     } else {
-        let terms = instrument.contractual_accrual_config().ok_or_else(|| {
-            crate::error::Error::capital_structure(format!(
-                "instrument '{}' states no contractual accrual terms; accrued interest at the \
-                 close of {} cannot be calculated",
-                instrument.id(),
-                period.id
-            ))
-        })?;
-        accrued_interest_amount(&full_schedule, snapshot_date, &terms)?.amount()
+        Money::zero(currency)
     };
-    breakdown.accrued_interest = Money::new(accrued_interest, currency)?;
 
     // Audit detail: every contractual principal flow is scheduled principal.
     breakdown.opening_balance = Some(opening_balance);
@@ -866,6 +859,7 @@ mod tests {
                 ..CashFlowMeta::default()
             },
         )
+        .expect("valid schedule fixture")
     }
 
     #[test]
@@ -888,6 +882,16 @@ mod tests {
                     CFKind::Fixed,
                     0.25,
                     None,
+                )
+                .with_accrual(
+                    finstack_quant_core::cashflow::CashFlowAccrual::new(
+                        start,
+                        time::macros::date!(2025 - 02 - 15),
+                        DayCount::Act365F,
+                        None,
+                        Default::default(),
+                    )
+                    .expect("contractual fixture period"),
                 )
                 .build()
                 .expect("valid cashflow"),
@@ -1134,6 +1138,16 @@ mod tests {
                     0.25,
                     Some(0.04),
                 )
+                .with_accrual(
+                    finstack_quant_core::cashflow::CashFlowAccrual::new(
+                        q_start(q - 1),
+                        q_start(q),
+                        DayCount::Act365F,
+                        None,
+                        Default::default(),
+                    )
+                    .expect("contractual fixture period"),
+                )
                 .build()
                 .expect("valid cashflow"),
             );
@@ -1207,6 +1221,16 @@ mod tests {
                     0.25,
                     None,
                 )
+                .with_accrual(
+                    finstack_quant_core::cashflow::CashFlowAccrual::new(
+                        issue,
+                        time::macros::date!(2025 - 02 - 15),
+                        DayCount::Act365F,
+                        None,
+                        Default::default(),
+                    )
+                    .expect("contractual fixture period"),
+                )
                 .build()
                 .expect("valid cashflow"),
             ],
@@ -1272,6 +1296,16 @@ mod tests {
                     CFKind::Fixed,
                     0.25,
                     Some(0.08),
+                )
+                .with_accrual(
+                    finstack_quant_core::cashflow::CashFlowAccrual::new(
+                        issue,
+                        start,
+                        DayCount::Act365F,
+                        None,
+                        Default::default(),
+                    )
+                    .expect("contractual fixture period"),
                 )
                 .build()
                 .expect("valid cashflow"),

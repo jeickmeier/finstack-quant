@@ -82,9 +82,7 @@ impl CashFlowSchedule {
             };
             flows.push(params.build()?);
         }
-        let schedule = Self::from_flows(flows, notional, day_count, meta);
-        schedule.validate()?;
-        Ok(schedule)
+        Self::from_flows(flows, notional, day_count, meta)
     }
 
     /// Export the schedule flows as a columnar [`TableEnvelope`].
@@ -103,8 +101,7 @@ impl CashFlowSchedule {
     /// # Errors
     ///
     /// Returns a validation error if structured metadata cannot be serialized or if
-    /// `include_outstanding` is `true` and balance replay fails (for example,
-    /// missing issue-date metadata or currency mismatch).
+    /// `include_outstanding` is `true` for an untracked native cash collection.
     pub fn to_table(&self, include_outstanding: bool) -> Result<TableEnvelope> {
         let flows = self.get_flows();
         let dates: Vec<Date> = flows.iter().map(|f| f.get_date()).collect();

@@ -220,7 +220,6 @@ pub(crate) fn index_basis_at(
     use finstack_quant_models::rates::clock::{ModelDiscountCurve, model_time};
 
     let index_forward = finstack_quant_cashflows::builder::project_index_rate(
-        date,
         fwd,
         accrual_start,
         accrual_end,
@@ -300,33 +299,42 @@ pub(crate) fn schedule_calendar_id(facility: &RevolvingCredit) -> &str {
 ///
 /// # Arguments
 ///
-/// * `spec` - Floating-rate specification; `reset_lag_days` and an optional
-///   `fixing_calendar_id` drive the roll.
+/// * `spec` - Index, reset lag in business days, and optional fixing calendar.
 /// * `reset_effective_date` - Unadjusted date the fixing takes effect.
-/// * `facility_calendar_id` - The facility's `calendar_id`, used when the
-///   spec carries no fixing calendar; `None` rolls on weekends only.
+/// * `facility` - Contractual roll convention and fallback fixing calendar.
 pub(crate) fn floating_fixing_date(
     spec: &finstack_quant_cashflows::builder::FloatingRateSpec,
     reset_effective_date: Date,
-    facility_calendar_id: Option<&str>,
+    facility: &RevolvingCredit,
 ) -> Result<Date> {
+    let fixing_calendar = spec
+        .fixing_calendar_id
+        .as_deref()
+        .or(facility.calendar_id.as_deref());
+    if resolved_overnight_compounding(spec)?.is_none() {
+        return finstack_quant_cashflows::builder::term_reset_date(
+            spec.index_id.as_str(),
+            reset_effective_date,
+            spec.reset_lag_days,
+            Some(facility.business_day_convention),
+            fixing_calendar,
+        );
+    }
     if spec.reset_lag_days < 0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "RevolvingCredit reset_lag_days must be non-negative, got {}",
             spec.reset_lag_days
         )));
     }
-    let calendar_id = spec
-        .fixing_calendar_id
-        .as_deref()
-        .or(facility_calendar_id)
-        .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
+    let calendar_id = fixing_calendar.unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
     let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
     reset_effective_date.add_business_days(-spec.reset_lag_days, calendar)
 }
 
 /// Inputs for one revolver floating coupon, term or overnight.
 pub(crate) struct RevolverFloatingProjection<'a> {
+    /// Whether the benchmark release scheduled for the valuation date is available.
+    pub published_today: bool,
     /// Accrual start of the (sub)period being projected.
     pub accrual_start: Date,
     /// Accrual end of the (sub)period being projected.
@@ -429,7 +437,6 @@ pub(crate) fn project_revolver_floating_rate(
                 .day_count
                 .year_fraction(coupon_start, coupon_end, accrual_context)?;
         return finstack_quant_cashflows::builder::project_floating_rate(
-            input.accrual_start,
             input.fwd,
             &params,
             coupon_start,
@@ -469,6 +476,7 @@ pub(crate) fn project_revolver_floating_rate(
         == finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily
         && (params.index_floor_bp.is_some() || params.index_cap_bp.is_some());
     let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: input.published_today,
         curve: OvernightProjectionCurve::Forward(input.fwd),
         fixings: input.fixings,
         fixing_id: input.spec.index_id.as_str(),

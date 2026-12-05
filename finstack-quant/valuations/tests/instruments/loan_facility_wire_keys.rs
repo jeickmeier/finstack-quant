@@ -474,7 +474,7 @@ fn floating_facility_wire_rate_matches_canonical_rate_spec() {
         fixing_calendar_id: None,
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     });
     let wire = json!({
         "floating": {

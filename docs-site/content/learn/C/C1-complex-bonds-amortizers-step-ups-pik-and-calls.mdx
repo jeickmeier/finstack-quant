@@ -39,7 +39,7 @@ A fixed-to-floating bond has one fixed window and a subsequent floating window. 
 
 ### Principal timing and issuer choice
 
-Weighted average life is the principal-weighted time to repayment. It is not duration: coupon payments and discount rates do not enter the basic WAL calculation. A bullet, linear amortizer, fixed-percent sinking fund and custom repayment schedule can have identical face and maturity but different WAL. PIK can change the principal to be repaid, so the controlled WAL comparison below uses cash-only coupons.
+Weighted average life is the principal-weighted time to repayment. It is not duration: coupon payments and discount rates do not enter the basic WAL calculation. A bullet, linear amortizer, fixed-percent sinking fund and custom repayment schedule can have identical face and maturity but different WAL. PIK can change the principal to be repaid, so the comparison below uses cash-only coupons and an explicitly selected ACT/365F repayment-life convention.
 
 A fixed-price call lets the issuer cap the holder's continuation value at the contractual redemption price. A make-whole clause instead derives redemption from remaining cashflows discounted at a reference curve plus a spread, subject to the call-price floor. The reference curve is an additional market dependency. The comparison below holds the call dates and price floors fixed and changes that protection alone.
 
@@ -336,7 +336,7 @@ for name, rule in amortizations.items():
     amort_rows.append({
         "rule": name,
         "principal_paid": paid,
-        "principal_WAL_years": schedule.wal(AS_OF),
+        "repayment_life_act365f": sum(f.amount.amount * (f.date - AS_OF).days for f in schedule.get_flows() if f.date > AS_OF and f.kind in (CFKind.AMORTIZATION, CFKind.NOTIONAL)) / paid / 365,
     })
 
 amort_table = pd.DataFrame(amort_rows).set_index("rule")

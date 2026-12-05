@@ -400,6 +400,10 @@ impl CommoditySwap {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
@@ -550,7 +554,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwap {
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
         ))

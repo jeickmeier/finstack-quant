@@ -17,8 +17,8 @@
 use crate::helpers::financial_tolerance;
 use finstack_quant_cashflows::builder::{AmortizationSpec, CashFlowSchedule, PrincipalExchange};
 use finstack_quant_cashflows::builder::{
-    CouponType, FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingRateFallback,
-    FloatingRateSpec, OvernightIndexConstraintApplication,
+    CouponType, FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec,
+    OvernightIndexConstraintApplication,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -190,7 +190,7 @@ fn linear_amortization_spans_fixed_to_float_cadences() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::SpreadOnly,
+            index_day_count: None,
         },
         schedule: finstack_quant_cashflows::builder::ScheduleParams {
             frequency: Tenor::quarterly(),
@@ -212,7 +212,9 @@ fn linear_amortization_spans_fixed_to_float_cadences() {
             final_notional: Money::new(0.0, Currency::USD).expect("valid money fixture"),
         })
         .fixed_to_float(switch, monthly_fixed, quarterly_float);
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder
+        .build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))
+        .unwrap();
 
     let amortization_dates: Vec<Date> = schedule
         .get_flows()
@@ -279,7 +281,7 @@ fn fixed_to_float_window_has_fresh_front_stub_at_switch() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::SpreadOnly,
+            index_day_count: None,
         },
         schedule: quarterly,
     };
@@ -288,7 +290,9 @@ fn fixed_to_float_window_has_fresh_front_stub_at_switch() {
     let _ = builder
         .principal(init, issue, maturity)
         .fixed_to_float(switch, fixed, floating);
-    let schedule = builder.build(None).expect("fixed-to-float schedule");
+    let schedule = builder
+        .build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))
+        .expect("fixed-to-float schedule");
 
     let first_float = schedule
         .get_flows()
@@ -665,7 +669,8 @@ fn outstanding_by_date_includes_prepayment() {
             issue_date: Some(prepay_date),
             ..Default::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
 
     let outstanding = schedule.outstanding_by_date().unwrap();
     assert_eq!(outstanding.len(), 1, "expected one dated balance snapshot");
@@ -713,7 +718,8 @@ fn outstanding_by_date_includes_defaulted_notional() {
             issue_date: Some(default_date),
             ..Default::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
 
     // Only principal rows replay: the recovery cash has no balance date
     // (record CORE-CONVENTIONS-015 #6, #11).
@@ -777,7 +783,8 @@ fn outstanding_by_date_replays_explicit_deltas_without_an_issue_date() {
             .expect("valid notional fixture"),
         DayCount::Act365F,
         finstack_quant_cashflows::builder::CashFlowMeta::default(),
-    );
+    )
+    .expect("valid schedule fixture");
 
     // Explicit deltas need no issue date to find a funding row
     // (record CORE-CONVENTIONS-015 #4, #5).
@@ -1266,169 +1273,6 @@ fn npv_decreases_with_higher_discount_rate() {
     );
 }
 
-#[test]
-fn test_weighted_average_life_two_amort() {
-    // Two equal amortization payments at ~1y and ~2y from as_of
-    // WAL should be ~1.5 years
-    use finstack_quant_cashflows::builder::CashFlowMeta;
-    use finstack_quant_cashflows::builder::Notional;
-
-    let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let d1 = Date::from_calendar_date(2026, Month::January, 15).unwrap();
-    let d2 = Date::from_calendar_date(2027, Month::January, 15).unwrap();
-
-    let flows = vec![
-        {
-            let cash = Money::new(500.0, Currency::USD).expect("valid money fixture");
-            CashFlowParams::new(d1, None, cash, CFKind::Amortization, 0.0, None)
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(d1)
-                .build()
-                .expect("valid cashflow")
-        },
-        {
-            let cash = Money::new(500.0, Currency::USD).expect("valid money fixture");
-            CashFlowParams::new(d2, None, cash, CFKind::Amortization, 0.0, None)
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(d2)
-                .build()
-                .expect("valid cashflow")
-        },
-    ];
-
-    let schedule = CashFlowSchedule::from_flows(
-        flows,
-        Notional::par(1_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
-    );
-
-    let wal = schedule.wal(as_of).expect("WAL should succeed");
-    // With Act/365F, ~365 days = ~1.0y, ~730 days = ~2.0y
-    // Equal weights => WAL ~ 1.5
-    assert!(
-        (wal - 1.5).abs() < 0.02,
-        "WAL for two equal amortizations at 1y and 2y should be ~1.5, got {}",
-        wal
-    );
-}
-
-#[test]
-fn test_weighted_average_life_bullet() {
-    // Single notional payment at 5y (bullet bond)
-    // WAL should be ~5.0 years
-    use finstack_quant_cashflows::builder::CashFlowMeta;
-    use finstack_quant_cashflows::builder::Notional;
-
-    let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2030, Month::January, 15).unwrap();
-
-    let flows = vec![{
-        let cash = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
-        CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(maturity)
-            .build()
-            .expect("valid cashflow")
-    }];
-
-    let schedule = CashFlowSchedule::from_flows(
-        flows,
-        Notional::par(1_000_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
-    );
-
-    let wal = schedule.wal(as_of).expect("WAL should succeed");
-    // 5 years with Act/365F (1826 or 1827 days depending on leap years)
-    assert!(
-        (wal - 5.0).abs() < 0.02,
-        "WAL for bullet at 5y should be ~5.0, got {}",
-        wal
-    );
-}
-
-#[test]
-fn test_weighted_average_life_empty() {
-    // No flows => WAL = 0.0
-    use finstack_quant_cashflows::builder::CashFlowMeta;
-    use finstack_quant_cashflows::builder::Notional;
-
-    let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-
-    let schedule = CashFlowSchedule::from_flows(
-        vec![],
-        Notional::par(1_000_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
-    );
-
-    let wal = schedule.wal(as_of).expect("WAL should succeed");
-    assert!(wal == 0.0, "WAL with no flows should be 0.0, got {}", wal);
-}
-
-#[test]
-fn test_weighted_average_life_ignores_coupons() {
-    // Mix of coupon and principal flows
-    // WAL should only count principal flows
-    use finstack_quant_cashflows::builder::CashFlowMeta;
-    use finstack_quant_cashflows::builder::Notional;
-
-    let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let d1 = Date::from_calendar_date(2025, Month::July, 15).unwrap();
-    let d2 = Date::from_calendar_date(2026, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
-
-    let flows = vec![
-        // Coupon at 6m - should be ignored
-        CashFlowParams::new(
-            d1,
-            None,
-            Money::new(25_000.0, Currency::USD).expect("valid money fixture"),
-            CFKind::Fixed,
-            0.5,
-            Some(0.05),
-        )
-        .build()
-        .expect("valid cashflow"),
-        // Coupon at 1y - should be ignored
-        CashFlowParams::new(
-            d2,
-            None,
-            Money::new(25_000.0, Currency::USD).expect("valid money fixture"),
-            CFKind::Fixed,
-            0.5,
-            Some(0.05),
-        )
-        .build()
-        .expect("valid cashflow"),
-        // Single principal redemption at maturity - only this counts
-        {
-            let cash = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
-            CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(maturity)
-                .build()
-                .expect("valid cashflow")
-        },
-    ];
-
-    let schedule = CashFlowSchedule::from_flows(
-        flows,
-        Notional::par(1_000_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
-    );
-
-    let wal = schedule.wal(as_of).expect("WAL should succeed");
-    // Should be ~1.0 year (only the notional at maturity counts)
-    assert!(
-        (wal - 1.0).abs() < 0.02,
-        "WAL should be ~1.0 (only principal, ignoring coupons), got {}",
-        wal
-    );
-}
-
 /// Saturday maturity, quarterly Act/360, T+2 payment lag: last coupon and
 /// redemption share `adjust(maturity) + 2` business days; no notional on the
 /// raw weekend maturity.
@@ -1458,7 +1302,7 @@ fn lagged_redemption_matches_final_coupon_on_weekend_maturity() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::SpreadOnly,
+            index_day_count: None,
         },
         schedule: finstack_quant_cashflows::builder::ScheduleParams {
             frequency: Tenor::quarterly(),
@@ -1476,7 +1320,9 @@ fn lagged_redemption_matches_final_coupon_on_weekend_maturity() {
     let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).floating_cf(float);
-    let schedule = builder.build(None).expect("lagged SOFR-style schedule");
+    let schedule = builder
+        .build(Some(&super::zero_index_market(issue, "USD-SOFR")))
+        .expect("lagged SOFR-style schedule");
 
     let last_coupon_date = schedule
         .get_flows()

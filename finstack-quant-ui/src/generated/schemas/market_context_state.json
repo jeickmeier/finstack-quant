@@ -83,6 +83,13 @@
       "description": "Market scalars and prices",
       "type": "object"
     },
+    "published_fixings": {
+      "additionalProperties": {
+        "$ref": "#/$defs/d_42ed66bb80d77e9fa456"
+      },
+      "description": "Exact benchmark IDs whose scheduled publication was available on the recorded date.",
+      "type": "object"
+    },
     "schema_version": {
       "$ref": "#/$defs/d_400f0f60dc5a6032c150",
       "description": "Required schema version. Only version `1` is accepted."

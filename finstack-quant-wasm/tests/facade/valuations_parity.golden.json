@@ -1059,10 +1059,10 @@
   "rates": {
     "market": "{\"schema_version\": 1, \"curves\": [{\"type\": \"discount\", \"id\": \"USD-OIS\", \"base\": \"2024-01-01\", \"day_count\": \"act_360\", \"knot_points\": [[0.0, 1.0], [5.0, 0.9], [10.0, 0.8]], \"interp_style\": \"monotone_convex\", \"extrapolation\": \"extend\"}, {\"type\": \"forward\", \"id\": \"USD-SOFR-3M\", \"base\": \"2024-01-01\", \"day_count\": \"act_360\", \"index_tenor\": {\"count\": 3, \"unit\": \"months\"}, \"knot_points\": [[0.0, 1.0], [1.0, 0.9605492718147032], [2.0, 0.922193691444608], [3.0, 0.884927109069083], [4.0, 0.8487420218802068], [5.0, 0.8136296434440143], [6.0, 0.7795799733847004], [7.0, 0.7465818671739359], [8.0, 0.7146231058160573], [9.0, 0.6836904652289411], [10.0, 0.6537697851298473]], \"interp_style\": \"log_linear\", \"extrapolation\": \"extend\"}], \"fx\": null, \"surfaces\": [], \"prices\": {}, \"series\": [], \"inflation_indices\": [], \"dividends\": [], \"credit_indices\": [], \"fx_delta_vol_surfaces\": [], \"vol_cubes\": [], \"hierarchy\": null}",
     "swap": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"interest_rate_swap\",\"spec\":{\"id\":\"IRS-1\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"fixed_leg\":{\"discount_curve_id\":\"USD-OIS\",\"rate\":\"0.04\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"30_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"stub\":\"short_front\",\"start\":\"2024-01-15\",\"end\":\"2029-01-15\",\"payment_lag_days\":0,\"end_of_month\":false},\"float_leg\":{\"index_id\":\"USD-SOFR-3M\",\"discount_curve_id\":\"USD-OIS\",\"forward_curve_id\":\"USD-SOFR-3M\",\"spread_bp\":\"0\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"stub\":\"short_front\",\"reset_lag_days\":0,\"fixing_calendar_id\":null,\"start\":\"2024-01-15\",\"end\":\"2029-01-15\",\"compounding\":\"simple\",\"payment_lag_days\":0,\"end_of_month\":false},\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{}}}}",
-    "price": 104796.1569040548,
-    "dv01": 4845.349038649001,
-    "result_json": "{\"schema_version\":1,\"instrument_id\":\"IRS-1\",\"as_of\":\"2024-01-15\",\"value\":{\"amount\":\"104796.1569040548\",\"currency\":\"USD\"},\"measures\":{\"dv01\":4845.349038649001},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"timestamp\":\"+002024-01-15T00:00:00.000000000Z\",\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"discounting\",\"requested_as_of\":\"2024-01-15\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD-OIS\"],\"forward_curves\":[\"USD-SOFR-3M\"],\"credit_curves\":[],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[\"FIXING:USD-SOFR-3M\"]},\"sensitivity_bumps\":{\"rate_bump_bp\":1.0,\"credit_spread_bump_bp\":1.0,\"spot_bump_decimal\":0.01,\"vol_bump_decimal\":0.01}}}",
-    "get_metric": 4845.349038649001,
+    "price": 105049.04274339299,
+    "dv01": 4845.4183067115955,
+    "result_json": "{\"schema_version\":1,\"instrument_id\":\"IRS-1\",\"as_of\":\"2024-01-15\",\"value\":{\"amount\":\"105049.04274339299\",\"currency\":\"USD\"},\"measures\":{\"dv01\":4845.4183067115955},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"timestamp\":\"+002024-01-15T00:00:00.000000000Z\",\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"discounting\",\"requested_as_of\":\"2024-01-15\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD-OIS\"],\"forward_curves\":[\"USD-SOFR-3M\"],\"credit_curves\":[],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[\"FIXING:USD-SOFR-3M\"]},\"sensitivity_bumps\":{\"rate_bump_bp\":1.0,\"credit_spread_bump_bp\":1.0,\"spot_bump_decimal\":0.01,\"vol_bump_decimal\":0.01}}}",
+    "get_metric": 4845.4183067115955,
     "metric_units": {
       "dv01": "currency"
     },
@@ -1616,119 +1616,119 @@
         [
           "2024-04-01",
           {
-            "amount": "3344861.9248525846",
+            "amount": "3344861.9248526033",
             "currency": "USD"
           }
         ],
         [
           "2024-07-01",
           {
-            "amount": "3232238.9906461986",
+            "amount": "3232238.9906462071",
             "currency": "USD"
           }
         ],
         [
           "2024-10-01",
           {
-            "amount": "3130722.423672825",
+            "amount": "3130722.4236728363",
             "currency": "USD"
           }
         ],
         [
           "2025-01-02",
           {
-            "amount": "3024615.3784517631",
+            "amount": "3024615.3784517696",
             "currency": "USD"
           }
         ],
         [
           "2025-04-01",
           {
-            "amount": "3109381.8851590184",
+            "amount": "3109381.8851590205",
             "currency": "USD"
           }
         ],
         [
           "2025-07-01",
           {
-            "amount": "3008235.5690733003",
+            "amount": "3008235.5690732944",
             "currency": "USD"
           }
         ],
         [
           "2025-10-01",
           {
-            "amount": "2909751.1173538139",
+            "amount": "2909751.1173538101",
             "currency": "USD"
           }
         ],
         [
           "2026-01-02",
           {
-            "amount": "2807897.8501749684",
+            "amount": "2807897.8501749732",
             "currency": "USD"
           }
         ],
         [
           "2026-04-01",
           {
-            "amount": "2697902.37659818523",
+            "amount": "2697902.37659817665",
             "currency": "USD"
           }
         ],
         [
           "2026-07-01",
           {
-            "amount": "2608196.07640933724",
+            "amount": "2608196.07640933374",
             "currency": "USD"
           }
         ],
         [
           "2026-10-01",
           {
-            "amount": "2520837.54059150545",
+            "amount": "2520837.54059150205",
             "currency": "USD"
           }
         ],
         [
           "2027-01-04",
           {
-            "amount": "2431002.95893976366",
+            "amount": "2431002.95893976701",
             "currency": "USD"
           }
         ],
         [
           "2027-04-01",
           {
-            "amount": "2334977.45004753124",
+            "amount": "2334977.45004753324",
             "currency": "USD"
           }
         ],
         [
           "2027-07-01",
           {
-            "amount": "2255361.24387972224",
+            "amount": "2255361.24387971494",
             "currency": "USD"
           }
         ],
         [
           "2027-10-01",
           {
-            "amount": "2177815.76588714897",
+            "amount": "2177815.76588714987",
             "currency": "USD"
           }
         ],
         [
           "2028-01-03",
           {
-            "amount": "1955905.343849283",
+            "amount": "1955905.3438492846",
             "currency": "USD"
           }
         ],
         [
           "2028-01-03",
           {
-            "amount": "25049235.40109788",
+            "amount": "25049235.40109784594",
             "currency": "USD"
           }
         ]
@@ -1738,7 +1738,7 @@
           "date": "2024-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "758333.3333333331",
+            "amount": "758333.3333333333",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1748,13 +1748,13 @@
           "date": "2024-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "2586528.5915192515",
+            "amount": "2586528.59151927",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2586528.5915192515",
+            "amount": "-2586528.59151927",
             "currency": "USD"
           },
           "principal_date": "2024-04-01"
@@ -1763,7 +1763,7 @@
           "date": "2024-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "725642.485857187",
+            "amount": "725642.4858571871",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1773,13 +1773,13 @@
           "date": "2024-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "2506596.5047890116",
+            "amount": "2506596.50478902",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2506596.5047890116",
+            "amount": "-2506596.50478902",
             "currency": "USD"
           },
           "principal_date": "2024-07-01"
@@ -1788,7 +1788,7 @@
           "date": "2024-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "701587.8459916165",
+            "amount": "701587.8459916163",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1798,13 +1798,13 @@
           "date": "2024-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "2429134.5776812085",
+            "amount": "2429134.57768122",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2429134.5776812085",
+            "amount": "-2429134.57768122",
             "currency": "USD"
           },
           "principal_date": "2024-10-01"
@@ -1813,7 +1813,7 @@
           "date": "2025-01-02",
           "reset_date": null,
           "amount": {
-            "amount": "670548.9041656901",
+            "amount": "670548.9041656896",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1823,13 +1823,13 @@
           "date": "2025-01-02",
           "reset_date": null,
           "amount": {
-            "amount": "2354066.474286073",
+            "amount": "2354066.47428608",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2354066.474286073",
+            "amount": "-2354066.47428608",
             "currency": "USD"
           },
           "principal_date": "2025-01-02"
@@ -1838,7 +1838,7 @@
           "date": "2025-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "626545.9231465554",
+            "amount": "626545.9231465551",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1848,13 +1848,13 @@
           "date": "2025-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "2482835.962012463",
+            "amount": "2482835.9620124654",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2482835.962012463",
+            "amount": "-2482835.9620124654",
             "currency": "USD"
           },
           "principal_date": "2025-04-01"
@@ -1863,7 +1863,7 @@
           "date": "2025-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "602127.2566616376",
+            "amount": "602127.2566616371",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1873,13 +1873,13 @@
           "date": "2025-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "2406108.3124116627",
+            "amount": "2406108.3124116573",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2406108.3124116627",
+            "amount": "-2406108.3124116573",
             "currency": "USD"
           },
           "principal_date": "2025-07-01"
@@ -1888,7 +1888,7 @@
           "date": "2025-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "577999.3223766155",
+            "amount": "577999.3223766148",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1898,13 +1898,13 @@
           "date": "2025-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "2331751.7949771984",
+            "amount": "2331751.7949771953",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2331751.7949771984",
+            "amount": "-2331751.7949771953",
             "currency": "USD"
           },
           "principal_date": "2025-10-01"
@@ -1913,7 +1913,7 @@
           "date": "2026-01-02",
           "reset_date": null,
           "amount": {
-            "amount": "548204.7161074624",
+            "amount": "548204.7161074617",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1923,13 +1923,13 @@
           "date": "2026-01-02",
           "reset_date": null,
           "amount": {
-            "amount": "2259693.134067506",
+            "amount": "2259693.1340675115",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2259693.134067506",
+            "amount": "-2259693.1340675115",
             "currency": "USD"
           },
           "principal_date": "2026-01-02"
@@ -1938,7 +1938,7 @@
           "date": "2026-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "508041.05810319523",
+            "amount": "508041.05810319475",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1948,13 +1948,13 @@
           "date": "2026-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "2189861.31849499",
+            "amount": "2189861.3184949819",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2189861.31849499",
+            "amount": "-2189861.3184949819",
             "currency": "USD"
           },
           "principal_date": "2026-04-01"
@@ -1963,7 +1963,7 @@
           "date": "2026-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "486008.54486225224",
+            "amount": "486008.544862252",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1973,13 +1973,13 @@
           "date": "2026-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "2122187.531547085",
+            "amount": "2122187.53154708174",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2122187.531547085",
+            "amount": "-2122187.53154708174",
             "currency": "USD"
           },
           "principal_date": "2026-07-01"
@@ -1988,7 +1988,7 @@
           "date": "2026-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "464232.45742161765",
+            "amount": "464232.4574216172",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -1998,13 +1998,13 @@
           "date": "2026-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "2056605.0831698878",
+            "amount": "2056605.08316988485",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2056605.0831698878",
+            "amount": "-2056605.08316988485",
             "currency": "USD"
           },
           "principal_date": "2026-10-01"
@@ -2013,7 +2013,7 @@
           "date": "2027-01-04",
           "reset_date": null,
           "amount": {
-            "amount": "437953.61469222466",
+            "amount": "437953.61469222425",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -2023,13 +2023,13 @@
           "date": "2027-01-04",
           "reset_date": null,
           "amount": {
-            "amount": "1993049.344247539",
+            "amount": "1993049.34424754276",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-1993049.344247539",
+            "amount": "-1993049.34424754276",
             "currency": "USD"
           },
           "principal_date": "2027-01-04"
@@ -2038,7 +2038,7 @@
           "date": "2027-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "403519.76713495154",
+            "amount": "403519.76713495114",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -2048,13 +2048,13 @@
           "date": "2027-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "1931457.6829125797",
+            "amount": "1931457.6829125821",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-1931457.6829125797",
+            "amount": "-1931457.6829125821",
             "currency": "USD"
           },
           "principal_date": "2027-04-01"
@@ -2063,7 +2063,7 @@
           "date": "2027-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "383591.84105519484",
+            "amount": "383591.8410551943",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -2073,13 +2073,13 @@
           "date": "2027-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "1871769.4028245274",
+            "amount": "1871769.40282452064",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-1871769.4028245274",
+            "amount": "-1871769.40282452064",
             "currency": "USD"
           },
           "principal_date": "2027-07-01"
@@ -2088,7 +2088,7 @@
           "date": "2027-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "363890.08253130947",
+            "amount": "363890.0825313093",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -2098,13 +2098,13 @@
           "date": "2027-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "1813925.6833558395",
+            "amount": "1813925.68335584057",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-1813925.6833558395",
+            "amount": "-1813925.68335584057",
             "currency": "USD"
           },
           "principal_date": "2027-10-01"
@@ -2113,7 +2113,7 @@
           "date": "2028-01-03",
           "reset_date": null,
           "amount": {
-            "amount": "340712.143243985",
+            "amount": "340712.1432439846",
             "currency": "USD"
           },
           "kind": "fixed",
@@ -2123,13 +2123,13 @@
           "date": "2028-01-03",
           "reset_date": null,
           "amount": {
-            "amount": "1615193.200605298",
+            "amount": "1615193.2006053",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-1615193.200605298",
+            "amount": "-1615193.2006053",
             "currency": "USD"
           },
           "principal_date": "2028-01-03"
@@ -2138,13 +2138,13 @@
           "date": "2028-01-03",
           "reset_date": null,
           "amount": {
-            "amount": "25049235.40109788",
+            "amount": "25049235.40109784594",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-25049235.4010978789",
+            "amount": "-25049235.40109784594",
             "currency": "USD"
           },
           "principal_date": "2028-01-03"
@@ -2167,7 +2167,7 @@
           "end": "2024-07-01",
           "payment_date": "2024-07-01",
           "opening_balance": {
-            "amount": "57413471.4084807485",
+            "amount": "57413471.40848073",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2178,7 +2178,7 @@
           "end": "2024-10-01",
           "payment_date": "2024-10-01",
           "opening_balance": {
-            "amount": "54906874.9036917369",
+            "amount": "54906874.90369171",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2189,7 +2189,7 @@
           "end": "2025-01-01",
           "payment_date": "2025-01-02",
           "opening_balance": {
-            "amount": "52477740.3260105284",
+            "amount": "52477740.32601049",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2200,7 +2200,7 @@
           "end": "2025-04-01",
           "payment_date": "2025-04-01",
           "opening_balance": {
-            "amount": "50123673.8517244554",
+            "amount": "50123673.85172441",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2211,7 +2211,7 @@
           "end": "2025-07-01",
           "payment_date": "2025-07-01",
           "opening_balance": {
-            "amount": "47640837.8897119924",
+            "amount": "47640837.8897119446",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2222,7 +2222,7 @@
           "end": "2025-10-01",
           "payment_date": "2025-10-01",
           "opening_balance": {
-            "amount": "45234729.5773003297",
+            "amount": "45234729.5773002873",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2233,7 +2233,7 @@
           "end": "2026-01-01",
           "payment_date": "2026-01-02",
           "opening_balance": {
-            "amount": "42902977.7823231313",
+            "amount": "42902977.782323092",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2244,7 +2244,7 @@
           "end": "2026-04-01",
           "payment_date": "2026-04-01",
           "opening_balance": {
-            "amount": "40643284.6482556253",
+            "amount": "40643284.6482555805",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2255,7 +2255,7 @@
           "end": "2026-07-01",
           "payment_date": "2026-07-01",
           "opening_balance": {
-            "amount": "38453423.3297606353",
+            "amount": "38453423.3297605986",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2266,7 +2266,7 @@
           "end": "2026-10-01",
           "payment_date": "2026-10-01",
           "opening_balance": {
-            "amount": "36331235.7982135503",
+            "amount": "36331235.79821351686",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2277,7 +2277,7 @@
           "end": "2027-01-01",
           "payment_date": "2027-01-04",
           "opening_balance": {
-            "amount": "34274630.7150436625",
+            "amount": "34274630.71504363201",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2288,7 +2288,7 @@
           "end": "2027-04-01",
           "payment_date": "2027-04-01",
           "opening_balance": {
-            "amount": "32281581.3707961235",
+            "amount": "32281581.37079608925",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2299,7 +2299,7 @@
           "end": "2027-07-01",
           "payment_date": "2027-07-01",
           "opening_balance": {
-            "amount": "30350123.6878835438",
+            "amount": "30350123.68788350715",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2310,7 +2310,7 @@
           "end": "2027-10-01",
           "payment_date": "2027-10-01",
           "opening_balance": {
-            "amount": "28478354.2850590164",
+            "amount": "28478354.28505898651",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2321,7 +2321,7 @@
           "end": "2028-01-01",
           "payment_date": "2028-01-03",
           "opening_balance": {
-            "amount": "26664428.6017031769",
+            "amount": "26664428.60170314594",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2332,112 +2332,112 @@
         [
           "2024-04-01",
           {
-            "amount": "758333.3333333331",
+            "amount": "758333.3333333333",
             "currency": "USD"
           }
         ],
         [
           "2024-07-01",
           {
-            "amount": "725642.485857187",
+            "amount": "725642.4858571871",
             "currency": "USD"
           }
         ],
         [
           "2024-10-01",
           {
-            "amount": "701587.8459916165",
+            "amount": "701587.8459916163",
             "currency": "USD"
           }
         ],
         [
           "2025-01-02",
           {
-            "amount": "670548.9041656901",
+            "amount": "670548.9041656896",
             "currency": "USD"
           }
         ],
         [
           "2025-04-01",
           {
-            "amount": "626545.9231465554",
+            "amount": "626545.9231465551",
             "currency": "USD"
           }
         ],
         [
           "2025-07-01",
           {
-            "amount": "602127.2566616376",
+            "amount": "602127.2566616371",
             "currency": "USD"
           }
         ],
         [
           "2025-10-01",
           {
-            "amount": "577999.3223766155",
+            "amount": "577999.3223766148",
             "currency": "USD"
           }
         ],
         [
           "2026-01-02",
           {
-            "amount": "548204.7161074624",
+            "amount": "548204.7161074617",
             "currency": "USD"
           }
         ],
         [
           "2026-04-01",
           {
-            "amount": "508041.05810319523",
+            "amount": "508041.05810319475",
             "currency": "USD"
           }
         ],
         [
           "2026-07-01",
           {
-            "amount": "486008.54486225224",
+            "amount": "486008.544862252",
             "currency": "USD"
           }
         ],
         [
           "2026-10-01",
           {
-            "amount": "464232.45742161765",
+            "amount": "464232.4574216172",
             "currency": "USD"
           }
         ],
         [
           "2027-01-04",
           {
-            "amount": "437953.61469222466",
+            "amount": "437953.61469222425",
             "currency": "USD"
           }
         ],
         [
           "2027-04-01",
           {
-            "amount": "403519.76713495154",
+            "amount": "403519.76713495114",
             "currency": "USD"
           }
         ],
         [
           "2027-07-01",
           {
-            "amount": "383591.84105519484",
+            "amount": "383591.8410551943",
             "currency": "USD"
           }
         ],
         [
           "2027-10-01",
           {
-            "amount": "363890.08253130947",
+            "amount": "363890.0825313093",
             "currency": "USD"
           }
         ],
         [
           "2028-01-03",
           {
-            "amount": "340712.143243985",
+            "amount": "340712.1432439846",
             "currency": "USD"
           }
         ]
@@ -2446,119 +2446,119 @@
         [
           "2024-04-01",
           {
-            "amount": "2586528.5915192515",
+            "amount": "2586528.59151927",
             "currency": "USD"
           }
         ],
         [
           "2024-07-01",
           {
-            "amount": "2506596.5047890116",
+            "amount": "2506596.50478902",
             "currency": "USD"
           }
         ],
         [
           "2024-10-01",
           {
-            "amount": "2429134.5776812085",
+            "amount": "2429134.57768122",
             "currency": "USD"
           }
         ],
         [
           "2025-01-02",
           {
-            "amount": "2354066.474286073",
+            "amount": "2354066.47428608",
             "currency": "USD"
           }
         ],
         [
           "2025-04-01",
           {
-            "amount": "2482835.962012463",
+            "amount": "2482835.9620124654",
             "currency": "USD"
           }
         ],
         [
           "2025-07-01",
           {
-            "amount": "2406108.3124116627",
+            "amount": "2406108.3124116573",
             "currency": "USD"
           }
         ],
         [
           "2025-10-01",
           {
-            "amount": "2331751.7949771984",
+            "amount": "2331751.7949771953",
             "currency": "USD"
           }
         ],
         [
           "2026-01-02",
           {
-            "amount": "2259693.134067506",
+            "amount": "2259693.1340675115",
             "currency": "USD"
           }
         ],
         [
           "2026-04-01",
           {
-            "amount": "2189861.31849499",
+            "amount": "2189861.3184949819",
             "currency": "USD"
           }
         ],
         [
           "2026-07-01",
           {
-            "amount": "2122187.531547085",
+            "amount": "2122187.53154708174",
             "currency": "USD"
           }
         ],
         [
           "2026-10-01",
           {
-            "amount": "2056605.0831698878",
+            "amount": "2056605.08316988485",
             "currency": "USD"
           }
         ],
         [
           "2027-01-04",
           {
-            "amount": "1993049.344247539",
+            "amount": "1993049.34424754276",
             "currency": "USD"
           }
         ],
         [
           "2027-04-01",
           {
-            "amount": "1931457.6829125797",
+            "amount": "1931457.6829125821",
             "currency": "USD"
           }
         ],
         [
           "2027-07-01",
           {
-            "amount": "1871769.4028245274",
+            "amount": "1871769.40282452064",
             "currency": "USD"
           }
         ],
         [
           "2027-10-01",
           {
-            "amount": "1813925.6833558395",
+            "amount": "1813925.68335584057",
             "currency": "USD"
           }
         ],
         [
           "2028-01-03",
           {
-            "amount": "1615193.200605298",
+            "amount": "1615193.2006053",
             "currency": "USD"
           }
         ],
         [
           "2028-01-03",
           {
-            "amount": "25049235.40109788",
+            "amount": "25049235.40109784594",
             "currency": "USD"
           }
         ]
@@ -2571,11 +2571,11 @@
         "currency": "USD"
       },
       "total_interest": {
-        "amount": "8598939.29668482823",
+        "amount": "8598939.29668482254",
         "currency": "USD"
       },
       "total_principal": {
-        "amount": "60000000.0000000011",
+        "amount": "60000000",
         "currency": "USD"
       },
       "total_pik": {
@@ -2675,7 +2675,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2586528.5915192513",
+            "amount": "2586528.59151927",
             "currency": "USD"
           },
           "defaults": {
@@ -2727,7 +2727,7 @@
           "waterfall": {
             "payment_date": "2024-04-01",
             "total_available": {
-              "amount": "4603656.8929829693",
+              "amount": "4603656.892982988",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -2755,7 +2755,7 @@
               [
                 "principal",
                 {
-                  "amount": "2586528.5915192513",
+                  "amount": "2586528.59151927",
                   "currency": "USD"
                 }
               ],
@@ -2824,11 +2824,11 @@
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2586528.5915192513",
+                  "amount": "2586528.59151927",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "57413471.4084807487",
+                  "amount": "57413471.40848073",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -2914,7 +2914,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2506596.5047890114",
+            "amount": "2506596.50478902",
             "currency": "USD"
           },
           "defaults": {
@@ -2966,14 +2966,14 @@
           "waterfall": {
             "payment_date": "2024-07-01",
             "total_available": {
-              "amount": "4461389.0273762559",
+              "amount": "4461389.0273762645",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "725642.4858571872",
+                  "amount": "725642.4858571871",
                   "currency": "USD"
                 }
               ],
@@ -2994,14 +2994,14 @@
               [
                 "principal",
                 {
-                  "amount": "2506596.5047890114",
+                  "amount": "2506596.50478902",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "698316.703396724",
+                  "amount": "698316.7033967241",
                   "currency": "USD"
                 }
               ]
@@ -3015,11 +3015,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "725642.4858571872",
+                  "amount": "725642.4858571871",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "725642.4858571872",
+                  "amount": "725642.4858571871",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -3059,15 +3059,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "57413471.40848075",
+                  "amount": "57413471.40848073",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2506596.5047890114",
+                  "amount": "2506596.50478902",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "54906874.9036917386",
+                  "amount": "54906874.90369171",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -3079,11 +3079,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "698316.703396724",
+                  "amount": "698316.7033967241",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "698316.703396724",
+                  "amount": "698316.7033967241",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -3153,7 +3153,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2429134.5776812083",
+            "amount": "2429134.57768122",
             "currency": "USD"
           },
           "defaults": {
@@ -3205,14 +3205,14 @@
           "waterfall": {
             "payment_date": "2024-10-01",
             "total_available": {
-              "amount": "4344335.0952036551",
+              "amount": "4344335.0952036668",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "701587.8459916167",
+                  "amount": "701587.8459916163",
                   "currency": "USD"
                 }
               ],
@@ -3233,14 +3233,14 @@
               [
                 "principal",
                 {
-                  "amount": "2429134.5776812083",
+                  "amount": "2429134.57768122",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "676946.0048641635",
+                  "amount": "676946.0048641639",
                   "currency": "USD"
                 }
               ]
@@ -3254,11 +3254,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "701587.8459916167",
+                  "amount": "701587.8459916163",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "701587.8459916167",
+                  "amount": "701587.8459916163",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -3298,15 +3298,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "54906874.90369174",
+                  "amount": "54906874.90369171",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2429134.5776812083",
+                  "amount": "2429134.57768122",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "52477740.3260105317",
+                  "amount": "52477740.32601049",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -3318,11 +3318,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "676946.0048641635",
+                  "amount": "676946.0048641639",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "676946.0048641635",
+                  "amount": "676946.0048641639",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -3392,7 +3392,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2354066.474286073",
+            "amount": "2354066.47428608",
             "currency": "USD"
           },
           "defaults": {
@@ -3444,14 +3444,14 @@
           "waterfall": {
             "payment_date": "2025-01-02",
             "total_available": {
-              "amount": "4210081.1106339038",
+              "amount": "4210081.1106339108",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "670548.9041656901",
+                  "amount": "670548.9041656896",
                   "currency": "USD"
                 }
               ],
@@ -3472,14 +3472,14 @@
               [
                 "principal",
                 {
-                  "amount": "2354066.474286073",
+                  "amount": "2354066.47428608",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "648799.0655154741",
+                  "amount": "648799.0655154746",
                   "currency": "USD"
                 }
               ]
@@ -3493,11 +3493,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "670548.9041656901",
+                  "amount": "670548.9041656896",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "670548.9041656901",
+                  "amount": "670548.9041656896",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -3537,15 +3537,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "52477740.326010525",
+                  "amount": "52477740.32601049",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2354066.474286073",
+                  "amount": "2354066.47428608",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "50123673.851724452",
+                  "amount": "50123673.85172441",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -3557,11 +3557,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "648799.0655154741",
+                  "amount": "648799.0655154746",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "648799.0655154741",
+                  "amount": "648799.0655154746",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -3631,7 +3631,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2281318.2177199773",
+            "amount": "2281318.21771998",
             "currency": "USD"
           },
           "defaults": {
@@ -3683,14 +3683,14 @@
           "waterfall": {
             "payment_date": "2025-04-01",
             "total_available": {
-              "amount": "4242392.4957508117",
+              "amount": "4242392.4957508144",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "626545.9231465557",
+                  "amount": "626545.9231465551",
                   "currency": "USD"
                 }
               ],
@@ -3711,14 +3711,14 @@
               [
                 "principal",
                 {
-                  "amount": "2482835.9620124627",
+                  "amount": "2482835.9620124654",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "608010.6105917933",
+                  "amount": "608010.6105917939",
                   "currency": "USD"
                 }
               ]
@@ -3732,11 +3732,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "626545.9231465557",
+                  "amount": "626545.9231465551",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "626545.9231465557",
+                  "amount": "626545.9231465551",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -3776,15 +3776,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "50123673.85172445",
+                  "amount": "50123673.85172441",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2482835.9620124627",
+                  "amount": "2482835.9620124654",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "47640837.8897119873",
+                  "amount": "47640837.8897119446",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -3796,11 +3796,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "608010.6105917933",
+                  "amount": "608010.6105917939",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "608010.6105917933",
+                  "amount": "608010.6105917939",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -3870,7 +3870,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2210818.1172239053",
+            "amount": "2210818.1172239",
             "currency": "USD"
           },
           "defaults": {
@@ -3922,14 +3922,14 @@
           "waterfall": {
             "payment_date": "2025-07-01",
             "total_available": {
-              "amount": "4130235.3173336103",
+              "amount": "4130235.317333605",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "602127.2566616377",
+                  "amount": "602127.2566616371",
                   "currency": "USD"
                 }
               ],
@@ -3950,14 +3950,14 @@
               [
                 "principal",
                 {
-                  "amount": "2406108.3124116626",
+                  "amount": "2406108.3124116573",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "591166.4149269767",
+                  "amount": "591166.4149269773",
                   "currency": "USD"
                 }
               ]
@@ -3971,11 +3971,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "602127.2566616377",
+                  "amount": "602127.2566616371",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "602127.2566616377",
+                  "amount": "602127.2566616371",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4015,15 +4015,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "47640837.88971199",
+                  "amount": "47640837.8897119446",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2406108.3124116626",
+                  "amount": "2406108.3124116573",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "45234729.5773003274",
+                  "amount": "45234729.5773002873",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4035,11 +4035,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "591166.4149269767",
+                  "amount": "591166.4149269773",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "591166.4149269767",
+                  "amount": "591166.4149269773",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4109,7 +4109,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2142496.6975148232",
+            "amount": "2142496.69751482",
             "currency": "USD"
           },
           "defaults": {
@@ -4161,14 +4161,14 @@
           "waterfall": {
             "payment_date": "2025-10-01",
             "total_available": {
-              "amount": "4020958.6514319945",
+              "amount": "4020958.6514319913",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "577999.3223766154",
+                  "amount": "577999.3223766148",
                   "currency": "USD"
                 }
               ],
@@ -4189,14 +4189,14 @@
               [
                 "principal",
                 {
-                  "amount": "2331751.7949771985",
+                  "amount": "2331751.7949771953",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "574540.867411514",
+                  "amount": "574540.8674115146",
                   "currency": "USD"
                 }
               ]
@@ -4210,11 +4210,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "577999.3223766154",
+                  "amount": "577999.3223766148",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "577999.3223766154",
+                  "amount": "577999.3223766148",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4254,15 +4254,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "45234729.57730033",
+                  "amount": "45234729.5773002873",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2331751.7949771985",
+                  "amount": "2331751.7949771953",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "42902977.7823231315",
+                  "amount": "42902977.782323092",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4274,11 +4274,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "574540.867411514",
+                  "amount": "574540.8674115146",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "574540.867411514",
+                  "amount": "574540.8674115146",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4348,7 +4348,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2076286.6303203147",
+            "amount": "2076286.63032032",
             "currency": "USD"
           },
           "defaults": {
@@ -4400,14 +4400,14 @@
           "waterfall": {
             "payment_date": "2026-01-02",
             "total_available": {
-              "amount": "3896698.0433262912",
+              "amount": "3896698.0433262965",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "548204.7161074622",
+                  "amount": "548204.7161074617",
                   "currency": "USD"
                 }
               ],
@@ -4428,14 +4428,14 @@
               [
                 "principal",
                 {
-                  "amount": "2259693.1340675062",
+                  "amount": "2259693.1340675115",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "552133.5264846561",
+                  "amount": "552133.5264846567",
                   "currency": "USD"
                 }
               ]
@@ -4449,11 +4449,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "548204.7161074622",
+                  "amount": "548204.7161074617",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "548204.7161074622",
+                  "amount": "548204.7161074617",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4493,15 +4493,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "42902977.78232313",
+                  "amount": "42902977.782323092",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2259693.1340675062",
+                  "amount": "2259693.1340675115",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "40643284.6482556238",
+                  "amount": "40643284.6482555805",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4513,11 +4513,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "552133.5264846561",
+                  "amount": "552133.5264846567",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "552133.5264846561",
+                  "amount": "552133.5264846567",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4534,11 +4534,11 @@
               "currency": "USD"
             },
             "remaining_cash": {
-              "amount": "0.0000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_interest": {
-              "amount": "0.0000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_principal": {
@@ -4587,7 +4587,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "2012122.668029018",
+            "amount": "2012122.66802901",
             "currency": "USD"
           },
           "defaults": {
@@ -4639,14 +4639,14 @@
           "waterfall": {
             "payment_date": "2026-04-01",
             "total_available": {
-              "amount": "3741790.1812522124",
+              "amount": "3741790.1812522043",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "508041.05810319533",
+                  "amount": "508041.05810319475",
                   "currency": "USD"
                 }
               ],
@@ -4667,14 +4667,14 @@
               [
                 "principal",
                 {
-                  "amount": "2189861.3184949899",
+                  "amount": "2189861.3184949819",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "518887.80465402716",
+                  "amount": "518887.80465402765",
                   "currency": "USD"
                 }
               ]
@@ -4688,11 +4688,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "508041.05810319533",
+                  "amount": "508041.05810319475",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "508041.05810319533",
+                  "amount": "508041.05810319475",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4732,15 +4732,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "40643284.648255624",
+                  "amount": "40643284.6482555805",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2189861.3184949899",
+                  "amount": "2189861.3184949819",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "38453423.3297606341",
+                  "amount": "38453423.3297605986",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4752,11 +4752,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "518887.80465402716",
+                  "amount": "518887.80465402765",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "518887.80465402716",
+                  "amount": "518887.80465402765",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4773,11 +4773,11 @@
               "currency": "USD"
             },
             "remaining_cash": {
-              "amount": "0.00000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_interest": {
-              "amount": "0.00000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_principal": {
@@ -4826,7 +4826,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "1949941.579391483",
+            "amount": "1949941.57939148",
             "currency": "USD"
           },
           "defaults": {
@@ -4878,14 +4878,14 @@
           "waterfall": {
             "payment_date": "2026-07-01",
             "total_available": {
-              "amount": "3642867.54988824175",
+              "amount": "3642867.54988823874",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "486008.5448622525",
+                  "amount": "486008.544862252",
                   "currency": "USD"
                 }
               ],
@@ -4906,14 +4906,14 @@
               [
                 "principal",
                 {
-                  "amount": "2122187.53154708474",
+                  "amount": "2122187.53154708174",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "503838.1401455712",
+                  "amount": "503838.1401455717",
                   "currency": "USD"
                 }
               ]
@@ -4927,11 +4927,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "486008.5448622525",
+                  "amount": "486008.544862252",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "486008.5448622525",
+                  "amount": "486008.544862252",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -4971,15 +4971,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "38453423.32976063",
+                  "amount": "38453423.3297605986",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2122187.53154708474",
+                  "amount": "2122187.53154708174",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "36331235.79821354526",
+                  "amount": "36331235.79821351686",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4991,11 +4991,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "503838.1401455712",
+                  "amount": "503838.1401455717",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "503838.1401455712",
+                  "amount": "503838.1401455717",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5012,11 +5012,11 @@
               "currency": "USD"
             },
             "remaining_cash": {
-              "amount": "0.00000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_interest": {
-              "amount": "0.00000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_principal": {
@@ -5065,7 +5065,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "1889682.087208073",
+            "amount": "1889682.08720807",
             "currency": "USD"
           },
           "defaults": {
@@ -5117,14 +5117,14 @@
           "waterfall": {
             "payment_date": "2026-10-01",
             "total_available": {
-              "amount": "3546485.53056301716",
+              "amount": "3546485.53056301415",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "464232.4574216176",
+                  "amount": "464232.4574216172",
                   "currency": "USD"
                 }
               ],
@@ -5145,14 +5145,14 @@
               [
                 "principal",
                 {
-                  "amount": "2056605.08316988785",
+                  "amount": "2056605.08316988485",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "488981.32330484514",
+                  "amount": "488981.3233048455",
                   "currency": "USD"
                 }
               ]
@@ -5166,11 +5166,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "464232.4574216176",
+                  "amount": "464232.4574216172",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "464232.4574216176",
+                  "amount": "464232.4574216172",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5210,15 +5210,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "36331235.79821355",
+                  "amount": "36331235.79821351686",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2056605.08316988785",
+                  "amount": "2056605.08316988485",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "34274630.71504366215",
+                  "amount": "34274630.71504363201",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5230,11 +5230,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "488981.32330484514",
+                  "amount": "488981.3233048455",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "488981.32330484514",
+                  "amount": "488981.3233048455",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5251,11 +5251,11 @@
               "currency": "USD"
             },
             "remaining_cash": {
-              "amount": "-0.00000000003",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_interest": {
-              "amount": "-0.00000000003",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_principal": {
@@ -5304,7 +5304,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "1831284.8079425163",
+            "amount": "1831284.80794252",
             "currency": "USD"
           },
           "defaults": {
@@ -5356,14 +5356,14 @@
           "waterfall": {
             "payment_date": "2027-01-04",
             "total_available": {
-              "amount": "3436887.67421378656",
+              "amount": "3436887.67421379026",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "437953.6146922246",
+                  "amount": "437953.61469222425",
                   "currency": "USD"
                 }
               ],
@@ -5384,14 +5384,14 @@
               [
                 "principal",
                 {
-                  "amount": "1993049.34424753906",
+                  "amount": "1993049.34424754276",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "469218.0486073563",
+                  "amount": "469218.04860735665",
                   "currency": "USD"
                 }
               ]
@@ -5405,11 +5405,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "437953.6146922246",
+                  "amount": "437953.61469222425",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "437953.6146922246",
+                  "amount": "437953.61469222425",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5449,15 +5449,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "34274630.715043664",
+                  "amount": "34274630.71504363201",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "1993049.34424753906",
+                  "amount": "1993049.34424754276",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "32281581.37079612494",
+                  "amount": "32281581.37079608925",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5469,11 +5469,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "469218.0486073563",
+                  "amount": "469218.04860735665",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "469218.0486073563",
+                  "amount": "469218.04860735665",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5543,7 +5543,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "1774692.1932015926",
+            "amount": "1774692.193201595",
             "currency": "USD"
           },
           "defaults": {
@@ -5595,14 +5595,14 @@
           "waterfall": {
             "payment_date": "2027-04-01",
             "total_available": {
-              "amount": "3300258.939864449",
+              "amount": "3300258.9398644514",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "403519.76713495154",
+                  "amount": "403519.76713495114",
                   "currency": "USD"
                 }
               ],
@@ -5623,14 +5623,14 @@
               [
                 "principal",
                 {
-                  "amount": "1931457.6829125797",
+                  "amount": "1931457.6829125821",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "440281.48981691775",
+                  "amount": "440281.48981691816",
                   "currency": "USD"
                 }
               ]
@@ -5644,11 +5644,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "403519.76713495154",
+                  "amount": "403519.76713495114",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "403519.76713495154",
+                  "amount": "403519.76713495114",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5688,15 +5688,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "32281581.37079612",
+                  "amount": "32281581.37079608925",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "1931457.6829125797",
+                  "amount": "1931457.6829125821",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "30350123.6878835403",
+                  "amount": "30350123.68788350715",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5708,11 +5708,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "440281.48981691775",
+                  "amount": "440281.48981691816",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "440281.48981691775",
+                  "amount": "440281.48981691816",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5729,11 +5729,11 @@
               "currency": "USD"
             },
             "remaining_cash": {
-              "amount": "0.00000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_interest": {
-              "amount": "0.00000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_principal": {
@@ -5782,7 +5782,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "1719848.4730232868",
+            "amount": "1719848.47302328",
             "currency": "USD"
           },
           "defaults": {
@@ -5834,14 +5834,14 @@
           "waterfall": {
             "payment_date": "2027-07-01",
             "total_available": {
-              "amount": "3213009.17900142645",
+              "amount": "3213009.17900141964",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "383591.8410551948",
+                  "amount": "383591.8410551943",
                   "currency": "USD"
                 }
               ],
@@ -5862,14 +5862,14 @@
               [
                 "principal",
                 {
-                  "amount": "1871769.40282452744",
+                  "amount": "1871769.40282452064",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "426814.6017883709",
+                  "amount": "426814.6017883714",
                   "currency": "USD"
                 }
               ]
@@ -5883,11 +5883,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "383591.8410551948",
+                  "amount": "383591.8410551943",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "383591.8410551948",
+                  "amount": "383591.8410551943",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5927,15 +5927,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "30350123.687883545",
+                  "amount": "30350123.68788350715",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "1871769.40282452744",
+                  "amount": "1871769.40282452064",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "28478354.28505901756",
+                  "amount": "28478354.28505898651",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5947,11 +5947,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "426814.6017883709",
+                  "amount": "426814.6017883714",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "426814.6017883709",
+                  "amount": "426814.6017883714",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -5968,11 +5968,11 @@
               "currency": "USD"
             },
             "remaining_cash": {
-              "amount": "0.00000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_interest": {
-              "amount": "0.00000000001",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_principal": {
@@ -6021,7 +6021,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "1666699.6009175188",
+            "amount": "1666699.60091752",
             "currency": "USD"
           },
           "defaults": {
@@ -6073,14 +6073,14 @@
           "waterfall": {
             "payment_date": "2027-10-01",
             "total_available": {
-              "amount": "3128000.23795657838",
+              "amount": "3128000.23795657957",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "363890.0825313096",
+                  "amount": "363890.0825313093",
                   "currency": "USD"
                 }
               ],
@@ -6101,14 +6101,14 @@
               [
                 "principal",
                 {
-                  "amount": "1813925.68335583937",
+                  "amount": "1813925.68335584057",
                   "currency": "USD"
                 }
               ],
               [
                 "equity",
                 {
-                  "amount": "413517.80540276284",
+                  "amount": "413517.8054027631",
                   "currency": "USD"
                 }
               ]
@@ -6122,11 +6122,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "363890.0825313096",
+                  "amount": "363890.0825313093",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "363890.0825313096",
+                  "amount": "363890.0825313093",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -6166,15 +6166,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "28478354.285059016",
+                  "amount": "28478354.28505898651",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "1813925.68335583937",
+                  "amount": "1813925.68335584057",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "26664428.60170317663",
+                  "amount": "26664428.60170314594",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -6186,11 +6186,11 @@
                 "priority": 5,
                 "recipient": "equity",
                 "requested_amount": {
-                  "amount": "413517.80540276284",
+                  "amount": "413517.8054027631",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "413517.80540276284",
+                  "amount": "413517.8054027631",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -6207,11 +6207,11 @@
               "currency": "USD"
             },
             "remaining_cash": {
-              "amount": "-0.00000000003",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_interest": {
-              "amount": "-0.00000000003",
+              "amount": "0",
               "currency": "USD"
             },
             "remaining_principal": {
@@ -6260,7 +6260,7 @@
             "currency": "USD"
           },
           "principal_collections": {
-            "amount": "1615193.200605298",
+            "amount": "1615193.2006053",
             "currency": "USD"
           },
           "defaults": {
@@ -6312,14 +6312,14 @@
           "waterfall": {
             "payment_date": "2028-01-03",
             "total_available": {
-              "amount": "2888658.6076355273",
+              "amount": "2888658.6076355293",
               "currency": "USD"
             },
             "tier_allocations": [
               [
                 "A_interest",
                 {
-                  "amount": "340712.143243985",
+                  "amount": "340712.1432439846",
                   "currency": "USD"
                 }
               ],
@@ -6340,7 +6340,7 @@
               [
                 "principal",
                 {
-                  "amount": "1615193.200605298",
+                  "amount": "1615193.2006053",
                   "currency": "USD"
                 }
               ]
@@ -6354,11 +6354,11 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "340712.143243985",
+                  "amount": "340712.1432439846",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "340712.143243985",
+                  "amount": "340712.1432439846",
                   "currency": "USD"
                 },
                 "shortfall": {
@@ -6398,15 +6398,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "26664428.60170318",
+                  "amount": "26664428.60170314594",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "1615193.200605298",
+                  "amount": "1615193.2006053",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "25049235.401097882",
+                  "amount": "25049235.40109784594",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -6419,11 +6419,11 @@
               "currency": "USD"
             },
             "remaining_cash": {
-              "amount": "396086.5971195777",
+              "amount": "396086.5971195781",
               "currency": "USD"
             },
             "remaining_interest": {
-              "amount": "396086.5971195777",
+              "amount": "396086.5971195781",
               "currency": "USD"
             },
             "remaining_principal": {
@@ -6451,7 +6451,7 @@
                 "currency": "USD"
               },
               "principal": {
-                "amount": "25049235.40109788",
+                "amount": "25049235.40109784594",
                 "currency": "USD"
               },
               "incentive_fee": {
@@ -6485,7 +6485,7 @@
                 "currency": "USD"
               },
               "principal": {
-                "amount": "5928892.08672744",
+                "amount": "5928892.08672747406",
                 "currency": "USD"
               },
               "incentive_fee": {
@@ -7732,7 +7732,7 @@
     }
   },
   "compute_quotes": {
-    "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-OIS\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"forward\",\"id\":\"USD-SOFR-3M\",\"base\":\"2024-01-02\",\"day_count\":\"act_360\",\"knot_points\":[[0.0,1.0],[1.0,0.9704455335485082]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
+    "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-OIS\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"forward\",\"id\":\"USD-SOFR-3M\",\"base\":\"2024-01-02\",\"day_count\":\"act_360\",\"knot_points\":[[0.0,1.0],[1.0,0.9704455335485082]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[{\"id\":\"FIXING:USD-SOFR-3M\",\"currency\":null,\"observations\":[[\"2024-01-11\",0.03]],\"interpolation\":\"step\",\"extrapolation\":\"error\"}],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
     "as_of": "2024-01-15",
     "cases": [
       {
@@ -7825,19 +7825,19 @@
           "discount_margin": 0.01
         },
         "quotes": {
-          "clean_price_currency": 980376.6081165386,
-          "clean_price_pct": 98.03766081165386,
-          "dirty_price_currency": 980627.2416614313,
-          "ytm": 0.0495087497454665,
-          "ytw": 0.0495087497454665,
-          "z_spread": 0.009999999979787198,
-          "discount_margin": 0.00999999999999997,
-          "oas": 0.009888266033728187,
+          "clean_price_currency": 980349.5528524116,
+          "clean_price_pct": 98.03495528524117,
+          "dirty_price_currency": 980599.5528524116,
+          "ytm": 0.04950874974546664,
+          "ytw": 0.04950874974546664,
+          "z_spread": 0.00999999997978664,
+          "discount_margin": 0.009999999999999985,
+          "oas": 0.00988826603372818,
           "asw_par": null,
           "asw_market": null,
-          "i_spread": 0.008654225129629427,
+          "i_spread": 0.008654225129629566,
           "japanese_simple_yield": null,
-          "moosmuller_ytm": 0.05022301973799494
+          "moosmuller_ytm": 0.05022302091981115
         }
       }
     ],
@@ -7869,7 +7869,7 @@
       },
       "TermLoan": {
         "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"term_loan\", \"spec\": {\"id\": \"TERM-LOAN-USD-5Y\", \"currency\": \"USD\", \"notional_limit\": {\"amount\": \"10000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-01\", \"maturity\": \"2029-01-01\", \"rate\": {\"fixed\": {\"rate\": 0.06}}, \"frequency\": {\"count\": 3, \"unit\": \"months\"}, \"quote_compounding\": {\"periodic\": 4}, \"day_count\": \"act_360\", \"yield_basis\": \"act_360\", \"business_day_convention\": \"modified_following\", \"calendar_id\": null, \"stub\": \"none\", \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"amortization\": {\"percent_of_remaining_per_period\": {\"pct\": 0.025}}, \"coupon_type\": \"cash\", \"upfront_fee\": null, \"ddtl\": null, \"covenants\": null, \"oid_eir\": null, \"call_schedule\": null, \"settlement_days\": 2, \"attributes\": {}}}}",
-        "recovery01": 6903.527543692844,
+        "recovery01": 6903.527543684462,
         "jump_to_default": -6313759.330809809
       },
       "RevolvingCredit": {
@@ -9038,7 +9038,6 @@
         "AblBalanceUpdate",
         "AblCollateralCategory",
         "AblReserve",
-        "AccrualMethod",
         "AdvanceRate",
         "AdvancingPolicy",
         "AfcSpec",
@@ -9217,7 +9216,6 @@
         "FloatLegSpec",
         "FloatingCouponSpec",
         "FloatingLegCompounding",
-        "FloatingRateFallback",
         "FloatingRateSpec",
         "ForecastTiming",
         "ForwardRateAgreement",
@@ -9313,6 +9311,7 @@
         "OptionType",
         "OtcMarginSpec",
         "OveradvancePolicy",
+        "OvernightCoupon",
         "OvernightCouponConvention",
         "OvernightIndexConstraintApplication",
         "OvernightSpreadCompounding",
@@ -9463,7 +9462,6 @@
         "type"
       ],
       "definitions": [
-        "AccrualMethod",
         "AmortizationSpec",
         "AssetDynamics",
         "BarrierCrossing",
@@ -9488,7 +9486,6 @@
         "EndogenousHazardSpec",
         "FloatingCouponSpec",
         "FloatingLegCompounding",
-        "FloatingRateFallback",
         "FloatingRateSpec",
         "InstrumentSchema",
         "IssuePrice",
@@ -9501,6 +9498,7 @@
         "MertonModel",
         "Notional",
         "OptimalToggle",
+        "OvernightCoupon",
         "OvernightIndexConstraintApplication",
         "PikMode",
         "PikSchedule",

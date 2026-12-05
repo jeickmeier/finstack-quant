@@ -22,7 +22,6 @@ pub(super) struct TemplateInputs<'a> {
     pub(super) market: &'a MarketContext,
     pub(super) as_of: Date,
     pub(super) times: &'a [f64],
-    pub(super) step_dates: &'a [Option<Date>],
     pub(super) schedule: &'a finstack_quant_cashflows::builder::CashFlowSchedule,
     pub(super) discount:
         &'a std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
@@ -80,7 +79,7 @@ impl ReplayTemplate {
             })
             .collect::<Result<Vec<_>>>()?;
         let discount = market.get_discount(&bond.discount_curve_id)?;
-        let schedule = bond.full_cashflow_schedule(market)?;
+        let schedule = bond.full_cashflow_schedule(market, as_of)?;
         let grid_day_count = DayCount::Act365F;
         let final_redemption_date = schedule
             .get_flows()
@@ -94,7 +93,6 @@ impl ReplayTemplate {
             market,
             as_of,
             times: &times,
-            step_dates: &step_dates,
             schedule: &schedule,
             discount: &discount,
             final_redemption_date,
@@ -117,7 +115,7 @@ impl ReplayTemplate {
         let mut historical_distribution_cash = 0.0;
         let mut historical_distribution_target_pv = 0.0;
         if let Some(floor) = return_floor {
-            for point in realized_distributions(bond, market, bond.issue_date)? {
+            for point in realized_distributions(bond, market, bond.issue_date, as_of)? {
                 if point.date >= as_of {
                     break;
                 }

@@ -8,7 +8,7 @@ mod fixture;
 
 use finstack_quant_cashflows::CashflowScheduleBuildSpec;
 use finstack_quant_cashflows::accrual::{
-    AccrualConfig, AccrualIndex, AccrualMethod, ExCouponRule, accrued_interest_amount,
+    AccrualConfig, AccrualIndex, ExCouponRule, accrued_interest_amount,
 };
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
 use finstack_quant_core::Error;
@@ -76,7 +76,8 @@ fn hand_schedule(
             issue_date: Some(date(issue)),
             ..Default::default()
         },
-    );
+    )
+    .expect("valid schedule fixture");
     result.validate().expect("valid hand schedule");
     result
 }
@@ -341,27 +342,13 @@ fn pik_records() -> Vec<Value> {
         1_000_000.0,
         DayCount::Act365F,
     );
-    [false, true]
-        .into_iter()
-        .map(|include_pik| {
-            let config = AccrualConfig {
-                include_pik,
-                ..Default::default()
-            };
-            let total = if include_pik { 50_000.0 } else { 30_000.0 };
-            success_record(
-                if include_pik {
-                    "pik_included"
-                } else {
-                    "pik_excluded"
-                },
-                &schedule,
-                &config,
-                &[(date("2025-04-01"), total * 90.0 / 181.0)],
-                1e-7,
-            )
-        })
-        .collect()
+    vec![success_record(
+        "pik_excluded",
+        &schedule,
+        &AccrualConfig::default(),
+        &[(date("2025-04-01"), 30_000.0 * 90.0 / 181.0)],
+        1e-7,
+    )]
 }
 
 fn ex_coupon_records() -> Vec<Value> {
@@ -420,42 +407,21 @@ fn ex_coupon_records() -> Vec<Value> {
             "delta":{"amount":"100","currency":"USD"}
         }]);
         let schedule = build(value);
-        if initial == 0 {
-            records.push(success_record(
-                "ex_zero_balance_prefix",
-                &schedule,
-                &ex,
-                &[(date("2025-06-25"), -0.1)],
-                1e-8,
-            ));
-            continue;
-        }
-        for method in [AccrualMethod::Linear, AccrualMethod::Compounded] {
-            let config = AccrualConfig {
-                method: method.clone(),
-                ..ex.clone()
-            };
-            let (before, after, id) = if method == AccrualMethod::Linear {
-                (
-                    -0.3,
-                    -0.12 * 200.0 * 2.0 / 360.0,
-                    "ex_future_segments_linear",
-                )
+        let cash = 0.12 * (f64::from(initial) * 181.0 + 100.0 * 3.0) / 360.0;
+        records.push(success_record(
+            if initial == 0 {
+                "ex_zero_balance_prefix"
             } else {
-                (
-                    -100.0 * ((1.0_f64 + 0.12 * 178.0 / 360.0).powf(3.0 / 178.0) - 1.0) - 0.2,
-                    -200.0 * ((1.0_f64 + 0.12 * 3.0 / 360.0).powf(2.0 / 3.0) - 1.0),
-                    "ex_future_segments_compounded",
-                )
-            };
-            records.push(success_record(
-                id,
-                &schedule,
-                &config,
-                &[(date("2025-06-25"), before), (date("2025-06-29"), after)],
-                1e-8,
-            ));
-        }
+                "ex_future_segments_linear"
+            },
+            &schedule,
+            &ex,
+            &[
+                (date("2025-06-25"), -cash * 6.0 / 181.0),
+                (date("2025-06-29"), -cash * 2.0 / 181.0),
+            ],
+            1e-8,
+        ));
     }
     records
 }
@@ -510,30 +476,25 @@ fn day_count_records() -> Vec<Value> {
         ],
         1e-8,
     ));
-    let icma = hand_schedule(
-        vec![
-            CashFlowParams::new(
-                date("2025-07-01"),
-                None,
-                Money::new(25_000.0, Currency::USD).expect("row amount"),
-                CFKind::Fixed,
-                0.5,
-                None,
-            )
-            .build()
-            .expect("valid cashflow"),
-        ],
-        "2025-01-01",
-        1_000_000.0,
-        DayCount::ActActIsma,
-    );
-    records.push(error_record(
-        "icma_missing_frequency",
-        &icma,
-        &AccrualConfig::default(),
-        date("2025-04-01"),
-        "frequency",
-    ));
+    let start = date("2025-01-01");
+    let end = date("2025-07-01");
+    let context = finstack_quant_core::dates::DayCountContextState::new(
+        None,
+        None,
+        None,
+        Some((start, end)),
+        Some(false),
+    )
+    .expect("context without a frequency");
+    let error = CashFlowAccrual::new(start, end, DayCount::ActActIsma, None, context)
+        .expect_err("ICMA accrual admission requires a frequency");
+    assert!(error.to_string().contains("frequency"), "{error}");
+    let input = json!({"start":start,"end":end,"day_count":"act_act_isma","frequency":null});
+    records.push(json!({
+        "id":"icma_missing_frequency","input":input,"input_hash":content_hash(&input).expect("error input hash"),
+        "operation":"public CashFlowAccrual::new admission","required_substring":"frequency",
+        "category":error_kind(&error),"message":error.to_string(),"debug":format!("{error:?}")
+    }));
     records
 }
 
@@ -617,65 +578,33 @@ fn phase_order_records() -> Vec<Value> {
         3.0 / 360.0,
     );
     let schedule = hand_schedule(
-        vec![first.clone(), second],
+        vec![first, second],
         "2025-01-01",
         1_000_000.0,
         DayCount::Act360,
     );
     assert_eq!(schedule.get_flows()[0].get_amount().amount(), -2_000_000.0);
     let config = AccrualConfig {
-        method: AccrualMethod::Compounded,
         ex_coupon: Some(ExCouponRule {
             days_before_coupon: 7,
             calendar_id: None,
         }),
         ..Default::default()
     };
-    let winner = error_record(
-        "window_error_precedes_earlier_formula_error",
-        &schedule,
-        &config,
-        date("2025-06-29"),
-        "coupon start 2025-06-28",
-    );
-    assert_eq!(winner["category"], "Validation");
-    assert!(
-        !winner["message"]
-            .as_str()
-            .expect("captured error")
-            .contains("period rate")
-    );
-    let repaired = hand_schedule(
-        vec![
-            first,
-            row(
-                "2025-07-01",
-                "2025-06-01",
-                "2025-07-01",
-                25_000.0,
-                DayCount::Act360,
-                30.0 / 360.0,
-            ),
-        ],
-        "2025-01-01",
-        1_000_000.0,
-        DayCount::Act360,
-    );
     vec![
-        winner,
         error_record(
-            "repaired_window_exposes_formula_error",
-            &repaired,
-            &config,
-            date("2025-06-29"),
-            "period rate",
-        ),
-        error_record(
-            "inactive_bad_window_does_not_hide_formula",
+            "active_invalid_ex_date",
             &schedule,
             &config,
-            date("2025-04-01"),
-            "period rate",
+            date("2025-06-29"),
+            "coupon start 2025-06-28",
+        ),
+        success_record(
+            "negative_cash_coupon",
+            &schedule,
+            &config,
+            &[(date("2025-04-01"), -2_000_000.0 * 90.0 / 181.0)],
+            1e-8,
         ),
         success_record(
             "inactive_failure_windows_are_zero",
@@ -687,76 +616,6 @@ fn phase_order_records() -> Vec<Value> {
     ]
 }
 
-fn compounded_records() -> Vec<Value> {
-    let cfg = AccrualConfig {
-        method: AccrualMethod::Compounded,
-        ..Default::default()
-    };
-    let mut result = Vec::new();
-    for (id, amount, expected, bound) in [
-        (
-            "compound_positive",
-            25_000.0,
-            1_000_000.0 * (1.025_f64.sqrt() - 1.0),
-            1e-6,
-        ),
-        (
-            "compound_negative",
-            -200_000.0,
-            1_000_000.0 * (0.8_f64.sqrt() - 1.0),
-            1e-8,
-        ),
-        ("compound_near_zero_linear", 1e-7, 5e-8, 1e-15),
-    ] {
-        let schedule = hand_schedule(
-            vec![row(
-                "2025-07-01",
-                "2025-01-01",
-                "2025-07-01",
-                amount,
-                DayCount::Thirty360,
-                0.5,
-            )],
-            "2025-01-01",
-            1_000_000.0,
-            DayCount::Thirty360,
-        );
-        result.push(success_record(
-            id,
-            &schedule,
-            &cfg,
-            &[(date("2025-04-01"), expected)],
-            bound,
-        ));
-    }
-    for (id, amount) in [
-        ("compound_domain_minus_one", -1_000_000.0),
-        ("compound_domain_minus_two", -2_000_000.0),
-    ] {
-        let schedule = hand_schedule(
-            vec![row(
-                "2025-07-01",
-                "2025-01-01",
-                "2025-07-01",
-                amount,
-                DayCount::Thirty360,
-                0.5,
-            )],
-            "2025-01-01",
-            1_000_000.0,
-            DayCount::Thirty360,
-        );
-        result.push(error_record(
-            id,
-            &schedule,
-            &cfg,
-            date("2025-04-01"),
-            "period rate",
-        ));
-    }
-    result
-}
-
 fn semantic_records() -> Vec<Value> {
     overlap_records()
         .into_iter()
@@ -765,7 +624,6 @@ fn semantic_records() -> Vec<Value> {
         .chain(day_count_records())
         .chain(lazy_calendar_records())
         .chain(phase_order_records())
-        .chain(compounded_records())
         .collect()
 }
 
@@ -850,12 +708,12 @@ fn ccm_accrual_overlap_and_payment_boundaries() {
 
 #[test]
 fn ccm_accrual_pik_selection() {
-    assert_eq!(pik_records().len(), 2);
+    assert_eq!(pik_records().len(), 1);
 }
 
 #[test]
 fn ccm_accrual_ex_coupon_segments_and_record_equality() {
-    assert_eq!(ex_coupon_records().len(), 5);
+    assert_eq!(ex_coupon_records().len(), 4);
 }
 
 #[test]
@@ -869,13 +727,8 @@ fn ccm_accrual_inactive_calendar_is_resolved_only_when_active() {
 }
 
 #[test]
-fn ccm_accrual_window_validation_precedes_formula_errors() {
-    assert_eq!(phase_order_records().len(), 4);
-}
-
-#[test]
-fn ccm_accrual_compounded_domain_and_small_rate() {
-    assert_eq!(compounded_records().len(), 5);
+fn ccm_accrual_validates_active_ex_dates_and_quotes_negative_coupons() {
+    assert_eq!(phase_order_records().len(), 3);
 }
 
 #[test]
@@ -888,7 +741,7 @@ fn ccm_accrual_performance_accuracy_panel() {
     let cases: Vec<_> = fixture::cases().into_iter().map(scalar_capture).collect();
     let semantics = semantic_records();
     assert_eq!(cases.len(), 20);
-    assert_eq!(semantics.len(), 26);
+    assert_eq!(semantics.len(), 18);
     let output = json!({
         "panel":"CCM-I3-accrual","canonical_version":CANONICAL_VERSION,
         "scope":"Untimed public build/index/query records. No performance or allocation measurement.",

@@ -28,14 +28,12 @@ def build_cashflow_schedule(
         ``principal_exchange``). Each principal event requires economic ``date``
         and cash ``payment_date``; these dates may differ after payment adjustment.
     market : MarketContext, optional
-        Market context for floating-rate projection. Every
-        floating coupon needs its forward curve, even when supplied
-        observations cover it, unless an explicit fallback applies. Explicit
-        fallback covers any failed coupon projection, never supplied
-        historical gaps before a resolved curve's base date.
+        Provides historical index fixings and the forward curves used to
+        project outstanding resets.
     as_of : datetime.date or str, optional
-        Valuation cutoff date overriding ``spec["as_of"]``; resets before
-        the effective cutoff require historical fixings.
+        Valuation cutoff overriding ``spec["as_of"]``. Published observations
+        require exact fixings. On the release date, the snapshot must mark
+        the index as published to use its fixing.
 
     Returns
     -------
@@ -50,7 +48,7 @@ def build_cashflow_schedule(
         including unsupported roll-grid/ICMA anchors, negative lags, supplied
         historical fixing gaps, or curve/date/day-count/arithmetic failures.
     KeyError
-        If required market data is unavailable and no eligible fallback resolves it.
+        If required market data is unavailable.
 
     Examples
     --------

@@ -76,7 +76,7 @@
 //! Accrued interest is driven directly off the true coupon schedule and
 //! outstanding notional (for amortizing structures), with explicit support
 //! for:
-//! - Linear vs. compounded accrual (`AccrualMethod`)
+//! - Linear quotation of the original cash coupon
 //! - Ex-coupon windows where accrual drops to zero
 //! - Custom-cashflow bonds that provide their own schedule and day-count
 //!

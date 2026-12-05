@@ -30,7 +30,7 @@ fn floating_rate_spec(forward_curve_id: &str, spread_bp: f64) -> FloatingRateSpe
         fixing_calendar_id: None,
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     }
 }
 

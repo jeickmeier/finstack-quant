@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 
 
 def test_cashflow_enums_pickle_through_class_constants() -> None:
-    from finstack_quant.cashflows.accrual import AccrualMethod
     from finstack_quant.cashflows.builder import (
         FeeAccrualBasis,
         OvernightIndexConstraintApplication,
@@ -28,7 +27,6 @@ def test_cashflow_enums_pickle_through_class_constants() -> None:
     from finstack_quant.core.cashflow import CFKind
 
     for cls in (
-        AccrualMethod,
         CFKind,
         FeeAccrualBasis,
         OvernightIndexConstraintApplication,
@@ -162,14 +160,12 @@ class TestBuilderSpecs:
         assert q.calendar_id == "weekends_only"
         assert q.payment_lag_days == 0
         assert q.adjust_accrual_dates is False
-        # all 10 presets exist and return ScheduleParams
         for name in (
             "quarterly_act360",
             "semiannual_30360",
             "annual_actact",
             "usd_sofr_swap",
             "usd_corporate_bond",
-            "usd_treasury",
             "eur_estr_swap",
             "eur_gov_bond",
             "gbp_sonia_swap",
@@ -390,7 +386,7 @@ class TestBuilderSpecs:
         """Pin `FloatingRateSpec.new` defaults against the JSON path.
 
         It re-encodes private Rust defaults (gearing, reset_lag_days,
-        gearing_includes_spread, fallback); build the same spec through both
+        gearing_includes_spread); build the same spec through both
         paths with the same optional fields omitted and assert byte-for-byte
         equality.
 
@@ -398,10 +394,7 @@ class TestBuilderSpecs:
         `overnight_index_constraints` default is inert here -- it only
         affects overnight-compounded legs. See
         `test_overnight_index_constraints_default_matches_json` below, which
-        pins that default on a leg where it changes the result. Likewise,
-        `fallback` never triggers here because `market` supplies the curve;
-        see `test_floating_rate_fallback_default_matches_json_on_missing_curve`
-        for a pinning of `fallback = Error` via a shared failure mode.
+        pins that default on a leg where it changes the result.
         """
         from decimal import Decimal
         import json
@@ -490,6 +483,7 @@ class TestBuilderSpecs:
 
         from finstack_quant.cashflows import build_cashflow_schedule
         from finstack_quant.cashflows.builder import (
+            CashFlowMeta,
             CashFlowSchedule,
             FloatingCouponSpec,
             FloatingLegCompounding,
@@ -544,6 +538,10 @@ class TestBuilderSpecs:
             )
 
         typed_schedule = build_schedule(None)
+        parents = typed_schedule.get_meta().overnight_coupons
+        assert len(parents) == 4
+        assert parents[0]["currency"] == "USD"
+        assert CashFlowMeta(overnight_coupons=parents).overnight_coupons == parents
 
         json_spec = json.dumps({
             "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none"},
@@ -583,17 +581,8 @@ class TestBuilderSpecs:
 
         assert json.loads(typed_schedule.to_json()) == json.loads(json_schedule)
 
-    def test_floating_rate_fallback_default_matches_json_on_missing_curve(self) -> None:
-        """Pin `FloatingRateSpec.fallback` (default: Error) via a shared failure.
-
-        `test_floating_rate_spec_defaults_match_json` always supplies a
-        market with the requested curve, so the `fallback` default never
-        triggers there. Build the same floating spec through the typed and
-        JSON paths with no market context at all and assert both fail with
-        the same exception type and message, pinning `fallback = Error`
-        (rather than e.g. `SpreadOnly`, which would build successfully
-        instead of raising).
-        """
+    def test_floating_projection_requires_curve_in_both_builders(self) -> None:
+        """A missing projection source raises the same error through the typed and JSON builders."""
         from decimal import Decimal
         import json
 
@@ -770,7 +759,6 @@ class TestCashFlowBuilder:
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
             .floating_cf(spec)
         )
-        # Default FloatingRateFallback.ERROR: missing curve must fail the build.
         with pytest.raises((KeyError, ValueError)):
             builder.build(None)
 
@@ -817,11 +805,13 @@ class TestCashFlowBuilder:
             CashFlowSchedule,
             FixedCouponSpec,
             FloatingCouponSpec,
-            FloatingRateFallback,
             FloatingRateSpec,
             ScheduleParams,
         )
         from finstack_quant.core.cashflow import CFKind
+        from finstack_quant.core.market_data import ForwardCurve, MarketContext
+
+        market = MarketContext().insert(ForwardCurve.flat("USD-SOFR-3M", dt.date(2025, 1, 1), 0.04, "act_360"))
 
         floating = FloatingCouponSpec(
             rate_spec=FloatingRateSpec(
@@ -829,7 +819,6 @@ class TestCashFlowBuilder:
                 forward_curve_id="USD-SOFR-3M",
                 spread_bp=Decimal("200"),
                 reset_frequency=Tenor.parse("3M"),
-                fallback=FloatingRateFallback.SPREAD_ONLY,
             ),
             schedule=ScheduleParams.quarterly_act360(),
         )
@@ -842,7 +831,7 @@ class TestCashFlowBuilder:
                 FixedCouponSpec(Decimal("0.04"), ScheduleParams.semiannual_30360()),
                 floating,
             )
-            .build(None)
+            .build(market)
         )
         kinds = {f.kind for f in schedule.get_flows()}
         assert CFKind.FIXED in kinds
@@ -854,11 +843,13 @@ class TestCashFlowBuilder:
         from finstack_quant.cashflows.builder import (
             CashFlowSchedule,
             FloatingCouponSpec,
-            FloatingRateFallback,
             FloatingRateSpec,
             ScheduleParams,
         )
         from finstack_quant.core.cashflow import CFKind
+        from finstack_quant.core.market_data import ForwardCurve, MarketContext
+
+        market = MarketContext().insert(ForwardCurve.flat("USD-SOFR-3M", dt.date(2025, 1, 1), 0.0, "act_360"))
 
         spec = FloatingCouponSpec(
             rate_spec=FloatingRateSpec(
@@ -866,7 +857,6 @@ class TestCashFlowBuilder:
                 forward_curve_id="USD-SOFR-3M",
                 spread_bp=Decimal("200"),
                 reset_frequency=Tenor.parse("3M"),
-                fallback=FloatingRateFallback.SPREAD_ONLY,
             ),
             schedule=ScheduleParams.quarterly_act360(),
         )
@@ -875,13 +865,13 @@ class TestCashFlowBuilder:
             .builder()
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
             .float_margin_steps([(dt.date(2025, 7, 15), Decimal("250"))], spec)
-            .build(None)
+            .build(market)
         )
         floats = sorted(
             (f for f in schedule.get_flows() if f.kind == CFKind.FLOATING),
             key=lambda f: f.date,
         )
-        # Spread-only fallback (no market): coupon = 1M x spread x days/360.
+        # With a zero forward curve, each coupon equals 1M × spread × days/360.
         # The base 200 bp applies before the 2025-07-15 step, 250 bp from it.
         expected = [
             1_000_000.0 * 0.0200 * 90 / 360,
@@ -940,64 +930,6 @@ class TestCashFlowSchedule:
         assert "weekends_only" in meta.calendar_ids
         schedule.validate()
 
-    def test_scale_amounts_flips_direction(self) -> None:
-        schedule = self._bond()
-        flipped = schedule.scale_amounts(-1.0)
-        # Original untouched; new schedule has negated amounts.
-        assert schedule.get_flows()[0].amount.amount == pytest.approx(-1_000_000.0)
-        total_orig = sum(f.amount.amount for f in schedule.get_flows())
-        total_flip = sum(f.amount.amount for f in flipped.get_flows())
-        assert total_flip == pytest.approx(-total_orig, abs=1e-9)
-        with pytest.raises(ValueError, match="finite"):
-            schedule.scale_amounts(float("nan"))
-
-    def test_weighted_average_life_bullet(self) -> None:
-        schedule = self._bond()
-        # Single 1MM principal repayment exactly one non-leap year out: Act/365F WAL = 1.0.
-        wal = schedule.wal(dt.date(2025, 1, 15))
-        assert wal == pytest.approx(1.0, abs=1e-12)
-
-    @pytest.mark.parametrize("scale", [1e100, 1e30, 10.0])
-    @pytest.mark.parametrize("principal_delta", [False, True])
-    def test_scale_amounts_overflow_is_value_error(self, scale: float, principal_delta: bool) -> None:
-        from decimal import Decimal
-
-        from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
-        from finstack_quant.core.cashflow import CashFlow, CFKind
-        from finstack_quant.core.dates import DayCount
-
-        amount = "10000000000000000000000000000" if scale == 10.0 else "1"
-        if principal_delta:
-            row = CashFlow(
-                "2025-06-01",
-                Money(0, "USD"),
-                CFKind.NOTIONAL,
-                0.0,
-                principal=(Money.from_decimal(Decimal(amount), "USD"), "2025-06-01"),
-            )
-        else:
-            row = CashFlow("2025-06-01", Money.from_decimal(Decimal(amount), "USD"), CFKind.FIXED, 0.0)
-        schedule = CashFlowSchedule.from_flows([row], Notional.par(0, "USD"), DayCount.ACT_360, CashFlowMeta())
-        original = schedule.to_json()
-        with pytest.raises(ValueError, match="conversion overflow"):
-            schedule.scale_amounts(scale)
-        assert schedule.to_json() == original
-
-    def test_weighted_average_life_includes_revolving_repayment(self) -> None:
-        from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
-        from finstack_quant.core.cashflow import CashFlow, CFKind
-        from finstack_quant.core.dates import DayCount
-
-        row = CashFlow(
-            "2026-01-01",
-            Money(100, "USD"),
-            CFKind.REVOLVING_REPAYMENT,
-            0.0,
-            principal=(Money(-100, "USD"), "2026-01-01"),
-        )
-        schedule = CashFlowSchedule.from_flows([row], Notional.par(100, "USD"), DayCount.ACT_360, CashFlowMeta())
-        assert schedule.wal(dt.date(2025, 1, 1)) == pytest.approx(1.0)
-
     def test_calendar_year_ladder_rejects_mixed_currency(self) -> None:
         from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
         from finstack_quant.core.cashflow import CashFlow, CFKind
@@ -1017,23 +949,6 @@ class TestCashFlowSchedule:
         assert first_balance.amount == pytest.approx(1_000_000.0)
         assert last_date == dt.date(2026, 1, 15)
         assert last_balance.amount == pytest.approx(0.0, abs=1e-9)
-
-    def test_pv_by_period_zero_rate_equals_nominal(self) -> None:
-        from finstack_quant.core.dates import build_periods
-        from finstack_quant.core.market_data import DiscountCurve, MarketContext
-
-        schedule = self._bond()
-        periods = build_periods("2025Q1..2026Q1").periods
-        market = MarketContext().insert(DiscountCurve.flat("USD-OIS", dt.date(2025, 1, 15), 0.0, "act_365f"))
-        pv = schedule.pv_by_period(
-            periods=periods,
-            market=market,
-            disc_curve_id="USD-OIS",
-            base=dt.date(2025, 1, 15),
-        )
-        # Zero rate: PV == nominal sum per period. 2025Q2 holds the 90-day coupon.
-        assert pv["2025Q2"]["USD"].amount == pytest.approx(12_500.0, abs=1e-6)
-        assert list(pv.to_pandas().columns) == ["period", "currency", "amount"]
 
     def test_to_dataframe(self) -> None:
         pd = pytest.importorskip("pandas")
@@ -1092,11 +1007,11 @@ class TestCashFlowSchedule:
         from finstack_quant.core.dates import DayCount
 
         a = self._bond()
-        b = self._bond().scale_amounts(-1.0)
-        merged = merge_cashflow_schedules([a, b], Notional.par(1_000_000.0, "USD"), DayCount.ACT_360)
+        b = self._bond()
+        merged = merge_cashflow_schedules([a, b], Notional.par(2_000_000.0, "USD"), DayCount.ACT_360)
         assert len(merged.get_flows()) == 12
         total = sum(f.amount.amount for f in merged.get_flows())
-        assert total == pytest.approx(0.0, abs=1e-9)
+        assert total == pytest.approx(2 * sum(f.amount.amount for f in a.get_flows()), abs=1e-9)
 
 
 class TestAccrual:
@@ -1128,65 +1043,56 @@ class TestAccrual:
         assert str(accrued.currency) == "USD"
         assert accrued.amount == pytest.approx(12_500.0, abs=1e-6)
 
+    def test_accrued_interest_requires_the_coupon_accrual_period(self) -> None:
+        from finstack_quant.cashflows.accrual import AccrualIndex, accrued_interest_amount
+        from finstack_quant.cashflows.builder import CashFlowSchedule
+
+        doc = json.loads(self._semiannual_bond().to_json())
+        assert doc["meta"]["issue_date"] == "2025-01-15"
+        row = next(flow for flow in doc["flows"] if flow["kind"] == "fixed")
+        del row["accrual"]
+        schedule = CashFlowSchedule.from_json(json.dumps(doc))
+        with pytest.raises(ValueError, match="accrual"):
+            AccrualIndex.build(schedule)
+        with pytest.raises(ValueError, match="accrual"):
+            accrued_interest_amount(schedule, "2025-04-15")
+
+    def test_original_coupon_period_survives_accrual_slice_roundtrip(self) -> None:
+        from finstack_quant.core.cashflow import CashFlowAccrual
+        from finstack_quant.core.dates import DayCount
+
+        context = DayCountContext("weekends_only", end_is_termination_date=False)
+        parent = CashFlowAccrual("2025-01-01", "2025-07-01", DayCount.ACT_360, context)
+        part = CashFlowAccrual("2025-04-01", "2025-07-01", DayCount.ACT_360, context)
+        restored = CashFlowAccrual.from_json(part.with_coupon_period(parent).to_json())
+        assert restored.coupon_period is not None
+        assert restored.coupon_period.start == dt.date(2025, 1, 1)
+        assert restored.start == dt.date(2025, 4, 1)
+        with pytest.raises(ValueError, match="coupon quotation period"):
+            parent.with_coupon_period(part)
+
     def test_accrued_zero_outside_periods(self) -> None:
         from finstack_quant.cashflows.accrual import accrued_interest_amount
 
         schedule = self._semiannual_bond()
         assert accrued_interest_amount(schedule, dt.date(2024, 12, 31)).amount == pytest.approx(0.0)
 
-    @pytest.mark.parametrize("coupon_rate", ["-2", "-4"])
-    def test_compounded_accrual_rejects_invalid_period_rate(self, coupon_rate: str) -> None:
-        from finstack_quant.cashflows.accrual import AccrualConfig, AccrualIndex, AccrualMethod, accrued_interest_amount
-        from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
+    @pytest.mark.parametrize("config", [{"method": "compounded"}, {"include_pik": True}])
+    def test_accrual_config_rejects_obsolete_fields(self, config: dict[str, object]) -> None:
+        from finstack_quant.cashflows.accrual import AccrualConfig
 
-        schedule = (
-            CashFlowSchedule
-            .builder()
-            .principal(Money(100, "USD"), "2025-01-01", "2026-01-01")
-            .fixed_cf(FixedCouponSpec(coupon_rate, ScheduleParams.semiannual_30360()))
-            .build()
-        )
-        config = AccrualConfig(method=AccrualMethod.COMPOUNDED)
-        index = AccrualIndex.build(schedule, config)
-        with pytest.raises(ValueError, match="compounded period rate"):
-            index.accrued_at("2025-04-01")
-        with pytest.raises(ValueError, match="compounded period rate"):
-            accrued_interest_amount(schedule, "2025-04-01", config)
-
-    def test_compounded_accrual_accepts_valid_negative_period_rate(self) -> None:
-        from math import sqrt
-
-        from finstack_quant.cashflows.accrual import AccrualConfig, AccrualIndex, AccrualMethod, accrued_interest_amount
-        from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
-
-        schedule = (
-            CashFlowSchedule
-            .builder()
-            .principal(Money(100, "USD"), "2025-01-01", "2026-01-01")
-            .fixed_cf(FixedCouponSpec("-0.4", ScheduleParams.semiannual_30360()))
-            .build()
-        )
-        config = AccrualConfig(method=AccrualMethod.COMPOUNDED)
-        expected = 100.0 * (sqrt(0.8) - 1.0)
-        assert AccrualIndex.build(schedule, config).accrued_at("2025-04-01").amount == pytest.approx(expected)
-        assert accrued_interest_amount(schedule, "2025-04-01", config).amount == pytest.approx(expected)
-
-    def test_accrual_method_is_hashable(self) -> None:
-        from finstack_quant.cashflows.accrual import AccrualMethod
-
-        assert AccrualMethod.LINEAR in {AccrualMethod.LINEAR}
-        assert AccrualMethod.LINEAR != AccrualMethod.COMPOUNDED
+        with pytest.raises(ValueError, match="unknown field"):
+            AccrualConfig.from_json(json.dumps(config))
 
     def test_accrual_index_matches_one_shot(self) -> None:
         from finstack_quant.cashflows.accrual import (
             AccrualConfig,
             AccrualIndex,
-            AccrualMethod,
             accrued_interest_amount,
         )
 
         schedule = self._semiannual_bond()
-        cfg = AccrualConfig(method=AccrualMethod.LINEAR)
+        cfg = AccrualConfig()
         index = AccrualIndex.build(schedule, cfg)
         for as_of in (dt.date(2025, 2, 1), dt.date(2025, 4, 15), dt.date(2025, 9, 1)):
             assert index.accrued_at(as_of).amount == pytest.approx(
@@ -1198,10 +1104,10 @@ class TestAccrual:
 
         This ensures the parameter name matches the advertised text_signature and .pyi.
         """
-        from finstack_quant.cashflows.accrual import AccrualConfig, AccrualIndex, AccrualMethod
+        from finstack_quant.cashflows.accrual import AccrualConfig, AccrualIndex
 
         schedule = self._semiannual_bond()
-        cfg = AccrualConfig(method=AccrualMethod.LINEAR)
+        cfg = AccrualConfig()
 
         # Test keyword form (regression test for signature/text_signature mismatch)
         index_kw = AccrualIndex.build(schedule=schedule, config=cfg)
@@ -1413,7 +1319,7 @@ class TestTypedTwinsAndWire:
             principal=(Money(100.0, "USD"), dt.date(2025, 6, 15)),
         )
         s2 = CashFlowSchedule.from_flows(
-            [flow], Notional.par(500.0, "USD"), DayCount.ACT_360, CashFlowMeta("projected")
+            [flow], Notional.par(500.0, "USD"), DayCount.ACT_360, CashFlowMeta(representation="projected")
         )
         assert s2.get_notional().initial.amount == pytest.approx(500.0)
         assert s2.get_meta().representation == "projected"
@@ -1570,7 +1476,7 @@ class TestTypedTwinsAndWire:
         assert sofr.reset_lag_days == 0
         assert FloatingRateSpec.sonia(10).forward_curve_id == "GBP-SONIA"
         assert FloatingRateSpec.euribor_3m(10).index_tenor is not None
-        assert sofr.fallback is not None
+        assert sofr.index_day_count is None
         assert sofr.gearing_includes_spread is True
         assert Notional.par(5.0, "USD").amort.kind == "none"
         fee = FeeSpec.periodic_bp(
@@ -1753,6 +1659,11 @@ def test_build_as_of_uses_fixings_after_curve_anchor() -> None:
     with pytest.raises((KeyError, ValueError), match=r"fixing|FIXING"):
         builder().build_as_of(market, dt.date(2025, 2, 1))
     market.insert_series(ScalarTimeSeries("FIXING:USD-SOFR-3M", [(dt.date(2025, 1, 13), 0.06)], "step", "error"))
+    release = dt.date(2025, 1, 13)
+    projected = builder().build_as_of(market, release)
+    published = builder().build_as_of(market.with_published_fixings(release, ["USD-SOFR-3M"]), release)
+    assert next(flow.rate for flow in projected.get_flows() if flow.kind == CFKind.FLOATING) != pytest.approx(0.06)
+    assert next(flow.rate for flow in published.get_flows() if flow.kind == CFKind.FLOATING) == pytest.approx(0.06)
     schedule = builder().build_as_of(market, dt.date(2025, 2, 1))
     coupon = next(flow for flow in schedule.get_flows() if flow.kind == CFKind.FLOATING)
     assert coupon.rate == pytest.approx(0.06, abs=1e-12)
@@ -1886,7 +1797,7 @@ def test_accrual_config_defaults_and_index_currency() -> None:
     )
     from finstack_quant.core.money import Money
 
-    assert AccrualConfig().include_pik is False
+    assert AccrualConfig().ex_coupon is None
     pik_schedule = (
         CashFlowSchedule
         .builder()
@@ -1904,10 +1815,6 @@ def test_accrual_config_defaults_and_index_currency() -> None:
     assert default_index.get_currency() == "EUR"
     assert default_index.accrued_at("2025-04-15") == Money(0.0, "EUR")
     assert accrued_interest_amount(pik_schedule, "2025-04-15") == Money(0.0, "EUR")
-
-    pik_index = AccrualIndex.build(pik_schedule, AccrualConfig(include_pik=True))
-    assert pik_index.get_currency() == "EUR"
-    assert pik_index.accrued_at("2025-04-15").amount > 0.0
 
 
 def test_from_flows_dataframe_preserves_exact_decimal() -> None:
@@ -1942,7 +1849,6 @@ def test_serde_backed_cashflow_values_round_trip() -> None:
         CashFlowMeta,
         CouponType,
         FloatingLegCompounding,
-        FloatingRateFallback,
     )
     from finstack_quant.cashflows.fixings import ProjectedFixing
 
@@ -1955,7 +1861,6 @@ def test_serde_backed_cashflow_values_round_trip() -> None:
         CashFlowMeta(),
         CouponType.split("0.1234567890123456789", "0.8765432109876543211"),
         FloatingLegCompounding.compounded_with_observation_shift(2),
-        FloatingRateFallback.fixed_rate("0.0325000000000000001"),
     )
     for value in values:
         restored = pickle.loads(pickle.dumps(value))  # noqa: S301
@@ -1972,8 +1877,7 @@ def test_nonfinite_projected_fixing_cannot_be_saved_as_absent() -> None:
     fixing = ProjectedFixing("FIXING:USD-SOFR", "2025-03-04", float("nan"))
     with pytest.raises(ValueError, match="projected fixing value must be finite"):
         fixing.to_json()
-    meta = CashFlowMeta(projected_fixings=[fixing])
     with pytest.raises(ValueError, match="projected fixing value must be finite"):
-        meta.to_json()
+        CashFlowMeta(projected_fixings=[fixing])
     with pytest.raises(ValueError, match="unknown field"):
         ProjectedFixing.from_json('{"series_id":"FIXING:X","date":"2025-03-04","unknown":true}')

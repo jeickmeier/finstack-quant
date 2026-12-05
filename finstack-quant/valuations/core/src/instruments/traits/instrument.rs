@@ -720,8 +720,24 @@ pub trait Instrument: CashflowProvider + Send + Sync {
     ///
     /// Return `true` when a scheduled payment dated on the valuation date
     /// remains in holder PV. Return `false` when that payment is settled.
-    /// Period-cash metrics use this election at both horizon endpoints.
+    /// This is the default used by [`Self::includes_cashflows_on`] for each date.
     fn includes_valuation_date_cashflows(&self) -> bool;
+
+    /// Whether cash due on this valuation date is still included in holder PV.
+    ///
+    /// Row valuation and period returns share this boundary. By default the
+    /// instrument uses its same-day convention on every date.
+    ///
+    /// # Arguments
+    ///
+    /// * `_as_of` - Valuation date on which the scheduled cash is payable.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the product cannot resolve its settlement calendar.
+    fn includes_cashflows_on(&self, _as_of: Date) -> finstack_quant_core::Result<bool> {
+        Ok(self.includes_valuation_date_cashflows())
+    }
 
     /// Copy of this instrument whose observation state covers a theta roll.
     ///
@@ -875,7 +891,8 @@ pub trait Instrument: CashflowProvider + Send + Sync {
     /// The exporter lists the instrument's value as a static sum of discounted
     /// flows. An instrument whose value under `model` depends on a future
     /// decision (an exercise, a return floor) rejects the export here, so the
-    /// caller is told to request the model price instead. The default accepts.
+    /// caller is told to request the model price instead. The ordinary dated-cash
+    /// implementation supports discounting. A credit model must supply its own attribution.
     ///
     /// # Arguments
     ///
@@ -885,15 +902,27 @@ pub trait Instrument: CashflowProvider + Send + Sync {
     ///
     /// A validation error saying why the flows cannot carry the value.
     fn validate_cashflow_export(&self, model: ModelKey) -> finstack_quant_core::Result<()> {
-        let _ = model;
+        if model != ModelKey::Discounting {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{} has no model-specific cashflow decomposition for {model}",
+                self.id()
+            )));
+        }
         Ok(())
+    }
+
+    /// Discount source assigned by the product to its static native cash schedule.
+    /// A product with modeled or multi-currency components supplies its own
+    /// export terms instead. The default provides no static decomposition.
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        None
     }
 
     /// The flows and discounting the cashflow exporter decomposes this
     /// instrument with.
     ///
-    /// The default exports the instrument's own cashflow schedule on its first
-    /// declared discount curve. Instruments override it to export a projected
+    /// The default exports a single-currency schedule when the product supplies
+    /// its static cash discount curve. Instruments override it to export a projected
     /// schedule, to discount each leg currency on its own curve, or to stamp
     /// inflation index ratios on the rows; see
     /// [`CashflowExportTerms`](crate::instruments::cashflow_export::CashflowExportTerms).
@@ -912,6 +941,12 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<crate::instruments::cashflow_export::CashflowExportTerms> {
+        if self.cashflow_discount_curve().is_none() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{} has no model-specific cashflow decomposition with an assigned native discount curve",
+                self.id()
+            )));
+        }
         Ok(
             crate::instruments::cashflow_export::CashflowExportTerms::from_schedule(
                 self.cashflow_schedule(market, as_of)?,
@@ -919,18 +954,94 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         )
     }
 
-    /// Contractual earning terms for cash-interest accrual on a balance
-    /// sheet: the accrual method and coupon frequency the instrument's own
-    /// coupons earn on, with no settlement ex-coupon window and no PIK.
+    /// Price a contractual row under the product's ordinary discounting model.
     ///
-    /// This is the earning basis of the contract, not the settlement quote
-    /// basis: a bond quoted with an ex-coupon window still earns its coupon
-    /// to the period close. `None` (the default) means the instrument has no
-    /// coupon accrual contract of its own.
+    /// # Arguments
+    ///
+    /// * `flow` - A source row carrying its signed contractual Money and payment date.
+    /// * `discount` - The native-currency discount source assigned by the product.
+    /// * `as_of` - Effective valuation date for entitlement and relative discounting.
+    ///
+    /// # Errors
+    ///
+    /// Propagates discount source or monetary arithmetic errors.
+    fn discounted_cashflow(
+        &self,
+        flow: &finstack_quant_core::cashflow::CashFlow,
+        discount: &dyn finstack_quant_core::market_data::traits::Discounting,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Money>> {
+        if !flow.get_kind().is_cash_settlement()
+            || flow.get_date() < as_of
+            || (flow.get_date() == as_of && !self.includes_cashflows_on(as_of)?)
+        {
+            return Ok(None);
+        }
+        finstack_quant_core::cashflow::npv(
+            discount,
+            as_of,
+            &[(flow.get_date(), flow.get_amount())],
+            true,
+        )
+        .map(Some)
+    }
+
+    /// Return the selected hazard model's decomposition of promised cash and default recovery.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - The same projection, discount and issuer hazard snapshot used by the pricer.
+    /// * `as_of` - The effective model valuation and conditional survival date.
+    /// * `schedule` - Source rows in export order, including excluded cash and balance events.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the instrument cannot attribute its credit price.
+    fn credit_cashflow_attribution(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+    ) -> finstack_quant_core::Result<crate::instruments::cashflow_export::CreditAttribution> {
+        let _ = (market, as_of, schedule);
+        Err(finstack_quant_core::Error::Validation(format!(
+            "{} has no model-specific credit cashflow decomposition",
+            self.id()
+        )))
+    }
+
+    /// Linear cash coupon basis for debt that adopts time-proportional accrual.
+    /// Bond and convertible coupons exclude settlement ex-dividend adjustments.
     fn contractual_accrual_config(
         &self,
     ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
         None
+    }
+
+    /// Calculate unpaid cash interest earned through a financial reporting cutoff.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - Instrument's original holder-view schedule and observation snapshot,
+    ///   including principal postings and any resolved rate components.
+    /// * `date` - Cutoff after same-day settlements. Capitalized or unposted PIK is excluded.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the instrument supplies no earning basis, its
+    /// schedule omits required rate or accrual data, or the coupon currencies conflict.
+    fn earned_cash_interest(
+        &self,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        date: Date,
+    ) -> finstack_quant_core::Result<Money> {
+        let terms = self.contractual_accrual_config().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "instrument '{}' states no contractual accrual terms",
+                self.id()
+            ))
+        })?;
+        finstack_quant_cashflows::accrual::accrued_interest_amount(schedule, date, &terms)
     }
 
     /// Rebuild the instrument for a rate scenario when its projected

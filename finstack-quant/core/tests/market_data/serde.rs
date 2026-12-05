@@ -387,8 +387,8 @@ fn market_context_state_schema_permits_explicit_null_hierarchy() {
     let schema = serde_json::to_value(schemars::schema_for!(MarketContextState))
         .expect("MarketContextState schema serializes");
 
-    // Every declared property is mandatory in the v1 shape, so `required` must
-    // list all of them — a nullable-value field is still a required key.
+    // Both an absent FX matrix and an empty publication set may be omitted.
+    // The other keys are required, including the nullable hierarchy.
     let mut required: Vec<&str> = schema["required"]
         .as_array()
         .expect("root schema declares `required`")
@@ -403,7 +403,10 @@ fn market_context_state_schema_permits_explicit_null_hierarchy() {
         .collect();
     required.sort_unstable();
     properties.sort_unstable();
-    let optional_by_design = ["fx"];
+    let optional_by_design = ["fx", "published_fixings"];
+    for name in optional_by_design {
+        assert!(properties.contains(&name), "missing schema property {name}");
+    }
     properties.retain(|name| !optional_by_design.contains(name));
     assert_eq!(
         required, properties,
@@ -609,6 +612,7 @@ fn semantic_restore_fixture() -> MarketContextState {
     .expect("vol cube");
 
     MarketContextState {
+        published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![
             CurveState::Discount(discount),
@@ -983,6 +987,7 @@ fn curve_storage_roundtrip_and_market_context_state_error_branch() {
 
     // MarketContextState -> MarketContext error branch: credit index references missing curve IDs.
     let bad_state = MarketContextState {
+        published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![],
         fx: None,

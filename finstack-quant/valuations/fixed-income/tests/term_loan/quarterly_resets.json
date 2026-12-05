@@ -1,0 +1,106 @@
+{
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "amortization": "none",
+        "attributes": {},
+        "business_day_convention": "modified_following",
+        "calendar_id": null,
+        "call_schedule": null,
+        "coupon_type": "cash",
+        "covenants": null,
+        "credit_curve_id": null,
+        "currency": "USD",
+        "day_count": "30_360",
+        "ddtl": null,
+        "discount_curve_id": "USD-OIS",
+        "frequency": {
+          "count": 6,
+          "unit": "months"
+        },
+        "id": "QUARTERLY-RESETS",
+        "issue_date": "2025-01-02",
+        "maturity": "2025-07-02",
+        "notional_limit": {
+          "amount": "100000000",
+          "currency": "USD"
+        },
+        "oid_eir": null,
+        "quote_compounding": {
+          "periodic": 4
+        },
+        "rate": {
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "0",
+            "reset_frequency": {
+              "count": 3,
+              "unit": "months"
+            },
+            "reset_lag_days": 0
+          }
+        },
+        "settlement_days": 0,
+        "stub": "none",
+        "upfront_fee": null,
+        "yield_basis": "act_360"
+      },
+      "type": "term_loan"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "type": "discount",
+        "id": "USD-OIS",
+        "base": "2025-05-01",
+        "day_count": "act_365f",
+        "knot_points": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0
+          ]
+        ],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      }
+    ],
+    "fx": null,
+    "surfaces": [],
+    "prices": {},
+    "series": [
+      {
+        "id": "FIXING:USD-SOFR-3M",
+        "currency": "USD",
+        "observations": [
+          [
+            "2025-01-02",
+            0.02
+          ],
+          [
+            "2025-04-02",
+            0.06
+          ]
+        ],
+        "interpolation": "step",
+        "extrapolation": "error"
+      }
+    ],
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+  },
+  "as_of": "2025-05-01"
+}

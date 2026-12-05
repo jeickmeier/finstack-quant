@@ -39,7 +39,6 @@ from finstack_quant.cashflows.builder import (
     FixedCouponSpec,
     FloatingCouponSpec,
     FloatingLegCompounding,
-    FloatingRateFallback,
     FloatingRateSpec,
     Notional,
     PrepaymentModelSpec,
@@ -113,6 +112,18 @@ def builder() -> Any:
 
 def bond() -> CashFlowSchedule:
     return builder().fixed_cf(fixed()).build()
+
+
+def _treasury_first_coupon() -> dict[str, Any]:
+    schedule = (
+        CashFlowSchedule
+        .builder()
+        .principal(usd(100_000_000), dt.date(2025, 2, 28), dt.date(2027, 2, 28))
+        .fixed_cf(fixed(rate="0.04125", day_count="act_act_isma", calendar_id="usny", end_of_month=True))
+        .build()
+    )
+    coupon = wire(schedule.coupons()[0])
+    return {"accrual_end": coupon["accrual"]["end"], "payment": coupon["date"], "amount": coupon["amount"]}
 
 
 def periods() -> list[Any]:
@@ -216,11 +227,6 @@ def _accessors() -> Any:
     }
 
 
-def _pv_by_period() -> Any:
-    schedule = bond()
-    return wire(schedule.pv_by_period(periods(), market(), "USD-OIS", ISSUE))
-
-
 def _ladder() -> Any:
     schedule = bond()
     frame = schedule.calendar_year_ladder([index + 0.5 for index in range(len(schedule.get_flows()))])
@@ -257,14 +263,9 @@ def _merge() -> Any:
 
 def _accrual() -> Any:
     schedule = bond()
-    compounded = AccrualConfig.from_json(
-        json.dumps({"method": "compounded", "ex_coupon": None, "include_pik": True, "frequency": None})
-    )
     ex_coupon = AccrualConfig.from_json(
         json.dumps({
-            "method": "compounded",
             "ex_coupon": {"days_before_coupon": 7, "calendar_id": None},
-            "include_pik": True,
             "frequency": None,
         })
     )
@@ -273,7 +274,6 @@ def _accrual() -> Any:
     payment = dt.date(2025, 7, 15)
     return {
         "amount": wire(accrued_interest_amount(schedule, dt.date(2025, 4, 15))),
-        "amount_compounded": wire(accrued_interest_amount(schedule, dt.date(2025, 4, 15), compounded)),
         "index_currency": wire(linear.get_currency()),
         "index": [wire(linear.accrued_at(date)) for date in ("2025-01-15", "2025-04-15", "2025-07-10", "2026-12-31")],
         "index_ex_coupon": [wire(with_ex_coupon.accrued_at(date)) for date in ("2025-04-15", "2025-07-10")],
@@ -401,7 +401,7 @@ def _coupon_fee_floating() -> Any:
                 business_day_convention="modified_following",
             )
         ),
-        _rate_spec_field("fallback", FloatingRateFallback.fixed_rate("0.03")),
+        _rate_spec_field("index_day_count", DayCount.ACT_360),
         _rate_spec_field("compounding", FloatingLegCompounding.compounded_in_arrears(5)),
         _rate_spec_field("compounding", FloatingLegCompounding.compounded_with_observation_shift(2)),
         _rate_spec_field("compounding", FloatingLegCompounding.rate_cutoff(3)),
@@ -454,11 +454,13 @@ def _materialize_fixings() -> Any:
         })
     )
     schedule = CashFlowSchedule.from_flows([], Notional.par(1, "USD"), DayCount.ACT_360, meta)
-    return wire(materialize_fixings(market(), [schedule], "2025-01-02", "2025-01-06"))["series"]
+    published = market().with_published_fixings("2025-01-02", ["USD-SOFR"])
+    return wire(materialize_fixings(published, [schedule], "2025-01-02", "2025-01-06"))["series"]
 
 
 CASES: dict[str, Callable[[], Any]] = {
     "builder.fixed_bond": lambda: wire(bond()),
+    "builder.treasury_first_coupon": _treasury_first_coupon,
     "builder.amortizing_with_fee_and_event": _amortizing,
     "builder.step_up": _step_up,
     "builder.windows_and_pik_program": _windows,
@@ -473,12 +475,9 @@ CASES: dict[str, Callable[[], Any]] = {
     ),
     "builder.float_margin_steps_and_floating_window": _margin_steps,
     "schedule.accessors": _accessors,
-    "schedule.wal": lambda: bond().wal(ISSUE),
     "schedule.outstanding_by_date": lambda: dated(bond().outstanding_by_date()),
-    "schedule.scale_amounts": lambda: wire(bond().scale_amounts(-0.25)),
     "schedule.with_representation": lambda: wire(bond().with_representation("projected")),
     "schedule.with_notional": lambda: wire(bond().with_notional(Notional.par(2_000_000, "USD"))),
-    "schedule.pv_by_period": _pv_by_period,
     "schedule.calendar_year_ladder": _ladder,
     "schedule.from_parts_and_from_flows": _from_parts,
     "build_cashflow_schedule": _build_cashflow_schedule,
@@ -506,7 +505,6 @@ CASES: dict[str, Callable[[], Any]] = {
         ScheduleParams.annual_actact(),
         ScheduleParams.usd_sofr_swap(),
         ScheduleParams.usd_corporate_bond(),
-        ScheduleParams.usd_treasury(),
         ScheduleParams.eur_estr_swap(),
         ScheduleParams.eur_gov_bond(),
         ScheduleParams.gbp_sonia_swap(),
@@ -575,6 +573,24 @@ def test_annual_icma_coupon_retains_contractual_february_roll(end_of_month: bool
     assert dates == ["2024-02-29" if end_of_month else "2024-02-28", "2025-02-28", "2026-02-28"]
     assert stub["accrual"]["context"]["coupon_period"] is None
     assert float(stub["amount"]["amount"]) == pytest.approx(5_000_000 * (1 + 243 / nominal_days), rel=0, abs=0.005)
+
+
+@pytest.mark.parametrize(
+    ("reset", "expected_index"),
+    [
+        # USNY spot + 2 and 3M modified following; the January 2026 maturity
+        # rolls past the Martin Luther King Jr. holiday.
+        (dt.date(2025, 1, 15), 0.04022219396081805),  # Jan 17 to Apr 17, 2025
+        (dt.date(2025, 10, 15), 0.04407919114153533),  # Oct 17, 2025 to Jan 20, 2026
+    ],
+)
+def test_term_projection_uses_the_benchmark_spot_interval(reset: dt.date, expected_index: float) -> None:
+    """Check the fixture against QuantLib log-linear projection factors and ACT/360."""
+    flows = builder().floating_cf(floating()).build(market()).get_flows()
+    coupon = next(flow for flow in flows if flow.kind == CFKind.FLOATING and flow.reset_date == reset)
+    assert coupon.accrual is not None
+    assert coupon.accrual.projected_index_rate == pytest.approx(expected_index, abs=1e-13, rel=0)
+    assert coupon.amount.amount == pytest.approx(1_000_000 * coupon.accrual_factor * (expected_index + 0.015))
 
 
 def test_historical_coupon_uses_contractual_index_after_projection_curve_replacement() -> None:

@@ -1,7 +1,7 @@
 //! Integration tests for DSCR / target-coverage debt sculpting.
 
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FixedCouponSpec, FloatingRateFallback, FloatingRateSpec,
+    CashFlowSchedule, CouponType, FixedCouponSpec, FloatingRateSpec,
     OvernightIndexConstraintApplication, RateSpec, RollRule, ScheduleParams,
 };
 use finstack_quant_cashflows::sculpting::{
@@ -12,6 +12,9 @@ use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
@@ -223,6 +226,8 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
             (0.0, 1.0),
             (1.0, (-0.04_f64).exp()),
             (2.0, (-0.09_f64).exp()),
+            // The last six-month SOFR deposit matures after the final coupon date.
+            (2.5, (-0.115_f64).exp()),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -264,7 +269,7 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::Error,
+            index_day_count: None,
         }),
         schedule: ScheduleParams::semiannual_30360(),
         periodic_fee_bp: Decimal::from(25),
@@ -288,4 +293,37 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
             p.actual_dscr
         );
     }
+
+    // A semiannual coupon can pay two quarterly resets. The Jan 1 holiday
+    // moves its first fixing to Jan 2 without moving the contractual accrual.
+    let mut request = req;
+    let RateSpec::Floating(rate) = &mut request.rate else {
+        unreachable!()
+    };
+    rate.reset_frequency = Tenor::quarterly();
+    request.as_of = Some(d(2025, Month::April, 2));
+    let market = market.insert_series(
+        ScalarTimeSeries::new(
+            "FIXING:USD-SOFR-6M",
+            vec![
+                (d(2025, Month::January, 2), 0.10),
+                (d(2025, Month::April, 1), 0.02),
+            ],
+            None,
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )
+        .expect("published resets"),
+    );
+    let seasoned = sculpt_debt(&request, Some(&market)).expect("quarterly resets");
+    let first = &seasoned.periods[0];
+    // 30/360 accrues one quarter at 10% + 200bp and one at 2% + 200bp.
+    let interest = first.opening_balance.amount() * (0.25 * 0.12 + 0.25 * 0.04);
+    assert!((first.interest.amount() - interest).abs() < 1e-10);
+    assert!(
+        seasoned
+            .periods
+            .iter()
+            .all(|p| (p.actual_dscr.unwrap() - 1.30).abs() < 1e-5)
+    );
 }

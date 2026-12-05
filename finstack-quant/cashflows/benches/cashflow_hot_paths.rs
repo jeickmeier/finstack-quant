@@ -15,11 +15,9 @@ mod fixtures;
 mod history_workloads;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_cashflows::accrual::{
-    AccrualConfig, AccrualMethod, ExCouponRule, accrued_interest_amount,
-};
+use finstack_quant_cashflows::accrual::{AccrualConfig, ExCouponRule, accrued_interest_amount};
 use finstack_quant_cashflows::aggregation::{
-    aggregate_by_period, aggregate_cashflows_checked, calendar_year_ladder,
+    aggregate_by_period, aggregate_cashflows_checked, calendar_year_ladder, repayment_life,
 };
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, FloatingLegCompounding, Notional, merge_cashflow_schedules,
@@ -28,96 +26,8 @@ use finstack_quant_cashflows::{CashflowScheduleBuildSpec, DatedFlowJson};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
-use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::types::CurveId;
 use std::hint::black_box;
-
-fn bench_pv_by_period(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cashflow_pv_by_period");
-    group.throughput(Throughput::Elements(22));
-    group.bench_function("5y_q_22rows", |b| {
-        let base = fixtures::base_date();
-        let market = fixtures::make_discount_market(base);
-        let disc_id = CurveId::from("USD-OIS");
-        let schedule = fixtures::make_fixed_schedule(base, 5, Tenor::quarterly());
-        let periods = fixtures::make_quarterly_periods(base, 24);
-        checks::fixed_bullet(&schedule, base, 5, 20, true);
-        let preflight = schedule
-            .pv_by_period(&periods, &market, &disc_id, None, base)
-            .unwrap();
-        checks::period_pv(&schedule, &periods, &preflight, &market, base, None);
-        drop(preflight);
-        b.iter(|| {
-            black_box(
-                black_box(&schedule)
-                    .pv_by_period(
-                        black_box(&periods),
-                        black_box(&market),
-                        black_box(&disc_id),
-                        None,
-                        black_box(base),
-                    )
-                    .expect("valid risk-free reporting PV"),
-            )
-        });
-    });
-    group.finish();
-}
-
-fn bench_pv_by_period_credit(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cashflow_pv_by_period_credit");
-    group.throughput(Throughput::Elements(22));
-    for (label, recovery) in [("no_recovery", 0.0), ("with_recovery", 0.40)] {
-        group.bench_with_input(
-            BenchmarkId::new(label, "5y_q_22rows"),
-            &recovery,
-            |b, &recovery| {
-                let base = fixtures::base_date();
-                let hazard = HazardCurve::builder("BENCH-CREDIT")
-                    .base_date(base)
-                    .recovery_rate(recovery)
-                    .knots([(0.0, 0.015), (5.0, 0.015), (10.0, 0.015)])
-                    .build()
-                    .unwrap();
-                let market = fixtures::make_discount_market(base)
-                    .insert(hazard)
-                    .expect("insert market curve");
-                let disc_id = CurveId::from("USD-OIS");
-                let credit_id = CurveId::from("BENCH-CREDIT");
-                let schedule = fixtures::make_fixed_schedule(base, 5, Tenor::quarterly());
-                let periods = fixtures::make_quarterly_periods(base, 24);
-                checks::fixed_bullet(&schedule, base, 5, 20, true);
-                let preflight = schedule
-                    .pv_by_period(&periods, &market, &disc_id, Some(&credit_id), base)
-                    .unwrap();
-                checks::period_pv(
-                    &schedule,
-                    &periods,
-                    &preflight,
-                    &market,
-                    base,
-                    Some(recovery),
-                );
-                drop(preflight);
-                b.iter(|| {
-                    black_box(
-                        black_box(&schedule)
-                            .pv_by_period(
-                                black_box(&periods),
-                                black_box(&market),
-                                black_box(&disc_id),
-                                Some(black_box(&credit_id)),
-                                black_box(base),
-                            )
-                            .expect("valid credit reporting PV"),
-                    )
-                });
-            },
-        );
-    }
-    group.finish();
-}
 
 fn bench_build_fixed_schedule(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_build_fixed");
@@ -266,7 +176,8 @@ fn bench_merge_schedules(c: &mut Criterion) {
             schedules.clone(),
             fixtures::notional(20_000_000.0),
             DayCount::Act365F,
-        );
+        )
+        .expect("valid schedule fixture");
         checks::rows(&preflight, 240);
         assert_eq!(preflight.coupons().count(), 200);
         assert_eq!(preflight.get_meta().issue_date, Some(base));
@@ -293,12 +204,15 @@ fn bench_merge_schedules(c: &mut Criterion) {
         }
         drop(preflight);
         b.iter(|| {
-            black_box(merge_cashflow_schedules(
-                black_box(schedules.clone()),
-                Notional::par(black_box(20_000_000.0), Currency::USD)
-                    .expect("valid merged notional"),
-                DayCount::Act365F,
-            ))
+            black_box(
+                merge_cashflow_schedules(
+                    black_box(schedules.clone()),
+                    Notional::par(black_box(20_000_000.0), Currency::USD)
+                        .expect("valid merged notional"),
+                    DayCount::Act365F,
+                )
+                .expect("valid schedule fixture"),
+            )
         });
     });
     group.finish();
@@ -322,24 +236,27 @@ fn bench_outstanding_by_date(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_wal(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cashflow_wal");
+fn bench_repayment_life(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cashflow_repayment_life");
     group.throughput(Throughput::Elements(40));
     group.bench_function("40", |b| {
         let base = fixtures::base_date();
         let schedule = fixtures::make_amortizing_schedule(base, 40);
         checks::amortization_path(&schedule, 40, base);
-        let expected = 90.0 / 365.0 * 41.0 / 2.0;
-        checks::close(
-            schedule.wal(base).expect("valid principal WAL"),
-            expected,
-            1e-12,
-        );
+        let repayments = schedule.dated_flows().expect("amortization cash");
+        let life = repayment_life(repayments.iter().copied(), base, Currency::USD, false)
+            .expect("valid repayments")
+            .expect("eligible repayments");
+        checks::close(life, 90.0 / 365.0 * 41.0 / 2.0, 1e-12);
         b.iter(|| {
             black_box(
-                black_box(&schedule)
-                    .wal(black_box(base))
-                    .expect("valid principal WAL"),
+                repayment_life(
+                    black_box(&repayments).iter().copied(),
+                    black_box(base),
+                    Currency::USD,
+                    false,
+                )
+                .expect("valid repayments"),
             )
         });
     });
@@ -622,44 +539,6 @@ fn bench_calendar_year_ladder(c: &mut Criterion) {
 
 fn bench_accrued_variants(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_accrued_variants");
-    group.bench_function("compounded_5y", |b| {
-        let base = fixtures::base_date();
-        let schedule = fixtures::make_fixed_schedule(base, 5, Tenor::quarterly());
-        checks::fixed_bullet(&schedule, base, 5, 20, true);
-        let as_of = base + time::Duration::days(400);
-        let cfg = AccrualConfig {
-            method: AccrualMethod::Compounded,
-            ..Default::default()
-        };
-        let expected: f64 = schedule
-            .coupons()
-            .map(|flow| {
-                let a = flow.get_accrual().as_ref().expect("coupon accrual");
-                if a.get_start() <= as_of && as_of < flow.get_date() {
-                    let fraction = (as_of.min(a.get_end()) - a.get_start()).whole_days() as f64
-                        / (a.get_end() - a.get_start()).whole_days() as f64;
-                    1_000_000.0
-                        * ((1.0 + flow.get_amount().amount() / 1_000_000.0).powf(fraction) - 1.0)
-                } else {
-                    0.0
-                }
-            })
-            .sum();
-        checks::close(
-            accrued_interest_amount(&schedule, as_of, &cfg)
-                .unwrap()
-                .amount(),
-            expected,
-            1e-7,
-        );
-        b.iter(|| {
-            black_box(
-                accrued_interest_amount(black_box(&schedule), black_box(as_of), black_box(&cfg))
-                    .expect("valid compounded accrual")
-                    .amount(),
-            )
-        });
-    });
     for (label, active) in [
         ("ex_coupon_rule_outside_window_usny_5y", false),
         ("ex_coupon_active_negative_usny_5y", true),
@@ -755,8 +634,6 @@ fn bench_history_builds(c: &mut Criterion) {
 
 criterion_group!(
     benches,
-    bench_pv_by_period,
-    bench_pv_by_period_credit,
     bench_build_fixed_schedule,
     bench_build_floating,
     bench_build_structured,
@@ -768,7 +645,7 @@ criterion_group!(
     bench_npv,
     bench_merge_schedules,
     bench_outstanding_by_date,
-    bench_wal,
+    bench_repayment_life,
     bench_history_builds,
 );
 criterion_main!(benches);

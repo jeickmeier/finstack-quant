@@ -18,3 +18,16 @@ mod principal_events;
 mod roll_rule;
 mod schedule;
 mod sofr_calendar;
+
+fn zero_index_market(
+    base: finstack_quant_core::dates::Date,
+    id: &str,
+) -> finstack_quant_core::market_data::context::MarketContext {
+    use finstack_quant_core::{
+        dates::DayCount,
+        market_data::{context::MarketContext, term_structures::ForwardCurve},
+    };
+    MarketContext::new()
+        .insert(ForwardCurve::flat(id, base, 0.0, DayCount::Act360).unwrap())
+        .unwrap()
+}

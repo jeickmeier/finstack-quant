@@ -183,18 +183,19 @@ pub(crate) fn fx_valuation_details(
 pub(crate) fn settled_schedule(
     notional_hint: Option<finstack_quant_core::money::Money>,
 ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-    Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+    finstack_quant_cashflows::schedule_from_classified_flows(
         Vec::new(),
         DayCount::Act365F,
         finstack_quant_cashflows::ScheduleBuildOpts {
             notional_hint,
             meta: finstack_quant_cashflows::builder::CashFlowMeta {
+                untracked_principal: true,
                 representation:
                     finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
                 ..Default::default()
             },
         },
-    ))
+    )
 }
 
 /// One volatility scenario: the instrument and market to reprice.

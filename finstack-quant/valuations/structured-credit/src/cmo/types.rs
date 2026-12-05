@@ -275,20 +275,22 @@ impl CmoWaterfall {
             ));
         };
         let expected_currency = first.current_face.currency();
-        let mut total = Money::zero(expected_currency);
-        for tranche in &self.tranches {
-            let actual = tranche.current_face.currency();
-            if actual != expected_currency {
-                return Err(finstack_quant_core::Error::CurrencyMismatch {
-                    expected: expected_currency,
-                    actual,
-                });
-            }
-            if tranche.receives_principal() {
-                total = total.checked_add(tranche.current_face)?;
-            }
+        if let Some(other) = self
+            .tranches
+            .iter()
+            .find(|tranche| tranche.current_face.currency() != expected_currency)
+        {
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: expected_currency,
+                actual: other.current_face.currency(),
+            });
         }
-        Ok(total)
+        Money::zero(expected_currency).checked_sum_exact(
+            self.tranches
+                .iter()
+                .filter(|tranche| tranche.receives_principal())
+                .map(|tranche| tranche.current_face),
+        )
     }
 }
 
@@ -489,12 +491,12 @@ impl AgencyCmo {
             }
             // The collateral backs exactly the principal tranches; IO
             // notionals are scaled by collateral balance over this face.
-            let collateral_face = pool.current_face.amount();
-            let principal_face = self.waterfall.total_current_face()?.amount();
-            if (collateral_face - principal_face).abs() > 1e-6 * collateral_face.max(1.0) {
+            let collateral_face = pool.current_face.amount_decimal();
+            let principal_face = self.waterfall.total_current_face()?.amount_decimal();
+            if collateral_face != principal_face {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "{context} collateral current face {collateral_face:.2} must equal the sum \
-                     of principal-tranche current faces {principal_face:.2}"
+                    "{context} collateral current face {collateral_face} must equal the sum \
+                     of principal-tranche current faces {principal_face}"
                 )));
             }
         }
@@ -745,6 +747,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AgencyCmo {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for AgencyCmo {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }

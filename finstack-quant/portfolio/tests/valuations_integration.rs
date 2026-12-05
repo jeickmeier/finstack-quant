@@ -127,3 +127,86 @@ fn portfolio_valuation_stamps_caller_config() {
         "portfolio pricing must propagate the caller's FinstackConfig",
     );
 }
+
+#[test]
+fn long_and_short_positions_scale_the_complete_funded_credit_claim() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+
+    let issue = date!(2025 - 04 - 02);
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD")
+                .base_date(issue)
+                .knots([(0.0, 1.0), (1.0, 1.0)])
+                .day_count(DayCount::Act365F)
+                .interp(InterpStyle::LogLinear)
+                .extrapolation(ExtrapolationPolicy::Extend)
+                .build()
+                .expect("discount"),
+        )
+        .expect("discount")
+        .insert(
+            HazardCurve::builder("ISSUER")
+                .base_date(issue)
+                .day_count(DayCount::Act365F)
+                .knots([(1.0, -0.8_f64.ln())])
+                .recovery_rate(0.4)
+                .build()
+                .expect("hazard"),
+        )
+        .expect("hazard");
+    let mut bond = Bond::zero_coupon(
+        "CREDIT",
+        Money::from((100_i64, Currency::USD)),
+        issue,
+        date!(2026 - 04 - 02),
+        Compounding::Continuous,
+        "USD",
+    )
+    .expect("bond");
+    bond.credit_curve_id = Some("ISSUER".into());
+    let bond = Arc::new(bond);
+    let portfolio = Portfolio::builder("SIGNED")
+        .base_currency(Currency::USD)
+        .as_of(issue)
+        .entity(Entity::new("E"))
+        .position(
+            Position::new(
+                "LONG",
+                "E",
+                "CREDIT",
+                Arc::<Bond>::clone(&bond),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("long"),
+        )
+        .position(
+            Position::new("SHORT", "E", "CREDIT", bond, -1.0, PositionUnit::Units).expect("short"),
+        )
+        .build()
+        .expect("portfolio");
+    let result = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market,
+        &FinstackConfig::default(),
+        &Default::default(),
+    )
+    .expect("portfolio PV");
+    for (id, expected) in [("LONG", 88.0), ("SHORT", -88.0)] {
+        assert!(
+            (result
+                .get_position_value(id)
+                .expect("position")
+                .value_native
+                .amount()
+                - expected)
+                .abs()
+                < 1e-7
+        );
+    }
+}

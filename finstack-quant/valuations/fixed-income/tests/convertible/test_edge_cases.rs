@@ -78,7 +78,7 @@ fn test_currency_consistency_with_unitless_spot() {
 #[test]
 fn test_floating_coupon_with_reset_events() {
     let bond = create_floating_convertible();
-    let market = create_market_context();
+    let market = create_floating_market_context();
 
     // Should handle floating coupons with reset events properly
     let price =
@@ -130,7 +130,7 @@ fn test_day_count_propagation_for_call_put() {
 #[test]
 fn test_short_maturity_bond() {
     let bond = create_floating_convertible(); // 1 year maturity
-    let market = create_market_context();
+    let market = create_floating_market_context();
 
     let price =
         price_convertible_bond(&with_tree_steps(&bond, 20), &market, dates::base_date()).unwrap();

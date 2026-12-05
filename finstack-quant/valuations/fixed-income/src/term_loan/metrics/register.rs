@@ -169,7 +169,8 @@ impl MetricCalculator for OidEirAmortizationCalculator {
         let loan: &TermLoan = context.instrument_as()?;
         let market = &context.curves;
 
-        let schedule = crate::term_loan::cashflows::build_oid_eir_schedule(loan, market)?;
+        let schedule =
+            crate::term_loan::cashflows::build_oid_eir_schedule(loan, market, context.as_of)?;
         schedule.record(context);
         Ok(schedule.total_amortization())
     }
@@ -186,7 +187,8 @@ impl MetricCalculator for OidEirRateCalculator {
         let loan: &TermLoan = context.instrument_as()?;
         let market = &context.curves;
 
-        let schedule = crate::term_loan::cashflows::build_oid_eir_schedule(loan, market)?;
+        let schedule =
+            crate::term_loan::cashflows::build_oid_eir_schedule(loan, market, context.as_of)?;
         schedule.record(context);
         Ok(schedule.effective_rate)
     }

@@ -2341,9 +2341,8 @@ export type TraceEntry =
       /**
        * Conditional survival probability to the payment date, `S(date) / S(as_of)`.
        *
-       * Present only for credit-risky valuations. `pv_amount` then also
-       * includes the recovery leg, so it is not `cashflow_amount ×
-       * discount_factor × survival_probability`.
+       * Present for credit-risky valuations. Model default recovery is
+       * attributed separately from the promised contractual payment.
        */
       survival_probability?: number | null;
     }
@@ -5765,6 +5764,12 @@ export interface MarketContextState {
    */
   prices: {
     [k: string]: MarketScalar;
+  };
+  /**
+   * Exact benchmark IDs whose scheduled publication was available on the recorded date.
+   */
+  published_fixings?: {
+    [k: string]: valuations.DateWire;
   };
   /**
    * Required schema version. Only version `1` is accepted.

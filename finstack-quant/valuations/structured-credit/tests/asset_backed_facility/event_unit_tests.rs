@@ -69,6 +69,37 @@ fn p4_facility_amortization_event_units() {
     assert_eq!(fraction.to_bits(), (0.5_f64 / 100.0).to_bits());
 }
 
+#[test]
+fn term_out_redeems_the_exact_outstanding_principal() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_core::money::Money;
+
+    let facility = AssetBackedFacility::example().expect("facility");
+    let mkt = market(facility.closing_date);
+    let projected = facility
+        .project(&mkt, facility.closing_date)
+        .expect("projection");
+    let mut owed = facility.drawn;
+    for (_, receipt) in projected.facility.principal_flows {
+        owed = owed
+            .checked_sum_exact([receipt.checked_neg()])
+            .expect("drawn stock");
+    }
+    assert_eq!(owed, Money::zero(facility.drawn.currency()));
+    let schedule = facility
+        .raw_cashflow_schedule(&mkt, facility.closing_date)
+        .expect("raw cashflow schedule");
+    assert_eq!(
+        schedule
+            .outstanding_by_date()
+            .expect("book")
+            .last()
+            .expect("maturity")
+            .1,
+        owed
+    );
+}
+
 /// A percent-scale threshold is outside `(0, 1]` and is rejected.
 #[test]
 fn cumulative_loss_threshold_is_a_decimal_fraction() {
