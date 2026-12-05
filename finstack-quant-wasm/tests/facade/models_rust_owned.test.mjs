@@ -171,6 +171,7 @@ test('SabrSmile single-strike vol and arbitrage verdict come from Rust', () => {
     vol_surface_id: 'sabr-smile',
     status: 'passed',
     violations: [],
+    calendar_coverage_gaps: [],
     counts_by_type: {},
     coverage: [
       ['premium_bounds', 5],

@@ -118,7 +118,7 @@ pub(super) fn accrued_outstanding(
     events: &[TrancheCreditEvent],
     a: f64,
     d: f64,
-    dc: DayCount,
+    day_count: DayCount,
     start: Date,
     end: Date,
 ) -> Result<f64> {
@@ -134,7 +134,7 @@ pub(super) fn accrued_outstanding(
             .ok_or_else(|| Error::Validation("tranche event date out of range".into()))?;
         if effective > anchor {
             accrued += outstanding(loss, recovery)
-                * dc.year_fraction(anchor, effective, DayCountContext::default())?;
+                * day_count.year_fraction(anchor, effective, DayCountContext::default())?;
             anchor = effective;
         }
         loss += event.loss;
@@ -142,7 +142,7 @@ pub(super) fn accrued_outstanding(
     }
     Ok(accrued
         + outstanding(loss, recovery)
-            * dc.year_fraction(anchor, end, DayCountContext::default())?)
+            * day_count.year_fraction(anchor, end, DayCountContext::default())?)
 }
 
 #[cfg(test)]

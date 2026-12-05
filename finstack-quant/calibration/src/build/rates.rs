@@ -165,7 +165,7 @@ fn matches_fra_tenor(
     start: Date,
     end: Date,
     tenor: Tenor,
-    bdc: BusinessDayConvention,
+    business_day_convention: BusinessDayConvention,
     calendar: &dyn HolidayCalendar,
 ) -> Result<bool> {
     // A quoted 3x6, for example, has two offsets from the same spot anchor.
@@ -185,14 +185,14 @@ fn matches_fra_tenor(
         && anchor < next
     {
         previous = anchor;
-        if adjust(anchor, bdc, calendar)? != start {
+        if adjust(anchor, business_day_convention, calendar)? != start {
             continue;
         }
         let maturity = tenor.add_to_date(anchor, None, BusinessDayConvention::Unadjusted)?;
-        if adjust(maturity, bdc, calendar)? == end
+        if adjust(maturity, business_day_convention, calendar)? == end
             || (tenor.months().is_some()
                 && anchor == anchor.end_of_month()
-                && adjust(maturity.end_of_month(), bdc, calendar)? == end)
+                && adjust(maturity.end_of_month(), business_day_convention, calendar)? == end)
         {
             return Ok(true);
         }

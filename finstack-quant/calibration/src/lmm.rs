@@ -508,7 +508,7 @@ mod tests {
         let mut swaption = test_swaption();
         swaption.instrument_pricing_overrides.model_config.vol_surface_extrapolation =
             finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
-        let run = |base, dc, emax, kmax, dated| {
+        let run = |base, day_count, emax, kmax, dated| {
             let mut builder = VolSurface::builder("USD-SWPNVOL")
                 .expiries(&[0.001, emax])
                 .secondary_values(&[0.001, kmax])
@@ -519,7 +519,7 @@ mod tests {
                 .row(&[0.2, 0.2]);
             if dated {
                 builder = builder.expiry_clock(
-                    VolatilityClock::new(base, dc, Default::default()).expect("clock"),
+                    VolatilityClock::new(base, day_count, Default::default()).expect("clock"),
                 );
             }
             let market = MarketContext::new()
