@@ -1,0 +1,154 @@
+{
+  "expected": {
+    "dv01": -374.69628011543716,
+    "expected_loss": 1957899.2890566522
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attach_pct": 3.0,
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "quantlib"
+          ]
+        },
+        "business_day_convention": "following",
+        "calendar_id": "weekends_only",
+        "coupon_bp": 100.0,
+        "credit_index_id": "QL.POOL",
+        "date_regime": "bespoke",
+        "day_count": "act_360",
+        "detach_pct": 7.000000000000001,
+        "discount_curve_id": "USD-OIS",
+        "frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "id": "HOMOGENEOUS-GAUSSIAN-3-7-QUANTLIB",
+        "index_name": "QL100",
+        "maturity": "2031-04-30",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "realized_loss": 0.0,
+        "series": 1,
+        "side": "pay",
+        "start_date": "2026-04-30"
+      },
+      "type": "cds_tranche"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "envelope": {
+      "market_data": [
+        {
+          "base_correlation_curve_id": "QL-BC",
+          "id": "QL.POOL",
+          "index_credit_curve_id": "QL-HAZ",
+          "issuer_credit_curve_ids": null,
+          "issuer_recovery_rates": null,
+          "issuer_weights": null,
+          "kind": "credit_index",
+          "num_constituents": 100,
+          "recovery_rate": 0.4
+        }
+      ],
+      "plan": {
+        "description": "Static homogeneous-pool market: flat 4% continuous Act/365F discounting, flat 1% Act/365F hazard, flat base-correlation curve. No calibration steps.",
+        "id": "homogeneous_gaussian_3_7_quantlib_market",
+        "quote_sets": {},
+        "settings": {
+          "fx": {
+            "cache_capacity": 256,
+            "pivot_currency": "USD"
+          }
+        },
+        "steps": []
+      },
+      "prior_market": [
+        {
+          "base": "2026-04-30",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "fx_policy": null,
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "kind": "discount_curve",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.30119421191220214
+            ]
+          ],
+          "rate_calibration": null
+        },
+        {
+          "base": "2026-04-30",
+          "currency": null,
+          "day_count": "act_365f",
+          "id": "QL-HAZ",
+          "issuer": null,
+          "kind": "hazard_curve",
+          "knot_points": [
+            [
+              30.0,
+              0.01
+            ]
+          ],
+          "recovery_rate": 0.4,
+          "seniority": null
+        },
+        {
+          "correlations": [
+            0.3,
+            0.3
+          ],
+          "detachment_points": [
+            3.0,
+            100.0
+          ],
+          "id": "QL-BC",
+          "kind": "base_correlation_curve"
+        }
+      ],
+      "schema": "finstack_quant.calibration/1"
+    },
+    "kind": "envelope"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-05",
+    "description": "[3%, 7%] tranche of a 100-name homogeneous pool: expected tranche loss at maturity under a flat-correlation Gaussian copula.",
+    "domain": "credit.cds_tranche",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-05",
+    "name": "homogeneous_gaussian_3_7_quantlib",
+    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product gaussian_mezzanine_tranche",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib C++ 1.44 RecursiveLossModel<GaussianCopulaPolicy> on a Basket of 100 unit names, flat hazard 0.01 (Act/365F), recovery 0.4, correlation 0.3; expected tranche loss at 2031-04-30 as a fraction of tranche notional 0.1957899289056652. Cross-check: HomogeneousPoolLossModel 0.1958624342914533. DV01: protection buyer, MidPointCDOEngine, central +/-1bp parallel move of the discount rate. Built by scripts/golden/quantlib/cpp/tranche_reference.cpp.",
+    "valuation_date": "2026-04-30"
+  },
+  "model": "hazard_rate",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "dv01": {
+      "rel": 0.01,
+      "tolerance_reason": "Convention gap, not model error: MidPointCDOEngine discounts protection at mid-period and pays no premium accrued on default; Finstack differs on both. Measured 0.17% on 2026-12-05; QuantLib's IntegralCDOEngine sits 5% away."
+    },
+    "expected_loss": {
+      "rel": 1e-05,
+      "tolerance_reason": "QuantLib's 25-point Gauss-Hermite factor quadrature sits 4.8e-6 relative from the converged value on this pool; the band is about twice that."
+    }
+  }
+}
