@@ -10,8 +10,9 @@ The fixture's primary check is the loss distribution: the expected tranche
 loss at maturity on a homogeneous pool under a one-factor Gaussian copula at
 flat correlation. It is the quantity both libraries derive their legs from.
 Leg values compare conventions as well as models: QuantLib's CDO engines time
-premium and protection differently from Finstack, and neither pays accrued
-premium on default. The golden suites still require a credit fixture to pin
+premium and protection differently from Finstack, and QuantLib's
+``MidPointCDOEngine`` pays no premium accrued on default, which Finstack pays on
+the defaulted slice (ISDA accrual-on-default). The golden suites still require a credit fixture to pin
 DV01, so the fixture carries QuantLib ``MidPointCDOEngine``'s DV01 with a band
 for that convention gap (see ``DV01_REL_TOLERANCE``).
 
