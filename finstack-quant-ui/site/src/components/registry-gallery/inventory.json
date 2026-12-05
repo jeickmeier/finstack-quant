@@ -1716,11 +1716,11 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/tranche-analytics.json",
-      "sha256": "6fb4ebabde2558054e46b97b9821dd0748da25bce52e6f048a73229b2c17eb5c"
+      "sha256": "c5b861e150ec14f48c79da28573ac4d7623532ea240a6e8080084b7e2100ad99"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/pool-report.json",
-      "sha256": "625ecb17e49380f134a4aa15de3705a2730f2e7b6f8433b726f93402c85c2d8c"
+      "sha256": "50d2e6e00ef971d68eb6ba88aa8cb9b207b269f3331ba6af872241bcfefcb051"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/waterfall-report.json",

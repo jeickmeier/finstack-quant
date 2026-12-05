@@ -235,7 +235,7 @@
             "discount_curve_id": "USD-SOFR-DISC",
             "instrument_pricing_overrides": {
               "market_quotes": {
-                "quoted_dirty_price_currency": 10951708.937426267
+                "quoted_dirty_price_currency": 10951719.15311967
               }
             },
             "attributes": {
@@ -866,7 +866,7 @@
             "discount_curve_id": "USD-SOFR-DISC",
             "instrument_pricing_overrides": {
               "market_quotes": {
-                "quoted_dirty_price_currency": 10951708.937426267
+                "quoted_dirty_price_currency": 10951719.15311967
               }
             },
             "attributes": {

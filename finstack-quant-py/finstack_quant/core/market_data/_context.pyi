@@ -78,6 +78,8 @@ class Discounting(_FactoryOnly):
         """
         ...
 
+    def __repr__(self) -> str: ...
+
 class ConvertedMoney(_FactoryOnly):
     """
     Result of :meth:`MarketContext.convert_money`.

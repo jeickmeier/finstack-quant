@@ -4260,7 +4260,7 @@
     {
       "name": "floating",
       "source": "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/structured_credit/clo_mezzanine_base_case.json",
-      "sha256": "4495e88a346eded7bc1c3a8df306507d236ae378b50d9a94701536300fae3bdd",
+      "sha256": "4c75425721b118a07698140926bf763ecb3fb47cd544e99f1de733a1f076a16c",
       "asOf": "2026-04-30",
       "trancheId": "SENIOR",
       "marketPricePct": 25,
@@ -4495,7 +4495,7 @@
             "discount_curve_id": "USD-SOFR-DISC",
             "instrument_pricing_overrides": {
               "market_quotes": {
-                "quoted_dirty_price_currency": 10951708.937426267
+                "quoted_dirty_price_currency": 10951719.15311967
               }
             },
             "attributes": {
@@ -5347,15 +5347,15 @@
             "accrued": 192245.83333333334,
             "factor": 0.9555555555555556,
             "wal": 2.8714823247717107,
-            "ytm": 0.14220946948732208,
-            "z_spread_bp": 1000.004496452943,
-            "cs01": -2271.6023610644042,
-            "spread_duration": 2.0741989894394033,
-            "spread_convexity": 6.228772546274875,
+            "ytm": 0.14220901059893207,
+            "z_spread_bp": 1000.0000000000385,
+            "cs01": -2271.6054278425872,
+            "spread_duration": 2.0741998549109115,
+            "spread_convexity": 6.228776124414625,
             "effective_duration": 0.18902781371047336,
             "effective_convexity": 0.6000425257631609,
-            "target_price_pct": 25.022007218820775,
-            "dm_bp": 1000.004496452943
+            "target_price_pct": 25.022030976247294,
+            "dm_bp": 1000.0000000000385
           }
         },
         "metrics": {

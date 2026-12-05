@@ -46,6 +46,14 @@ impl PyDiscounting {
     fn df_on_date(&self, date: &Bound<'_, PyAny>) -> PyResult<f64> {
         self.inner.df_on_date(py_to_date(date)?).map_err(core_to_py)
     }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Discounting(id={:?}, base_date={})",
+            self.inner.id().as_str(),
+            self.inner.base_date()
+        )
+    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext")]
