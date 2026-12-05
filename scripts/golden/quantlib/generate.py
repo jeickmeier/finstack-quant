@@ -19,6 +19,7 @@ from .bonds import (
 )
 from .carry import build_equity_future, build_fx_swap
 from .cms import CMS_BUILDERS
+from .cms_spread import CMS_SPREAD_BUILDERS
 from .commodity import (
     build_commodity_asian_option,
     build_commodity_spot_option,
@@ -317,6 +318,7 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **BOND_ANALYTICS_BUILDERS,
     **TRANCHE_BUILDERS,
     **CMS_BUILDERS,
+    **CMS_SPREAD_BUILDERS,
     **VARIANCE_BUILDERS,
     "inflation_linked_bond": (
         "inflation_linked_bond/usd_inflation_linked_bond_5y_quantlib.json",
