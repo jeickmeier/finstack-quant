@@ -189,6 +189,7 @@ committed fixtures have not drifted.
 | SOFR future helper | Executable | `SofrFutureRateHelper` |
 | Fixed risk-free bond | Executable | `FixedRateBond` |
 | Fixed zero-recovery hazard bond | Executable | `RiskyBondEngine` |
+| Bond analytics (seasoned bullet, zero coupon, amortizing) | Executable | `BondFunctions` yield, Macaulay and modified duration, convexity (divided by 100, Finstack's Bloomberg convention) and accrued at a quoted clean price; DV01 is Finstack's documented yield-basis `-dirty x modified duration x 1bp` (QuantLib's `basisPointValue` is not that product). The bullet and zero pay on unadjusted dates, since Finstack's street yield counts unadjusted coupon periods while QuantLib times each cashflow to its payment date. Every metric agrees to about 1e-13 |
 | Floating risk-free bond | Parity deferred | `FloatingRateBond`; price and parallel DV01 exceed validation targets |
 | Floating zero-recovery hazard bond | Parity deferred | `FloatingRateBond` + `RiskyBondEngine`; CS01 passes, price and parallel DV01 do not |
 | Fixed callable bond OAS | Parity deferred | `CallableFixedRateBond` + Hull-White tree; OAS passes, option-adjusted DV01 does not |

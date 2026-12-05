@@ -9,6 +9,7 @@ from typing import Any
 
 from .attribution import build_bond_fixture, build_fx_forward_fixture, build_irs_fixture
 from .basis import build_basis_swap, build_xccy_swap
+from .bond_analytics import BOND_ANALYTICS_BUILDERS
 from .bonds import (
     build_fixed_callable_oas_bond,
     build_fixed_hazard_bond,
@@ -312,6 +313,7 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **MONTE_CARLO_BUILDERS,
     **PDE_BUILDERS,
     **EARLY_EXERCISE_BUILDERS,
+    **BOND_ANALYTICS_BUILDERS,
     **TRANCHE_BUILDERS,
     **CMS_BUILDERS,
     "inflation_linked_bond": (
