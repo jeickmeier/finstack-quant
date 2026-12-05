@@ -108,6 +108,52 @@ fn metric(
 }
 
 #[test]
+fn ir_convexity_with_a_linked_projection_matches_a_single_discount_source_bump() {
+    use finstack_quant_cashflows::builder::FloatingLegCompounding;
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::market_data::context::MarketContextState;
+    use finstack_quant_core::market_data::term_structures::OvernightProjection;
+
+    let as_of = date!(2025 - 01 - 02);
+    let mut swap = create_standard_swap(
+        date!(2025 - 02 - 03),
+        date!(2030 - 02 - 03),
+        PayReceive::Receive,
+    );
+    let source = swap.fixed_leg.discount_curve_id.clone();
+    swap.float_leg.index_id = "USD-SOFR".into();
+    swap.float_leg.forward_curve_id = "USD-SOFR-ON".into();
+    swap.float_leg.compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
+    let mut state = MarketContextState::try_from(&build_market(0.04, as_of)).unwrap();
+    state.overnight_projections.insert(
+        source.clone(),
+        OvernightProjection {
+            index_id: swap.float_leg.index_id.clone(),
+            projection_curve_id: swap.float_leg.forward_curve_id.clone(),
+        },
+    );
+    let market = MarketContext::try_from(state).unwrap();
+
+    let pv = swap.value_raw(&market, as_of).unwrap();
+    let source_pv = |bp| {
+        let shocked = market
+            .bump([MarketBump::DiscountCurve {
+                id: source.clone(),
+                spec: BumpSpec::parallel_bp(bp),
+            }])
+            .unwrap();
+        swap.value_raw(&shocked, as_of).unwrap()
+    };
+    let expected = (source_pv(1.0) + source_pv(-1.0) - 2.0 * pv) / (1e-4_f64).powi(2);
+    let actual = metric(&swap, &market, as_of, MetricId::IrConvexity, "ir_convexity");
+    assert!(expected.abs() > 1.0);
+    assert!(
+        (actual - expected).abs() <= 1e-8 * expected.abs(),
+        "metric {actual}, single-source convexity {expected}"
+    );
+}
+
+#[test]
 fn test_ir_convexity_finite_and_flips_with_side() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);

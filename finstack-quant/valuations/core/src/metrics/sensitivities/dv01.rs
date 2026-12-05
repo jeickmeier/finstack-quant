@@ -231,7 +231,10 @@ impl MetricCalculator for UnifiedDv01Calculator {
 }
 
 impl UnifiedDv01Calculator {
-    /// Collect the instrument's required curves for the selected rate roles.
+    /// Collect independent rate curves to shock for the selected instrument roles.
+    ///
+    /// A linked overnight projection contributes its source discount curve once.
+    /// Nodal and analytic discount sources both support direct zero-rate shocks.
     ///
     /// # Arguments
     ///
@@ -247,14 +250,31 @@ impl UnifiedDv01Calculator {
         market: &MarketContext,
     ) -> finstack_quant_core::Result<Vec<(CurveId, RatesCurveKind)>> {
         let deps = instrument.market_dependencies()?.curves;
-        let (curves, missing_curves): (Vec<_>, Vec<_>) = deps
+        let mut curves = Vec::new();
+        let mut missing_curves = Vec::new();
+        for (id, kind) in deps
             .all_with_kind()
             .filter(|(_, kind)| self.config.includes_curve_kind(*kind))
-            .partition(|(id, kind)| match kind {
-                RatesCurveKind::Discount => market.get_discount(id.as_str()).is_ok(),
-                RatesCurveKind::Forward => market.get_forward(id.as_str()).is_ok(),
-                RatesCurveKind::Credit | RatesCurveKind::Inflation => false,
-            });
+        {
+            let (id, kind) = match kind {
+                RatesCurveKind::Forward
+                    if let Some(source) = market.get_overnight_projection_source(&id) =>
+                {
+                    (source.clone(), RatesCurveKind::Discount)
+                }
+                _ => (id, kind),
+            };
+            let found = match kind {
+                RatesCurveKind::Discount => market.get_discounting(&id).is_ok(),
+                RatesCurveKind::Forward => market.get_forward(&id).is_ok(),
+                RatesCurveKind::Credit | RatesCurveKind::Inflation => continue,
+            };
+            if !found {
+                missing_curves.push(id);
+            } else if !curves.iter().any(|(existing, _)| existing == &id) {
+                curves.push((id, kind));
+            }
+        }
 
         if !missing_curves.is_empty() {
             return Err(finstack_quant_core::Error::from(
@@ -263,7 +283,7 @@ impl UnifiedDv01Calculator {
                         "rate_curves for DV01 (missing: {})",
                         missing_curves
                             .iter()
-                            .map(|(id, _)| id.as_str())
+                            .map(CurveId::as_str)
                             .collect::<Vec<_>>()
                             .join(", ")
                     ),

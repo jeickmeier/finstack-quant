@@ -15,10 +15,26 @@ use crate::types::CurveId;
 use super::{CreditIndexState, CurveStorage, MarketContext};
 
 impl MarketContext {
-    pub(super) fn is_overnight_alias(&self, id: &CurveId) -> bool {
+    /// Get the discount source that supplies a registered overnight projection.
+    ///
+    /// # Arguments
+    ///
+    /// * `projection_id` - Contractual projection curve identifier. A linked projection
+    ///   shares its source's rate risk, even when conditioning has removed its quote recipe.
+    ///
+    /// Returns the source identifier for an explicit link, including a link with the
+    /// same source and projection identifier. Independent projections return `None`.
+    pub fn get_overnight_projection_source(&self, projection_id: &CurveId) -> Option<&CurveId> {
         self.overnight_projections
             .iter()
-            .any(|(source, link)| source != id && &link.projection_curve_id == id)
+            .find_map(|(source, link)| {
+                (&link.projection_curve_id == projection_id).then_some(source)
+            })
+    }
+
+    pub(super) fn is_overnight_alias(&self, id: &CurveId) -> bool {
+        self.get_overnight_projection_source(id)
+            .is_some_and(|source| source != id)
     }
 
     /// Verify that a projection role is authorized for the contractual fixing index.

@@ -2844,10 +2844,9 @@ def calibrate_svi(
     ------
     ValueError
         If lengths differ, fewer than five quotes are supplied, an input is
-        outside its domain, or the fit violates the no-arbitrage conditions.
-    RuntimeError
-        If the optimizer fails to converge or any fitted volatility misses
-        its quote by more than ``max_vol_error``.
+        outside its domain, the optimizer fails to converge, the fit violates
+        the no-arbitrage conditions, or a fitted volatility misses its quote
+        by more than ``max_vol_error``.
 
     Examples
     --------

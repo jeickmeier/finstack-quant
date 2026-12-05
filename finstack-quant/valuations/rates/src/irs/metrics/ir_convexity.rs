@@ -24,8 +24,10 @@ use crate::irs::InterestRateSwap;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::RatesCurveKind;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
+use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+    Dv01CalculatorConfig, UnifiedDv01Calculator,
+};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Parallel IR convexity (second-order rate sensitivity).
@@ -39,65 +41,27 @@ impl MetricCalculator for IrConvexityCalculator {
 
         let base_pv = irs.value_raw(context.curves.as_ref(), as_of)?;
 
-        let deps = irs.market_dependencies()?.curves;
-        let mut bumps_up: Vec<MarketBump> = Vec::new();
-        let mut bumps_down: Vec<MarketBump> = Vec::new();
-
-        for (curve_id, kind) in deps.all_with_kind() {
-            let target = match kind {
-                RatesCurveKind::Discount
-                    if context.curves.get_discount(curve_id.as_str()).is_ok() =>
-                {
-                    finstack_quant_core::market_data::bumps::MarketDataTarget::DiscountCurve(
-                        curve_id.clone(),
-                    )
-                }
-                RatesCurveKind::Forward
-                    if context.curves.get_forward(curve_id.as_str()).is_ok() =>
-                {
-                    finstack_quant_core::market_data::bumps::MarketDataTarget::ForwardCurve(
-                        curve_id.clone(),
-                    )
-                }
-                RatesCurveKind::Discount
-                | RatesCurveKind::Forward
-                | RatesCurveKind::Credit
-                | RatesCurveKind::Inflation => continue,
-            };
-            bumps_up.push(target.clone().into_bump(BumpSpec::parallel_bp(bump_bp)));
-            bumps_down.push(target.into_bump(BumpSpec::parallel_bp(-bump_bp)));
-        }
-
-        if bumps_up.is_empty() {
+        let curves = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())
+            .collect_curves(irs, &context.curves)?;
+        if curves.is_empty() {
             return Ok(0.0);
         }
 
-        // Single scratch clone, reused for up and down bumps via in-place bump + revert.
         let mut scratch = context.curves.as_ref().clone();
-        let spec_up = BumpSpec::parallel_bp(bump_bp);
-        let spec_down = BumpSpec::parallel_bp(-bump_bp);
-
-        let mut tokens_up = Vec::with_capacity(bumps_up.len());
-        for bump in &bumps_up {
-            if let Some(id) = bump.curve_id() {
-                tokens_up.push(scratch.apply_curve_bump_in_place(id, spec_up)?);
+        let mut shifted_pv = |shift_bp| -> Result<f64> {
+            let spec = BumpSpec::parallel_bp(shift_bp);
+            let mut tokens = Vec::with_capacity(curves.len());
+            for (id, _) in &curves {
+                tokens.push(scratch.apply_curve_bump_in_place(id, spec)?);
             }
-        }
-        let pv_up = irs.value_raw(&scratch, as_of)?;
-        for token in tokens_up.into_iter().rev() {
-            scratch.revert_scratch_bump(token)?;
-        }
-
-        let mut tokens_down = Vec::with_capacity(bumps_down.len());
-        for bump in &bumps_down {
-            if let Some(id) = bump.curve_id() {
-                tokens_down.push(scratch.apply_curve_bump_in_place(id, spec_down)?);
+            let pv = irs.value_raw(&scratch, as_of)?;
+            for token in tokens.into_iter().rev() {
+                scratch.revert_scratch_bump(token)?;
             }
-        }
-        let pv_down = irs.value_raw(&scratch, as_of)?;
-        for token in tokens_down.into_iter().rev() {
-            scratch.revert_scratch_bump(token)?;
-        }
+            Ok(pv)
+        };
+        let pv_up = shifted_pv(bump_bp)?;
+        let pv_down = shifted_pv(-bump_bp)?;
 
         let h = bump_bp * 1e-4;
         let convexity = (pv_up + pv_down - 2.0 * base_pv) / (h * h);

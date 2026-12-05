@@ -34,13 +34,21 @@ use finstack_quant_core::market_data::term_structures::{
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_valuations_core::market::conventions::ids::IrFutureContractId;
 
+const LINKED_OIS_TENORS: [&str; 3] = ["6M", "1Y", "2Y"];
+const LINKED_OIS_DEPOSIT_RATES: [f64; 3] = [0.0430, 0.0410, 0.0390];
+
 fn linked_single_curve_ois_market() -> (MarketContext, CurveId, CurveId, Vec<f64>) {
+    linked_ois_market_at_rates(LINKED_OIS_DEPOSIT_RATES)
+}
+
+fn linked_ois_market_at_rates(rates: [f64; 3]) -> (MarketContext, CurveId, CurveId, Vec<f64>) {
     let base_date = Date::from_calendar_date(2025, time::Month::January, 2).expect("valid date");
     let discount_curve_id = CurveId::new("USD-OIS");
     let forward_curve_id = CurveId::new("USD-SOFR-OIS");
     let index_id = IndexId::new("USD-SOFR-OIS");
-    let quotes: Vec<_> = [("6M", 0.0430), ("1Y", 0.0410), ("2Y", 0.0390)]
+    let quotes: Vec<_> = LINKED_OIS_TENORS
         .into_iter()
+        .zip(rates)
         .map(|(tenor, rate)| RateQuote::Deposit {
             id: QuoteId::new(format!("USD-DEP-{tenor}")),
             index: index_id.clone(),
@@ -186,6 +194,81 @@ fn exact_shared_ois_rate_reprices_one_quote_in_both_views() {
         ..quote
     };
     assert!(bump_linked_ois_rate_quote(&market, &discount_id, &forward_id, &wrong, 1.0).is_err());
+}
+
+#[test]
+fn registered_linked_ois_dv01_replays_each_source_quote_once() {
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
+    use finstack_quant_valuations_core::metrics::{MetricId, format_key_rate_label};
+    use finstack_quant_valuations_rates::irs::{ConventionSwapParams, InterestRateSwap};
+
+    let (market, source, alias, _) = linked_single_curve_ois_market();
+    let discount = market.get_discount(&source).unwrap();
+    let as_of = discount.base_date();
+    let swap = InterestRateSwap::from_conventions(ConventionSwapParams {
+        id: "LINKED-OIS-DV01".into(),
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        side: PayReceive::Pay,
+        fixed_rate: 0.04,
+        start_date: time::macros::date!(2025 - 01 - 13),
+        maturity: time::macros::date!(2026 - 07 - 13),
+        index_id: "USD-SOFR-OIS".into(),
+        discount_curve_id: source.clone(),
+        forward_curve_id: alias.clone(),
+    })
+    .unwrap();
+    let result = swap
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Dv01, MetricId::BucketedDv01],
+            crate::recalibration::pricing_options(),
+        )
+        .unwrap();
+
+    // Rebuild from the authored deposit rates independently of the metric's replay provider.
+    let reference = |bucket: Option<usize>| {
+        let price = |shift: f64| {
+            let mut rates = LINKED_OIS_DEPOSIT_RATES;
+            for (index, rate) in rates.iter_mut().enumerate() {
+                if bucket.is_none_or(|selected| selected == index) {
+                    *rate += shift;
+                }
+            }
+            let (shocked, ..) = linked_ois_market_at_rates(rates);
+            swap.base_value_raw(&shocked, as_of).unwrap()
+        };
+        (price(1e-4) - price(-1e-4)) / 2.0
+    };
+    assert!((result.measures["dv01"] - reference(None)).abs() < 1e-6);
+
+    let execution = original_execution(discount.rate_calibration().unwrap()).unwrap();
+    let mut expected_total = 0.0;
+    for (index, tenor) in LINKED_OIS_TENORS.into_iter().enumerate() {
+        let id = format!("USD-DEP-{tenor}");
+        let row = execution
+            .bindings
+            .iter()
+            .find(|row| row.quote_id == id)
+            .unwrap();
+        let label = format_key_rate_label(row.pillar_time);
+        let key = format!("bucketed_dv01::{source}::{label}");
+        let expected = reference(Some(index));
+        assert!(
+            (result.measures[key.as_str()] - expected).abs() < 1e-6,
+            "{id}"
+        );
+        expected_total += expected;
+    }
+    assert!((result.measures["bucketed_dv01"] - expected_total).abs() < 1e-6);
+    let alias_prefix = format!("bucketed_dv01::{alias}::");
+    assert!(
+        !result
+            .measures
+            .keys()
+            .any(|id| id.as_str().starts_with(&alias_prefix))
+    );
 }
 
 #[test]
