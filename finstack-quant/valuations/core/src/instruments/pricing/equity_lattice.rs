@@ -7,7 +7,8 @@ use finstack_quant_core::{Error, Result};
 ///
 /// # Arguments
 ///
-/// * `config` - Requested base step count (default 201) and positive work limit in visited lattice nodes.
+/// * `config` - Instrument-level step target and maximum visited lattice nodes.
+/// * `default_steps` - Step target when the instrument omits its own, selected by the valuation or risk owner.
 /// * `as_of` - Valuation date, defining time zero.
 /// * `expiry` - Option expiry date after valuation.
 /// * `clock` - Day count for volatility and every contractual event.
@@ -20,13 +21,14 @@ use finstack_quant_core::{Error, Result};
 /// distinct dates collapse on the clock, or a date or clock conversion is invalid.
 pub fn aligned_lr_nodes(
     config: &ModelConfig,
+    default_steps: usize,
     as_of: Date,
     expiry: Date,
     clock: DayCount,
     dates: &[Date],
     deterministic: bool,
 ) -> Result<(usize, Vec<usize>)> {
-    let target = config.tree_steps.unwrap_or(201);
+    let target = config.tree_steps.unwrap_or(default_steps);
     let budget = config.tree_node_budget.unwrap_or(10_000_000);
     if target == 0
         || budget == 0
@@ -151,10 +153,13 @@ mod tests {
         let cfg = ModelConfig::default();
         let jan30 = date!(2025 - 01 - 30);
         let jan31 = date!(2025 - 01 - 31);
-        assert!(aligned_lr_nodes(&cfg, jan30, jan31, DayCount::ThirtyE360, &[], true).is_err());
+        assert!(
+            aligned_lr_nodes(&cfg, 201, jan30, jan31, DayCount::ThirtyE360, &[], true).is_err()
+        );
         assert!(
             aligned_lr_nodes(
                 &cfg,
+                201,
                 jan30,
                 date!(2025 - 02 - 28),
                 DayCount::ThirtyE360,
@@ -166,6 +171,7 @@ mod tests {
         assert!(
             aligned_lr_nodes(
                 &cfg,
+                201,
                 date!(2025 - 01 - 01),
                 jan31,
                 DayCount::ThirtyE360,
@@ -188,6 +194,7 @@ mod tests {
         assert!(
             aligned_lr_nodes(
                 &cfg,
+                201,
                 date!(2023 - 01 - 01),
                 date!(2025 - 01 - 01),
                 DayCount::ActAct,

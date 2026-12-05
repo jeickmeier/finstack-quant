@@ -154,7 +154,7 @@ fn bench_future_option_american_greeks(c: &mut Criterion) {
                     option
                         .terms
                         .cash_delta(
-                            black_box(Some(steps)),
+                            black_box(&option.instrument_pricing_overrides.model_config),
                             black_box(Some(0.20)),
                             black_box(&market),
                             black_box(as_of),
@@ -174,15 +174,21 @@ fn bench_future_option_terms_lattice(c: &mut Criterion) {
     group.bench_function("american_401", |b| {
         let market = market();
         let as_of = as_of();
-        let terms = american_option(401).terms;
-        assert_lattice_terms(&terms, as_of);
+        let option = american_option(401);
+        let terms = &option.terms;
+        let id = InstrumentId::new("FOP-BENCH");
+        let config = &option.instrument_pricing_overrides.model_config;
+        let finer_config = american_option(801)
+            .instrument_pricing_overrides
+            .model_config;
+        assert_lattice_terms(terms, as_of);
         support::bench(
             b,
             || {
                 terms
                     .npv_raw(
-                        black_box(&InstrumentId::new("FOP-BENCH")),
-                        black_box(Some(401)),
+                        black_box(&id),
+                        black_box(config),
                         black_box(Some(0.20)),
                         black_box(&market),
                         black_box(as_of),
@@ -192,13 +198,7 @@ fn bench_future_option_terms_lattice(c: &mut Criterion) {
             |pv| {
                 assert!(pv.is_finite());
                 let finer = terms
-                    .npv_raw(
-                        &InstrumentId::new("FOP-BENCH"),
-                        Some(801),
-                        Some(0.20),
-                        &market,
-                        as_of,
-                    )
+                    .npv_raw(&id, &finer_config, Some(0.20), &market, as_of)
                     .expect("801-step convergence reference");
                 assert!(finer.is_finite());
                 // Fixed before measurement: this smooth ATM fixture must agree

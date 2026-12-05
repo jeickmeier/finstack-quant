@@ -483,9 +483,10 @@ export interface D_24D6Afbb949D55F73647 {
  *   the forward/spot relationship
  *
  * Analytical delta measures currency per unit change in the resolved forward,
- * holding discount factors and volatility fixed. At zero volatility or expiry,
- * the intrinsic-payoff derivative is used; delta is defined as zero exactly at
- * the strike, where the mathematical derivative does not exist.
+ * holding discount factors and volatility fixed. The live Black-76 Greek
+ * bundle is unavailable at zero volatility or zero time to expiry. The price
+ * still reflects discounted intrinsic value. After an exercise or fixing is
+ * observed, exposure follows the resulting cash or physical settlement.
  *
  * # American Option Assumptions
  *

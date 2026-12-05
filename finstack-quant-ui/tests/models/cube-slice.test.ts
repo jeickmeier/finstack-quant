@@ -211,7 +211,7 @@ it("returns the native node smile, arbitrage report and optional repair and free
     smile(normal, { priceAbsTol: 0.01 }),
     smile(normal, { expiryIndex: 0, tenorIndex: 0 }),
     smile(normal, {
-      strikes: [0.001, 0.01, 0.02, 0.04, 0.05, 0.08, 0.12, 0.2],
+      strikes: [0.01, 0.02, 0.04, 0.05, 0.08, 0.12, 0.2],
       maxAbsReduction: 10,
     }),
     smile(shifted, { expiryIndex: 0, tenorIndex: 0, maxAbsReduction: 5 }),
@@ -262,6 +262,12 @@ it("retains native smile failures and frees every constructed handle", async () 
     ],
     [
       smile(normal, { maxAbsReduction: -1 }),
+      { cubeFreed: 1, sabrFreed: 1, smileConstructed: 1, smileFreed: 1 },
+    ],
+    [
+      // At K = 0.001 the unit-forward call rounds below exact intrinsic.
+      // A repair that can only reduce premiums cannot reach that floor.
+      smile(normal, { strikes: [0.001, 0.01, 0.02], maxAbsReduction: 10 }),
       { cubeFreed: 1, sabrFreed: 1, smileConstructed: 1, smileFreed: 1 },
     ],
   ];

@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use time::macros::date;
 
 const SPREADS: [f64; 8] = [-0.10, -0.05, -0.01, 0.0, 0.01, 0.05, 0.10, 0.20];
@@ -435,7 +436,12 @@ fn run_case(index: usize, scenario: &str) {
     )
     .expect("monthly schedule");
     let params = HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma).unwrap();
-    let hw = FittedHullWhite::new(params.clone(), discount.clone(), fixture.as_of).unwrap();
+    let hw = FittedHullWhite::new(
+        params.clone(),
+        Arc::<DiscountCurve>::clone(&discount),
+        fixture.as_of,
+    )
+    .unwrap();
     let rate = hw.get_initial_rate().unwrap();
     let paths = simulate_rate_paths(&hw, &steps, config.num_paths, config.seed).unwrap();
     assert_eq!(paths.len(), config.num_paths);

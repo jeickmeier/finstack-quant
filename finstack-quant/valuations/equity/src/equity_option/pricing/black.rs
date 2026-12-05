@@ -291,17 +291,19 @@ pub(crate) fn compute_greeks(
                         "equity theta roll exceeds calendar".into(),
                     )
                 })?;
-                let mut market = params.clone();
                 let cash: f64 = future_discrete_dividends(inst, as_of)
                     .filter(|(date, _)| *date <= rolled)
                     .map(|(_, amount)| *amount)
                     .sum();
-                market.spot -= cash;
-                market.time_to_expiry = inst.day_count.year_fraction(
-                    rolled,
-                    inst.expiry,
-                    DayCountContext::default(),
-                )?;
+                let market = OptionMarketParams {
+                    spot: params.spot - cash,
+                    time_to_expiry: inst.day_count.year_fraction(
+                        rolled,
+                        inst.expiry,
+                        DayCountContext::default(),
+                    )?,
+                    ..params
+                };
                 let pv = if rolled == inst.expiry {
                     market.option_type.intrinsic(market.spot, market.strike)
                 } else {
@@ -357,6 +359,7 @@ impl PreparedEquityTree {
         }
         let (steps, nodes) = aligned_lr_nodes(
             &inst.instrument_pricing_overrides.model_config,
+            201,
             as_of,
             inst.expiry,
             inst.day_count,

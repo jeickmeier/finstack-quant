@@ -17,6 +17,7 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations::instruments::Instrument;
@@ -167,149 +168,43 @@ fn test_deep_itm_option_greeks() {
 
 #[test]
 fn test_zero_volatility_option_limits() {
-    // At zero volatility, Black-Scholes has well-defined limits:
-    // - Vega -> 0 (no sensitivity to vol)
-    // - Delta -> 0 or 1 depending on moneyness (step function)
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let spot = 100.0;
-
-    // Test ATM call (forward is slightly different from spot due to rates)
-    let atm_option = test_option(expiry).id("ZERO_VOL_ATM").build();
-
-    // Market with zero volatility
-    let market = simple_option_market(as_of, spot, 0.0, 0.05);
+    let market = Arc::new(simple_option_market(as_of, spot, 0.0, 0.05));
+    let df = market
+        .get_discount("USD-OIS")
+        .unwrap()
+        .df_between_dates(as_of, expiry)
+        .unwrap();
+    let forward = spot / df;
     let registry = STANDARD.metrics();
 
-    let pv = atm_option.value(&market, as_of).unwrap();
-    let mut context = MetricContext::new(
-        Arc::new(atm_option),
-        Arc::new(market.clone()),
-        as_of,
-        pv,
-        MetricContext::default_config(),
-    );
-
-    let metrics = registry
-        .compute(&[MetricId::Delta, MetricId::Vega], &mut context)
-        .unwrap();
-    if let Some(&delta) = metrics.get(&MetricId::Delta) {
-        assert!(
-            delta.is_finite(),
-            "Delta should be finite even with zero vol, got {}",
-            delta
-        );
+    for kind in [OptionType::Call, OptionType::Put] {
+        for strike in [50.0, forward, 150.0] {
+            let option = test_option(expiry).strike(strike).option_type(kind).build();
+            let payoff = match kind {
+                OptionType::Call => (forward - strike).max(0.0),
+                OptionType::Put => (strike - forward).max(0.0),
+            };
+            let pv = option.value(&market, as_of).unwrap();
+            assert!((pv.amount() - df * option.quantity * payoff).abs() < 1e-8);
+            let mut context = MetricContext::new(
+                Arc::new(option),
+                Arc::clone(&market),
+                as_of,
+                pv,
+                MetricContext::default_config(),
+            );
+            for metric in [MetricId::Delta, MetricId::Vega] {
+                let err = registry.compute(&[metric], &mut context).unwrap_err();
+                assert!(
+                    err.to_string().contains("unavailable at zero volatility"),
+                    "{err}"
+                );
+            }
+        }
     }
-    if let Some(&vega) = metrics.get(&MetricId::Vega) {
-        assert!(
-            vega.is_finite(),
-            "Vega should be finite even with zero vol, got {}",
-            vega
-        );
-    }
-
-    // At zero volatility, Black-Scholes becomes degenerate - delta should be
-    // a step function (0 or 1 depending on moneyness). However, implementations
-    // may not handle this edge case perfectly, especially when using finite difference
-    // for delta calculation. We verify that ITM options have higher delta than OTM.
-    let mut itm_delta_per_share = 0.0;
-    let mut otm_delta_per_share = 0.0;
-
-    // Test deep ITM call
-    let itm_option = EquityOption {
-        id: "ZERO_VOL_ITM".into(),
-        underlying_ticker: "AAPL".to_string(),
-        strike: 50.0, // Deep ITM
-        option_type: OptionType::Call,
-        exercise_style: ExerciseStyle::European,
-        expiry,
-        quantity: 100.0,
-        currency: Currency::USD,
-        day_count: DayCount::Act365F,
-        settlement: SettlementType::Cash,
-        exercise: None,
-        discount_curve_id: "USD-OIS".into(),
-        spot_id: "SPOT".into(),
-        vol_surface_id: "SPOT_VOL".into(),
-        div_yield_id: None,
-        discrete_dividends: Vec::new(),
-        instrument_pricing_overrides: Default::default(),
-        metric_pricing_overrides: Default::default(),
-        scenario_pricing_overrides: Default::default(),
-        exercise_dates: None,
-        attributes: Default::default(),
-    };
-
-    let pv = itm_option.value(&market, as_of).unwrap();
-    let mut context = MetricContext::new(
-        Arc::new(itm_option),
-        Arc::new(market.clone()),
-        as_of,
-        pv,
-        MetricContext::default_config(),
-    );
-
-    let metrics = registry.compute(&[MetricId::Delta], &mut context).unwrap();
-    if let Some(&delta) = metrics.get(&MetricId::Delta) {
-        itm_delta_per_share = delta / 100.0;
-        assert!(
-            delta.is_finite() && delta >= 0.0,
-            "ITM zero-vol delta should be finite and positive, got {}",
-            delta
-        );
-    }
-
-    // Test deep OTM call
-    let otm_option = EquityOption {
-        id: "ZERO_VOL_OTM".into(),
-        underlying_ticker: "AAPL".to_string(),
-        strike: 150.0, // Deep OTM
-        option_type: OptionType::Call,
-        exercise_style: ExerciseStyle::European,
-        expiry,
-        quantity: 100.0,
-        currency: Currency::USD,
-        day_count: DayCount::Act365F,
-        settlement: SettlementType::Cash,
-        exercise: None,
-        discount_curve_id: "USD-OIS".into(),
-        spot_id: "SPOT".into(),
-        vol_surface_id: "SPOT_VOL".into(),
-        div_yield_id: None,
-        discrete_dividends: Vec::new(),
-        instrument_pricing_overrides: Default::default(),
-        metric_pricing_overrides: Default::default(),
-        scenario_pricing_overrides: Default::default(),
-        exercise_dates: None,
-        attributes: Default::default(),
-    };
-
-    let pv = otm_option.value(&market, as_of).unwrap();
-    let mut context = MetricContext::new(
-        Arc::new(otm_option),
-        Arc::new(market),
-        as_of,
-        pv,
-        MetricContext::default_config(),
-    );
-
-    let metrics = registry.compute(&[MetricId::Delta], &mut context).unwrap();
-    if let Some(&delta) = metrics.get(&MetricId::Delta) {
-        otm_delta_per_share = delta / 100.0;
-        assert!(
-            delta.is_finite() && delta >= 0.0,
-            "OTM zero-vol delta should be finite and non-negative, got {}",
-            delta
-        );
-    }
-
-    // ITM delta should be greater than OTM delta (monotonicity property)
-    assert!(
-        itm_delta_per_share >= otm_delta_per_share,
-        "ITM delta ({}) should be >= OTM delta ({})",
-        itm_delta_per_share,
-        otm_delta_per_share
-    );
 }
 
 #[test]

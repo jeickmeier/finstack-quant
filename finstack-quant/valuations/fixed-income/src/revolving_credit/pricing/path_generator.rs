@@ -165,7 +165,7 @@ pub(crate) fn generate_three_factor_paths(
                         // The joint fitted model owns both the rate and bank updates;
                         // the credit-line step supplies the correlated rate innovation.
                         let hw = HullWhiteParams::constant(*kappa, *sigma)?;
-                        let model = FittedHullWhite::new(hw, disc_curve.clone(), as_of)?;
+                        let model = FittedHullWhite::new(hw, disc_curve, as_of)?;
                         let rate = model.get_initial_rate()?;
                         fitted_model = Some(model);
                         (InterestRateSpec::Fixed { rate }, None, 0.0)

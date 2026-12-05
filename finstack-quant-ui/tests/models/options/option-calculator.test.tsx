@@ -91,6 +91,10 @@ it.each([
         } as OptionCalculatorRequest),
       ).price;
     const { greeks } = value(`${model}_price`);
+    if (greeks === null)
+      throw new Error(
+        `Expected Greeks at positive expiry and volatility for ${model}`,
+      );
     const spot = base[underlying]!;
     const bump = spot / 10000;
     const delta =

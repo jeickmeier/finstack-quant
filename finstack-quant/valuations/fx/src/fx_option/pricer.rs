@@ -168,6 +168,33 @@ pub(crate) fn compute_greeks(
         return Ok(FxOptionGreeks::default());
     }
     inst.validate()?;
+    if as_of == inst.expiry && inst.delivery == crate::fx_option::FxOptionDelivery::CashAtExpiry {
+        // The cash payoff is due today. Use the midpoint of its two slopes at the strike.
+        let spot = input_request(inst, curves, as_of).spot()?;
+        let call_slope = match spot.total_cmp(&inst.strike) {
+            std::cmp::Ordering::Less => 0.0,
+            std::cmp::Ordering::Equal => 0.5,
+            std::cmp::Ordering::Greater => 1.0,
+        };
+        let slope = match inst.option_type {
+            OptionType::Call => call_slope,
+            OptionType::Put => call_slope - 1.0,
+        };
+        let delta = slope * inst.notional.amount();
+        let adjusted =
+            if inst.delta_convention.premium_currency == inst.base_currency && slope != 0.0 {
+                inst.strike / spot * delta
+            } else {
+                delta
+            };
+        return Ok(FxOptionGreeks {
+            delta,
+            delta_forward: delta,
+            delta_premium_adjusted_spot: adjusted,
+            delta_premium_adjusted_forward: adjusted,
+            ..FxOptionGreeks::default()
+        });
+    }
     let FxOptionInputs {
         spot,
         r_domestic: r_d,
@@ -554,6 +581,28 @@ mod delegation_tests {
             .expect("post-expiry option must be extinguished");
         assert_eq!(pv.amount(), 0.0);
     }
+    #[test]
+    fn terminal_atm_cash_delta_is_the_payoff_midpoint_and_live_zero_vol_risk_is_unavailable() {
+        let as_of = date!(2025 - 01 - 01);
+        let market = build_market(as_of);
+        let mut option = build_option(as_of);
+        option.strike = 1.2;
+        option
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(0.0);
+        for (side, expected) in [(OptionType::Call, 500_000.0), (OptionType::Put, -500_000.0)] {
+            option.option_type = side;
+            let greeks = compute_greeks(&option, &market, as_of).expect("terminal cash risk");
+            assert_eq!(greeks.delta, expected);
+            assert_eq!(greeks.delta_forward, expected);
+            assert_eq!(greeks.vega, 0.0);
+        }
+        option.expiry = date!(2025 - 07 - 01);
+        let err = compute_greeks(&option, &market, as_of).expect_err("live zero-vol model risk");
+        assert!(err.to_string().contains("unavailable at zero volatility"));
+    }
+
     #[test]
     fn limiting_payoffs_populate_all_delta_conventions_and_foreign_rho() {
         let as_of = date!(2025 - 01 - 01);

@@ -57,7 +57,7 @@ fn fitted_bank_reprices_sloped_curve_for_each_interpolator() {
                 let pricer = Hw1fMcPricer {
                     model: FittedHullWhite::new(
                         HullWhiteParams::constant(0.1, sigma).unwrap(),
-                        curve.clone(),
+                        Arc::<DiscountCurve>::clone(&curve),
                         as_of,
                     )
                     .unwrap(),
@@ -118,7 +118,7 @@ fn rebased_act360_curve_matches_cash_date_for_coarse_and_fine_paths() {
             let pricer = Hw1fMcPricer {
                 model: FittedHullWhite::new(
                     HullWhiteParams::constant(0.15, 0.01).unwrap(),
-                    curve.clone(),
+                    Arc::<DiscountCurve>::clone(&curve),
                     as_of,
                 )
                 .unwrap(),

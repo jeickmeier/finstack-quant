@@ -139,6 +139,7 @@ impl Instrument for CommoditySpotOption {
                 };
                 let (steps, nodes) = aligned_lr_nodes(
                     &self.instrument_pricing_overrides.model_config,
+                    201,
                     as_of,
                     self.expiry,
                     self.day_count,

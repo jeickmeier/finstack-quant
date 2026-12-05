@@ -88,7 +88,7 @@ it("slices the cube natively at the seeded strikes, fixed axis and node", async 
   // No tolerance was supplied, so no smile is requested.
   expect(calls("cubeSmile")).toHaveLength(0);
   expect(
-    screen.getByText(/Enter every strike and a continuously/),
+    screen.getByText(/Enter every strike and a nonnegative premium tolerance/),
   ).toBeTruthy();
   const expected = unwrap(await worker.proxy.cubeSlice(calls("cubeSlice")[0]!));
   if (expected.axis !== "tenor") throw new Error("expected a tenor slice");
@@ -192,7 +192,7 @@ it("evaluates the node smile only with an explicit premium tolerance and shows t
   fireEvent.focus(rate);
   fireEvent.change(rate, { target: { value: "" } });
   expect(
-    screen.getByText(/Enter every strike and a continuously/),
+    screen.getByText(/Enter every strike and a nonnegative premium tolerance/),
   ).toBeTruthy();
   cache.clear();
 });

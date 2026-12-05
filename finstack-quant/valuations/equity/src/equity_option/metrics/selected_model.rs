@@ -109,6 +109,7 @@ mod tests {
         term_structures::DiscountCurve,
     };
     use finstack_quant_models::types::OptionType;
+    use finstack_quant_models::volatility::rough_heston::RoughHestonControls;
     use finstack_quant_valuations_core::instruments::PricingOptions;
     use finstack_quant_valuations_core::metrics::MetricId;
     use finstack_quant_valuations_core::pricer::ModelKey;
@@ -272,11 +273,12 @@ mod tests {
     #[test]
     fn selected_rough_and_mc_models_keep_their_pricing_dispatch() {
         let (mut option, mut market) = fixture();
-        option.instrument_pricing_overrides.model_config.mc_paths = Some(512);
-        option
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed_scenario = Some("greeks_crn".into());
+        let config = &mut option.instrument_pricing_overrides.model_config;
+        config.mc_paths = Some(512);
+        config.mc_seed_scenario = Some("greeks_crn".into());
+        // A tenth of a cent per share and 0.1% of time value for each stencil price.
+        config.rough_heston_fourier =
+            Some(RoughHestonControls::new(1e-3, 1e-3).expect("valid rough Heston controls"));
         for (name, value) in [
             ("ROUGH_HESTON_KAPPA", 2.0),
             ("ROUGH_HESTON_THETA", 0.04),
@@ -300,6 +302,10 @@ mod tests {
             ModelKey::MonteCarloRoughBergomi,
         ] {
             let base = price(&option, &market, model);
+            if model == ModelKey::RoughHestonFourier {
+                // Independent unit-spot premium from the model's fractional reference.
+                assert!((base - 100.0 * 0.075750688498).abs() < 1e-3);
+            }
             let up = price(
                 &option,
                 &market.clone().insert_price(

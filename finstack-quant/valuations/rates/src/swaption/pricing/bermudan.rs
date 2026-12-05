@@ -540,7 +540,6 @@ impl BermudanSwaptionPricer {
         let (time_grid, exercise_indices) = self.config.lsmc_grid(&valid_exercise_times, ttm)?;
 
         let forward = Hw1fTermForward::new(hw_params, disc.as_ref(), as_of)?;
-        let model = FittedHullWhite::new(hw_params.try_into()?, disc.clone(), as_of)?;
 
         // Precompute affine bond reconstruction coefficients (ln A(t, T), B(t, T))
         // and delayed-coupon adjustments once per exercise date instead of on
@@ -570,6 +569,7 @@ impl BermudanSwaptionPricer {
             ..self.config.mc
         };
 
+        let model = FittedHullWhite::new(hw_params.try_into()?, disc, as_of)?;
         let lsmc_pricer = SwaptionLsmcPricer::with_config(lsmc_config, model);
 
         let basis = PolynomialBasis::new(self.config.mc.basis_degree)?;
