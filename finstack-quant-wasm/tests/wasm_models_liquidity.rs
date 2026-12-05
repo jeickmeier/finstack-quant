@@ -32,19 +32,13 @@ fn get_f64(value: &JsValue, key: &str) -> f64 {
 #[wasm_bindgen_test]
 fn estimators_return_none_for_missing_estimates() {
     assert_eq!(roll_effective_spread(series(&[0.01])).unwrap(), None);
-    assert_eq!(
-        amihud_illiquidity(series(&[0.01]), series(&[0.0])).unwrap(),
-        None
-    );
-    assert_eq!(
-        kyle_lambda(series(&[0.01]), series(&[0.0]), JsValue::from(100.0)).unwrap(),
-        None
-    );
+    assert!(amihud_illiquidity(series(&[0.01]), series(&[0.0])).is_err());
+    assert!(kyle_volume_proxy(series(&[0.01]), series(&[0.0]), JsValue::from(100.0)).is_err());
 }
 
 #[wasm_bindgen_test]
-fn kyle_lambda_calibrates_in_price_space() {
-    let lambda = kyle_lambda(
+fn kyle_volume_proxy_calibrates_in_price_space() {
+    let lambda = kyle_volume_proxy(
         series(&[0.01, -0.02]),
         series(&[100.0, 200.0]),
         JsValue::from(50.0),
@@ -139,19 +133,13 @@ fn estimators_return_none_for_missing_estimates_binding() {
         roll_effective_spread(series(&[0.01])).expect("numeric series"),
         None
     );
-    assert_eq!(
-        amihud_illiquidity(series(&[0.01]), series(&[0.0])).expect("numeric series"),
-        None
-    );
-    assert_eq!(
-        kyle_lambda(series(&[0.01]), series(&[0.0]), JsValue::from(100.0)).expect("numeric series"),
-        None
-    );
+    assert!(amihud_illiquidity(series(&[0.01]), series(&[0.0])).is_err());
+    assert!(kyle_volume_proxy(series(&[0.01]), series(&[0.0]), JsValue::from(100.0)).is_err());
 }
 
 #[wasm_bindgen_test]
-fn kyle_lambda_calibrates_in_price_space_binding() {
-    let lambda = kyle_lambda(
+fn kyle_volume_proxy_calibrates_in_price_space_binding() {
+    let lambda = kyle_volume_proxy(
         series(&[0.01, -0.02]),
         series(&[100.0, 200.0]),
         JsValue::from(50.0),

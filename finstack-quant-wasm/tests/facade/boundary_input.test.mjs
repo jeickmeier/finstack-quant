@@ -180,12 +180,16 @@ test('counts reject negatives, fractions and oversized values before Rust sizes 
     option_type: 'call',
   };
   // The optional expansion count travels separately from the model inputs.
-  const badCount = invalidType('nTerms');
-  const bsCos = (nTerms) => models.bsCosPrice({ ...cos, volatility: 0.2 }, nTerms);
+  const badCount = /config|initial_terms/;
+  const bsCos = (nTerms) =>
+    models.bsCosPrice(
+      { ...cos, volatility: 0.2 },
+      { initial_terms: nTerms, initial_l: 10, price_abs_tol: 1e-8 }
+    );
   assert.ok(bsCos(256) > 0);
   assert.throws(() => bsCos(-1), badCount);
   assert.throws(() => bsCos(2.5), badCount);
-  assert.throws(() => bsCos(1_000_000), /num_terms must be in 1\.\.=65536/);
+  assert.throws(() => bsCos(1_000_000), /initial_terms/);
   const asian = {
     spot: 100,
     strike: 100,
@@ -201,12 +205,22 @@ test('counts reject negatives, fractions and oversized values before Rust sizes 
   assert.throws(() => models.asianOptionPrice(asian, 2 ** 53), invalidType('numFixings'));
   // The other COS kernels share the count check (audit finding F128).
   for (const price of [
-    (nTerms) => models.vgCosPrice({ ...cos }, 0.2, -0.14, 0.2, nTerms),
-    (nTerms) => models.mertonJumpCosPrice({ ...cos }, 0.2, -0.1, 0.15, 0.5, nTerms),
+    (nTerms) =>
+      models.vgCosPrice({ ...cos }, 0.2, -0.14, 0.2, {
+        initial_terms: nTerms,
+        initial_l: 10,
+        price_abs_tol: 1e-8,
+      }),
+    (nTerms) =>
+      models.mertonJumpCosPrice({ ...cos }, 0.2, -0.1, 0.15, 0.5, {
+        initial_terms: nTerms,
+        initial_l: 10,
+        price_abs_tol: 1e-8,
+      }),
   ]) {
     assert.ok(price(256) > 0);
     for (const bad of [-1, 2.5, 2 ** 53]) assert.throws(() => price(bad), badCount);
-    assert.throws(() => price(1_000_000), /num_terms must be in 1\.\.=65536/);
+    assert.throws(() => price(1_000_000), /initial_terms/);
   }
 });
 

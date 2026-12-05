@@ -29,8 +29,9 @@ use finstack_quant_models::monte_carlo::process::credit_line::{
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
-use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
-use finstack_quant_models::rates::hw1f::{initial_short_rate_from_curve, prepare_hw1f_params};
+use finstack_quant_models::rates::clock::model_time;
+use finstack_quant_models::rates::hull_white::HullWhiteParams;
+use finstack_quant_models::rates::hw1f::FittedHullWhite;
 
 use crate::revolving_credit::cashflow_engine::ThreeFactorPathData;
 use crate::revolving_credit::types::{
@@ -124,6 +125,7 @@ pub(crate) fn generate_three_factor_paths(
     // forward read on the curve's own clock and annualization basis at each
     // observation date. The cashflow engine replaces this raw baseline with
     // its contractual-coupon annualization, preserving additive path shocks.
+    let mut fitted_model = None;
     let (interest_rate_spec, obs_forward_rates, rate_time_offset): (
         InterestRateSpec,
         Option<Vec<f64>>,
@@ -160,27 +162,13 @@ pub(crate) fn generate_three_factor_paths(
                     theta,
                 }) => {
                     if *sigma > 0.0 {
-                        let horizon = day_count
-                            .year_fraction(
-                                simulation_anchor,
-                                facility.maturity,
-                                DayCountContext::default(),
-                            )?
-                            .max(1e-6);
-                        let scalar = HullWhiteCalibrationParams::new(*kappa, *sigma)?;
-                        let params = prepare_hw1f_params(
-                            scalar,
-                            disc_curve.as_ref(),
-                            simulation_anchor,
-                            horizon,
-                        )?;
-                        let initial =
-                            initial_short_rate_from_curve(disc_curve.as_ref(), simulation_anchor)?;
-                        (
-                            InterestRateSpec::Floating { params, initial },
-                            None,
-                            -t_asof,
-                        )
+                        // The joint fitted model owns both the rate and bank updates;
+                        // the credit-line step supplies the correlated rate innovation.
+                        let hw = HullWhiteParams::constant(*kappa, *sigma)?;
+                        let model = FittedHullWhite::new(hw, disc_curve.clone(), as_of)?;
+                        let rate = model.get_initial_rate()?;
+                        fitted_model = Some(model);
+                        (InterestRateSpec::Fixed { rate }, None, 0.0)
                     } else {
                         // Preserve the zero-volatility mode used for
                         // deterministic parity tests. With no diffusion,
@@ -260,63 +248,75 @@ pub(crate) fn generate_three_factor_paths(
 
     let process = CreditLineProcess::new(process_params);
 
-    // Whether the short-rate trajectory is genuinely stochastic (Hull-White
-    // with σ > 0). The pricer uses this to choose pathwise bank-account
-    // discounting over the static curve.
-    let stochastic_rates = matches!(
-        &process.get_params().interest_rate,
-        InterestRateSpec::Floating { params, .. } if params.sigma_at_time(0.0)? > 0.0
-    );
-
-    // Convert payment dates to time points using facility's day count
     let raw_time_points = dates_to_times(payment_dates, facility.issue_date, day_count)?;
-
-    // Seasoned facilities simulate from the VALUATION date, not the
-    // commitment date: the current utilization is a KNOWN t₀ state, and
-    // re-simulating the elapsed history would overstate dispersion at every
-    // future date. Payment dates at or before `as_of` simply record the t₀
-    // state.
-    // Payment dates at/before as_of record the initial state (at least the
-    // first payment date, which is the commitment date itself).
-    let num_initial = raw_time_points
+    let obs_times: Vec<_> = payment_dates
         .iter()
-        .filter(|&&t| t <= t_asof)
-        .count()
-        .max(1);
-    let sim_start = t_asof.max(raw_time_points[0]);
-    let mut sim_times = Vec::with_capacity(raw_time_points.len() + 1);
-    sim_times.push(sim_start);
-    sim_times.extend(raw_time_points.iter().copied().filter(|&t| t > sim_start));
-    if sim_times.len() < 2 {
-        // Everything is in the past — add a dummy step so the grid is valid;
-        // recordings are capped at the payment-date count so the dummy is
-        // never recorded.
-        sim_times.push(sim_start + 1e-6);
+        .map(|&d| model_time(as_of, d))
+        .collect();
+    let num_initial = obs_times.partition_point(|&t| t <= 0.0);
+    let facility_start = model_time(as_of, facility.issue_date);
+    let mut times = vec![0.0];
+    times.extend(obs_times.iter().copied().filter(|&t| t > 0.0));
+    let mut discount_dates = vec![];
+    if fitted_model.is_some() {
+        use crate::revolving_credit::schedule_projection::{build_payment_periods, principal_date};
+        discount_dates.push(as_of);
+        discount_dates.extend(payment_dates.iter().copied());
+        discount_dates.extend(super::unified::RevolvingCreditPricer::build_recovery_grid(
+            facility,
+            simulation_anchor,
+            Some(payment_dates),
+        )?);
+        discount_dates.extend(
+            facility
+                .scheduled_fees_after(as_of)
+                .into_iter()
+                .map(|(d, _)| d),
+        );
+        for period in build_payment_periods(facility)? {
+            discount_dates.push(period.payment_date);
+            if period.accrual_end > as_of {
+                discount_dates.push(principal_date(
+                    period.accrual_start,
+                    period.accrual_end,
+                    as_of,
+                ));
+            }
+        }
+        discount_dates.retain(|d| *d >= as_of);
+        discount_dates.sort_unstable();
+        discount_dates.dedup();
+        times.extend(discount_dates.iter().map(|&d| model_time(as_of, d)));
     }
-
-    // Refine grid to ensure no step exceeds MAX_MC_TIME_STEP for numerical
-    // stability. Stepping stays on the facility axis so `time_offset`
-    // semantics are unchanged, but `TimeGrid` requires its first point to be
-    // exactly zero, so the grid is validated on the anchor-relative axis.
-    // Seasoned facilities start at `sim_start > 0`; validating the facility
-    // axis directly rejected every valuation after the commitment date.
-    let refined = refine_time_grid(&sim_times);
-    let time_grid = TimeGrid::from_times(refined.times.iter().map(|t| t - sim_start).collect())?;
-    let times_ref: &[f64] = &refined.times;
+    times.sort_unstable_by(f64::total_cmp);
+    times.dedup();
+    let time_grid = TimeGrid::from_times(refine_time_grid(&times))?;
+    let intervals = fitted_model
+        .as_ref()
+        .map(|m| m.prepare_grid(&time_grid))
+        .transpose()?;
+    let obs_indices = obs_times
+        .iter()
+        .map(|t| time_grid.get_index(t.max(0.0)))
+        .collect::<Result<Vec<_>>>()?;
+    let discount_indices = discount_dates
+        .iter()
+        .map(|&d| time_grid.get_index(model_time(as_of, d)))
+        .collect::<Result<Vec<_>>>()?;
 
     let disc = CreditLineDiscretization::new(process.correlation())?;
 
     let num_paths = run.num_paths;
     let num_steps = time_grid.num_steps();
-    let num_factors = process.num_factors();
+    let num_factors = process.num_factors() + usize::from(fitted_model.is_some());
     // Utilization is drawn over the commitment in force at the anchor.
     let initial_utilization = facility.utilization_at(simulation_anchor);
-    let initial_state = if sim_start == 0.0 {
+    let initial_state = if t_asof == 0.0 {
         process.get_params().initial_state(initial_utilization)
     } else {
         process
             .get_params()
-            .initial_state_at(initial_utilization, sim_start)
+            .initial_state_at(initial_utilization, t_asof)
     };
     let num_payment_dates = payment_dates.len();
     let obs_rates: Option<&[f64]> = obs_forward_rates.as_deref();
@@ -373,10 +373,15 @@ pub(crate) fn generate_three_factor_paths(
             credit_spread_path.push(state[2].max(0.0));
         }
 
-        let mut next_payment_idx = 1;
+        let mut centered_rate = 0.0;
+        let mut log_bank = 0.0;
+        let mut discounts = Vec::with_capacity(discount_dates.len());
+        if !discount_dates.is_empty() {
+            discounts.push((as_of, 1.0));
+        }
         for i in 0..num_steps {
-            let t = times_ref[i];
-            let dt = times_ref[i + 1] - t;
+            let t = time_grid.time(i) - facility_start;
+            let dt = time_grid.dt(i);
             for (dst, src) in z_step
                 .iter_mut()
                 .zip(&z_path[i * num_factors..(i + 1) * num_factors])
@@ -386,7 +391,27 @@ pub(crate) fn generate_three_factor_paths(
             // Zero utilization vol freezes ONLY the utilization factor;
             // rate and credit-spread dynamics keep stepping.
             let u_frozen = state[0];
-            disc.step(&process, t, dt, &mut state, z_step, work)?;
+            let z_rate = if time_grid.time(i) >= facility_start {
+                disc.step_with_rate_shock(&process, t, dt, &mut state, &z_step[..3], work)?
+            } else {
+                // Before commitment only the dated interest-rate model is active.
+                z_step[1]
+            };
+            if let Some(steps) = &intervals {
+                let (next, increment) = steps[i].advance(centered_rate, z_rate, z_step[3])?;
+                centered_rate = next;
+                state[1] = steps[i].short_rate(next);
+                log_bank += increment;
+                if discount_indices.get(discounts.len()) == Some(&(i + 1)) {
+                    let df = (-log_bank).exp();
+                    if !df.is_finite() || df <= 0.0 {
+                        return Err(finstack_quant_core::Error::Internal(
+                            "revolving-credit bank discount out of range".into(),
+                        ));
+                    }
+                    discounts.push((discount_dates[discounts.len()], df));
+                }
+            }
             if is_zero_vol {
                 state[0] = u_frozen;
             }
@@ -394,16 +419,12 @@ pub(crate) fn generate_three_factor_paths(
                 state[2] = spread;
             }
 
-            if next_payment_idx < refined.payment_indices.len()
-                && i + 1 == refined.payment_indices[next_payment_idx]
-                && utilization_path.len() < num_payment_dates
-            {
+            if obs_indices.get(utilization_path.len()) == Some(&(i + 1)) {
                 let idx = utilization_path.len();
                 state[0] = state[0].clamp(0.0, 1.0).min(caps[idx]);
                 utilization_path.push(state[0]);
                 short_rate_path.push(obs_rates.map_or(state[1], |rates| rates[idx]));
                 credit_spread_path.push(state[2].max(0.0));
-                next_payment_idx += 1;
             }
         }
 
@@ -413,7 +434,7 @@ pub(crate) fn generate_three_factor_paths(
             credit_spread_path,
             time_points: raw_time_points.clone(),
             payment_dates: payment_dates.to_vec(),
-            stochastic_rates,
+            bank_discounts: fitted_model.as_ref().map(|_| discounts),
         })
     };
 
@@ -641,17 +662,6 @@ fn dates_to_times(
         .collect()
 }
 
-/// Result of refining a time grid.
-///
-/// Contains both the refined grid and a mapping from refined indices to
-/// original payment date indices (for extracting state at payment dates only).
-struct RefinedGrid {
-    /// Refined time points with intermediate steps inserted
-    times: Vec<f64>,
-    /// Indices in the refined grid that correspond to original payment dates
-    payment_indices: Vec<usize>,
-}
-
 /// Refine a time grid to ensure no step exceeds MAX_MC_TIME_STEP.
 ///
 /// Inserts intermediate points between existing grid points where the step size
@@ -666,19 +676,13 @@ struct RefinedGrid {
 ///
 /// A `RefinedGrid` containing the refined times and indices mapping back to
 /// original payment dates.
-fn refine_time_grid(times: &[f64]) -> RefinedGrid {
+fn refine_time_grid(times: &[f64]) -> Vec<f64> {
     if times.len() < 2 {
-        return RefinedGrid {
-            times: times.to_vec(),
-            payment_indices: (0..times.len()).collect(),
-        };
+        return times.to_vec();
     }
-
     let mut refined = Vec::with_capacity(times.len() * 4); // Pre-allocate with margin
-    let mut payment_indices = Vec::with_capacity(times.len());
 
     refined.push(times[0]);
-    payment_indices.push(0);
 
     for i in 0..(times.len() - 1) {
         let t0 = times[i];
@@ -695,13 +699,9 @@ fn refine_time_grid(times: &[f64]) -> RefinedGrid {
         }
 
         refined.push(t1);
-        payment_indices.push(refined.len() - 1);
     }
 
-    RefinedGrid {
-        times: refined,
-        payment_indices,
-    }
+    refined
 }
 
 #[cfg(test)]
@@ -838,7 +838,10 @@ mod tests {
 
     #[test]
     fn stochastic_hull_white_ignores_legacy_constant_seed_and_fits_curve() {
-        let facility = RevolvingCredit::example().expect("facility");
+        use finstack_quant_core::market_data::traits::Discounting;
+        use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats};
+        let mut facility = RevolvingCredit::example().expect("facility");
+        facility.payment_lag_days = 5;
         let as_of = date!(2024 - 01 - 01);
         let market = MarketContext::new()
             .insert(
@@ -864,7 +867,7 @@ mod tests {
                 initial: 0.99,
                 theta: 0.99,
             }),
-            correlation_matrix: None,
+            correlation_matrix: Some([[1.0, 0.7, 0.0], [0.7, 1.0, 0.0], [0.0, 0.0, 1.0]]),
             util_credit_corr: None,
         };
         let stochastic = StochasticUtilizationSpec {
@@ -877,9 +880,9 @@ mod tests {
             mc_config: Some(config.clone()),
         };
         let run = RevolvingCreditMcRun {
-            num_paths: 2,
+            num_paths: 1024,
             seed: 7,
-            antithetic: false,
+            antithetic: true,
         };
         let dates =
             crate::revolving_credit::schedule_projection::build_accrual_boundary_dates(&facility)
@@ -902,5 +905,53 @@ mod tests {
             "initial rate: {initial_rate}"
         );
         assert!((initial_rate - 0.99).abs() > 0.5);
+        let final_cash_date =
+            crate::revolving_credit::schedule_projection::build_payment_periods(&facility)
+                .expect("periods")
+                .last()
+                .expect("last period")
+                .payment_date;
+        assert!(final_cash_date > facility.maturity);
+        let target = market
+            .get_discount(&facility.discount_curve_id)
+            .unwrap()
+            .df_between_dates(as_of, final_cash_date)
+            .unwrap();
+        let mut prices = OnlineStats::new();
+        let mut covariance = OnlineStats::new();
+        let mut utilization_and_rate = OnlineCovariance::new();
+        for pair in paths.chunks_exact(2) {
+            utilization_and_rate
+                .update(
+                    pair[0].utilization_path[1] - pair[1].utilization_path[1],
+                    pair[0].short_rate_path[1] - pair[1].short_rate_path[1],
+                )
+                .unwrap();
+            let discounts = [&pair[0], &pair[1]].map(|p| {
+                let points = p.bank_discounts.as_ref().expect("dated bank factors");
+                let i = points
+                    .binary_search_by_key(&final_cash_date, |v| v.0)
+                    .unwrap();
+                points[i].1
+            });
+            prices.update(0.5 * (discounts[0] + discounts[1])).unwrap();
+            let rate_diff =
+                pair[0].short_rate_path.last().unwrap() - pair[1].short_rate_path.last().unwrap();
+            covariance
+                .update(0.25 * rate_diff * (discounts[0].ln() - discounts[1].ln()))
+                .unwrap();
+        }
+        let mean = prices.get_mean().unwrap().unwrap();
+        let stderr = prices.get_stderr().unwrap().unwrap();
+        assert!(
+            (mean - target).abs() < 5.0 * stderr,
+            "mean={mean} expected={target} se={stderr}"
+        );
+        assert!(covariance.get_mean().unwrap().unwrap() < 0.0);
+        let correlation = utilization_and_rate.get_correlation().unwrap().unwrap();
+        assert!(
+            (correlation - 0.7).abs() < 0.08,
+            "utilization/rate correlation={correlation}"
+        );
     }
 }

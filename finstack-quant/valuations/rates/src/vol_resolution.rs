@@ -36,6 +36,28 @@ pub struct ResolvedVolatility {
 }
 
 impl ResolvedVolatility {
+    pub(crate) fn greeks(
+        self,
+        forward: f64,
+        strike: f64,
+        expiry: f64,
+        side: finstack_quant_models::types::OptionType,
+    ) -> Result<finstack_quant_models::closed_form::ForwardGreeks> {
+        use finstack_quant_models::closed_form::{bachelier_greeks, black76_greeks};
+        let (forward, strike) = self.model_rates(forward, strike)?;
+        let bundle = match self.convention {
+            VolatilityConvention::Normal => {
+                bachelier_greeks(forward, strike, self.sigma, expiry, side)
+            }
+            _ => black76_greeks(forward, strike, self.sigma, expiry, side),
+        }?;
+        bundle.ok_or_else(|| {
+            Error::Validation(
+                "live option quote Greeks are unavailable at zero volatility or expiry".into(),
+            )
+        })
+    }
+
     /// Validate and transform both model coordinates using the resolved shift.
     ///
     /// # Arguments

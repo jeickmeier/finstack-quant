@@ -17,7 +17,7 @@ from finstack_quant.models.factor import FactorModelConfig
 from finstack_quant.models.factor.risk import decompose_factors
 from finstack_quant.models.liquidity import (
     amihud_illiquidity,
-    kyle_lambda,
+    kyle_volume_proxy,
     roll_effective_spread,
 )
 from finstack_quant.portfolio import (
@@ -374,11 +374,12 @@ def test_sensitivity_result_conversion_and_decomposition_release_gil() -> None:
 
 def test_vector_liquidity_estimators_release_gil() -> None:
     returns = [0.001, -0.001] * 500_000
-    volumes = [1_000_000.0] * len(returns)
+    cash_turnover = [1_000_000.0] * len(returns)
+    share_volumes = [10_000.0] * len(returns)
 
     roll = _assert_releases_gil(lambda: roll_effective_spread(returns))
-    amihud = _assert_releases_gil(lambda: amihud_illiquidity(returns, volumes))
-    kyle = _assert_releases_gil(lambda: kyle_lambda(returns, volumes, 100.0))
+    amihud = _assert_releases_gil(lambda: amihud_illiquidity(returns, cash_turnover))
+    kyle = _assert_releases_gil(lambda: kyle_volume_proxy(returns, share_volumes, 100.0))
 
     assert roll is not None
     assert roll > 0.0

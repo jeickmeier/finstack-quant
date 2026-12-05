@@ -34,49 +34,67 @@ pub fn model_time_on_curve(
     curve_base_date: Date,
     day_count: DayCount,
 ) -> Result<f64> {
-    Ok(map_model_time_with_slope(as_of, time, curve_base_date, day_count)?.0)
+    let (mapped, _) = map_model_time(as_of, time, |d| {
+        day_count.signed_year_fraction(curve_base_date, d, DayCountContext::default())
+    })?;
+    Ok(mapped)
 }
 
-fn map_model_time_with_slope(
+/// Return the date interval containing the request; an exact date selects the
+/// preceding interval for positive times and the following one at the origin.
+fn map_model_time(
     as_of: Date,
     time: f64,
-    curve_base_date: Date,
-    day_count: DayCount,
+    curve_time: impl Fn(Date) -> Result<f64>,
 ) -> Result<(f64, f64)> {
-    let days = time * 365.0;
-    if !days.is_finite() || days < 0.0 || days > (Date::MAX - as_of).whole_days() as f64 {
+    let max_days = (Date::MAX - as_of).whole_days();
+    if !time.is_finite() || time < 0.0 || time > max_days as f64 / 365.0 {
         return Err(Error::Validation(
-            "model time must be finite, non-negative and within the date range".into(),
+            "model time must be nonnegative and within the date range".into(),
         ));
     }
-    let date = as_of + time::Duration::days(days.floor() as i64);
-    let curve_time =
-        |d| day_count.signed_year_fraction(curve_base_date, d, DayCountContext::default());
-    let mapped_start = curve_time(date)?;
-    let fraction = days.fract();
-    let dm_per_day = if let Some(next) = date.next_day() {
-        curve_time(next)? - mapped_start
-    } else if let Some(prev) = date.previous_day() {
-        mapped_start - curve_time(prev)?
+    let approx = (time * 365.0).round() as i64;
+    let nearest = approx as f64 / 365.0;
+    let left_days = if time == 0.0 {
+        0
+    } else if nearest >= time {
+        approx - 1
     } else {
-        1.0 / 365.0
+        approx
     };
-    let mapped = if fraction > 0.0 {
-        mapped_start + fraction * dm_per_day
+    let left = as_of + time::Duration::days(left_days);
+    let right = left
+        .next_day()
+        .ok_or_else(|| Error::Validation("model time has no adjacent date bracket".into()))?;
+    let left_time = left_days as f64 / 365.0;
+    let right_time = (left_days + 1) as f64 / 365.0;
+    let c_left = curve_time(left)?;
+    let c_right = curve_time(right)?;
+    if c_right < c_left {
+        return Err(Error::Validation(
+            "discount curve clock decreases over a model day".into(),
+        ));
+    }
+    let width = right_time - left_time;
+    let slope = (c_right - c_left) / width;
+    let mapped = if time.to_bits() == right_time.to_bits() {
+        c_right
+    } else if time.to_bits() == left_time.to_bits() {
+        c_left
     } else {
-        mapped_start
+        c_left + (time - left_time) * slope
     };
-    Ok((mapped, 365.0 * dm_per_day))
+    Ok((mapped, slope))
 }
 
 /// Borrowed discount curve on ACT/365F model time, normalized at valuation date.
 ///
-/// Invalid floating-point lookups yield NaN under the `Discounting::df`
-/// contract; use `get_df` for diagnostic errors at checked boundaries.
+/// Discount factors and instantaneous forwards preserve the native curve lookup errors.
 pub struct ModelDiscountCurve<'a> {
     curve: &'a dyn Discounting,
     as_of: Date,
     df_as_of: f64,
+    source_offset: f64,
 }
 
 impl<'a> ModelDiscountCurve<'a> {
@@ -91,8 +109,12 @@ impl<'a> ModelDiscountCurve<'a> {
     ///
     /// Returns a validation error for an invalid date mapping or discount factor.
     pub fn new(curve: &'a dyn Discounting, as_of: Date) -> Result<Self> {
-        let t = model_time_on_curve(as_of, 0.0, curve.base_date(), curve.day_count())?;
-        let df_as_of = curve.df(t)?;
+        let source_offset = curve.day_count().signed_year_fraction(
+            curve.source_base_date(),
+            curve.base_date(),
+            curve.day_count_context(),
+        )?;
+        let df_as_of = curve.df_on_date(as_of)?;
         if !df_as_of.is_finite() || df_as_of <= 0.0 {
             return Err(Error::Validation(format!(
                 "invalid model discount factor at valuation date {as_of}: {df_as_of}"
@@ -102,6 +124,7 @@ impl<'a> ModelDiscountCurve<'a> {
             curve,
             as_of,
             df_as_of,
+            source_offset,
         })
     }
 
@@ -115,19 +138,33 @@ impl<'a> ModelDiscountCurve<'a> {
     ///
     /// Returns a validation error for an invalid mapping or non-positive, non-finite factor.
     pub fn get_df(&self, time: f64) -> Result<f64> {
-        let mapped = model_time_on_curve(
-            self.as_of,
-            time,
-            self.curve.base_date(),
-            self.curve.day_count(),
-        )?;
-        let df = self.curve.df(mapped)? / self.df_as_of;
+        let days = (time * 365.0).round();
+        let exact_date = time.is_finite()
+            && time >= 0.0
+            && days <= (Date::MAX - self.as_of).whole_days() as f64
+            && (days / 365.0).to_bits() == time.to_bits();
+        let absolute = if exact_date {
+            self.curve
+                .df_on_date(self.as_of + time::Duration::days(days as i64))?
+        } else {
+            self.curve.df(self.map(time)?.0 - self.source_offset)?
+        };
+        let df = absolute / self.df_as_of;
         if !df.is_finite() || df <= 0.0 {
             return Err(Error::Validation(format!(
                 "invalid model discount factor at t={time}: {df}"
             )));
         }
         Ok(df)
+    }
+    fn map(&self, time: f64) -> Result<(f64, f64)> {
+        map_model_time(self.as_of, time, |d| {
+            self.curve.day_count().signed_year_fraction(
+                self.curve.source_base_date(),
+                d,
+                self.curve.day_count_context(),
+            )
+        })
     }
 }
 
@@ -142,12 +179,20 @@ impl Discounting for ModelDiscountCurve<'_> {
         self.get_df(t)
     }
     fn instantaneous_forward(&self, t: f64) -> Result<f64> {
-        let (mapped, slope) = map_model_time_with_slope(
-            self.as_of,
-            t,
-            self.curve.base_date(),
-            self.curve.day_count(),
-        )?;
-        Ok(self.curve.instantaneous_forward(mapped)? * slope)
+        let (mapped, slope) = self.map(t)?;
+        if slope == 0.0 {
+            self.get_df(t)?;
+            return Ok(0.0);
+        }
+        // The native evaluator takes the left derivative at positive interior knots.
+        let absolute = if t == 0.0 && mapped > 0.0 {
+            mapped.next_up()
+        } else {
+            mapped
+        };
+        Ok(self
+            .curve
+            .instantaneous_forward(absolute - self.source_offset)?
+            * slope)
     }
 }

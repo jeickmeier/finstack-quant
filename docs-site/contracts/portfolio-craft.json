@@ -963,7 +963,7 @@
       "finstack_quant.models.factor.risk.position_risk_report",
       "finstack_quant.models.liquidity.AlmgrenChrissModel.estimate_cost",
       "finstack_quant.models.liquidity.amihud_illiquidity",
-      "finstack_quant.models.liquidity.kyle_lambda",
+      "finstack_quant.models.liquidity.kyle_volume_proxy",
       "finstack_quant.models.liquidity.lvar_bangia",
       "finstack_quant.models.liquidity.roll_effective_spread",
       "finstack_quant.portfolio.Constraint",

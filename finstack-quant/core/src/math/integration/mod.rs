@@ -57,5 +57,6 @@ mod tests;
 pub use adaptive::{adaptive_simpson, adaptive_simpson_pair};
 pub use gauss_hermite::GaussHermiteQuadrature;
 pub use gauss_legendre::{
-    gauss_legendre_grid, gauss_legendre_integrate_adaptive, gauss_legendre_integrate_composite,
+    LegendreEstimate, gauss_legendre_adaptive_components, gauss_legendre_grid,
+    gauss_legendre_integrate_adaptive, gauss_legendre_integrate_composite,
 };

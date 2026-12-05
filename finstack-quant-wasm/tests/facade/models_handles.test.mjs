@@ -17,6 +17,12 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
+test('Student-t rejects degrees of freedom outside its qualified range', () => {
+  for (const df of [2, 1e8 + 1, Number.NaN]) {
+    assert.throws(() => models.correlation.CopulaSpec.studentT(df), /degrees of freedom/i);
+  }
+});
+
 const repoFile = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const { correlation, credit, liquidity, monteCarlo, volatility } = models;
 const factorCredit = models.factor.credit;
@@ -362,6 +368,18 @@ test('correlation handles expose their accessors and reject bad input', () => {
   const config = { num_paths: 100, seed: 1, confidence: 0.95, copula: { type: 'gaussian' } };
   const result = correlation.simulatePortfolioLoss(exposures, config);
   assert.equal(result.losses.length, 100);
+  const signed = [{ ...exposures[0], default_probability: 0.5, factor_loadings: [0, -1] }];
+  const recovery = correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 1).toJson();
+  const losses = correlation.simulatePortfolioLoss(
+    signed,
+    { ...config, recovery_factor_index: 1 },
+    recovery
+  ).losses;
+  assert.ok(Math.max(...losses) > 0 && Math.max(...losses) <= 50);
+  assert.throws(
+    () => correlation.simulatePortfolioLoss(signed, config, recovery),
+    kind('validation')
+  );
   // `null` and an omitted recovery are the same call.
   assert.equal(
     correlation.simulatePortfolioLoss(exposures, config, null).toJson(),
@@ -677,14 +695,14 @@ test('rates handles expose their accessors and reject bad input', () => {
     dayCount: 'act_365f',
   });
   const periods = [
-    [0.25, 0.5, 0.25],
-    [0.5, 0.75, 0.25],
+    [0.25, 0.25, 0.5, 0.5, 0.25],
+    [0.5, 0.5, 0.75, 0.75, 0.25],
   ];
-  const cap = hullWhite.hw1fCapFloorPrice(0.05, 0.01, periods, 0.03, true, curve, curve);
-  const floor = hullWhite.hw1fCapFloorPrice(0.05, 0.01, periods, 0.03, false, curve, curve);
+  const cap = hullWhite.hw1fCapFloorPrice(params, periods, 0.03, true, curve, curve);
+  const floor = hullWhite.hw1fCapFloorPrice(params, periods, 0.03, false, curve, curve);
   const parity = periods.reduce(
-    (sum, [fix, pay, accrual]) =>
-      sum + curve.df(pay) * (curve.df(fix) / curve.df(pay) - 1 - accrual * 0.03),
+    (sum, [, start, end, pay, accrual]) =>
+      sum + curve.df(pay) * (curve.df(start) / curve.df(end) - 1 - accrual * 0.03),
     0
   );
   assert.ok(Math.abs(cap - floor - parity) < 1e-12);
@@ -696,18 +714,9 @@ test('rates handles expose their accessors and reject bad input', () => {
     extrapolation: 'extend',
     dayCount: 'act_365f',
   });
-  const projectedCap = hullWhite.hw1fCapFloorPrice(
-    0.05,
-    0.01,
-    periods,
-    0.03,
-    true,
-    curve,
-    projection
-  );
+  const projectedCap = hullWhite.hw1fCapFloorPrice(params, periods, 0.03, true, curve, projection);
   const projectedFloor = hullWhite.hw1fCapFloorPrice(
-    0.05,
-    0.01,
+    params,
     periods,
     0.03,
     false,
@@ -715,16 +724,16 @@ test('rates handles expose their accessors and reject bad input', () => {
     projection
   );
   const projectedParity = periods.reduce(
-    (sum, [fix, pay, accrual]) =>
-      sum + curve.df(pay) * (projection.df(fix) / projection.df(pay) - 1 - accrual * 0.03),
+    (sum, [, start, end, pay, accrual]) =>
+      sum + curve.df(pay) * (projection.df(start) / projection.df(end) - 1 - accrual * 0.03),
     0
   );
   assert.ok(Math.abs(projectedCap - projectedFloor - projectedParity) < 1e-12);
   assert.ok(projectedCap > cap);
-  assert.throws(() => hullWhite.hw1fCapFloorPrice(0.05, 0.01, periods, 0.03, true, curve));
-  assert.throws(() => hullWhite.hw1fCapFloorPrice(0.05, 0.01, periods, 0.03, true, curve, null));
+  assert.throws(() => hullWhite.hw1fCapFloorPrice(params, periods, 0.03, true, curve));
+  assert.throws(() => hullWhite.hw1fCapFloorPrice(params, periods, 0.03, true, curve, null));
   assert.throws(
-    () => hullWhite.hw1fCapFloorPrice(0.05, 0.01, [[0.25, 0.5]], 0.03, true, curve, curve),
+    () => hullWhite.hw1fCapFloorPrice(params, [[0.25, 0.5]], 0.03, true, curve, curve),
     kind('validation')
   );
   assert.throws(() => hullWhite.hw1fZcbOptionPrice(0.95, 0.8, 0.84, 0.02, 1), invalidType);
@@ -851,7 +860,7 @@ test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => 
   const flat = surface([0.2, 0.2, 0.2, 0.2, 0.2, 0.2]);
   // Omitted config fields take the Rust `ArbitrageCheckConfig` defaults.
   const report = volatility.checkSurface(flat, { forward_prices: [100] });
-  assert.equal(report.passed, true);
+  assert.equal(report.status, 'passed');
   assert.equal(report.vol_surface_id, 'SPX-VOL');
   assert.deepEqual(report.violations, []);
   assert.deepEqual(volatility.checkSurface(flat, '{"forward_prices":[100]}'), report);
@@ -862,8 +871,25 @@ test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => 
     check_calendar_spread: false,
     check_local_vol_density: false,
   });
-  assert.equal(butterfly.passed, false);
+  assert.equal(butterfly.status, 'failed');
   assert.deepEqual(Object.keys(butterfly.counts_by_type), ['butterfly']);
+
+  const sparse = (highStrikeVol) => {
+    const quotes = new core.VolSurface('SPREAD', [1], [100, 110], [0.1, highStrikeVol], {
+      secondaryAxis: 'strike',
+      quoteType: 'black_lognormal',
+      interpolationMode: 'vol',
+    });
+    return volatility.checkSurface(quotes, {
+      forward_prices: [100],
+      check_call_price_spreads: true,
+    });
+  };
+  assert.equal(sparse(0.1).status, 'incomplete');
+  const failed = sparse(0.5);
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.counts_by_type.vertical_spread, 1);
+  assert.ok(failed.coverage.some((c) => c.status === 'incomplete'));
 
   assert.throws(() => volatility.checkSurface(flat, {}), kind('validation'));
   assert.throws(
@@ -909,13 +935,49 @@ test('local volatility is a plain object with free-function twins', () => {
     implied(Array(4).fill(Array(5).fill(0.2))),
     forwards
   );
-  assert.deepEqual(Object.keys(flat).sort(), ['expiries', 'local_vols', 'strikes']);
+  assert.deepEqual(Object.keys(flat).sort(), ['expiries', 'kind', 'local_vols', 'strikes']);
   assert.deepEqual(flat.expiries, [0.25, 0.5, 1.0, 2.0]);
   assert.equal(flat.local_vols.length, 20);
   assert.ok(flat.local_vols.every((vol) => Math.abs(vol - 0.2) < 1e-12));
   assert.ok(Math.abs(volatility.localVolValue(flat, 0.7, 93) - 0.2) < 1e-12);
 
   const skew = implied(Array(4).fill(smile));
+  const term = implied([0.2, 0.2, 0.2, 0.15].map((vol) => Array(5).fill(vol)));
+  const constantForwards = [100, 100, 100, 100];
+  const calibrated = volatility.calibrateLocalVol(
+    term,
+    100,
+    constantForwards,
+    [1, 0.99, 0.98, 0.95],
+    1e-10
+  );
+  assert.equal(calibrated.kind, 'calibrated');
+  assert.ok(Math.abs(volatility.localVolValue(calibrated, 0, 100) - 0.2) < 1e-12);
+  assert.ok(Math.abs(volatility.localVolValue(calibrated, 1, 100) - Math.sqrt(0.005)) < 1e-12);
+  const skewCalibration = volatility.calibrateLocalVol(
+    skew,
+    100,
+    constantForwards,
+    [1, 1, 1, 1],
+    0.03
+  );
+  const terminal = (surface, times) => {
+    const paths = monteCarlo.simulatePaths({
+      process: { type: 'local_vol', r: 0, q: 0, surface },
+      initial_state: [100],
+      time_grid: { type: 'times', times },
+      num_paths: 4,
+      seed: 813,
+      antithetic: true,
+    });
+    assert.deepEqual(paths.times, times);
+    return paths.values.filter((_, i) => (i + 1) % times.length === 0);
+  };
+  assert.deepEqual(
+    terminal(skewCalibration, [0, 2]),
+    terminal(skewCalibration, [0, 0.25, 0.5, 1, 2])
+  );
+  assert.throws(() => terminal(flat, [0, 2]), kind('validation'));
   const local = volatility.localVolFromImpliedVol(skew, forwards);
   const value = (surface, strike) => volatility.localVolValue(surface, 1.0, strike);
   assert.ok(value(local, 90) - value(local, 110) > 0.22 - 0.19);
@@ -930,7 +992,12 @@ test('local volatility is a plain object with free-function twins', () => {
   assert.deepEqual(volatility.localVolFromImpliedVolSmoothed(skew, forwards, 0), local);
 
   // Bilinear inside the grid, flat outside it.
-  const grid = { expiries: [1, 2], strikes: [100, 200], local_vols: [0.1, 0.2, 0.3, 0.4] };
+  const grid = {
+    kind: 'explicit',
+    expiries: [1, 2],
+    strikes: [100, 200],
+    local_vols: [0.1, 0.2, 0.3, 0.4],
+  };
   assert.ok(Math.abs(volatility.localVolValue(grid, 1.5, 150) - 0.25) < 1e-15);
   assert.equal(volatility.localVolValue(grid, 9, 50), 0.3);
 
@@ -1041,4 +1108,67 @@ test('BS batch pricing aligns spot and strike coordinates and broadcasts a scala
     Array.from(spots, (spot) => models.bsGreeks({ ...market, spot, strike: 115 }, 360))
   );
   assert.throws(() => models.bsPriceMany(market, spots, strikes.slice(0, 2)), /equal lengths/);
+});
+
+test('changing-forward calibrated skew reprices every discounted market call', () => {
+  const spot = 100,
+    rate = 0.04,
+    dividend = 0.01;
+  const tenors = [0.5, 1],
+    strikes = [90, 100, 110];
+  const quotes = [
+    [0.22, 0.2, 0.19],
+    [0.23, 0.21, 0.2],
+  ];
+  const forwards = tenors.map((t) => spot * Math.exp((rate - dividend) * t));
+  const discounts = tenors.map((t) => Math.exp(-rate * t));
+  const market = new core.VolSurface('CARRY', tenors, strikes, quotes.flat(), {
+    secondaryAxis: 'strike',
+    quoteType: 'black_lognormal',
+    interpolationMode: 'vol',
+  });
+  const budget = 0.02;
+  const local = volatility.calibrateLocalVol(market, spot, forwards, discounts, budget);
+  market.free();
+  const paths = monteCarlo.simulatePaths({
+    process: { type: 'local_vol', r: rate, q: dividend, surface: local },
+    initial_state: [spot],
+    time_grid: { type: 'uniform', expiry: 1, num_steps: 40 },
+    num_paths: 20000,
+    seed: 2709,
+    antithetic: true,
+  });
+  const stride = paths.times.length;
+  tenors.forEach((t, i) => {
+    const step = paths.times.indexOf(t);
+    strikes.forEach((strike, j) => {
+      const pv = models.bsPrice({
+        spot,
+        strike,
+        rate,
+        dividend_yield: dividend,
+        volatility: quotes[i][j],
+        time_to_expiry: t,
+        option_type: 'call',
+      });
+      let mean = 0,
+        squaredDeviation = 0;
+      for (let k = 0; k < paths.num_paths; k++) {
+        const index = 2 * k * stride + step;
+        const payoff =
+          discounts[i] *
+          0.5 *
+          (Math.max(paths.values[index] - strike, 0) +
+            Math.max(paths.values[index + stride] - strike, 0));
+        const delta = payoff - mean;
+        mean += delta / (k + 1);
+        squaredDeviation += delta * (payoff - mean);
+      }
+      const stderr = Math.sqrt(squaredDeviation / ((paths.num_paths - 1) * paths.num_paths));
+      assert.ok(
+        Math.abs(mean - pv) <= budget + 5 * stderr,
+        JSON.stringify({ t, strike, mean, pv, stderr })
+      );
+    });
+  });
 });

@@ -1685,13 +1685,13 @@ class CopulaSpecStudentT(TypedDict):
 
     # Invariant
 
-    `degrees_of_freedom` **must** be finite and `> 2`. Programmatic
+    `degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic
     construction and [`CopulaSpec::build`] both reject invalid values.
     """
 
     degrees_of_freedom: float
     """
-    Degrees of freedom (must be > 2 for finite variance)
+    Degrees of freedom (must lie in `(2, 1e8]`)
     """
     type: Literal["student_t"]
 
@@ -6499,6 +6499,20 @@ calculation requires nominal month-grid coupons.
 - CME IMM date rules (third Wednesday of the contract month)
 """
 
+class RoughHestonControls(TypedDict):
+    """
+    Explicit error controls for a discounted rough Heston premium.
+    """
+
+    price_abs_tol: float
+    """
+    Positive absolute tolerance in discounted premium per unit.
+    """
+    price_rel_tol: float
+    """
+    Relative tolerance strictly between zero and one, applied to time value.
+    """
+
 RoundingConvention: TypeAlias = Literal["nearest", "floor", "ceiling"]
 """
 Rounding convention for payments
@@ -7076,7 +7090,7 @@ class StochasticDefaultSpecIntensityProcess(TypedDict):
 
     base_hazard: float
     """
-    Base annual hazard rate
+    Finite nonnegative intensity per year, with no probability upper bound.
     """
     correlation: NotRequired[float]
     """
@@ -11025,6 +11039,10 @@ class ModelConfig(TypedDict):
     The schedule is left-continuous, starts at time zero, and carries
     absolute annual short-rate volatilities.
     """
+    hw1f_training_groups: NotRequired[int | None]
+    """
+    Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
+    """
     lmm_base_vol: NotRequired[float | None]
     """
     Pre-calibrated flat LMM forward-rate volatility loading scale.
@@ -11091,6 +11109,10 @@ class ModelConfig(TypedDict):
     Feasibility depends on the mean-reversion settings — see
     [`Self::hazard_mean_reversion`].
     """
+    rough_heston_fourier: NotRequired[RoughHestonControls | None]
+    """
+    Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
+    """
     structured_credit_pool_granularity: NotRequired[PoolGranularity | None]
     """
     Pool-granularity policy for structured-credit copula default models.
@@ -11115,9 +11137,13 @@ class ModelConfig(TypedDict):
     Short-rate lattice for the rates-only bond tree (`hull_white`,
     `black_derman_toy` or `black_karasinski`). `None` selects Hull-White.
     """
+    tree_node_budget: NotRequired[int | None]
+    """
+    Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+    """
     tree_steps: NotRequired[int | None]
     """
-    Number of time steps for tree-based pricing (e.g., 100).
+    Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
     """
     vol_surface_extrapolation: NotRequired[VolSurfaceExtrapolation]
     """
@@ -19634,10 +19660,11 @@ class EquityOptionDict(TypedDict):
     Required when `exercise_style` is `Bermudan`. Each date represents a time
     at which early exercise is permitted. Dates before as_of or after expiry
     are filtered out automatically.
+    A date-only Bermudan opportunity is exercised on the ex-dividend stock when dates coincide.
     """
     exercise_style: NotRequired[ExerciseStyle]
     """
-    Exercise style (European or American)
+    Exercise style. American exercise includes both sides of an interior cash-dividend transfer.
     """
     expiry: DateWire
     """
@@ -25680,6 +25707,7 @@ __all__ = [
     "RevolvingCreditFees",
     "RiskMeasure",
     "RollRule",
+    "RoughHestonControls",
     "RoundingContext",
     "RoundingConvention",
     "RoundingMode",

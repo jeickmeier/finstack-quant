@@ -372,3 +372,14 @@ test('relative recovery sensitivity and single-point hazard match Rust', () => {
     (e) => e.kind === 'validation'
   );
 });
+test('Black–Cox default precludes terminal-equity inversion', () => {
+  const barrier = credit.MertonBarrierType.firstPassage(0);
+  const model = new credit.MertonModel(100, 0.2, 100, 0, 0, JSON.parse(barrier.toJson()));
+  try {
+    assert.equal(model.defaultProbability(1), 1);
+    assert.throws(() => model.impliedEquity(1), { kind: 'validation' });
+  } finally {
+    model.free();
+    barrier.free();
+  }
+});

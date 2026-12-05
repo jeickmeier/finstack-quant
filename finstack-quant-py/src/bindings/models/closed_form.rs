@@ -347,8 +347,9 @@ py_getters!(PyOptionCalculationResult("OptionCalculationResult", module = "finst
 
 py_py_getters!(PyOptionCalculationResult("OptionCalculationResult", module = "finstack_quant.models._closed_form") |s, py, 'py| {
     greeks -> PyResult<Py<PyAny>> = match s.inner.greeks {
-        OptionGreeks::BlackScholes(greeks) => Ok(Py::new(py, PyBsGreeks::from_inner(greeks))?.into_any()),
-        OptionGreeks::Forward(inner) => Ok(Py::new(py, PyForwardGreeks { inner })?.into_any()),
+        Some(OptionGreeks::BlackScholes(greeks)) => Ok(Py::new(py, PyBsGreeks::from_inner(greeks))?.into_any()),
+        None => Ok(py.None()),
+        Some(OptionGreeks::Forward(inner)) => Ok(Py::new(py, PyForwardGreeks { inner })?.into_any()),
     };
 });
 
@@ -428,7 +429,7 @@ fn bs_greeks_many(
     spots: Option<&Bound<'_, PyAny>>,
     strikes: Option<&Bound<'_, PyAny>>,
     theta_days_per_year: f64,
-) -> PyResult<Vec<PyBsGreeks>> {
+) -> PyResult<Vec<Option<PyBsGreeks>>> {
     let py = market.py();
     let market = option_market(market)?;
     let spots = option_axis(spots, "spots")?;
@@ -441,7 +442,11 @@ fn bs_greeks_many(
             theta_days_per_year,
         )
     })
-    .map(|rows| rows.into_iter().map(PyBsGreeks::from_inner).collect())
+    .map(|rows| {
+        rows.into_iter()
+            .map(|row| row.map(PyBsGreeks::from_inner))
+            .collect()
+    })
     .map_err(core_to_py)
 }
 
@@ -475,10 +480,13 @@ fn vanilla_expiry_payoff_curve_wrapper(strike: f64, is_call: bool) -> PyResult<V
     signature = (market, theta_days_per_year=DEFAULT_THETA_DAYS_PER_YEAR),
     text_signature = "(market, theta_days_per_year=365.0)"
 )]
-fn bs_greeks_wrapper(market: &Bound<'_, PyAny>, theta_days_per_year: f64) -> PyResult<PyBsGreeks> {
+fn bs_greeks_wrapper(
+    market: &Bound<'_, PyAny>,
+    theta_days_per_year: f64,
+) -> PyResult<Option<PyBsGreeks>> {
     // theta_days_per_year validation (finite, > 0) lives in `bs_greeks`.
     bs_greeks(&option_market(market)?, theta_days_per_year)
-        .map(PyBsGreeks::from_inner)
+        .map(|g| g.map(PyBsGreeks::from_inner))
         .map_err(core_to_py)
 }
 
@@ -533,9 +541,9 @@ fn black76_greeks_wrapper(
     vol: f64,
     expiry: f64,
     is_call: bool,
-) -> PyResult<PyForwardGreeks> {
+) -> PyResult<Option<PyForwardGreeks>> {
     black76_greeks(forward, strike, vol, expiry, OptionType::from(is_call))
-        .map(|inner| PyForwardGreeks { inner })
+        .map(|g| g.map(|inner| PyForwardGreeks { inner }))
         .map_err(core_to_py)
 }
 
@@ -570,7 +578,7 @@ fn bachelier_greeks_wrapper(
     normal_vol: f64,
     expiry: f64,
     is_call: bool,
-) -> PyResult<PyForwardGreeks> {
+) -> PyResult<Option<PyForwardGreeks>> {
     bachelier_greeks(
         forward,
         strike,
@@ -578,7 +586,7 @@ fn bachelier_greeks_wrapper(
         expiry,
         OptionType::from(is_call),
     )
-    .map(|inner| PyForwardGreeks { inner })
+    .map(|g| g.map(|inner| PyForwardGreeks { inner }))
     .map_err(core_to_py)
 }
 

@@ -34,7 +34,7 @@ pub struct MoneyEstimate {
     ///
     /// See [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to
     /// `num_paths` without variance reduction, or `2 * num_paths` with
-    /// antithetic variates.
+    /// antithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.
     pub num_simulated_paths: usize,
     /// Optional sample standard deviation of discounted path values.
     pub std_dev: Option<f64>,

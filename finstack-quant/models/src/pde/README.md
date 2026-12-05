@@ -44,7 +44,7 @@ pricers supply instrument terms and market data.
 | [`grid2d.rs`](grid2d.rs) | `Grid2D` tensor product, row-major indexing, bilinear interpolation |
 | [`operator.rs`](operator.rs) | `TridiagOperator` assembly, boundary elimination, Thomas solve, `ThomasError` |
 | [`operator2d.rs`](operator2d.rs) | `Operators2D` (per-line directional tridiagonals + cross-derivative coefficients), the monotone upwind switch, `apply_cross_derivative` |
-| [`stepper.rs`](stepper.rs) | `ThetaStepper` (theta scheme with optional Rannacher start-up), the CFL bound, `StepperError` |
+| [`stepper.rs`](stepper.rs) | `ThetaStepper` (theta scheme with optional Rannacher start-up) |
 | [`adi.rs`](adi.rs) | `McsStepper` (Modified Craig-Sneyd), `AdiWorkBuffers`, `fill_boundaries` |
 | [`exercise.rs`](exercise.rs) | `PenaltyExercise`, `ExerciseType::{American, Bermudan}` |
 | [`solver.rs`](solver.rs) | `Solver1D`, `Solver1DBuilder`, `PdeSolution`, `PdeSolverError` |
@@ -180,7 +180,7 @@ the default mesh carries no uniform accuracy guarantee in this regime.
 
 with `dt = t_from − t_to > 0`. `is_time_homogeneous() == true` collapses the two
 assemblies into one. Constructors: `crank_nicolson(n)` (θ = 0.5),
-`implicit(n)` (θ = 1.0), `explicit(n)` (θ = 0, debugging only), `custom(θ, n)`.
+`implicit(n)` (θ = 1.0), and checked `custom(θ, n)` for θ in [0.5, 1].
 `ThetaStepper::rannacher(implicit_steps, n_steps)` runs `implicit_steps` fully
 implicit steps at the terminal condition and Crank-Nicolson thereafter, which
 damps the high-frequency modes a payoff kink injects and which plain CN
@@ -188,7 +188,7 @@ propagates undamped.
 
 `Solver1D::builder()` is the only way to obtain a `Solver1DBuilder`, which
 exposes `grid`, `crank_nicolson`, `implicit`, `rannacher`, `american`,
-`bermudan`, `build`. There is no `explicit` on the builder.
+`bermudan`, `build`.
 
 ### Stability and failure modes
 
@@ -196,28 +196,14 @@ Every failure that would otherwise surface as a silent `NaN` is a typed error.
 
 | Condition | Error |
 |-----------|-------|
-| θ < 0.5 and `dt` past the CFL bound | `StepperError::CflViolation` |
+| Custom θ outside [0.5, 1] or nonfinite | `Error::Validation` at construction |
 | `dt ≤ 0` or non-finite | `StepperError::NonPositiveStep` |
 | Degenerate Thomas pivot | `ThomasError::DegeneratePivot`, wrapped as `StepperError::ThomasFailure` |
 | `maturity ≤ 0` or non-finite | `PdeSolverError::NonPositiveMaturity` |
 | `n_steps == 0` | `PdeSolverError::ZeroTimeSteps` |
 | Missing grid / stepper on the builder | `PdeSolverError::MissingGrid` / `MissingStepper` |
 
-The CFL check runs **only** for θ < 0.5; θ ≥ 0.5 is unconditionally stable and
-is never gated. The von-Neumann bound is
-
-```text
-dt ≤ dx_min² / (2·max|a|)
-```
-
-where `dx_min` is the *smallest* adjacent spacing on the grid — a
-strike-concentrated sinh grid has a minimum spacing far below its average, which
-is exactly the case that breaks an explicit scheme sized off the average — and
-`max|a|` is the largest interior diffusion coefficient sampled at `t_from`,
-`t_to`, **and the step midpoint**. Sampling the endpoints alone misses a
-local-vol surface whose variance peaks inside the step; `stepper::tests::cfl_bound_uses_max_diffusion_over_step_interval_not_just_t_from`
-pins that with a tent-shaped diffusion. A vanishing diffusion returns
-`f64::INFINITY` (a convection/reaction-only problem has no diffusive CFL limit).
+Crank-Nicolson can oscillate near nonsmooth terminal payoffs. The stability of a full pricing problem also depends on its spatial operator and boundary conditions.
 
 The Thomas guard rejects a pivot that is non-finite or whose magnitude has
 fallen below `THOMAS_PIVOT_REL_EPS = 1e-12` times the row scale
@@ -457,8 +443,7 @@ mise run rust-lint
 ```
 
 Tests are colocated in each file. Coverage is heaviest on the failure paths
-added to replace silent `NaN`: CFL violation (including the interval-max
-diffusion case), non-positive `dt` and maturity, zero time steps, degenerate
+added to replace silent `NaN`: invalid time weights, non-positive `dt` and maturity, zero time steps, degenerate
 Thomas pivot, degenerate sinh concentration, and iteration-count invariance of
 the exercise boundary. Correctness is anchored on the analytic heat equation
 (1D and 2D), Black-Scholes closed form, and the Heston Fourier pricer.
@@ -480,10 +465,7 @@ unmeasured. See [`../../../benches/README.md`](../../../benches/README.md).
    know the derivative — and remember the one-sided discretization above.
 3. **A new 1D time scheme**: add a constructor to `ThetaStepper` if it is a
    theta schedule; anything else needs its own stepper type and a `Solver1D`
-   change, since the solver holds `ThetaStepper` concretely. Return
-   `StepperError::NonPositiveStep` on a non-positive or non-finite `dt`, and gate
-   any conditionally stable scheme on `cfl_max_dt` rather than letting it produce
-   `NaN`. Propagate `ThomasError` with `?` — `StepperError` has the `#[from]`.
+   change, since the solver holds `ThetaStepper` concretely. Validate the time weight and interval, and propagate tridiagonal solve failures.
 4. **A new 2D time scheme** needs more than a trait impl: `Solver2D` holds
    `McsStepper` concretely, so a second scheme means introducing a 2D
    stepper trait first.

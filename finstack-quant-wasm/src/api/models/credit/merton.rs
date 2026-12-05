@@ -625,14 +625,14 @@ impl JsMertonModel {
             .map_err(to_js_err)
     }
 
-    /// Equity value and equity volatility implied by the model.
+    /// Equity value and equity volatility for a terminal-barrier GBM model.
     /// @param horizon - Debt maturity in years; positive and finite.
     /// @returns A `Float64Array` of length 2: `[equityValue, equityVolatility]`.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if `horizon` is not positive and finite, the
-    /// firm is economically in default, or the inversion is ill-conditioned.
+    /// model is not terminal GBM, or the inversion is ill-conditioned.
     #[wasm_bindgen(js_name = impliedEquity)]
     pub fn implied_equity(
         &self,

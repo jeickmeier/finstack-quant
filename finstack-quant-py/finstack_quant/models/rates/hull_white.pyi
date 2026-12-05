@@ -38,16 +38,16 @@ class HullWhiteParams:
     Parameters
     ----------
     kappa : float
-        Mean-reversion speed in inverse years; finite and positive.
+        Mean-reversion speed in inverse years; finite and non-negative.
     sigma : float
         Constant short-rate volatility in absolute rate units per
-        square-root year; finite and positive. Use :meth:`piecewise` for a
+        square-root year; finite and non-negative. Use :meth:`piecewise` for a
         term structure of volatility.
 
     Raises
     ------
     ValueError
-        If ``kappa`` or ``sigma`` is non-finite or not strictly positive.
+        If ``kappa`` or ``sigma`` is non-finite or negative.
 
     Examples
     --------
@@ -65,7 +65,7 @@ class HullWhiteParams:
         Parameters
         ----------
         kappa : float
-            Mean-reversion speed in inverse years; finite and positive.
+            Mean-reversion speed in inverse years; finite and non-negative.
         times : Sequence[float]
             Strictly increasing knot times in years starting at ``0.0``.
         values : Sequence[float]
@@ -480,9 +480,8 @@ def hw1f_caplet_forward_rate_normal_vol(kappa: float, sigma: float, t_fix: float
     ...
 
 def hw1f_cap_floor_price(
-    kappa: float,
-    sigma: float,
-    periods: Sequence[tuple[float, float, float]],
+    params: HullWhiteParams,
+    periods: Sequence[tuple[float, float, float, float, float]],
     strike: float,
     is_cap: bool,
     discount_curve: DiscountCurve,
@@ -492,13 +491,10 @@ def hw1f_cap_floor_price(
 
     Parameters
     ----------
-    kappa : float
-        Mean-reversion speed in inverse years; finite and positive.
-    sigma : float
-        Short-rate volatility in absolute rate units per square-root year;
-        finite and positive.
-    periods : Sequence[tuple[float, float, float]]
-        One ``(t_fix, t_pay, accrual)`` triple per caplet, all in years.
+    params : HullWhiteParams
+        Mean reversion and constant or piecewise constant annualized short-rate volatility.
+    periods : Sequence[tuple[float, float, float, float, float]]
+        One ``(fixing, start, end, payment, accrual)`` period per caplet. The four times use ACT/365F years from the discount curve base date; accrual is the index day-count fraction.
     strike : float
         Cap/floor strike as a decimal rate.
     is_cap : bool
@@ -512,13 +508,12 @@ def hw1f_cap_floor_price(
     Returns
     -------
     float
-        Present value per unit notional (``NaN`` if a discount factor is
-        non-positive).
+        Present value per unit notional.
 
     Raises
     ------
     ValueError
-        If ``kappa`` or ``sigma`` is non-finite or not strictly positive.
+        If a period, strike, or curve lookup is invalid.
     TypeError
         If either required curve is omitted, ``None``, or not a ``DiscountCurve``.
 
@@ -526,10 +521,12 @@ def hw1f_cap_floor_price(
     --------
     >>> import datetime
     >>> from finstack_quant.core.market_data import DiscountCurve
-    >>> from finstack_quant.models.rates.hull_white import hw1f_cap_floor_price
+    >>> from finstack_quant.models.rates.hull_white import HullWhiteParams, hw1f_cap_floor_price
     >>> curve = DiscountCurve.flat("USD-OIS", datetime.date(2025, 1, 1), 0.03, "act_365f")
-    >>> cap = hw1f_cap_floor_price(0.05, 0.01, [(1.0, 2.0, 1.0)], 0.03, True, curve, curve)
-    >>> floor = hw1f_cap_floor_price(0.05, 0.01, [(1.0, 2.0, 1.0)], 0.03, False, curve, curve)
+    >>> cap = hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), [(1.0, 1.0, 2.0, 2.0, 1.0)], 0.03, True, curve, curve)
+    >>> floor = hw1f_cap_floor_price(
+    ...     HullWhiteParams(0.05, 0.01), [(1.0, 1.0, 2.0, 2.0, 1.0)], 0.03, False, curve, curve
+    ... )
     >>> cap > 0.0 and floor > 0.0
     True
     """

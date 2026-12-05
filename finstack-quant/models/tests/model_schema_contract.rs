@@ -198,10 +198,11 @@ fn checked_exposure_recovery_and_factor_schemas_reject_out_of_range_wire_values(
         assert!(!validator.is_valid(&wire), "{name} accepted {wire}");
     }
     use finstack_quant_models::correlation::{LatentFactorSpec, RecoverySpec};
-    use finstack_quant_models::credit::lgd::EadCalculator;
+    use finstack_quant_models::credit::lgd::{CreditConversionFactor, EadCalculator};
     assert_wire_matches_schema(
         "EadCalculator",
-        &EadCalculator::revolver(100.0, 20.0).expect("exposure"),
+        &EadCalculator::new(100.0, 20.0, CreditConversionFactor::new(0.75).unwrap())
+            .expect("exposure"),
     );
     for correlation in [-1.0, 1.0] {
         assert_wire_matches_schema(

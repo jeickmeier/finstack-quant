@@ -60,15 +60,16 @@
 //! - Correlation-dependent credit valuation: `docs/REFERENCES.md#hull-predescu-white-2005`
 //!
 
-use super::{Copula, DEFAULT_QUADRATURE_ORDER, default_quadrature};
+use super::{Copula, DEFAULT_QUADRATURE_ORDER};
 use finstack_quant_core::math::distributions::chi_squared_quantile;
 #[cfg(test)]
 use finstack_quant_core::math::special_functions::student_t_inv_cdf;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::{
     integration::GaussHermiteQuadrature, special_functions::student_t_cdf,
 };
 use nalgebra::{DMatrix, SymmetricEigen};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The trait's scalar diagnostics use NaN for an invalid or unresolved CDF.
 fn t_cdf_or_nan(x: f64, nu: f64) -> f64 {
@@ -93,19 +94,19 @@ fn t_cdf_or_nan(x: f64, nu: f64) -> f64 {
 pub struct StudentTCopula {
     /// Degrees of freedom (ν > 2 required for finite variance)
     degrees_of_freedom: f64,
-    /// Quadrature order for integration
-    quadrature_order: u8,
+    /// Laguerre order for the common scale integral.
+    mixing_order: u8,
     /// Cached inner quadrature for Gaussian integration given W (Arc for cheap clone)
     inner_quadrature: Arc<GaussHermiteQuadrature>,
     /// Cached Gauss-Laguerre quadrature nodes and weights for Gamma(ν/2, ν/2)
-    gamma_quadrature: Vec<(f64, f64)>,
+    gamma_quadrature: OnceLock<finstack_quant_core::Result<Vec<(f64, f64)>>>,
 }
 
 impl Clone for StudentTCopula {
     fn clone(&self) -> Self {
         Self {
             degrees_of_freedom: self.degrees_of_freedom,
-            quadrature_order: self.quadrature_order,
+            mixing_order: self.mixing_order,
             inner_quadrature: Arc::clone(&self.inner_quadrature),
             gamma_quadrature: self.gamma_quadrature.clone(),
         }
@@ -116,8 +117,8 @@ impl std::fmt::Debug for StudentTCopula {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StudentTCopula")
             .field("degrees_of_freedom", &self.degrees_of_freedom)
-            .field("quadrature_order", &self.quadrature_order)
-            .field("gamma_points", &self.gamma_quadrature.len())
+            .field("normal_order", &self.inner_quadrature.get_points().len())
+            .field("mixing_order", &self.mixing_order)
             .finish()
     }
 }
@@ -126,14 +127,14 @@ impl StudentTCopula {
     /// Create a Student-t copula with specified degrees of freedom.
     ///
     /// # Arguments
-    /// * `df` - Finite degrees of freedom, strictly greater than 2 for finite variance.
+    /// * `df` - Finite degrees of freedom in `(2, 1e8]`.
     ///
     /// # Returns
     ///
     /// A Student-t copula using the default quadrature order.
     ///
     /// # Errors
-    /// Returns [`crate::correlation::Error::InvalidStudentTDegreesOfFreedom`] if `df` is not finite or is at most 2.
+    /// Returns [`crate::correlation::Error::InvalidStudentTDegreesOfFreedom`] if `df` is nonfinite or outside `(2, 1e8]`.
     ///
     /// # Examples
     ///
@@ -146,16 +147,46 @@ impl StudentTCopula {
     /// assert!(lambda > 0.0);
     /// ```
     pub fn new(df: f64) -> crate::correlation::Result<Self> {
-        if !df.is_finite() || df <= 2.0 {
-            return Err(crate::correlation::Error::InvalidStudentTDegreesOfFreedom { value: df });
+        Self::with_quadrature(df, DEFAULT_QUADRATURE_ORDER, DEFAULT_QUADRATURE_ORDER)
+    }
+
+    /// Prepare a Student-t law with selected fixed quadrature orders for Rust callbacks.
+    ///
+    /// # Arguments
+    ///
+    /// * `df` - Common Student-t degrees of freedom in `(2, 1e8]`.
+    /// * `normal_order` - Hermite order for the common standard normal: 5, 7, 10, 15 or 20.
+    /// * `mixing_order` - Generalized Laguerre order for the independent chi-squared scale, in 10 through 64.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for unsupported parameters. The mixing rule is built and
+    /// checked only when a factor expectation is requested.
+    pub fn with_quadrature(
+        df: f64,
+        normal_order: u8,
+        mixing_order: u8,
+    ) -> crate::correlation::Result<Self> {
+        super::spec::validate_student_t_degrees_of_freedom(df)?;
+        if !(MIN_LAGUERRE_ORDER..=MAX_LAGUERRE_ORDER).contains(&usize::from(mixing_order)) {
+            return Err(finstack_quant_core::Error::Validation(
+                "Student-t mixing order must be in 10..=64".into(),
+            )
+            .into());
         }
-        let order = DEFAULT_QUADRATURE_ORDER;
         Ok(Self {
             degrees_of_freedom: df,
-            quadrature_order: order,
-            inner_quadrature: default_quadrature(),
-            gamma_quadrature: Self::compute_gamma_quadrature(df, order as usize),
+            mixing_order,
+            inner_quadrature: Arc::new(GaussHermiteQuadrature::new(usize::from(normal_order))?),
+            gamma_quadrature: OnceLock::new(),
         })
+    }
+
+    fn scale_rule(&self) -> finstack_quant_core::Result<&[(f64, f64)]> {
+        self.gamma_quadrature
+            .get_or_init(|| Self::mixing_quadrature(self.degrees_of_freedom, self.mixing_order))
+            .as_deref()
+            .map_err(Clone::clone)
     }
 
     /// Compute quadrature for W ~ Gamma(ν/2, ν/2) integration.
@@ -172,8 +203,24 @@ impl StudentTCopula {
     /// coordinates, keeping its entries finite even for very large ν. Squared
     /// first components of its orthonormal eigenvectors are probability weights:
     /// no Gamma function, density reweighting, or node filtering is required.
-    fn compute_gamma_quadrature(nu: f64, n: usize) -> Vec<(f64, f64)> {
-        let effective_n = n.clamp(MIN_LAGUERRE_ORDER, MAX_LAGUERRE_ORDER);
+    ///
+    /// # Arguments
+    ///
+    /// * `nu` - Student-t degrees of freedom in `(2, 1e8]`.
+    /// * `order` - Number of scale nodes from 10 through 64.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid inputs, eigensolver nonconvergence, or a rule
+    /// whose nodes, weights or first two moments fail numerical checks.
+    pub fn mixing_quadrature(nu: f64, order: u8) -> finstack_quant_core::Result<Vec<(f64, f64)>> {
+        super::spec::validate_student_t_degrees_of_freedom(nu)?;
+        let effective_n = usize::from(order);
+        if !(MIN_LAGUERRE_ORDER..=MAX_LAGUERRE_ORDER).contains(&effective_n) {
+            return Err(finstack_quant_core::Error::Validation(
+                "Student-t mixing order must be in 10..=64".into(),
+            ));
+        }
         let shape = nu / 2.0;
         let mut jacobi = DMatrix::<f64>::zeros(effective_n, effective_n);
         for k in 0..effective_n {
@@ -185,7 +232,11 @@ impl StudentTCopula {
                 jacobi[(k - 1, k)] = off_diagonal;
             }
         }
-        let eigen = SymmetricEigen::new(jacobi);
+        let eigen = SymmetricEigen::try_new(jacobi, f64::EPSILON, 8192).ok_or_else(|| {
+            finstack_quant_core::Error::Internal(
+                "Student-t mixing quadrature eigensolver did not converge".into(),
+            )
+        })?;
         let mut nodes_weights: Vec<_> = (0..effective_n)
             .map(|index| {
                 let first_component = eigen.eigenvectors[(0, index)];
@@ -193,7 +244,30 @@ impl StudentTCopula {
             })
             .collect();
         nodes_weights.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        nodes_weights
+        let mut mass = NeumaierAccumulator::new();
+        let mut mean = NeumaierAccumulator::new();
+        let mut variance = NeumaierAccumulator::new();
+        let mut previous = 0.0;
+        for &(node, weight) in &nodes_weights {
+            if !node.is_finite() || node <= previous || !weight.is_finite() || weight <= 0.0 {
+                return Err(finstack_quant_core::Error::Internal(
+                    "Student-t mixing quadrature has unresolved nodes or weights".into(),
+                ));
+            }
+            mass.add(weight)?;
+            mean.add(weight * node)?;
+            variance.add(weight * (node - 1.0).powi(2))?;
+            previous = node;
+        }
+        if (mass.get_total()? - 1.0).abs() > 1e-12
+            || (mean.get_total()? - 1.0).abs() > 1e-12
+            || (variance.get_total()? * shape - 1.0).abs() > 1e-8
+        {
+            return Err(finstack_quant_core::Error::Internal(
+                "Student-t mixing quadrature failed its moment checks".into(),
+            ));
+        }
+        Ok(nodes_weights)
     }
 }
 
@@ -330,59 +404,31 @@ impl Copula for StudentTCopula {
         &self,
         f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
     ) -> finstack_quant_core::Result<f64> {
-        // Two-layer integration over BOTH latent factor slots [Z, W]:
-        //
-        // E[g(Z, W)] = E_W[ E_Z[ g(Z, W) | W ] ]
-        //
-        // Outer: over W ~ Gamma(ν/2, ν/2) using its normalized generalized
-        // Laguerre rule; inner: over Z ~ N(0,1) using
-        // Gauss-Hermite. The integrand receives the raw pair `[z, w]` —
-        // NOT the collapsed t-variate `m = z/√w` — so pool-loss engines
-        // impose conditional independence in the correct (Z, W)
-        // sigma-algebra (names are NOT conditionally independent given M
-        // alone).
-        let mut result = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for &(w_val, w_weight) in &self.gamma_quadrature {
-            let inner = self.inner_quadrature.integrate(|z| f(&[z, w_val]))?;
-            result.add(w_weight * inner)?;
-        }
-        result.get_total()
+        self.try_integrate_pair(&|state| Ok((f(state)?, 0.0)))
+            .map(|pair| pair.0)
     }
 
     fn try_integrate_pair(
         &self,
         f: &super::FactorPairIntegrand<'_>,
     ) -> finstack_quant_core::Result<(f64, f64)> {
-        let error = std::cell::RefCell::new(None);
-        let sqrt_2 = std::f64::consts::SQRT_2;
+        let mut first = NeumaierAccumulator::new();
+        let mut second = NeumaierAccumulator::new();
         let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
-        let mut first = 0.0;
-        let mut second = 0.0;
-        for &(w_val, w_weight) in &self.gamma_quadrature {
-            let mut inner_first = 0.0;
-            let mut inner_second = 0.0;
-            for (i, &z) in self.inner_quadrature.get_points().iter().enumerate() {
-                if error.borrow().is_some() {
-                    break;
-                }
-                match f(&[sqrt_2 * z, w_val]) {
-                    Ok((a, b)) => {
-                        let weight = self.inner_quadrature.get_weights()[i];
-                        inner_first += weight * a;
-                        inner_second += weight * b;
-                    }
-                    Err(err) => {
-                        *error.borrow_mut() = Some(err);
-                    }
-                }
+        for &(scale, scale_weight) in self.scale_rule()? {
+            for (&z, &hermite_weight) in self
+                .inner_quadrature
+                .get_points()
+                .iter()
+                .zip(self.inner_quadrature.get_weights())
+            {
+                let (a, b) = f(&[std::f64::consts::SQRT_2 * z, scale])?;
+                let weight = (hermite_weight * inv_sqrt_pi) * scale_weight;
+                first.add(weight * a)?;
+                second.add(weight * b)?;
             }
-            first += w_weight * inner_first * inv_sqrt_pi;
-            second += w_weight * inner_second * inv_sqrt_pi;
         }
-        match error.into_inner() {
-            Some(err) => Err(err),
-            None => Ok((first, second)),
-        }
+        Ok((first.get_total()?, second.get_total()?))
     }
 
     fn sample_mixing(&self, u01: f64) -> finstack_quant_core::Result<f64> {
@@ -455,6 +501,27 @@ mod tests {
     use super::*;
     use finstack_quant_core::math::special_functions::norm_cdf;
     use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
+
+    #[test]
+    fn selected_mixing_orders_validate_before_build_and_preserve_large_finite_values() {
+        for bad_order in [0, 9, 65] {
+            assert!(StudentTCopula::with_quadrature(4.0, 20, bad_order).is_err());
+        }
+        assert!(StudentTCopula::with_quadrature(4.0, 6, 32).is_err());
+        assert!(StudentTCopula::new(1e8_f64.next_up()).is_err());
+        let law = StudentTCopula::with_quadrature(4.0, 10, 32).expect("selected orders");
+        assert!(law.gamma_quadrature.get().is_none());
+        let count = std::cell::Cell::new(0);
+        let result = law
+            .try_integrate_pair(&|_| {
+                count.set(count.get() + 1);
+                Ok((1.0e308, -1.0e308))
+            })
+            .expect("normalized weights preserve a large representable expectation");
+        assert_eq!(count.get(), 320);
+        assert!((result.0 / 1.0e308 - 1.0).abs() < 1e-12);
+        assert!((result.1 / 1.0e308 + 1.0).abs() < 1e-12);
+    }
 
     #[test]
     fn tail_dependence_of_nan_is_nan() {
@@ -753,7 +820,7 @@ mod tests {
     fn test_gamma_quadrature_properties() {
         for df in [2.01, 4.0, 5.0, 10.0, 20.0, 200.0, 500.0, 1000.0, 1e8] {
             let copula = StudentTCopula::new(df).expect("valid df");
-            let points = &copula.gamma_quadrature;
+            let points = copula.scale_rule().expect("checked scale rule");
 
             for &(x, w) in points {
                 assert!(x > 0.0, "Quadrature node must be positive, got {}", x);
@@ -1029,10 +1096,7 @@ mod tests {
         let copula_default = StudentTCopula::new(nu).expect("valid df");
 
         // High-order reference: 64-node Gamma mixing rule (MAX_LAGUERRE_ORDER).
-        let copula_ref = StudentTCopula {
-            gamma_quadrature: StudentTCopula::compute_gamma_quadrature(nu, 64),
-            ..StudentTCopula::new(nu).expect("valid df")
-        };
+        let copula_ref = StudentTCopula::with_quadrature(nu, 20, 64).expect("valid orders");
 
         let integrate = |c: &StudentTCopula| {
             c.integrate_fn(&|z| Ok(c.conditional_default_prob(threshold, z, correlation)))

@@ -212,14 +212,11 @@ impl RatesCreditTree {
         let mut next_values: Vec<f64> = vec![0.0; max_nodes * max_nodes];
 
         for i in 0..=steps {
-            let r_t = self.calibrated_rates[steps].value_unchecked(i);
             for j in 0..=steps {
-                let h_t = self.calibrated_hazards[steps].value_unchecked(j);
+                // The terminal slice has no departing interval, fitted short rate or intensity.
                 let state = NodeState {
                     step: steps,
                     oas_bp,
-                    interest_rate: Some(r_t.max(1e-8)),
-                    hazard_rate: Some(Self::effective_hazard(h_t)),
                     ..NodeState::default()
                 };
                 curr_values[i * max_nodes + j] = valuator.value_at_maturity(&state)?;
@@ -262,16 +259,7 @@ impl RatesCreditTree {
                     let v_du = curr_values[i * max_nodes + (j + 1)];
                     let v_dd = curr_values[i * max_nodes + j];
 
-                    // Risk-free discounting with calibrated rate + OAS.
-                    //
-                    // The rate is NOT floored here: `calibrate_factor_ho_lee`
-                    // discounts with the raw (un-floored) calibrated rate, so
-                    // backward induction must do the same or the tree will not
-                    // reprice the discount curve once a wide lattice produces
-                    // negative node rates. The `1e-8` floor is still applied
-                    // below to the interest-rate / hazard-rate *state
-                    // variables*, which shields valuators that cannot accept
-                    // non-positive rates.
+                    // Both the payoff state and discounting use the signed calibrated rate.
                     let df = (-(r_t + oas_decimal) * dt).exp();
                     let mut cont = df * (p_uu * v_uu + p_ud * v_ud + p_du * v_du + p_dd * v_dd);
 
@@ -282,14 +270,10 @@ impl RatesCreditTree {
                         cont += folded[i * max_nodes + j];
                     }
 
-                    // `r_t`/`h_t` are floored only for the node *state*
-                    // variables (shields valuators that reject non-positive
-                    // rates); the discounting above intentionally uses the raw
-                    // calibrated rate.
                     let state = NodeState {
                         step: k,
                         oas_bp,
-                        interest_rate: Some(r_t.max(1e-8)),
+                        interest_rate: Some(r_t),
                         hazard_rate: Some(Self::effective_hazard(h_t)),
                         df: Some(df),
                         ..NodeState::default()

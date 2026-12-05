@@ -12,19 +12,16 @@
 //! two independent pricing estimators.
 //!
 //! At every step the pricer also accumulates the pathwise money-market
-//! numeraire `B(t) = exp(∫₀ᵗ r ds)` (trapezoidal rule, see
-//! [`crate::rates::hw1f::accumulate_bank_factors`]) and exposes it
+//! numeraire `B(t) = exp(∫₀ᵗ r ds)` jointly with the exact Gaussian endpoint and exposes it
 //! to payoffs through `StateKey::BankAccount`. Payoffs must discount
 //! simulated cashflows with this pathwise factor — not the deterministic
 //! time-0 curve DF, which would drop the payoff/numeraire correlation.
 
-use crate::monte_carlo::discretization::exact_hw1f::ExactHullWhite1F;
 use crate::monte_carlo::estimate::Estimate;
-use crate::monte_carlo::process::ou::{HullWhite1FParams, HullWhite1FProcess};
 use crate::monte_carlo::results::MoneyEstimate;
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::{PathState, Payoff, RandomStream, StateKey};
-use crate::rates::hw1f::bank_account::bank_step_factor;
+use crate::rates::hw1f::FittedHullWhite;
 use crate::rates::hw1f::config::{Hw1fMcConfig, SampleSplit};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
@@ -38,17 +35,8 @@ use finstack_quant_core::math::time_grid::TimeGrid;
 /// product-specific cashflow accumulation (including discounting); the pricer
 /// only aggregates the per-path PVs into a [`MoneyEstimate`].
 pub struct Hw1fMcPricer {
-    /// Fully-specified HW1F short-rate parameters: κ, σ, and the
-    /// time-dependent mean-reversion level θ(t).
-    ///
-    /// The simulated short rate follows `dr_t = κ·(θ(t) - r_t)·dt + σ·dW_t`.
-    /// θ(t) MUST be bootstrapped from the product's discount curve (see
-    /// [`crate::rates::hw1f::prepare_hw1f_params`])
-    /// so the simulated short rate reprices the initial curve — a constant θ
-    /// makes the process a plain Vasicek that mis-reprices any non-flat curve.
-    pub process_params: HullWhite1FParams,
-    /// Initial short rate r(0).
-    pub r0: f64,
+    /// Dated curve fit and Gaussian endpoint/integral dynamics.
+    pub model: FittedHullWhite,
     /// Event times (year fractions), strictly increasing and strictly positive.
     pub event_times: Vec<f64>,
     /// Runtime Monte Carlo configuration (paths, seed, antithetic, step density).
@@ -109,8 +97,7 @@ impl Hw1fMcPricer {
 
         let mut path_values = Vec::with_capacity(self.config.simulated_path_count());
         Hw1fPaths {
-            process_params: &self.process_params,
-            r0: self.r0,
+            model: &self.model,
             grid: &grid,
             event_step_indices: &event_step_indices,
             config: &self.config,
@@ -131,10 +118,8 @@ impl Hw1fMcPricer {
 /// Shared HW1F short-rate path driver for [`Hw1fMcPricer`] and
 /// [`crate::rates::hw1f::Hw1fLsmcPricer`].
 pub(super) struct Hw1fPaths<'a> {
-    /// HW1F process parameters (κ, σ, θ(t)).
-    pub(super) process_params: &'a HullWhite1FParams,
-    /// Initial short rate r(0).
-    pub(super) r0: f64,
+    /// Dated curve fit and Gaussian endpoint/integral dynamics.
+    pub(super) model: &'a FittedHullWhite,
     /// Event-aligned simulation grid.
     pub(super) grid: &'a TimeGrid,
     /// Grid step at which each event fires, in event order.
@@ -147,7 +132,7 @@ impl Hw1fPaths<'_> {
     /// Simulate every path and leg with exact HW1F steps.
     ///
     /// Each raw path `path_id` draws from a fresh `substream(path_id)` per
-    /// leg; the antithetic leg negates the shocks. The trapezoidal bank
+    /// leg; the antithetic leg negates the shocks. The integrated bank
     /// account and short rate are exposed through `StateKey::BankAccount` and
     /// `StateKey::ShortRate`. `on_event(path_cursor, event_idx, payoff, r,
     /// bank)` runs after each `payoff.on_event`; `on_path_end(path_cursor,
@@ -163,37 +148,44 @@ impl Hw1fPaths<'_> {
         F: Fn() -> P,
         P: Payoff,
     {
-        let process = HullWhite1FProcess::new(self.process_params.clone());
-        let prepared = ExactHullWhite1F::prepare_grid(&process, self.grid)?;
+        let prepared = self.model.prepare_grid(self.grid)?;
         let base_rng = PhiloxRng::new(self.config.seed);
 
         // Every leg consumes the same interval coefficients. Only its normal
         // draw, short rate, bank account and payoff accumulator vary by path.
-        let mut z = [0.0_f64; 1];
+        let mut z = [0.0_f64; 2];
 
         let multiplicity = self.config.split().multiplicity;
         let mut path_cursor = 0usize;
         for path_id in 0..self.config.num_paths {
             for anti in 0..multiplicity {
                 let mut rng = base_rng.substream(path_id as u64);
-                let mut r = self.r0;
-                let mut bank = 1.0_f64;
+                let mut x = 0.0;
+                let mut log_bank = 0.0;
                 let mut payoff = payoff_factory();
                 payoff.reset();
                 let mut state = PathState::new(0, 0.0);
-                state.set_key(StateKey::ShortRate, r);
-                state.set_key(StateKey::BankAccount, bank);
 
                 let mut next_event = 0usize;
-                for (step, interval) in prepared.get_steps().iter().enumerate() {
-                    let dt = self.grid.dt(step);
+                for (step, interval) in prepared.iter().enumerate() {
                     rng.fill_std_normals(&mut z)?;
                     if anti == 1 {
                         z[0] = -z[0];
+                        z[1] = -z[1];
                     }
-                    let r_prev = r;
-                    r = interval.apply(r, z[0]);
-                    bank *= bank_step_factor(r_prev, r, dt);
+                    let (next, increment) = interval.advance(x, z[0], z[1])?;
+                    x = next;
+                    log_bank += increment;
+                    if self.event_step_indices.get(next_event) != Some(&(step + 1)) {
+                        continue;
+                    }
+                    let r = interval.short_rate(x);
+                    let bank = log_bank.exp();
+                    if !bank.is_finite() || bank <= 0.0 || !r.is_finite() {
+                        return Err(finstack_quant_core::Error::Internal(
+                            "Hull–White event short rate or bank account out of range".into(),
+                        ));
+                    }
 
                     let t_next = self.grid.time(step + 1);
                     state.set_step_time(step + 1, t_next);
@@ -343,7 +335,7 @@ fn push_subdivided_segment(times: &mut Vec<f64>, from: f64, to: f64, min_steps: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monte_carlo::traits::Discretization;
+    use crate::rates::hw1f::fitted::test_model;
     use finstack_quant_core::money::Money;
 
     /// Trivial "pays 1.0 at the first event" payoff used for end-to-end sanity checks.
@@ -423,44 +415,38 @@ mod tests {
         }
     }
 
-    // This oracle steps directly from the process and grid, without using
-    // prepared intervals, and retains the original length-one normal draws.
+    // Replay both normals directly, independently of event dispatch and payoff state.
     fn direct_rate_traces(driver: &Hw1fPaths<'_>) -> Vec<Vec<RateObservation>> {
-        let process = HullWhite1FProcess::new(driver.process_params.clone());
-        let disc = ExactHullWhite1F::new();
+        let intervals = driver.model.prepare_grid(driver.grid).unwrap();
         let base_rng = PhiloxRng::new(driver.config.seed);
         let mut paths = Vec::new();
         for path_id in 0..driver.config.num_paths {
             for anti in 0..driver.config.split().multiplicity {
                 let mut rng = base_rng.substream(path_id as u64);
-                let mut rate = [driver.r0];
-                let mut bank = 1.0;
-                let mut z = [0.0];
-                let mut observations = Vec::new();
-                let mut next_event = 0;
-                for step in 0..driver.grid.num_steps() {
-                    rng.fill_std_normals(&mut z).expect("normal draws");
-                    if anti == 1 {
-                        z[0] = -z[0];
-                    }
-                    let previous_rate = rate[0];
-                    let dt = driver.grid.dt(step);
-                    disc.step(&process, driver.grid.time(step), dt, &mut rate, &z, &mut [])
-                        .expect("valid simulation step");
-                    bank *= bank_step_factor(previous_rate, rate[0], dt);
-                    while next_event < driver.event_step_indices.len()
-                        && driver.event_step_indices[next_event] == step + 1
-                    {
-                        observations.push(RateObservation {
-                            step: step + 1,
-                            time_bits: driver.grid.time(step + 1).to_bits(),
-                            rate_bits: rate[0].to_bits(),
-                            bank_bits: bank.to_bits(),
-                        });
-                        next_event += 1;
-                    }
+                let sign = if anti == 0 { 1.0 } else { -1.0 };
+                let mut x = 0.0;
+                let mut log_bank = 0.0;
+                let mut captures = Vec::new();
+                for (i, interval) in intervals.iter().enumerate() {
+                    let mut z = [0.0; 2];
+                    rng.fill_std_normals(&mut z).unwrap();
+                    let (next, increment) = interval.advance(x, sign * z[0], sign * z[1]).unwrap();
+                    x = next;
+                    log_bank += increment;
+                    captures.push(RateObservation {
+                        step: i + 1,
+                        time_bits: driver.grid.time(i + 1).to_bits(),
+                        rate_bits: interval.short_rate(x).to_bits(),
+                        bank_bits: log_bank.exp().to_bits(),
+                    });
                 }
-                paths.push(observations);
+                paths.push(
+                    driver
+                        .event_step_indices
+                        .iter()
+                        .map(|&index| captures[index - 1].clone())
+                        .collect(),
+                );
             }
         }
         paths
@@ -474,24 +460,7 @@ mod tests {
             TimeGrid::from_times(vec![0.0, 0.07, 0.2, 0.75, 1.0, 1.45]).expect("nonuniform grid"),
         ];
         for kappa in [1e-10, 0.03] {
-            let parameters = [
-                HullWhite1FParams::with_time_dependent_theta(
-                    kappa,
-                    0.012,
-                    vec![-0.02, 0.04, 0.01, 0.06, -0.01],
-                    vec![0.0, 0.08, 0.2, 0.55, 1.05],
-                )
-                .expect("theta schedule"),
-                HullWhite1FParams::with_piecewise_sigma(
-                    kappa,
-                    vec![0.0, 0.11, 0.75],
-                    vec![0.012, 0.021, 0.008],
-                    vec![-0.02, 0.04, 0.01, 0.06, -0.01],
-                    vec![0.0, 0.08, 0.2, 0.55, 1.05],
-                )
-                .expect("sigma and theta schedules"),
-            ];
-            for params in &parameters {
+            for sigma in [0.0, 0.012] {
                 for grid in &grids {
                     let all_events: Vec<_> = (1..=grid.num_steps()).collect();
                     let sparse_events = if grid.num_steps() == 0 {
@@ -512,8 +481,7 @@ mod tests {
                                             ..Default::default()
                                         };
                                         let driver = Hw1fPaths {
-                                            process_params: params,
-                                            r0,
+                                            model: &test_model(kappa, sigma, r0),
                                             grid,
                                             event_step_indices: event_steps,
                                             config: &config,
@@ -619,9 +587,7 @@ mod tests {
             (3, true, true),
         ] {
             let pricer = Hw1fMcPricer {
-                process_params: HullWhite1FParams::new(0.05, 0.01, 0.03)
-                    .expect("valid Hull-White parameters"),
-                r0: 0.03,
+                model: test_model(0.05, 0.01, 0.03),
                 event_times: vec![1.0],
                 config: Hw1fMcConfig {
                     num_paths,
@@ -639,17 +605,12 @@ mod tests {
         }
     }
 
-    /// The harness's incremental bank-account accumulation must reproduce the
-    /// money-market numeraire: with θ = r0 and σ → 0 the short rate stays at
-    /// r0, so a unit cashflow at T = 1 discounts to exactly e^{−r0} (the
-    /// trapezoidal rule is exact for a constant rate).
+    /// A flat curve at negligible volatility discounts a one-year unit payment to exp(-r).
     #[test]
     fn pathwise_bank_account_discounts_zcb() {
         let r0 = 0.03;
         let pricer = Hw1fMcPricer {
-            process_params: HullWhite1FParams::new(0.05, 1e-12, r0)
-                .expect("valid Hull-White parameters"),
-            r0,
+            model: test_model(0.05, 1e-12, r0),
             event_times: vec![1.0],
             config: Hw1fMcConfig {
                 num_paths: 8,
@@ -669,9 +630,7 @@ mod tests {
     #[test]
     fn trivial_payoff_equals_one() {
         let pricer = Hw1fMcPricer {
-            process_params: HullWhite1FParams::new(0.05, 0.01, 0.0)
-                .expect("valid Hull-White parameters"),
-            r0: 0.03,
+            model: test_model(0.05, 0.01, 0.03),
             event_times: vec![1.0],
             config: Hw1fMcConfig {
                 num_paths: 100,
@@ -708,9 +667,7 @@ mod tests {
         // Equal simulation budget: 2,000 antithetic estimators (4,000
         // simulated paths) against 4,000 i.i.d. estimators.
         let make = |num_paths: usize, antithetic: bool| Hw1fMcPricer {
-            process_params: HullWhite1FParams::new(0.05, 0.01, r0)
-                .expect("valid Hull-White parameters"),
-            r0,
+            model: test_model(0.05, 0.01, r0),
             event_times: vec![1.0],
             config: Hw1fMcConfig {
                 num_paths,

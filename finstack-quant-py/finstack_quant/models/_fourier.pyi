@@ -2,19 +2,22 @@
 
 from typing import Any
 
+from finstack_quant._wire.models import CosConfig
+
 from finstack_quant.models._closed_form import OptionContractParams, OptionMarketParams
 
-def bs_cos_price(market: OptionMarketParams | dict[str, Any], n_terms: int | None = None) -> float:
+def bs_cos_price(market: OptionMarketParams | dict[str, Any], config: CosConfig) -> float:
     """Price a European call or put under a constant lognormal volatility.
 
     Parameters
     ----------
     market : OptionMarketParams or dict
         Spot and strike in equal units, continuous annual discount and carry
-        rates as decimals, positive expiry in years and strictly positive
+        rates as decimals, nonnegative expiry in years and nonnegative
         decimal annual volatility. A dictionary uses the same fields.
-    n_terms : int or None
-        Expansion terms from 1 through 65,536. None uses 128.
+    config : CosConfig
+        Required initial_terms (2 through 65,536), positive initial_l and
+        positive price_abs_tol in native discounted premium units.
 
     Returns
     -------
@@ -26,9 +29,7 @@ def bs_cos_price(market: OptionMarketParams | dict[str, Any], n_terms: int | Non
     ValueError
         For invalid values, malformed inputs, or an invalid term count.
     RuntimeError
-        If the model cannot represent its cumulants or finite option price.
-    OverflowError
-        If n_terms cannot be represented as a native nonnegative integer.
+        If the requested precision cannot be resolved or the price is unrepresentable.
 
     Examples
     --------
@@ -42,7 +43,7 @@ def bs_cos_price(market: OptionMarketParams | dict[str, Any], n_terms: int | Non
     ...     time_to_expiry=1.0,
     ...     option_type="call",
     ... )
-    >>> round(bs_cos_price(inputs), 2)
+    >>> round(bs_cos_price(inputs, {"initial_terms": 64, "initial_l": 10.0, "price_abs_tol": 1e-8}), 2)
     10.45
     """
     ...
@@ -52,7 +53,7 @@ def vg_cos_price(
     sigma: float,
     theta: float,
     nu: float,
-    n_terms: int | None = None,
+    config: CosConfig,
 ) -> float:
     """Price a European call or put under the Variance Gamma process.
 
@@ -60,15 +61,16 @@ def vg_cos_price(
     ----------
     contract : OptionContractParams or dict
         Matching spot and strike units, continuous annual decimal discount and
-        carry rates, positive expiry in years and call or put direction.
+        carry rates, nonnegative expiry in years and call or put direction.
     sigma : float
         Positive annual decimal volatility of the subordinated Brownian motion.
     theta : float
         Annual drift of the subordinated Brownian motion with a finite forward moment.
     nu : float
         Positive variance rate of the Gamma subordinator.
-    n_terms : int or None
-        Expansion terms from 1 through 65,536. None uses 128.
+    config : CosConfig
+        Required initial_terms (2 through 65,536), positive initial_l and
+        positive price_abs_tol in native discounted premium units.
 
     Returns
     -------
@@ -80,9 +82,7 @@ def vg_cos_price(
     ValueError
         If the contract, process domain or term count is invalid.
     RuntimeError
-        If the model cannot represent its cumulants or finite option price.
-    OverflowError
-        If n_terms cannot be represented as a native nonnegative integer.
+        If the requested precision cannot be resolved or the price is unrepresentable.
 
     Examples
     --------
@@ -95,7 +95,8 @@ def vg_cos_price(
     ...     time_to_expiry=1.0,
     ...     option_type="call",
     ... )
-    >>> vg_cos_price(contract, 0.2, -0.14, 0.2) > 0
+    >>> config = {"initial_terms": 64, "initial_l": 10.0, "price_abs_tol": 1e-8}
+    >>> vg_cos_price(contract, 0.2, -0.14, 0.2, config) > 0
     True
     """
     ...
@@ -106,7 +107,7 @@ def merton_jump_cos_price(
     mu_jump: float,
     sigma_jump: float,
     lambda_: float,
-    n_terms: int | None = None,
+    config: CosConfig,
 ) -> float:
     """Price a European call or put under lognormal jump diffusion.
 
@@ -114,7 +115,7 @@ def merton_jump_cos_price(
     ----------
     contract : OptionContractParams or dict
         Matching spot and strike units, continuous annual decimal discount and
-        carry rates, positive expiry in years and call or put direction.
+        carry rates, nonnegative expiry in years and call or put direction.
     sigma : float
         Finite nonnegative annual diffusion volatility as a decimal.
     mu_jump : float
@@ -123,8 +124,9 @@ def merton_jump_cos_price(
         Finite nonnegative standard deviation of the log jump size.
     lambda_ : float
         Expected jump count per year, finite and nonnegative.
-    n_terms : int or None
-        Expansion terms from 1 through 65,536. None uses 128.
+    config : CosConfig
+        Required initial_terms (2 through 65,536), positive initial_l and
+        positive price_abs_tol in native discounted premium units.
 
     Returns
     -------
@@ -136,9 +138,7 @@ def merton_jump_cos_price(
     ValueError
         If the contract, process domain or term count is invalid.
     RuntimeError
-        If the model cannot represent its cumulants or finite option price.
-    OverflowError
-        If n_terms cannot be represented as a native nonnegative integer.
+        If the requested precision cannot be resolved or the price is unrepresentable.
 
     Examples
     --------
@@ -151,7 +151,8 @@ def merton_jump_cos_price(
     ...     time_to_expiry=1.0,
     ...     option_type="call",
     ... )
-    >>> merton_jump_cos_price(contract, 0.2, -0.05, 0.15, 0.7) > 0
+    >>> config = {"initial_terms": 64, "initial_l": 10.0, "price_abs_tol": 1e-8}
+    >>> merton_jump_cos_price(contract, 0.2, -0.05, 0.15, 0.7, config) > 0
     True
     """
     ...

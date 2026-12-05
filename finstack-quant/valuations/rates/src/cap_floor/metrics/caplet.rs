@@ -69,6 +69,11 @@ where
         let quote =
             resolve_caplet_volatility(option, context.curves.as_ref(), time_to_fixing, strike)?;
         let (forward, strike) = quote.model_rates(forward, strike)?;
+        if quote.sigma == 0.0 || time_to_fixing == 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "live caplet quote Greeks are unavailable at zero volatility or expiry".into(),
+            ));
+        }
         let per_unit = f(CapletInputs {
             forward,
             sigma: quote.sigma,

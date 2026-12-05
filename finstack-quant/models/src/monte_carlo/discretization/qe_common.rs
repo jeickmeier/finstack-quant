@@ -12,6 +12,8 @@
 //! Heston stochastic volatility model." *Journal of Computational Finance*,
 //! 11(3), §3.2.
 
+use finstack_quant_core::math::special_functions::log_norm_cdf;
+#[cfg(test)]
 use finstack_quant_core::math::special_functions::norm_cdf;
 
 /// Threshold on `|κ·Δt|` used for the Heston spot leg's integrated-variance
@@ -103,12 +105,13 @@ pub(crate) enum QeRegime {
         a: f64,
         /// Squared deterministic component `a·b² = m-a`.
         mean_square: f64,
+        /// Square root of the scale divided by vol-of-vol before rounding.
+        sqrt_a_per_sigma: f64,
     },
-    /// Case B (ψ > ψ_c): mixture of an atom at 0 (probability `p`) and an
-    /// exponential with rate `beta`.
+    /// Case B: point mass at zero with an exponential positive component.
     Exponential {
-        /// Probability mass at zero.
-        p: f64,
+        /// Probability of the positive component, retained even when its complement rounds to one.
+        positive_mass: f64,
         /// Exponential rate of the positive component.
         beta: f64,
     },
@@ -125,21 +128,15 @@ impl QeRegime {
         }
         let value = match *self {
             QeRegime::Deterministic { value } => value,
-            QeRegime::Quadratic { a, mean_square } => (mean_square.sqrt() + a.sqrt() * z).powi(2),
-            QeRegime::Exponential { p, beta } => {
-                // Clamp u away from 1 so the inverse CDF stays finite when
-                // `norm_cdf` saturates to exactly 1.0 for extreme shocks
-                // (z ≳ 8).
-                let u = norm_cdf(z)?.min(1.0 - f64::EPSILON);
-                if u <= p {
-                    0.0
-                } else {
-                    // Andersen (2008) eq. (25): Ψ⁻¹(u) = ln((1−p)/(1−u))/β
-                    // for p < u < 1. Monotone increasing in u, vanishing as
-                    // u → p⁺, so the z → v map preserves the coupling that
-                    // antithetic sampling and pathwise parity rely on.
-                    (((1.0 - p) / (1.0 - u)).ln() / beta).max(0.0)
-                }
+            QeRegime::Quadratic { a, mean_square, .. } => {
+                (mean_square.sqrt() + a.sqrt() * z).powi(2)
+            }
+            QeRegime::Exponential {
+                positive_mass,
+                beta,
+            } => {
+                let log_tail_ratio = positive_mass.ln() - log_norm_cdf(-z)?;
+                log_tail_ratio.max(0.0) / beta
             }
         };
         if !value.is_finite() {
@@ -150,10 +147,61 @@ impl QeRegime {
         Ok(value)
     }
 
-    /// Exact conditional moment-generating function
-    /// `M(A) = E[exp(A·v_{t+Δt}) | v_t]` of the QE draw (Andersen 2008,
-    /// Prop. 8). Returns `None` when `A` is outside the regime's domain of
-    /// finiteness (`2·A·a ≥ 1` for Case A, `A ≥ β` for Case B).
+    /// Normalized leverage A·v_next − log E[exp(A·v_next)], using
+    /// A·sigma to retain the centered stochastic term as sigma tends to zero.
+    pub(crate) fn normalized_leverage(
+        self,
+        z: f64,
+        sampled: f64,
+        a_times_sigma: f64,
+        sigma: f64,
+    ) -> finstack_quant_core::Result<f64> {
+        let pole = || {
+            finstack_quant_core::Error::Validation(
+                "Heston QE-M conditional stock moment does not exist on this interval".into(),
+            )
+        };
+        let leverage = match self {
+            Self::Deterministic { .. } => 0.0,
+            Self::Quadratic {
+                a,
+                mean_square,
+                sqrt_a_per_sigma,
+            } => {
+                let scaled = a_times_sigma * sqrt_a_per_sigma;
+                let g = 2.0 * scaled * a.sqrt();
+                if g >= 1.0 {
+                    return Err(pole());
+                }
+                let loading = scaled * mean_square.sqrt();
+                let innovation = scaled * a.sqrt() * (z * z - 1.0) + 2.0 * loading * z;
+                let centered_moment =
+                    2.0 * loading * loading / (1.0 - g) - 0.5 * ((-g).ln_1p() + g);
+                innovation - centered_moment
+            }
+            Self::Exponential {
+                positive_mass,
+                beta,
+            } => {
+                let g = (a_times_sigma / beta) / sigma;
+                if g >= 1.0 {
+                    return Err(pole());
+                }
+                // The atom contributes p to the MGF; the positive component
+                // contributes (1-p)/(1-g). log1p retains both near zero.
+                g * (beta * sampled) - (positive_mass * (g / (1.0 - g))).ln_1p()
+            }
+        };
+        if !leverage.is_finite() {
+            return Err(finstack_quant_core::Error::Internal(
+                "Heston QE-M normalized leverage is not representable".into(),
+            ));
+        }
+        Ok(leverage)
+    }
+
+    /// Uncentered reference used by ordinary-parameter independent step tests.
+    #[cfg(test)]
     #[inline]
     pub(crate) fn exp_moment(&self, a_coeff: f64) -> Option<f64> {
         match *self {
@@ -161,7 +209,7 @@ impl QeRegime {
                 let m = (a_coeff * value).exp();
                 m.is_finite().then_some(m)
             }
-            QeRegime::Quadratic { a, mean_square } => {
+            QeRegime::Quadratic { a, mean_square, .. } => {
                 let denom = 1.0 - 2.0 * a_coeff * a;
                 if denom <= 0.0 {
                     return None;
@@ -169,15 +217,18 @@ impl QeRegime {
                 let m = (a_coeff * mean_square / denom).exp() / denom.sqrt();
                 m.is_finite().then_some(m)
             }
-            QeRegime::Exponential { p, beta } => {
-                if p >= 1.0 {
+            QeRegime::Exponential {
+                positive_mass,
+                beta,
+            } => {
+                if positive_mass == 0.0 {
                     // Degenerate atom at zero: E[exp(A·0)] = 1.
                     return Some(1.0);
                 }
                 if a_coeff >= beta {
                     return None;
                 }
-                let m = p + beta * (1.0 - p) / (beta - a_coeff);
+                let m = 1.0 + positive_mass * (a_coeff / (beta - a_coeff));
                 m.is_finite().then_some(m)
             }
         }
@@ -214,7 +265,7 @@ pub(crate) fn qe_regime_with_exp(
     let v_t = v_t.max(0.0);
     let (m, s2) = qe_conditional_moments_with_exp(v_t, kappa, theta, sigma, dt, exp_kappa_dt);
 
-    if m == 0.0 || s2 == 0.0 {
+    if m == 0.0 || sigma == 0.0 || dt == 0.0 {
         return QeRegime::Deterministic { value: m };
     }
     // Case B supports arbitrarily large ψ. Altering ψ changes both the
@@ -226,17 +277,31 @@ pub(crate) fn qe_regime_with_exp(
         // Rationalized a/m = ψ/[2(1+√(1-ψ/2))] avoids forming b²,
         // which diverges in the deterministic limit. Store a·b² directly
         // so sampling and exponential moments never multiply zero by infinity.
-        let a = m * (psi / (2.0 * (1.0 + (1.0 - 0.5 * psi).sqrt())));
+        let immigration = theta * -(-kappa * dt).exp_m1();
+        let integrated_decay = if kappa * dt == 0.0 {
+            dt
+        } else {
+            -(-kappa * dt).exp_m1() / kappa
+        };
+        let sqrt_a_per_sigma = integrated_decay.sqrt()
+            * ((v_t * exp_kappa_dt + 0.5 * immigration)
+                / m
+                / (2.0 * (1.0 + (1.0 - 0.5 * psi).sqrt())))
+            .sqrt();
+        let a = (sigma * sqrt_a_per_sigma).powi(2);
         QeRegime::Quadratic {
             a,
             mean_square: m - a,
+            sqrt_a_per_sigma,
         }
     } else {
         // Algebraically β = 2 / (m·(ψ+1)); compute it before p to avoid
         // cancellation in (1-p) for highly concentrated atoms at zero.
         let beta = 2.0 / (s2 / m + m);
-        let p = 1.0 - m * beta;
-        QeRegime::Exponential { p, beta }
+        QeRegime::Exponential {
+            positive_mass: m * beta,
+            beta,
+        }
     }
 }
 
@@ -265,8 +330,24 @@ mod tests {
 
     #[test]
     fn exponential_regime_rejects_nonfinite_shock() {
-        let regime = QeRegime::Exponential { p: 0.2, beta: 1.0 };
+        let regime = QeRegime::Exponential {
+            positive_mass: 0.8,
+            beta: 1.0,
+        };
         assert!(regime.sample(f64::NAN).is_err());
+    }
+
+    #[test]
+    fn rare_exponential_branch_preserves_representable_gaussian_tail() {
+        let law = QeRegime::Exponential {
+            positive_mass: 1e-20,
+            beta: 4.0,
+        };
+        // P(Z>10)=7.61985302416047e-24, well inside the positive branch.
+        assert!(
+            (law.sample(10.0).unwrap() - (1e-20_f64 / 7.61985302416047e-24).ln() / 4.0).abs()
+                < 1e-13
+        );
     }
 
     #[test]
@@ -287,9 +368,14 @@ mod tests {
         let (mean, variance) = qe_conditional_moments(0.0, 1e-9, 0.04, 1.0, 1.0);
         assert!((mean / 3.999_999_998e-11 - 1.0).abs() < 1e-14);
         assert!((variance / 1.999_999_998e-11 - 1.0).abs() < 1e-14);
-        let QeRegime::Exponential { p, beta } = qe_regime(0.0, 1e-9, 0.04, 1.0, 1.0, 1.5) else {
+        let QeRegime::Exponential {
+            positive_mass,
+            beta,
+        } = qe_regime(0.0, 1e-9, 0.04, 1.0, 1.0, 1.5)
+        else {
             panic!("positive immigration with high ψ requires a nondegenerate mixture");
         };
+        let p = 1.0 - positive_mass;
         assert!(p < 1.0 && p > 0.999_999_999);
         assert!(beta.is_finite() && beta > 0.0);
         assert!(
@@ -348,10 +434,15 @@ mod tests {
         let (mean, variance) = qe_conditional_moments(v, kappa, theta, sigma, dt);
         let psi = variance / mean.powi(2);
         assert!(psi > 10.0);
-        let QeRegime::Exponential { p, beta } = qe_regime(v, kappa, theta, sigma, dt, 1.5) else {
+        let QeRegime::Exponential {
+            positive_mass,
+            beta,
+        } = qe_regime(v, kappa, theta, sigma, dt, 1.5)
+        else {
             panic!("high ψ must use the exponential mixture");
         };
-        let mixture_mean = (1.0 - p) / beta;
+        let p = 1.0 - positive_mass;
+        let mixture_mean = positive_mass / beta;
         let mixture_variance = (1.0 - p) * (1.0 + p) / beta.powi(2);
         assert!((mixture_mean / mean - 1.0).abs() < 1e-14);
         assert!((mixture_variance / variance - 1.0).abs() < 1e-14);
@@ -392,7 +483,7 @@ mod tests {
     #[test]
     fn quadratic_regime_preserves_conditional_moments() {
         let (mean, variance) = qe_conditional_moments(0.05, 2.0, 0.04, 0.3, 0.25);
-        let QeRegime::Quadratic { a, mean_square } = qe_regime(0.05, 2.0, 0.04, 0.3, 0.25, 1.5)
+        let QeRegime::Quadratic { a, mean_square, .. } = qe_regime(0.05, 2.0, 0.04, 0.3, 0.25, 1.5)
         else {
             panic!("fixture must use the quadratic regime");
         };
@@ -445,9 +536,14 @@ mod tests {
         // Parameters chosen so ψ > ψ_c = 1.5 forces Case B.
         let (v_t, kappa, theta, sigma, dt, psi_c) = (0.0005, 0.5, 0.04, 1.0, 0.5, 1.5);
         let regime = qe_regime(v_t, kappa, theta, sigma, dt, psi_c);
-        let QeRegime::Exponential { p, beta } = regime else {
+        let QeRegime::Exponential {
+            positive_mass,
+            beta,
+        } = regime
+        else {
             panic!("test parameters must force Case B");
         };
+        let p = 1.0 - positive_mass;
         assert!(p < 1.0 && beta > 0.0);
 
         for z in [-1.0, 0.0, 0.5, 1.0, 2.0, 3.5, 5.0] {

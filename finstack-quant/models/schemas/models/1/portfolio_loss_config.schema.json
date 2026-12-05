@@ -19,11 +19,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Student-t copula with specified degrees of freedom.\n\nCaptures tail dependence - joint extreme defaults are more likely\nthan Gaussian predicts. Lower df = more tail dependence.\n\nTypical calibration: df ∈ [4, 10] for CDX tranches.\n\n# Invariant\n\n`degrees_of_freedom` **must** be finite and `> 2`. Programmatic\nconstruction and [`CopulaSpec::build`] both reject invalid values.",
+          "description": "Student-t copula with specified degrees of freedom.\n\nCaptures tail dependence - joint extreme defaults are more likely\nthan Gaussian predicts. Lower df = more tail dependence.\n\nTypical calibration: df ∈ [4, 10] for CDX tranches.\n\n# Invariant\n\n`degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic\nconstruction and [`CopulaSpec::build`] both reject invalid values.",
           "properties": {
             "degrees_of_freedom": {
-              "description": "Degrees of freedom (must be > 2 for finite variance)",
+              "description": "Degrees of freedom (must lie in `(2, 1e8]`)",
+              "exclusiveMinimum": 2.0,
               "format": "double",
+              "maximum": 100000000.0,
               "type": "number"
             },
             "type": {
@@ -92,6 +94,15 @@
       "format": "uint",
       "minimum": 0,
       "type": "integer"
+    },
+    "recovery_factor_index": {
+      "description": "Zero-based coordinate in the unscaled common Gaussian vector for stochastic\nrecovery with nonzero systematic loading. All other severities omit it.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "seed": {
       "description": "Root seed for path-indexed Philox streams.",

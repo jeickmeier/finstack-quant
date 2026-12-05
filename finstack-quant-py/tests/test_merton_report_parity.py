@@ -52,6 +52,8 @@ def test_grades_come_from_the_default_master_scale() -> None:
 def test_rejected_measure_keeps_its_message_beside_the_rest() -> None:
     report = merton_report(_request("first_passage"))
     assert report.debt_spread is None
+    assert report.implied_equity is None
+    assert "terminal default barrier" in report.errors["implied_equity"]
     assert "Terminal only" in report.errors["debt_spread"]
     assert report.implied_spread is not None
     frame = report.to_pandas()

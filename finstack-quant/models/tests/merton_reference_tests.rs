@@ -396,7 +396,7 @@ fn check_jump(failures: &mut Vec<String>, case: &JumpCase) {
             case.mu_jump,
             case.sigma_jump,
             case.lambda,
-            None,
+            &finstack_quant_models::fourier::cos::CosConfig::new(64, 10.0, 1e-8).unwrap(),
         )
         .expect("valid jump-diffusion inputs")
     };

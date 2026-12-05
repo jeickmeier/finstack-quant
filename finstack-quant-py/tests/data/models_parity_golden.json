@@ -392,7 +392,7 @@
     "unconditional"
   ],
   "fourier.cos": [
-    10.608436386873654,
+    10.608436380651607,
     3.976021052141048,
     11.661674787503685,
     4.8761832531605
@@ -451,7 +451,7 @@
     0.6,
     1000.0,
     0.5,
-    900.0,
+    760.0,
     500.0,
     500.0,
     900.0
@@ -1221,9 +1221,7 @@
   "pd.cycle": [
     0.011281288580478025,
     0.035340663832757954,
-    0.015,
-    0.0003,
-    0.0003
+    0.015
   ],
   "pd.master_scale": [
     {
@@ -1355,9 +1353,14 @@
   ],
   "volatility.arbitrage": [
     {
-      "counts_by_severity": {},
+      "coverage": [
+        {"check": "butterfly_density", "evaluated": 6, "required": 6, "breaches": 0, "status": "passed"},
+        {"check": "calendar_spread", "evaluated": 5, "required": 5, "breaches": 0, "status": "passed"},
+        {"check": "dupire_density", "evaluated": 10, "required": 10, "breaches": 0, "status": "passed"},
+        {"check": "dupire_time_slope", "evaluated": 10, "required": 10, "breaches": 0, "status": "passed"}
+      ],
       "counts_by_type": {},
-      "passed": true,
+      "status": "passed",
       "violations": [],
       "vol_surface_id": "surface-grid"
     },
@@ -1454,6 +1457,7 @@
         1.0,
         2.0
       ],
+      "kind": "pointwise",
       "local_vols": [
         0.28075998166723387,
         0.24131237757883559,
@@ -1493,6 +1497,7 @@
         1.0,
         2.0
       ],
+      "kind": "pointwise",
       "local_vols": [
         0.2533967009253018,
         0.23273598101030957,

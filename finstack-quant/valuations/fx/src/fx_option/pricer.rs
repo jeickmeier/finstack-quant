@@ -9,7 +9,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{bs_greeks_unchecked, bs_price_unchecked};
+use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
 const STRIKE_ZERO_TOL: f64 = 1e-12;
@@ -177,16 +177,14 @@ pub(crate) fn compute_greeks(
         spot_conversion,
         ..
     } = collect_fx_option_inputs(input_request(inst, curves, as_of))?;
-    if t <= 0.0 || inst.strike.abs() < STRIKE_ZERO_TOL {
-        // At the expiry kink use half of each one-sided delta, consistently
-        // across all four quoting conventions. Zero-strike puts are worthless.
-        let call_probability = if t > 0.0 || spot > inst.strike {
-            1.0
-        } else if spot < inst.strike {
-            0.0
-        } else {
-            0.5
-        };
+    if t == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "live FX option Greeks are unavailable at zero expiry".into(),
+        ));
+    }
+    if inst.strike.abs() < STRIKE_ZERO_TOL {
+        // A positive-time zero-strike call receives the underlying.
+        let call_probability = 1.0;
         let signed_probability = if inst.option_type == OptionType::Call {
             call_probability
         } else {
@@ -198,11 +196,7 @@ pub(crate) fn compute_greeks(
         let forward = spot * foreign_df / domestic_df;
         let premium_in_base = inst.delta_convention.premium_currency == inst.base_currency;
         let scale = inst.notional.amount() * inst.delivery.position_sign();
-        let pv = if t > 0.0 {
-            scale * spot * foreign_df * signed_probability
-        } else {
-            0.0
-        };
+        let pv = scale * spot * foreign_df * signed_probability;
         return Ok(FxOptionGreeks {
             delta: delta * scale * spot_conversion,
             delta_forward: signed_probability * scale,
@@ -222,7 +216,7 @@ pub(crate) fn compute_greeks(
         });
     }
 
-    let greeks_unit = bs_greeks_unchecked(
+    let greeks_unit = bs_greeks(
         &OptionMarketParams {
             spot,
             strike: inst.strike,
@@ -233,7 +227,12 @@ pub(crate) fn compute_greeks(
             option_type: inst.option_type,
         },
         inst.metric_pricing_overrides.theta_days_per_year(),
-    );
+    )?
+    .ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "live FX option Greeks are unavailable at zero volatility or expiry".into(),
+        )
+    })?;
     let (d1, d2) = finstack_quant_models::closed_form::d1_d2(spot, inst.strike, r_d, sigma, t, r_f);
     let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1)?;
     let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)?;

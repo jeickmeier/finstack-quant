@@ -8,6 +8,8 @@ use super::{ModelInputs, stochastic_vol_inputs};
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::types::OptionContractParams;
+#[cfg(test)]
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::PricingError;
@@ -97,11 +99,34 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonF
                 s.hurst,
             )
             .map_err(|e| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx)
+                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
             })?;
 
-        let is_call = matches!(equity_option.option_type, OptionType::Call);
-        let price = params.price_european(spot, equity_option.strike, r, q, t, is_call);
+        let controls = equity_option
+            .instrument_pricing_overrides
+            .model_config
+            .rough_heston_fourier
+            .as_ref()
+            .ok_or_else(|| {
+                PricingError::from_core(
+                    finstack_quant_core::Error::Validation(
+                        "RoughHestonFourier requires model_config.rough_heston_fourier tolerances"
+                            .into(),
+                    ),
+                    err_ctx.clone(),
+                )
+            })?;
+        let contract = OptionContractParams {
+            spot,
+            strike: equity_option.strike,
+            rate: r,
+            dividend_yield: q,
+            time_to_expiry: t,
+            option_type: equity_option.option_type,
+        };
+        let price = params
+            .price_european(&contract, controls)
+            .map_err(|error| PricingError::from_core(error, err_ctx))?;
 
         let pv = Money::from_model_value(price * equity_option.quantity, equity_option.currency)
             .map_err(|error| {

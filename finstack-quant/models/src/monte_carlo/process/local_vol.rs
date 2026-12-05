@@ -9,10 +9,8 @@
 //! ```
 //!
 //! where `σ_loc` is a [`LocalVolSurface`] read at calendar time `t` and spot
-//! level `S_t`. With the surface extracted from an implied volatility surface
-//! by [`LocalVolSurface::from_implied_vol`], the process reprices every
-//! European option on that surface (Dupire 1994), provided the forwards given
-//! to the extractor are `S_0·exp((r − q)·T)` for this process's `r` and `q`.
+//! level `S_t`. Use [`LocalVolSurface::calibrate`] to fit original vanilla premiums
+//! from inception. Use the same spot and forward curve for simulation.
 //!
 //! # Discretization
 //!
@@ -74,12 +72,13 @@ impl LocalVolParams {
     ///   annualized decimal.
     /// * `surface` - Local volatility `σ_loc(t, S)` with time in years from
     ///   the simulation start and the spot level in price units; flat outside
-    ///   its grid. To reprice an implied surface it must be extracted with
+    ///   its grid. To reprice a calibrated surface it must use
     ///   forwards `S_0·exp((r − q)·T)`.
     ///
     /// # Errors
     ///
-    /// Returns a validation error if `r` or `q` is non-finite.
+    /// Returns a validation error for non-finite rates, pointwise diagnostic input,
+    /// or calibrated forwards inconsistent with `r − q` to 1e-10 in log-forward units.
     pub fn new(r: f64, q: f64, surface: LocalVolSurface) -> finstack_quant_core::Result<Self> {
         for (name, value) in [("r (risk-free rate)", r), ("q (dividend yield)", q)] {
             if !value.is_finite() {
@@ -88,6 +87,10 @@ impl LocalVolParams {
                 )));
             }
         }
+        if surface.kind() == crate::volatility::local_vol::LocalVolGridKind::Pointwise {
+            return Err(finstack_quant_core::Error::Validation("pointwise Dupire diagnostics cannot be used as a calibrated diffusion; use LocalVolSurface::calibrate".into()));
+        }
+        surface.validate_carry(r - q)?;
         Ok(Self { r, q, surface })
     }
 }
@@ -105,7 +108,7 @@ impl LocalVolParams {
 ///
 /// // 30% volatility below 100, 20% above, constant in time.
 /// let surface = LocalVolSurface::new(vec![1.0], vec![99.0, 101.0], vec![0.30, 0.20])?;
-/// let process = LocalVolProcess::new(LocalVolParams::new(0.03, 0.01, surface)?);
+/// let process = LocalVolProcess::new(LocalVolParams::new(0.03, 0.01, surface)?)?;
 ///
 /// let (mut drift, mut diffusion) = ([0.0], [0.0]);
 /// process.drift(0.5, &[90.0], &mut drift);
@@ -128,12 +131,17 @@ impl LocalVolProcess {
     ///
     /// * `params` - Rates and the local volatility surface; see
     ///   [`LocalVolParams::new`] for units and conventions.
-    pub fn new(params: LocalVolParams) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for invalid rates, incompatible carry, or pointwise input.
+    pub fn new(params: LocalVolParams) -> finstack_quant_core::Result<Self> {
+        let params = LocalVolParams::new(params.r, params.q, params.surface)?;
+        Ok(Self {
             r: params.r,
             q: params.q,
             surface: Arc::new(params.surface),
-        }
+        })
     }
 
     /// Risk-neutral drift rate `r − q`.
@@ -162,8 +170,37 @@ impl StochasticProcess for LocalVolProcess {
     }
 
     fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        if t == 0.0
+            && self
+                .surface
+                .calibration_spot()
+                .is_some_and(|spot| x[0].to_bits() != spot.to_bits())
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "initial spot differs from the local-volatility calibration spot".into(),
+            ));
+        }
         // σ(t, S) = σ_loc(t, S) S
         out[0] = self.surface.value(t, x[0]) * x[0];
+        Ok(())
+    }
+
+    fn validate_time_grid(
+        &self,
+        time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        for &knot in self
+            .surface
+            .tenor_knots()
+            .iter()
+            .take_while(|t| **t < time_grid.t_max())
+        {
+            time_grid.get_index(knot).map_err(|_| {
+                finstack_quant_core::Error::Validation(format!(
+                    "local-volatility simulation grid must include calibrated tenor {knot}"
+                ))
+            })?;
+        }
         Ok(())
     }
 }
@@ -251,7 +288,9 @@ mod tests {
         let restored: LocalVolParams = serde_json::from_str(&json).expect("round trip");
         assert_eq!(restored.surface, params.surface);
         assert!(serde_json::from_str::<LocalVolParams>(&json.replace("\"q\"", "\"qq\"")).is_err());
-        let metadata = LocalVolProcess::new(params).metadata();
+        let metadata = LocalVolProcess::new(params)
+            .expect("valid process")
+            .metadata();
         assert_eq!(metadata.factor_names, ["spot"]);
     }
 
@@ -279,27 +318,22 @@ mod tests {
         }
     }
 
-    /// The defining Dupire property: simulate the local volatility extracted
-    /// from an arbitrage-free skewed implied surface and recover that
-    /// surface's implied volatilities from Monte Carlo European prices.
-    ///
-    /// Implied grid: 80 expiries from 0.02 to 1.6 years by 361 strikes from
-    /// 40 to 220. Simulation: 100 log-Euler steps per year, 100,000 antithetic
-    /// pairs. Out-of-the-money options keep the sampling error low.
-    ///
-    /// Measured at this seed, over strikes 80 to 120 and expiries 0.5, 1 and
-    /// 1.5 years: errors between -12.5 and +3.9 basis points of implied
-    /// volatility against a sampling error of 4 to 7 basis points, the
-    /// largest at the 80 strike of the shortest expiry. The 25 basis point
-    /// tolerance is about four sampling errors.
+    /// Fit every observed premium and independently recover the 15 implied quotes from
+    /// Monte Carlo call/put prices on the three expiry dates.
     #[test]
     fn skewed_surface_reprices_its_implied_vols() {
-        let expiries = linspace(0.02, 1.6, 80);
-        let strikes = linspace(40.0, 220.0, 361);
+        let expiries = [0.5, 1.0, 1.5];
+        let strikes = linspace(80.0, 120.0, 5);
         let carry = RATE - DIV_YIELD;
         let implied = SKEWED.surface(&expiries, &strikes, &forwards(SPOT, carry, &expiries));
-        let local = LocalVolSurface::from_implied_vol(&implied, &forwards(SPOT, carry, &expiries))
-            .expect("arbitrage-free surface extracts");
+        let local = LocalVolSurface::calibrate(
+            &implied,
+            SPOT,
+            &forwards(SPOT, carry, &expiries),
+            &expiries.map(|t| (-RATE * t).exp()),
+            0.01,
+        )
+        .expect("arbitrage-free surface extracts");
         let paths = simulate(local, SchemeSpec::Default, 1.5, 150, 100_000, 2024);
 
         let mut worst_bp: f64 = 0.0;
@@ -329,6 +363,39 @@ mod tests {
             }
         }
         println!("worst repricing error {worst_bp:.1}bp");
+    }
+
+    #[test]
+    fn calibrated_skew_evolves_on_hidden_tenor_boundaries() {
+        let expiries = [0.5, 1.0, 1.5];
+        let forwards = forwards(SPOT, RATE - DIV_YIELD, &expiries);
+        let implied = SKEWED.surface(&expiries, &[80.0, 90.0, 100.0, 110.0, 120.0], &forwards);
+        let local = LocalVolSurface::calibrate(&implied, SPOT, &forwards, &[1.0; 3], 0.03)
+            .expect("calibration");
+        assert!(LocalVolParams::new(RATE + 0.01, DIV_YIELD, local.clone()).is_err());
+        let spec = |times: Vec<f64>, spot| PathSimulationSpec {
+            process: ProcessSpec::LocalVol(
+                LocalVolParams::new(RATE, DIV_YIELD, local.clone()).expect("matched carry"),
+            ),
+            scheme: SchemeSpec::LogEuler,
+            initial_state: vec![spot],
+            time_grid: TimeGridSpec::Times { times },
+            num_paths: 4,
+            seed: 813,
+            antithetic: true,
+            fbm: None,
+        };
+        assert!(simulate_paths(&spec(vec![0.0, 1.5], SPOT + 1.0)).is_err());
+        let coarse = simulate_paths(&spec(vec![0.0, 1.5], SPOT)).expect("internal tenor splitting");
+        let split = simulate_paths(&spec(vec![0.0, 0.5, 1.0, 1.5], SPOT)).expect("explicit knots");
+        assert_eq!(coarse.times, vec![0.0, 1.5]);
+        for (c, s) in coarse
+            .values
+            .chunks_exact(2)
+            .zip(split.values.chunks_exact(4))
+        {
+            assert_eq!(c[1], s[3]);
+        }
     }
 
     #[test]

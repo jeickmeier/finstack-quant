@@ -1,6 +1,6 @@
 //! Immutable pool inputs shared by ordinary and prepared tranche pricing.
 use super::heterogeneous::PreparedHeterogeneousPool;
-use super::pricer::{CdsTranchePricer, HOMOGENEITY_TOLERANCE, PoolExposure};
+use super::pricer::{CdsTranchePricer, PoolExposure};
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::{Error, Result};
@@ -75,12 +75,14 @@ impl PreparedPool {
             ));
         }
         let count = weights.len();
-        let uniform = |values: &[f64]| {
-            values
-                .iter()
-                .all(|x| (x - values[0]).abs() <= HOMOGENEITY_TOLERANCE)
-        };
-        if uniform(&probabilities) && uniform(&recoveries) && uniform(&weights) {
+        let uniform = |values: &[f64]| values.iter().all(|x| x.to_bits() == values[0].to_bits());
+        // The binomial engine assigns 1/n of pool notional to each name.
+        // Identical authored weights can still differ from that size.
+        let binomial_weight = (1.0 / count as f64).to_bits();
+        if uniform(&probabilities)
+            && uniform(&recoveries)
+            && weights.iter().all(|w| w.to_bits() == binomial_weight)
+        {
             return Ok(Self {
                 kind: PoolKind::Homogeneous(HomogeneousPool::new(
                     pricer,
@@ -98,7 +100,10 @@ impl PreparedPool {
 
         Ok(Self {
             kind: PoolKind::Heterogeneous(PreparedHeterogeneousPool::new(
-                thresholds, weights, recoveries,
+                thresholds,
+                probabilities,
+                weights,
+                recoveries,
             )),
             separate_pair: true,
         })
@@ -182,20 +187,25 @@ impl HomogeneousPool {
             PoolExposure::Recovery => self.recovery,
         };
         if let Some(expected) =
-            pricer.gaussian_cap_identity(cap, self.count, self.default_prob, exposure, correlation)
+            pricer.marginal_cap_identity(cap, self.count, self.default_prob, exposure, correlation)
         {
             return Ok(expected);
         }
 
         let conditional_p = self.conditional_pd(pricer, correlation);
-        pricer.integrate_factors(&|factors| {
-            pricer.conditional_equity_tranche_capped(
-                self.count,
-                cap,
-                conditional_p(factors),
-                exposure,
-            )
-        })
+        pricer.integrate_factors(
+            std::slice::from_ref(&self.threshold),
+            std::slice::from_ref(&self.default_prob),
+            correlation,
+            &|factors| {
+                pricer.conditional_equity_tranche_capped(
+                    self.count,
+                    cap,
+                    conditional_p(factors),
+                    exposure,
+                )
+            },
+        )
     }
     pub(super) fn pair(
         &self,
@@ -204,14 +214,14 @@ impl HomogeneousPool {
         recovery_cap: f64,
         correlation: f64,
     ) -> Result<(f64, f64)> {
-        let loss = pricer.gaussian_cap_identity(
+        let loss = pricer.marginal_cap_identity(
             loss_cap,
             self.count,
             self.default_prob,
             1.0 - self.recovery,
             correlation,
         );
-        let recovery = pricer.gaussian_cap_identity(
+        let recovery = pricer.marginal_cap_identity(
             recovery_cap,
             self.count,
             self.default_prob,
@@ -224,41 +234,56 @@ impl HomogeneousPool {
             (Some(loss), None) => {
                 return Ok((
                     loss,
-                    pricer.integrate_factors(&|factors| {
-                        pricer.conditional_equity_tranche_capped(
-                            self.count,
-                            recovery_cap,
-                            conditional_p(factors),
-                            self.recovery,
-                        )
-                    })?,
+                    pricer.integrate_factors(
+                        std::slice::from_ref(&self.threshold),
+                        std::slice::from_ref(&self.default_prob),
+                        correlation,
+                        &|factors| {
+                            pricer.conditional_equity_tranche_capped(
+                                self.count,
+                                recovery_cap,
+                                conditional_p(factors),
+                                self.recovery,
+                            )
+                        },
+                    )?,
                 ));
             }
             (None, Some(recovery)) => {
                 return Ok((
-                    pricer.integrate_factors(&|factors| {
-                        pricer.conditional_equity_tranche_capped(
-                            self.count,
-                            loss_cap,
-                            conditional_p(factors),
-                            1.0 - self.recovery,
-                        )
-                    })?,
+                    pricer.integrate_factors(
+                        std::slice::from_ref(&self.threshold),
+                        std::slice::from_ref(&self.default_prob),
+                        correlation,
+                        &|factors| {
+                            pricer.conditional_equity_tranche_capped(
+                                self.count,
+                                loss_cap,
+                                conditional_p(factors),
+                                1.0 - self.recovery,
+                            )
+                        },
+                    )?,
                     recovery,
                 ));
             }
             (None, None) => {}
         }
 
-        pricer.integrate_factors_pair(&|factors| {
-            pricer.conditional_equity_tranche_pair(
-                self.count,
-                loss_cap,
-                recovery_cap,
-                conditional_p(factors),
-                1.0 - self.recovery,
-                self.recovery,
-            )
-        })
+        pricer.integrate_factors_pair(
+            std::slice::from_ref(&self.threshold),
+            std::slice::from_ref(&self.default_prob),
+            correlation,
+            &|factors| {
+                pricer.conditional_equity_tranche_pair(
+                    self.count,
+                    loss_cap,
+                    recovery_cap,
+                    conditional_p(factors),
+                    1.0 - self.recovery,
+                    self.recovery,
+                )
+            },
+        )
     }
 }

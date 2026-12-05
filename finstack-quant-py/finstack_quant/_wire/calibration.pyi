@@ -118,7 +118,8 @@ class CalibrationStepStudentT(TypedDict):
     """
     Feasible domain for `df` as `(lower_bound, upper_bound)`.
 
-    `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+    Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+    smaller than the upper bound. A typical range is `(2.1, 50.0)`.
     """
     discount_curve_id: NotRequired[Id | None]
     """
@@ -2542,7 +2543,8 @@ class StepParamsStudentT(TypedDict):
     """
     Feasible domain for `df` as `(lower_bound, upper_bound)`.
 
-    `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+    Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+    smaller than the upper bound. A typical range is `(2.1, 50.0)`.
     """
     discount_curve_id: NotRequired[Id | None]
     """

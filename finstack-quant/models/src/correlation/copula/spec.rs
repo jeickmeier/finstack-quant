@@ -353,10 +353,10 @@ pub enum CopulaSpec {
     ///
     /// # Invariant
     ///
-    /// `degrees_of_freedom` **must** be finite and `> 2`. Programmatic
+    /// `degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic
     /// construction and [`CopulaSpec::build`] both reject invalid values.
     StudentT {
-        /// Degrees of freedom (must be > 2 for finite variance)
+        /// Degrees of freedom (must lie in `(2, 1e8]`)
         degrees_of_freedom: f64,
     },
 
@@ -398,10 +398,11 @@ enum RawCopulaSpec {
     ///
     /// # Invariant
     ///
-    /// `degrees_of_freedom` **must** be finite and `> 2`. Programmatic
+    /// `degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic
     /// construction and [`CopulaSpec::build`] both reject invalid values.
     StudentT {
-        /// Degrees of freedom (must be > 2 for finite variance)
+        /// Degrees of freedom (must lie in `(2, 1e8]`)
+        #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=2.0, "maximum"=100000000.0)))]
         degrees_of_freedom: f64,
     },
     /// Random Factor Loading copula (stochastic correlation).
@@ -456,7 +457,7 @@ impl CopulaSpec {
     ///
     /// # Arguments
     /// * `degrees_of_freedom` - Student-t degrees of freedom; must be finite
-    ///   and strictly greater than 2 (finite variance). Typical CDX tranche
+    ///   and in `(2, 1e8]`. Typical CDX tranche
     ///   calibrations land in 4-10.
     ///
     /// # Returns
@@ -465,7 +466,7 @@ impl CopulaSpec {
     ///
     /// # Errors
     /// Returns [`crate::correlation::Error`] if `degrees_of_freedom` is not
-    /// finite or `<= 2`.
+    /// finite or outside `(2, 1e8]`.
     pub fn student_t(degrees_of_freedom: f64) -> Result<Self> {
         validate_student_t_degrees_of_freedom(degrees_of_freedom)?;
         Ok(CopulaSpec::StudentT { degrees_of_freedom })
@@ -500,7 +501,7 @@ impl CopulaSpec {
     /// # Errors
     ///
     /// Returns [`crate::correlation::Error`] when a Student-t spec has
-    /// non-finite or `<= 2` degrees of freedom, or when a Random Factor
+    /// degrees of freedom outside `(2, 1e8]`, or when a Random Factor
     /// Loading spec has non-finite or out-of-range (`[0.0, 0.5]`) loading
     /// volatility.
     pub fn validate(&self) -> Result<()> {
@@ -540,7 +541,7 @@ impl CopulaSpec {
     /// Compute the default barrier (`Φ⁻¹(pd)` or `t_ν⁻¹(pd)`) for marginal default probability `pd`.
     ///
     /// Gaussian, RFL, and Multi-factor copulas invert the standard normal CDF;
-    /// the Student-t copula validates `degrees_of_freedom > 2` and inverts `t_ν`.
+    /// the Student-t copula validates degrees of freedom in `(2, 1e8]` and inverts `t_ν`.
     ///
     /// # Arguments
     /// * `pd` - Marginal default probability in `[0, 1]`.
@@ -608,7 +609,7 @@ impl CopulaSpec {
 }
 
 pub(super) fn validate_student_t_degrees_of_freedom(df: f64) -> Result<()> {
-    if df.is_finite() && df > 2.0 {
+    if df > 2.0 && df <= 1e8 {
         Ok(())
     } else {
         Err(Error::InvalidStudentTDegreesOfFreedom { value: df })

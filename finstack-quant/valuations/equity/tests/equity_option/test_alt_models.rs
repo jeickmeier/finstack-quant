@@ -82,7 +82,15 @@ fn price_call(
     expiry: finstack_quant_core::dates::Date,
     strike: f64,
 ) -> f64 {
-    let call = create_call(as_of, expiry, strike);
+    let mut call = create_call(as_of, expiry, strike);
+    if model == ModelKey::RoughHestonFourier {
+        call.instrument_pricing_overrides
+            .model_config
+            .rough_heston_fourier = Some(
+            finstack_quant_models::volatility::rough_heston::RoughHestonControls::new(1e-3, 1e-3)
+                .unwrap(),
+        );
+    }
     finstack_quant_valuations_equity::EQUITY
         .pricers()
         .price_with_metrics(&call, model, market, as_of, &[], PricingOptions::default())
@@ -429,6 +437,47 @@ fn rough_heston_fourier_collapses_to_black_scholes() {
         rel < 2e-2,
         "σ_v→0 rough-Heston Fourier ({pv}) must match Black-Scholes ({bs}); rel err {rel}"
     );
+}
+
+#[test]
+fn one_day_rough_heston_equity_price_requires_controls_and_resolves_the_gaussian_limit() {
+    let as_of = date!(2025 - 01 - 02);
+    let expiry = date!(2025 - 01 - 03);
+    let market = with_rough_heston_scalars(
+        build_standard_market(as_of, 100.0, 0.1, 0.0, 0.0),
+        0.1,
+        2.0,
+        0.01,
+        1e-8,
+        0.0,
+        0.01,
+    );
+    let mut call = create_call(as_of, expiry, 100.0);
+    let pricers = finstack_quant_valuations_equity::EQUITY.pricers();
+    let price = |option: &finstack_quant_valuations_equity::equity_option::EquityOption| {
+        pricers.price_with_metrics(
+            option,
+            ModelKey::RoughHestonFourier,
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default(),
+        )
+    };
+    assert!(
+        price(&call)
+            .unwrap_err()
+            .to_string()
+            .contains("rough_heston_fourier")
+    );
+    call.instrument_pricing_overrides
+        .model_config
+        .rough_heston_fourier = Some(
+        finstack_quant_models::volatility::rough_heston::RoughHestonControls::new(1e-4, 1e-3)
+            .unwrap(),
+    );
+    let pv = price(&call).unwrap().value.amount() / call.quantity;
+    assert!((pv - 0.208815269).abs() < 1e-3, "single-unit price {pv}");
 }
 
 /// A rough-Heston Fourier ATM call is positive and in a sane range.

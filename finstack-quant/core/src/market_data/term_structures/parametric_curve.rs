@@ -1002,6 +1002,10 @@ impl Discounting for ParametricCurve {
         self.base_date
     }
 
+    fn source_base_date(&self) -> Date {
+        ParametricCurve::source_base_date(self)
+    }
+
     fn day_count(&self) -> DayCount {
         self.day_count
     }

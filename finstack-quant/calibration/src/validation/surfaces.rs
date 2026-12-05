@@ -48,10 +48,19 @@ pub(crate) fn surface_violations(
             max_volatility: Some(config.max_volatility),
             forward_prices: Some(forwards.to_vec()),
             tolerance: config.tolerance,
-            ..Default::default()
         },
     )?;
-    let mut findings = Vec::new();
+    let mut findings = report
+        .coverage
+        .iter()
+        .filter(|entry| entry.evaluated < entry.required)
+        .map(|entry| {
+            format!(
+                "Incomplete {} coverage on {}: evaluated {} of {} required probes",
+                entry.check, report.vol_surface_id, entry.evaluated, entry.required
+            )
+        })
+        .collect::<Vec<_>>();
     let mut calendar = Vec::new();
     let mut call_spreads = Vec::new();
     let mut bounds = Vec::new();

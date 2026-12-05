@@ -209,18 +209,15 @@ fn direct_path_pv(
     spread: f64,
     steps: &McStepSchedule,
 ) -> f64 {
-    let dt = 1.0 / 12.0;
     let mut balance = pool.current_face.amount();
     let mut pv = 0.0;
-    let mut cumulative_df = 1.0;
     let wam = pool.wam_months as usize;
-    let count = path.rates.len().saturating_sub(1).min(wam).min(steps.len());
+    let count = path.rates.len().min(wam).min(steps.len());
     for month in 0..count {
         if balance < 0.01 {
             break;
         }
         let rate = path.rates[month];
-        cumulative_df *= (-(rate + spread) * dt).exp();
         let smm = rate_adjusted_smm(
             steps.base_smms[month],
             rate,
@@ -236,7 +233,8 @@ fn direct_path_pv(
             steps.accrual_fractions[month],
         );
         let cashflow = step.scheduled_principal + step.prepayment + step.interest;
-        pv += cashflow * cumulative_df * (-(rate + spread) * steps.payment_extras[month]).exp();
+        pv +=
+            cashflow * path.payment_discounts[month] * (-spread * steps.spread_times[month]).exp();
         balance = step.ending_balance;
     }
     pv
@@ -258,8 +256,7 @@ fn current_path_pv(
         super::super::PREPAY_RATE_SENSITIVITY,
         steps,
     );
-    let payment_times = oas_payment_times(steps);
-    spread_value(&coefficients, &payment_times, spread)
+    spread_value(&coefficients, &steps.spread_times, spread)
 }
 
 fn path_pvs(
@@ -313,19 +310,17 @@ fn zero_spread_cashflows(
     let mut cashflows = vec![0.0; steps.len()];
     let mut active_months = 0;
     let mut balance = pool.current_face.amount();
-    let mut df = 1.0;
     let wam = pool.wam_months as usize;
     for (month, discounted_cashflow) in cashflows
         .iter_mut()
         .enumerate()
-        .take(path.rates.len().saturating_sub(1).min(wam))
+        .take(path.rates.len().min(wam))
     {
         if balance < 0.01 {
             break;
         }
         let current_rate = path.rates[month];
         active_months += 1;
-        df *= (-current_rate * (1.0 / 12.0)).exp();
         let smm = rate_adjusted_smm(
             steps.base_smms[month],
             current_rate,
@@ -342,7 +337,7 @@ fn zero_spread_cashflows(
         );
         let cf = step.scheduled_principal + step.prepayment + step.interest;
         assert!(cf.is_finite() && cf >= 0.0);
-        *discounted_cashflow = cf * df * (-current_rate * steps.payment_extras[month]).exp();
+        *discounted_cashflow = cf * path.payment_discounts[month];
         balance = step.ending_balance;
     }
     (cashflows, active_months)
@@ -431,29 +426,35 @@ fn run_case(index: usize, scenario: &str) {
         .get_discount(&pool.discount_curve_id)
         .expect("discount curve");
     let months = pool.wam_months as usize;
-    let steps = mc_step_schedule(&pool, fixture.as_of, months, discount.day_count())
-        .expect("monthly schedule");
-    let rate = initial_short_rate_from_curve(discount.as_ref(), fixture.as_of)
-        .expect("initial short rate");
-    let hw = prepare_hw1f_params(
-        HullWhiteCalibrationParams::new(config.hw1f_mean_reversion, config.hw1f_sigma)
-            .expect("HW parameters"),
-        discount.as_ref(),
+    let steps = mc_step_schedule(
+        &pool,
         fixture.as_of,
-        months as f64 / 12.0,
+        months,
+        discount.day_count(),
+        discount.day_count_context(),
     )
-    .expect("curve-consistent HW model");
-    let paths =
-        simulate_rate_paths(rate, &hw, config.num_paths, months, config.seed).expect("rate paths");
+    .expect("monthly schedule");
+    let params = HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma).unwrap();
+    let hw = FittedHullWhite::new(params.clone(), discount.clone(), fixture.as_of).unwrap();
+    let rate = hw.get_initial_rate().unwrap();
+    let paths = simulate_rate_paths(&hw, &steps, config.num_paths, config.seed).unwrap();
     assert_eq!(paths.len(), config.num_paths);
-    let taus: Vec<f64> = steps
-        .payment_extras
-        .iter()
-        .enumerate()
-        .map(|(m, extra)| (m as f64 + 1.0) * (1.0 / 12.0) + extra)
+    let first_month =
+        first_unpaid_accrual_start(&pool, fixture.as_of).expect("first unpaid accrual");
+    let taus: Vec<_> = (0..months)
+        .map(|month| {
+            let start = first_month.add_months(month as i32).expect("accrual start");
+            let payment = pool
+                .payment_date_for_accrual_period(start)
+                .expect("payment date");
+            discount
+                .day_count()
+                .year_fraction(fixture.as_of, payment, discount.day_count_context())
+                .expect("quote time")
+        })
         .collect();
     assert!(taus.iter().all(|t| t.is_finite() && *t > 0.0));
-    let production_times = oas_payment_times(&steps);
+    let production_times = &steps.spread_times;
     assert_eq!(
         production_times
             .iter()
@@ -484,8 +485,9 @@ fn run_case(index: usize, scenario: &str) {
     let mut slope_lower_bound = 0.0;
     let mut path_bits = DefaultHasher::new();
     for path in &paths {
-        assert_eq!(path.rates.len(), months + 1);
-        for value in &path.rates {
+        assert_eq!(path.rates.len(), months);
+        assert_eq!(path.payment_discounts.len(), months);
+        for value in path.rates.iter().chain(&path.payment_discounts) {
             assert!(value.is_finite());
             value.to_bits().hash(&mut path_bits);
         }
@@ -517,7 +519,7 @@ fn run_case(index: usize, scenario: &str) {
             .map(|row| row[column])
             .collect();
         let ref_pv = reference.iter().sum::<f64>() / paths.len() as f64;
-        let current_pv = spread_value(&production_coefficients, &production_times, spread);
+        let current_pv = spread_value(&production_coefficients, production_times, spread);
         let prototype_pv = factorized_value(&mean_coefficients, &taus, spread);
         let tolerance = 1e-8_f64.max(1e-10 * ref_pv.abs());
         assert!(
@@ -571,7 +573,7 @@ fn run_case(index: usize, scenario: &str) {
         .solve(
             |spread| {
                 production_helper_calls.set(production_helper_calls.get() + 1);
-                Ok(spread_value(&production_coefficients, &production_times, spread) - target)
+                Ok(spread_value(&production_coefficients, production_times, spread) - target)
             },
             0.0,
             -0.10,
@@ -631,7 +633,7 @@ fn run_case(index: usize, scenario: &str) {
             continue;
         }
         let reference = direct_mean(&pool, &paths, rate, spread, &steps);
-        let current = spread_value(&production_coefficients, &production_times, spread);
+        let current = spread_value(&production_coefficients, production_times, spread);
         let prototype = factorized_value(&mean_coefficients, &taus, spread);
         let tolerance = 1e-8_f64.max(1e-10 * reference.abs());
         assert!((current - reference).abs() <= tolerance);
@@ -641,10 +643,10 @@ fn run_case(index: usize, scenario: &str) {
     let record = json!({
         "case": fixture.case, "scenario": scenario, "seed": config.seed,
         "fixture": {"instrument": fixture.pool, "market": fixture.market, "as_of": fixture.as_of, "quote_pool": pool, "quote_pct": QUOTE_PCT},
-        "grid": {"months": months, "times_bits": (0..=months).map(|m| (m as f64 * (1.0 / 12.0)).to_bits()).collect::<Vec<_>>(), "payment_extras": steps.payment_extras, "accrual_fractions": steps.accrual_fractions, "base_smms": steps.base_smms, "oas_discount_times": taus},
+        "grid": {"months": months, "reset_times": steps.reset_times, "payment_times": steps.payment_times, "accrual_fractions": steps.accrual_fractions, "base_smms": steps.base_smms, "oas_discount_times": taus},
         "physical_paths": config.num_paths, "independent_estimators": config.num_paths,
-        "initial_short_rate": rate, "prepared_hw_model": hw,
-        "rate_value_count": paths.len() * (months + 1), "same_toolchain_path_bits_hash": path_bits.finish(),
+        "initial_short_rate": rate, "hw_model_parameters": params,
+        "rate_value_count": paths.len() * months, "bank_discount_count": paths.len() * months, "same_toolchain_path_bits_hash": path_bits.finish(),
         "active_path_months_per_projection": active_path_months,
         "reference_solver_objective_calls": reference_calls.get(),
         "reference_solver_projected_path_months": reference_calls.get() * active_path_months,
@@ -675,23 +677,41 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
         .market
         .get_discount(&pool.discount_curve_id)
         .expect("discount curve");
-    let steps = mc_step_schedule(&pool, fixture.as_of, 12, discount.day_count())
-        .expect("short monthly schedule");
-    assert!(steps.payment_extras[0] < 0.0);
+    let steps = mc_step_schedule(
+        &pool,
+        fixture.as_of,
+        12,
+        discount.day_count(),
+        discount.day_count_context(),
+    )
+    .expect("short monthly schedule");
+    assert!(steps.payment_times[0] < 1.0 / 12.0);
     let path = RatePath {
-        rates: (0..=12)
+        payment_discounts: steps
+            .payment_times
+            .iter()
+            .map(|t| (-0.04 * t).exp())
+            .collect(),
+        rates: (0..12)
             .map(|month| 0.04 + 0.001 * f64::from(month % 3))
             .collect(),
     };
     let short_path = RatePath {
-        rates: path.rates[..3].to_vec(),
+        rates: path.rates[..2].to_vec(),
+        payment_discounts: path.payment_discounts[..2].to_vec(),
     };
     let base_rate = 0.05;
     let mut early_pool = pool.clone();
     early_pool.current_face = Money::from((100_i64, Currency::USD));
     early_pool.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0);
-    let early_steps = mc_step_schedule(&early_pool, fixture.as_of, 12, discount.day_count())
-        .expect("early-payoff schedule");
+    let early_steps = mc_step_schedule(
+        &early_pool,
+        fixture.as_of,
+        12,
+        discount.day_count(),
+        discount.day_count_context(),
+    )
+    .expect("early-payoff schedule");
     assert_eq!(
         zero_spread_cashflows(&early_pool, &path, base_rate, &early_steps).1,
         1,

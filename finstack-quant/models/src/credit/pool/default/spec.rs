@@ -8,6 +8,8 @@ use super::{
 };
 use crate::correlation::CopulaSpec;
 use finstack_quant_cashflows::builder::DefaultModelSpec;
+use finstack_quant_core::wire::NonNegativeF64Wire;
+use serde::Deserialize;
 
 /// Stochastic default model specification.
 ///
@@ -37,7 +39,9 @@ pub enum StochasticDefaultSpec {
     ///
     /// Mean-reverting intensity with factor loading.
     IntensityProcess {
-        /// Base annual hazard rate
+        /// Finite nonnegative intensity per year, with no probability upper bound.
+        #[serde(deserialize_with = "deserialize_base_hazard")]
+        #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0)))]
         base_hazard: f64,
         /// Loading (β) on the systematic factor, clamped to [-1, 1]
         factor_loading: f64,
@@ -61,6 +65,12 @@ pub enum StochasticDefaultSpec {
         /// CDR volatility
         cdr_volatility: f64,
     },
+}
+
+fn deserialize_base_hazard<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<f64, D::Error> {
+    NonNegativeF64Wire::deserialize(deserializer).map(NonNegativeF64Wire::into_inner)
 }
 
 fn default_correlation() -> f64 {
@@ -92,20 +102,32 @@ impl StochasticDefaultSpec {
         }
     }
 
-    /// Create an intensity process default spec.
+    /// Create a pool default specification from an annual hazard intensity.
+    ///
+    /// # Arguments
+    ///
+    /// * `base_hazard` - Finite nonnegative annual default intensity in inverse years.
+    /// * `factor_loading` - Systematic loading, clamped to the interval [-1, 1].
+    /// * `mean_reversion` - Annual factor reversion speed, clamped to [0, 10].
+    /// * `volatility` - Intensity shock volatility, clamped to [0, 2].
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a negative or nonfinite base intensity.
     pub fn intensity_process(
         base_hazard: f64,
         factor_loading: f64,
         mean_reversion: f64,
         volatility: f64,
-    ) -> Self {
-        StochasticDefaultSpec::IntensityProcess {
-            base_hazard: base_hazard.clamp(0.0, 1.0),
+    ) -> finstack_quant_core::Result<Self> {
+        let base_hazard = NonNegativeF64Wire::try_from(base_hazard)?.into_inner();
+        Ok(StochasticDefaultSpec::IntensityProcess {
+            base_hazard,
             factor_loading: factor_loading.clamp(-1.0, 1.0),
             mean_reversion: mean_reversion.clamp(0.0, 10.0),
             volatility: volatility.clamp(0.0, 2.0),
             correlation: 0.20,
-        }
+        })
     }
 
     /// Create a factor-correlated default spec.
@@ -152,7 +174,7 @@ impl StochasticDefaultSpec {
                 volatility,
                 correlation,
             } => Some(Box::new(
-                IntensityProcessDefault::new(*base_hazard, *factor_loading, *volatility)
+                IntensityProcessDefault::new(*base_hazard, *factor_loading, *volatility)?
                     .with_correlation(*correlation),
             )),
 
@@ -238,8 +260,42 @@ mod tests {
     }
 
     #[test]
+    fn annual_intensity_round_trips_above_one_and_rejects_invalid_inputs() {
+        for hazard in [0.0_f64, 1e-18, 2.0, 12.0] {
+            let spec = StochasticDefaultSpec::intensity_process(hazard, 0.0, 0.0, 0.0)
+                .expect("valid intensity");
+            let wire = serde_json::to_value(&spec).expect("serialize");
+            assert_eq!(wire["base_hazard"], hazard);
+            let restored: StochasticDefaultSpec = serde_json::from_value(wire).expect("restore");
+            let model = restored.build().expect("build").expect("intensity model");
+            let expected = -(-hazard / 12.0).exp_m1();
+            assert_eq!(model.conditional_mdr(0, &[0.0]), expected);
+            assert_eq!(model.expected_mdr(0).expect("mean"), expected);
+        }
+
+        for invalid in [-0.1, f64::NAN, f64::INFINITY] {
+            assert!(StochasticDefaultSpec::intensity_process(invalid, 0.0, 0.0, 0.0).is_err());
+            assert!(
+                StochasticDefaultSpec::IntensityProcess {
+                    base_hazard: invalid,
+                    factor_loading: 0.0,
+                    mean_reversion: 0.0,
+                    volatility: 0.0,
+                    correlation: 0.2,
+                }
+                .build()
+                .is_err()
+            );
+        }
+        let invalid_wire = serde_json::json!({"model":"intensity_process","base_hazard":-0.1,
+            "factor_loading":0.0,"mean_reversion":0.0,"volatility":0.0});
+        assert!(serde_json::from_value::<StochasticDefaultSpec>(invalid_wire).is_err());
+    }
+
+    #[test]
     fn test_intensity_process_spec() {
-        let spec = StochasticDefaultSpec::intensity_process(0.02, 0.5, 0.5, 0.30);
+        let spec = StochasticDefaultSpec::intensity_process(0.02, 0.5, 0.5, 0.30)
+            .expect("valid intensity");
 
         assert!(spec.is_stochastic());
 
@@ -254,7 +310,8 @@ mod tests {
     /// loading to the same documented range, [-1, 1].
     #[test]
     fn intensity_process_factor_loading_clamps_to_unit_range() {
-        let spec = StochasticDefaultSpec::intensity_process(0.02, 1.5, 0.5, 0.30);
+        let spec = StochasticDefaultSpec::intensity_process(0.02, 1.5, 0.5, 0.30)
+            .expect("valid intensity");
         let StochasticDefaultSpec::IntensityProcess { factor_loading, .. } = spec else {
             panic!("expected an intensity-process spec");
         };
@@ -263,7 +320,8 @@ mod tests {
 
     #[test]
     fn intensity_process_factor_loading_round_trips() {
-        let spec = StochasticDefaultSpec::intensity_process(0.02, 0.5, 0.5, 0.30);
+        let spec = StochasticDefaultSpec::intensity_process(0.02, 0.5, 0.5, 0.30)
+            .expect("valid intensity");
         let json = serde_json::to_value(&spec).expect("serializes");
         assert_eq!(json["factor_loading"], 0.5);
         let back: StochasticDefaultSpec = serde_json::from_value(json).expect("round-trips");

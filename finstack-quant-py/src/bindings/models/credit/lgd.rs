@@ -518,15 +518,6 @@ impl PyEadCalculator {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "EadCalculator.revolver")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(drawn, undrawn)")]
-    fn revolver(drawn: f64, undrawn: f64) -> PyResult<Self> {
-        EadCalculator::revolver(drawn, undrawn)
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "EadCalculator.leq_from_observed_ead")]
     #[pyo3(text_signature = "($self, observed_ead)")]
     fn leq_from_observed_ead(&self, observed_ead: f64) -> Option<f64> {

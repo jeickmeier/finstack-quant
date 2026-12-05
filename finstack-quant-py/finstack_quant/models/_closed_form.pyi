@@ -1047,13 +1047,14 @@ class OptionCalculationResult(_FactoryOnly):
         ...
 
     @property
-    def greeks(self) -> BsGreeks | ForwardGreeks:
+    def greeks(self) -> BsGreeks | ForwardGreeks | None:
         """
         Greeks at :attr:`implied_vol`.
 
         Returns
         -------
-        BsGreeks | ForwardGreeks
+        BsGreeks | ForwardGreeks | None
+            The bundle is unavailable (None) at zero volatility or expiry.
             :class:`BsGreeks` for Black-Scholes, :class:`ForwardGreeks` for
             Black-76 and Bachelier.
 
@@ -1237,7 +1238,7 @@ def bs_greeks_many(
     spots: float | Sequence[float] | npt.NDArray[np.float64] | pd.Series | None = None,
     strikes: float | Sequence[float] | npt.NDArray[np.float64] | pd.Series | None = None,
     theta_days_per_year: float = 365.0,
-) -> list[BsGreeks]:
+) -> list[BsGreeks | None]:
     """Compute BSM Greeks for paired spot and strike coordinates.
 
     Parameters
@@ -1253,7 +1254,8 @@ def bs_greeks_many(
 
     Returns
     -------
-    list[BsGreeks]
+    list[BsGreeks | None]
+        The bundle is unavailable (None) at zero volatility or expiry.
         One result per pair in the supplied order, in the scalar bs_greeks units.
 
     Raises
@@ -1393,7 +1395,7 @@ def vanilla_expiry_payoff_curve(strike: float, is_call: bool) -> list[tuple[floa
 def bs_greeks(
     market: OptionMarketParams | dict[str, Any],
     theta_days_per_year: float = 365.0,
-) -> BsGreeks:
+) -> BsGreeks | None:
     """
     Black-Scholes / Garman-Kohlhagen Greeks as a typed :class:`BsGreeks`.
 
@@ -1409,13 +1411,14 @@ def bs_greeks(
         ``dividend_yield`` (continuous dividend, borrow or foreign yield,
         decimal); ``volatility`` (annualized lognormal volatility, decimal);
         ``time_to_expiry`` (years); ``option_type`` (``"call"`` or ``"put"``).
-        ``volatility`` and ``time_to_expiry`` must be positive.
+        ``volatility`` and ``time_to_expiry`` must be non-negative.
     theta_days_per_year : float, default 365.0
         Day-count denominator for theta scaling.
 
     Returns
     -------
-    BsGreeks
+    BsGreeks | None
+        The bundle is unavailable (None) at zero volatility or expiry.
         Typed Greeks with ``to_series()`` / ``to_arrow()`` / ``to_pandas()`` / ``to_polars()`` exits.
 
     Raises
@@ -1423,7 +1426,7 @@ def bs_greeks(
     ValueError
         If ``market`` has an unknown or missing key or a wrongly typed value; any numeric input is non-finite; ``spot`` or
         ``strike`` is non-positive; ``volatility``, ``time_to_expiry``, or
-        ``theta_days_per_year`` is non-positive; or a computed Greek is
+        ``theta_days_per_year`` is outside its domain; or a computed Greek is
         non-finite.
 
     Examples
@@ -1578,7 +1581,7 @@ def black76_greeks(
     vol: float,
     expiry: float,
     is_call: bool,
-) -> ForwardGreeks:
+) -> ForwardGreeks | None:
     """
     Black-76 undiscounted forward Greeks as a :class:`ForwardGreeks`.
 
@@ -1601,7 +1604,8 @@ def black76_greeks(
 
     Returns
     -------
-    ForwardGreeks
+    ForwardGreeks | None
+        The bundle is unavailable (None) at zero volatility or expiry.
         ``delta``, ``gamma`` and ``vega`` (per unit vol), undiscounted.
 
     Raises
@@ -1675,7 +1679,7 @@ def bachelier_greeks(
     normal_vol: float,
     expiry: float,
     is_call: bool,
-) -> ForwardGreeks:
+) -> ForwardGreeks | None:
     """
     Bachelier (normal-model) undiscounted forward Greeks as a :class:`ForwardGreeks`.
 
@@ -1697,7 +1701,8 @@ def bachelier_greeks(
 
     Returns
     -------
-    ForwardGreeks
+    ForwardGreeks | None
+        The bundle is unavailable (None) at zero volatility or expiry.
         ``delta``, ``gamma`` and ``vega`` (per unit normal vol), undiscounted.
 
     Raises
@@ -1827,13 +1832,13 @@ class HestonParams:
         Parameters
         ----------
         v0 : float
-            Positive opening instantaneous variance in squared-volatility units.
+            Non-negative opening instantaneous variance in squared-volatility units.
         kappa : float
             Positive annual mean-reversion speed of variance.
         theta : float
             Positive long-run variance in squared-volatility units.
         vol_of_vol : float
-            Positive annualized volatility of the variance process.
+            Non-negative annualized volatility of the variance process. Zero selects deterministic variance.
         rho : float
             Spot/variance Brownian shock correlation in the open interval (-1, 1).
 

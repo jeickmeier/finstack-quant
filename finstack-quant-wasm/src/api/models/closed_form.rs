@@ -63,7 +63,7 @@ use wasm_bindgen::prelude::*;
 ///   model: { kind: "black76", forward: 100, strike: 100, df: 0.98, expiry: 1, is_call: true },
 ///   solve: { kind: "price", vol: 0.2 },
 /// });
-/// console.log(result.price, result.greeks.kind); // ..., "forward"
+/// console.log(result.price, result.greeks?.kind); // ..., "forward"
 /// ```
 #[wasm_bindgen(js_name = optionCalculation, unchecked_return_type = "OptionCalculationResult")]
 pub fn option_calculation(
@@ -198,9 +198,9 @@ pub fn bs_price_many(
 /// @param spots - Positive spot quotes. Scalar and singleton inputs broadcast. Omit to use market.spot.
 /// @param strikes - Positive strikes in spot quote units. Omit to use market.strike.
 /// @param thetaDaysPerYear - Positive divisor for annual theta. Omitted uses 365 calendar days.
-/// @returns One fixed-shape BsGreeks row per pair, in input order.
+/// @returns One fixed-shape BsGreeks row per pair, in input order. A zero volatility or expiry returns a null row.
 /// @throws TypeError for invalid input types or FinstackError for invalid or incompatible axes.
-#[wasm_bindgen(js_name = bsGreeksMany, unchecked_return_type = "BsGreeks[]")]
+#[wasm_bindgen(js_name = bsGreeksMany, unchecked_return_type = "(BsGreeks | null)[]")]
 pub fn bs_greeks_many(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
     market: JsValue,
@@ -297,14 +297,14 @@ pub fn vanilla_expiry_payoff_curve(
 /// Merton (1973): see docs/REFERENCES.md#merton-1973.
 /// Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983.
 ///
-/// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` and `strike` in the same price units, `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield or foreign rate, decimal), `volatility` (annualized, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`). `volatility` and `time_to_expiry` must be positive.
+/// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` and `strike` in the same price units, `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield or foreign rate, decimal), `volatility` (annualized, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`). `volatility` and `time_to_expiry` must be nonnegative.
 /// @param thetaDaysPerYear - Day-count denominator for theta. Default `365`.
 /// Pass `252` for trading-day theta.
 /// @returns Object `{ delta, gamma, vega, theta, rho_r, rho_q }` (snake_case keys
-/// matching the Rust/Python canonical `BsGreeks` fields). `vega` and
+/// matching the Rust/Python canonical `BsGreeks` fields), or null at zero volatility or expiry. `vega` and
 /// both rho values are **per 1% move**; `theta` is **per day** under
 /// `thetaDaysPerYear`.
-/// @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility`, `time_to_expiry` or `thetaDaysPerYear` is not positive, or a computed Greek is non-finite.
+/// @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility` or `time_to_expiry` is negative, `thetaDaysPerYear` is not positive, or a computed Greek is non-finite.
 ///
 /// @example
 /// ```javascript
@@ -314,7 +314,7 @@ pub fn vanilla_expiry_payoff_curve(
 /// });
 /// // g.delta ≈ 0.64, g.gamma ≈ 0.019, g.vega ≈ 0.38 (per 1% vol)
 /// ```
-#[wasm_bindgen(js_name = bsGreeks, unchecked_return_type = "BsGreeks")]
+#[wasm_bindgen(js_name = bsGreeks, unchecked_return_type = "BsGreeks | null")]
 pub fn bs_greeks(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
     market: JsValue,
@@ -431,14 +431,14 @@ pub fn black76_price(
 /// @param vol - Annualized lognormal (Black) volatility, decimal; non-negative.
 /// @param expiry - Time to expiry in years; non-negative.
 /// @param isCall - Whether to value a call (`true`) or put (`false`).
-/// @returns The Rust `ForwardGreeks` object `{ delta, gamma, vega }`.
+/// @returns The Rust `ForwardGreeks` object `{ delta, gamma, vega }`, or null at zero volatility or expiry.
 ///
 /// # Errors
 ///
 /// Throws a `FinstackError` (`kind: "validation"`) if an input is non-finite,
 /// `forward` or `strike` is not positive, `vol` or `expiry` is negative, or a
 /// Greek is non-finite.
-#[wasm_bindgen(js_name = black76Greeks, unchecked_return_type = "ForwardGreeks")]
+#[wasm_bindgen(js_name = black76Greeks, unchecked_return_type = "ForwardGreeks | null")]
 pub fn black76_greeks(
     #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
@@ -503,13 +503,13 @@ pub fn bachelier_price(
 /// @param normalVol - Annualized absolute (normal) volatility in the units of `forward`; non-negative.
 /// @param expiry - Time to expiry in years; non-negative.
 /// @param isCall - Whether to value a call (`true`) or put (`false`).
-/// @returns The Rust `ForwardGreeks` object `{ delta, gamma, vega }`.
+/// @returns The Rust `ForwardGreeks` object `{ delta, gamma, vega }`, or null at zero volatility or expiry.
 ///
 /// # Errors
 ///
 /// Throws a `FinstackError` (`kind: "validation"`) if an input is non-finite,
 /// `normalVol` or `expiry` is negative, or a Greek is non-finite.
-#[wasm_bindgen(js_name = bachelierGreeks, unchecked_return_type = "ForwardGreeks")]
+#[wasm_bindgen(js_name = bachelierGreeks, unchecked_return_type = "ForwardGreeks | null")]
 pub fn bachelier_greeks(
     #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
@@ -732,7 +732,7 @@ pub fn quanto_option_price(
 }
 
 /// Construct checked Heston stochastic variance dynamics.
-/// @param heston - Positive opening variance v0, mean-reversion speed kappa per year, positive long-run variance theta, positive annualized vol_of_vol, and spot/variance correlation rho in (-1, 1).
+/// @param heston - Non-negative opening variance v0, positive mean-reversion speed kappa per year, positive long-run variance theta, non-negative annualized vol_of_vol, and spot/variance correlation rho in (-1, 1).
 /// @returns Canonical validated variance parameters usable by Heston pricing.
 /// @throws TypeError for a non-JSON host argument and FinstackError for invalid dynamics.
 #[wasm_bindgen(js_name = hestonParams, unchecked_return_type = "generated.models.HestonParams")]

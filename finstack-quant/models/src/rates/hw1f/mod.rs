@@ -8,8 +8,8 @@
 //! [`crate::monte_carlo::discretization::exact_hw1f`]. This module adds what a
 //! product pricer needs on top of them:
 //!
-//! - θ(t) preparation from a discount curve and affine term-forward
-//!   reconstruction ([`prepare_hw1f_params`], [`Hw1fTermForward`],
+//! - Dated curve fitting and affine term-forward
+//!   reconstruction ([`FittedHullWhite`], [`Hw1fTermForward`],
 //!   [`PeriodForwardCoeffs`]).
 //! - The generic [`Hw1fMcPricer`] orchestrator for payoffs without
 //!   exercise, with event-aligned grids and pathwise bank-account numeraire.
@@ -17,8 +17,7 @@
 //!   implementing [`ExerciseBoundaryPayoff`].
 //! - [`Hw1fMcConfig`] runtime settings with crate-level defaults from the
 //!   Monte Carlo defaults registry.
-//! - Numeraire, coupon-event and regression-basis data shared by the
-//!   payoffs ([`accumulate_bank_factors`], [`CouponEvent`], [`ShortRateBasis`]).
+//! - Coupon-event and regression-basis data ([`CouponEvent`], [`ShortRateBasis`]).
 //!
 //! Instrument-level concerns (reading pricing overrides, resolving calibrated
 //! market scalars, contract terms such as call schedules) stay in
@@ -31,12 +30,11 @@
 //!
 //! let config = Hw1fMcConfig::default();
 //! assert!(config.num_paths > 0);
-//! assert_eq!(ShortRateBasis::new(config.basis_degree).row(0.5, 0.03).len(), 4);
+//! assert_eq!(ShortRateBasis::new(config.basis_degree).unwrap().row(0.03).len(), 3);
 //! ```
 
-/// Pathwise money-market account (bank-account numeraire) helpers.
-mod bank_account;
-pub use bank_account::{accumulate_bank_factors, accumulate_bank_factors_into};
+mod fitted;
+pub use fitted::{FittedHullWhite, FittedHullWhiteStep};
 
 /// Runtime Monte Carlo configuration shared by the HW1F engines.
 mod config;
@@ -46,11 +44,9 @@ pub use config::{Hw1fMcConfig, SampleSplit};
 mod coupon_event;
 pub use coupon_event::CouponEvent;
 
-/// HW1F θ(t) preparation and term-forward bond reconstruction.
+/// HW1F term-forward bond reconstruction.
 mod curve;
-pub use curve::{
-    Hw1fTermForward, PeriodForwardCoeffs, initial_short_rate_from_curve, prepare_hw1f_params,
-};
+pub use curve::{Hw1fTermForward, PeriodForwardCoeffs};
 
 /// Exercise-boundary protocol and regression basis for LSMC-priced rate exotics.
 mod exercise;

@@ -5,9 +5,7 @@
 //! immutable historical benchmark evidence.
 
 use super::CdsTranchePricer;
-use super::pricer::{
-    GRID_STEP, HOMOGENEITY_TOLERANCE, MAX_GRID_POINTS, PROBABILITY_CLIP, PoolExposure,
-};
+use super::pricer::{GRID_STEP, MAX_GRID_POINTS, PoolExposure};
 use crate::cds_tranche::CdsTranche;
 use finstack_quant_core::canonical::content_hash;
 use finstack_quant_core::dates::{Date, DayCountContext};
@@ -111,9 +109,9 @@ impl Pool {
     fn baseline_branch(&self) -> &'static str {
         if !self.has_issuer_curves {
             "homogeneous_index_binomial"
-        } else if uniform(&self.weights, HOMOGENEITY_TOLERANCE)
-            && uniform(&self.recoveries, HOMOGENEITY_TOLERANCE)
-            && uniform(&self.pds, HOMOGENEITY_TOLERANCE)
+        } else if uniform(&self.weights, 1e-9)
+            && uniform(&self.recoveries, 1e-9)
+            && uniform(&self.pds, 1e-9)
         {
             "issuer_homogeneous_binomial"
         } else if self.exact_states().is_some() {
@@ -200,70 +198,6 @@ impl Copula for CountedCopula {
 
     fn tail_dependence(&self, rho: f64) -> f64 {
         self.inner.tail_dependence(rho)
-    }
-}
-
-/// A test double removes factor integration while exercising the real pool
-/// distribution and capping code at supplied conditional probabilities.
-/// Its Student-t dispatch tag selects the overridable fixed-rule integrator;
-/// it does not represent, calibrate or price a different financial model.
-struct ConditionalInputs {
-    by_threshold: BTreeMap<u64, f64>,
-}
-
-impl Copula for ConditionalInputs {
-    fn conditional_default_prob(&self, threshold: f64, _: &[f64], _: f64) -> f64 {
-        *self
-            .by_threshold
-            .get(&threshold.to_bits())
-            .expect("frozen conditional probability")
-    }
-
-    fn conditional_default_prob_given_systematic_and_mixing(
-        &self,
-        threshold: f64,
-        _: f64,
-        _: f64,
-        _: f64,
-    ) -> f64 {
-        self.conditional_default_prob(threshold, &[], 0.0)
-    }
-
-    fn integrate_fn(
-        &self,
-        f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-    ) -> finstack_quant_core::Result<f64> {
-        f(&[0.0, 1.0])
-    }
-
-    fn num_factors(&self) -> usize {
-        2
-    }
-
-    fn model_name(&self) -> &'static str {
-        "test-only fixed conditional inputs"
-    }
-
-    fn tail_dependence(&self, _: f64) -> f64 {
-        0.0
-    }
-}
-
-fn conditional_pricer(pool: &Pool, probabilities: &[f64]) -> CdsTranchePricer {
-    assert_eq!(pool.pds.len(), probabilities.len());
-    let spec = CopulaSpec::student_t(6.0).expect("test dispatch tag");
-    let mut by_threshold = BTreeMap::new();
-    for (&pd, &probability) in pool.pds.iter().zip(probabilities) {
-        let threshold = spec
-            .default_threshold(pd.clamp(PROBABILITY_CLIP, 1.0 - PROBABILITY_CLIP))
-            .expect("test threshold key");
-        if let Some(previous) = by_threshold.insert(threshold.to_bits(), probability) {
-            assert_eq!(previous.to_bits(), probability.to_bits());
-        }
-    }
-    CdsTranchePricer {
-        copula_spec: spec,
-        copula: Arc::new(ConditionalInputs { by_threshold }),
     }
 }
 
@@ -374,23 +308,39 @@ fn caps(pricer: &CdsTranchePricer, index: &CreditIndexData, tranche: &CdsTranche
     ]
 }
 
-fn cap_values(
+/// Exercise the production conditional distribution at the frozen factor
+/// node without selecting or integrating any unconditional copula.
+fn conditional_cap_values(
     pricer: &CdsTranchePricer,
-    index: &CreditIndexData,
-    date: Date,
+    pool: &Pool,
+    probabilities: &[f64],
     caps: &[Cap; 4],
 ) -> [f64; 4] {
+    let homogeneous = pool.baseline_branch().contains("binomial");
+    let conditional = super::heterogeneous::PreparedHeterogeneousPool::new(
+        Vec::new(),
+        probabilities.to_vec(),
+        pool.weights.clone(),
+        pool.recoveries.clone(),
+    );
     std::array::from_fn(|i| {
         let cap = &caps[i];
-        pricer
-            .calculate_equity_tranche_capped(
-                cap.percent,
-                cap.correlation,
-                index,
-                date,
-                cap.exposure,
+        let strike = cap.percent / 100.0;
+        if homogeneous {
+            let exposure = match cap.exposure {
+                PoolExposure::Loss => 1.0 - pool.recoveries[0],
+                PoolExposure::Recovery => pool.recoveries[0],
+            };
+            pricer.conditional_equity_tranche_capped(
+                probabilities.len(),
+                strike,
+                probabilities[0],
+                exposure,
             )
-            .expect("capped pool expectation")
+        } else {
+            conditional.conditional_capped(strike, cap.exposure)
+        }
+        .expect("conditional cap at a frozen node")
     })
 }
 
@@ -418,6 +368,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
     let calls = Arc::new(AtomicUsize::new(0));
     let pricer = CdsTranchePricer {
         copula_spec: case.copula.clone(),
+        student_t_rules: Default::default(),
         copula: Arc::new(CountedCopula {
             inner: case.copula.build().expect("frozen copula"),
             calls: Arc::clone(&calls),
@@ -425,6 +376,19 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
     };
     let market = scenario_market(case, market, bump);
     let tranche = &case.instrument;
+    if matches!(case.copula, CopulaSpec::StudentT { .. }) {
+        // These two frozen df=6 portfolios used the original fixed 20x20
+        // product rule. Its sealed prices fail the independent marginal test.
+        let error = pricer
+            .price_tranche(tranche, &market, case.as_of)
+            .expect_err("the historical Student-t fixture must fail financial qualification");
+        assert!(
+            error.to_string().contains("marginal quadrature unresolved"),
+            "{}: {error}",
+            case.id
+        );
+        return json!({"name": name, "qualification_error": error.to_string()});
+    }
     assert!(
         tranche.upfront.is_none(),
         "frozen B4 tranche inputs have no upfront"
@@ -557,8 +521,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         }).collect();
         let node_records: Vec<_> = nodes.iter().map(|node| {
             let probabilities: Vec<_> = pool.pds.iter().map(|pd| pricer.conditional_default_prob_copula(pricer.copula(), pricer.default_threshold_for_copula(*pd).expect("valid marginal probability"), &node.factors, pricer.smooth_correlation_boundary(definitions[0].correlation))).collect();
-            let isolated = conditional_pricer(&pool, &probabilities);
-            let actual_caps = cap_values(&isolated, &index, period.accrual_end, &definitions);
+            let actual_caps = conditional_cap_values(&pricer, &pool, &probabilities, &definitions);
             let conditioning_hash = content_hash(&json!({
                 "probability_bits": probabilities.iter().map(|p| p.to_bits()).collect::<Vec<_>>(),
                 "factor_bits": node.factors.iter().map(|f| f.to_bits()).collect::<Vec<_>>(),
@@ -810,6 +773,16 @@ fn tranche_check_exact_reference() {
             .zip(array(&pin["scenarios"]))
         {
             assert_eq!(scenario["name"], expected["name"]);
+            if student {
+                assert!(
+                    scenario["qualification_error"]
+                        .as_str()
+                        .is_some_and(|error| error.contains("marginal quadrature unresolved"))
+                );
+                assert!(expected["expected_pv"].is_number(), "sealed historical PV");
+                strict_delta = false;
+                continue;
+            }
             for key in [
                 "period_error_bound",
                 "student_accumulation_operation_budget",

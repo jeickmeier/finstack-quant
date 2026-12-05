@@ -7,7 +7,7 @@
 //! # Architecture
 //!
 //! - **Types**: violation taxonomy ([`ArbitrageType`], [`ViolationLocation`]),
-//!   severity model ([`ArbitrageSeverity`]) and report ([`ArbitrageViolation`],
+//!   coverage verdict ([`ArbitrageStatus`]) and report ([`ArbitrageViolation`],
 //!   [`ArbitrageReport`])
 //! - **Checks**: [`ButterflyCheck`], [`CalendarSpreadCheck`] and
 //!   [`LocalVolDensityCheck`], each with a `check(&self, surface)` method
@@ -41,11 +41,11 @@
 //!     ..Default::default()
 //! })?;
 //!
-//! if report.passed {
+//! if report.status == finstack_quant_models::volatility::arbitrage::ArbitrageStatus::Passed {
 //!     println!("Surface is arbitrage-free");
 //! } else {
 //!     for v in &report.violations {
-//!         println!("{}: {}", v.severity, v.description);
+//!         println!("{}", v.description);
 //!     }
 //! }
 //! # Ok::<(), finstack_quant_core::Error>(())
@@ -64,5 +64,6 @@ pub use engine::{
     check_calendar_spread_grid, check_local_vol_density_grid, check_surface, check_surface_grid,
 };
 pub use types::{
-    ArbitrageReport, ArbitrageSeverity, ArbitrageType, ArbitrageViolation, ViolationLocation,
+    ArbitrageReport, ArbitrageStatus, ArbitrageType, ArbitrageViolation, CheckCoverage,
+    ViolationLocation,
 };
