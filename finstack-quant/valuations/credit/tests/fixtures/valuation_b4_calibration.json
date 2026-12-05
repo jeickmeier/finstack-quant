@@ -5,6 +5,7 @@
     {
       "id": "CDX-IG-46-0-3",
       "instrument": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "attach_pct": 0.0,
         "attributes": {},
         "business_day_convention": "modified_following",
@@ -25,8 +26,9 @@
           "amount": "0.03",
           "currency": "USD"
         },
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "standard",
+        "index_version": 1,
         "series": 46,
         "side": "pay",
         "start_date": "2026-03-20",
@@ -45,6 +47,7 @@
     {
       "id": "CDX-IG-46-3-7",
       "instrument": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "attach_pct": 3.0,
         "attributes": {},
         "business_day_convention": "modified_following",
@@ -65,8 +68,9 @@
           "amount": "0.04000000000000001",
           "currency": "USD"
         },
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "standard",
+        "index_version": 1,
         "series": 46,
         "side": "pay",
         "start_date": "2026-03-20",
@@ -85,6 +89,7 @@
     {
       "id": "CDX-IG-46-7-10",
       "instrument": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "attach_pct": 7.000000000000001,
         "attributes": {},
         "business_day_convention": "modified_following",
@@ -105,8 +110,9 @@
           "amount": "0.03",
           "currency": "USD"
         },
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "standard",
+        "index_version": 1,
         "series": 46,
         "side": "pay",
         "start_date": "2026-03-20",
@@ -125,6 +131,7 @@
     {
       "id": "CDX-IG-46-10-15",
       "instrument": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "attach_pct": 10.0,
         "attributes": {},
         "business_day_convention": "modified_following",
@@ -145,8 +152,9 @@
           "amount": "0.05",
           "currency": "USD"
         },
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "standard",
+        "index_version": 1,
         "series": 46,
         "side": "pay",
         "start_date": "2026-03-20",
@@ -165,6 +173,7 @@
     {
       "id": "CDX-IG-46-15-30",
       "instrument": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "attach_pct": 15.0,
         "attributes": {},
         "business_day_convention": "modified_following",
@@ -185,8 +194,9 @@
           "amount": "0.15",
           "currency": "USD"
         },
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "standard",
+        "index_version": 1,
         "series": 46,
         "side": "pay",
         "start_date": "2026-03-20",
@@ -205,6 +215,7 @@
     {
       "id": "calibration_off_grid_0_5",
       "instrument": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "attach_pct": 0.0,
         "attributes": {},
         "business_day_convention": "modified_following",
@@ -225,8 +236,9 @@
           "amount": "0.03",
           "currency": "USD"
         },
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "standard",
+        "index_version": 1,
         "series": 46,
         "side": "pay",
         "start_date": "2026-03-20",
@@ -239,6 +251,7 @@
     {
       "id": "calibration_off_grid_5_12",
       "instrument": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "attach_pct": 5.0,
         "attributes": {},
         "business_day_convention": "modified_following",
@@ -259,8 +272,9 @@
           "amount": "0.03",
           "currency": "USD"
         },
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "standard",
+        "index_version": 1,
         "series": 46,
         "side": "pay",
         "start_date": "2026-03-20",

@@ -3934,6 +3934,17 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
           "description": "Unique instrument identifier"
         },
+        "index_id": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.\nWhen omitted the projection curve identifier is also the contractual index."
+        },
         "instrument_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json",
           "description": "Instrument-owned pricing inputs."
@@ -5009,10 +5020,21 @@
           ],
           "description": "Optional holiday calendar id"
         },
+        "copula": {
+          "$ref": "#/$defs/TrancheCopula",
+          "description": "Contract's selected dependence law, used across valuation and risk."
+        },
         "coupon_bp": {
           "description": "Running coupon in basis points (e.g., 100 = 1.00%)",
           "format": "double",
           "type": "number"
+        },
+        "credit_events": {
+          "description": "Original-pool loss and recovery increments by recognition date. An empty history is pristine.",
+          "items": {
+            "$ref": "#/$defs/TrancheCreditEvent"
+          },
+          "type": "array"
         },
         "credit_index_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -5047,6 +5069,13 @@
           "description": "Index name (e.g., \"CDX.NA.IG\", \"CDX.NA.HY\", \"iTraxx EUR\")",
           "type": "string"
         },
+        "index_version": {
+          "description": "Published version of this index series, starting at one.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
         "instrument_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json",
           "description": "Instrument-owned pricing inputs."
@@ -5062,12 +5091,6 @@
         "notional": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
           "description": "Notional amount of the tranche"
-        },
-        "realized_loss": {
-          "default": 0.0,
-          "description": "Realized (settled) loss on the reference pool as a decimal fraction of\nthe original portfolio notional, in `[0, 1]`.",
-          "format": "double",
-          "type": "number"
         },
         "scenario_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
@@ -5124,6 +5147,7 @@
         "id",
         "index_name",
         "series",
+        "index_version",
         "attach_pct",
         "detach_pct",
         "notional",
@@ -5134,6 +5158,8 @@
         "discount_curve_id",
         "credit_index_id",
         "side",
+        "credit_events",
+        "copula",
         "date_regime",
         "attributes"
       ],
@@ -24310,6 +24336,83 @@
       ],
       "type": "object"
     },
+    "TrancheCopula": {
+      "description": "Explicit source of the copula used by a tranche and its risk calculations.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Use the authored copula with the market's qualified base correlation.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/CopulaSpec",
+              "description": "Fully specified dependence law."
+            },
+            "type": {
+              "const": "explicit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use the fitted Student-t degrees of freedom and its fixed correlation basis.",
+          "properties": {
+            "fit_id": {
+              "description": "Authored ID of the fitted Student-t law, fixed correlation and tranche identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "fitted_student_t",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "fit_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheCreditEvent": {
+      "additionalProperties": false,
+      "description": "Recognized principal loss and recovery at the close of one credit event date.",
+      "properties": {
+        "date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Recognition date. The change affects opening outstanding the following day."
+        },
+        "exited_issuers": {
+          "description": "Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "loss": {
+          "description": "Incremental recognized loss as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        },
+        "recovered": {
+          "description": "Incremental recovered principal as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "exited_issuers",
+        "loss",
+        "recovered"
+      ],
+      "type": "object"
+    },
     "TrancheDraw": {
       "additionalProperties": false,
       "description": "A scheduled increase of one note's balance: the lender advances `amount`\ninto the deal on the first payment date at or after `date`; the cash\njoins principal proceeds (recycled while the deal revolves).",
@@ -26732,7 +26835,14 @@
           "attributes": {},
           "business_day_convention": "following",
           "calendar_id": null,
+          "copula": {
+            "spec": {
+              "type": "gaussian"
+            },
+            "type": "explicit"
+          },
           "coupon_bp": 100.0,
+          "credit_events": [],
           "credit_index_id": "CDX.NA.IG.HAZARD",
           "date_regime": "standard",
           "day_count": "act_360",
@@ -26744,12 +26854,12 @@
           },
           "id": "CDXIG-42-0X3",
           "index_name": "CDX.NA.IG",
+          "index_version": 1,
           "maturity": "2029-12-20",
           "notional": {
             "amount": "10000000",
             "currency": "USD"
           },
-          "realized_loss": 0.0,
           "series": 42,
           "side": "pay",
           "start_date": null,

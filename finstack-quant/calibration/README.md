@@ -46,6 +46,20 @@ the unsupported separate `discount_curve_id` option has been removed. Hull–Whi
 accept ATM quotes only: strikes must match the contractual forward within
 `1e-8` in decimal rate units (0.0001 bp).
 
+A joint Hull–White mean-reversion and volatility fit requires two independent
+quote sensitivities at the fitted parameters. A cap/floor fit stores one
+`cap_floor_hw1f_models` entry per discount curve, projection curve and
+contractual index. A new fit replaces the entire entry, including its valuation
+date and scalar or piecewise volatility. Set a cap/floor instrument's
+`index_id` explicitly when the projection curve has a different identifier.
+Piecewise breakpoints are ACT/365F model times from the stored fit date.
+
+Bermudan LMM loading calibration uses a two-dimensional observed Black surface
+with an absolute-strike axis and a dated expiry clock anchored on the valuation
+date. The first future exercise and its ATM swap rate must lie on or inside
+the source grid. The calibration preserves the quote's total variance when
+the source and model year fractions differ.
+
 SABR/SVI reports contain signed residuals keyed by original quote IDs, evaluated
 through the published surface interpolation. Target grids must cover the dated
 input quotes and meet the configured fit tolerance. Surface expiries use ACT/365F;

@@ -20,12 +20,15 @@
         "quote_set": "usd_quotes",
         "kind": "discount",
         "curve_id": "USD-OIS",
+        "overnight_projection": {
+          "index_id": "USD-SOFR-OIS",
+          "projection_curve_id": "USD-OIS"
+        },
         "currency": "USD",
         "base_date": "2026-05-08",
         "method": "bootstrap",
         "interpolation": "log_linear",
         "extrapolation": "extend",
-        "pricing_discount_id": null,
         "pricing_forward_id": null,
         "conventions": {
           "curve_day_count": null

@@ -131,11 +131,12 @@ pub fn convert_atm_volatility(
 ///
 /// Throws a JavaScript exception if lengths differ, fewer than five quotes are
 /// supplied, an input is outside its domain, the optimizer fails to converge,
-/// or the fit violates the SVI no-arbitrage conditions.
+/// the fit violates the SVI no-arbitrage conditions, or any fitted Black volatility misses its quote by more than `maxVolError`.
 /// @param strikes - Positive strikes (at least five).
 /// @param vols - Black implied vols (decimal) aligned one-for-one with `strikes`.
 /// @param forward - Positive forward at `expiry`.
 /// @param expiry - Positive time to expiry in years.
+/// @param maxVolError - Finite, nonnegative maximum absolute error per quoted strike in annual Black volatility, in decimal units (0.001 is 0.1 volatility points).
 /// @returns Validated SVI parameters `{ a, b, rho, m, sigma }`.
 #[wasm_bindgen(js_name = calibrateSvi, unchecked_return_type = "SviParams")]
 pub fn calibrate_svi(
@@ -143,14 +144,22 @@ pub fn calibrate_svi(
     #[wasm_bindgen(unchecked_param_type = "number[]")] vols: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
+    #[wasm_bindgen(js_name = "maxVolError", unchecked_param_type = "number")]
+    max_vol_error: JsValue,
 ) -> Result<JsValue, JsValue> {
     let strikes = js_f64_seq(&strikes, "strikes")?;
     let vols = js_f64_seq(&vols, "vols")?;
     let forward = js_f64(&forward, "forward")?;
     let expiry = js_f64(&expiry, "expiry")?;
-    let params =
-        finstack_quant_models::volatility::svi::calibrate_svi(&strikes, &vols, forward, expiry)
-            .map_err(to_js_err)?;
+    let max_vol_error = js_f64(&max_vol_error, "maxVolError")?;
+    let params = finstack_quant_models::volatility::svi::calibrate_svi(
+        &strikes,
+        &vols,
+        forward,
+        expiry,
+        max_vol_error,
+    )
+    .map_err(to_js_err)?;
     to_js_value(&params)
 }
 

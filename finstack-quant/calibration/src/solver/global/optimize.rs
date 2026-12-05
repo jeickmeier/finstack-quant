@@ -356,6 +356,15 @@ where
         }
     }
 
+    for (index, selected) in quotes.iter().enumerate() {
+        let key = target.residual_key(selected, index);
+        if !residuals_map.contains_key(&key) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Global calibration omitted selected quote '{key}' from final repricing"
+            )));
+        }
+    }
+
     let l2_norm: f64 = resid_values.iter().map(|r| r * r).sum::<f64>().sqrt();
     let weighted_l2_norm: f64 = resid_values
         .iter()

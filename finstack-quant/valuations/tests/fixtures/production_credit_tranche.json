@@ -4,7 +4,8 @@
   "instrument": {
     "instrument": {
       "spec": {
-        "realized_loss": 0.0,
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "credit_events": [],
         "attach_pct": 0.0,
         "attributes": {},
         "business_day_convention": "following",
@@ -26,6 +27,7 @@
           "currency": "USD"
         },
         "coupon_bp": 0.0,
+        "index_version": 1,
         "series": 42,
         "side": "pay",
         "date_regime": "bespoke",

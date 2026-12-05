@@ -774,15 +774,16 @@ wire_methods!(
 
 #[doc = pydoc!("finstack_quant.models.volatility", "calibrate_svi")]
 #[pyfunction]
-#[pyo3(signature = (strikes, vols, forward, expiry))]
+#[pyo3(signature = (strikes, vols, forward, expiry, max_vol_error))]
 fn calibrate_svi(
     py: Python<'_>,
     strikes: Vec<f64>,
     vols: Vec<f64>,
     forward: f64,
     expiry: f64,
+    max_vol_error: f64,
 ) -> PyResult<PySviParams> {
-    py.detach(move || rust_calibrate_svi(&strikes, &vols, forward, expiry))
+    py.detach(move || rust_calibrate_svi(&strikes, &vols, forward, expiry, max_vol_error))
         .map(|inner| PySviParams { inner })
         .map_err(core_to_py)
 }

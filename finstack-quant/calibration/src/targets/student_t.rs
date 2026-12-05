@@ -11,8 +11,8 @@
 //! predicts. The degrees of freedom parameter `df` controls the severity of
 //! this clustering: lower `df` means heavier tails and more tail dependence.
 //!
-//! This calibration target finds the `df` value that, when combined with a
-//! pre-calibrated base correlation curve, best reproduces the observed tranche
+//! This calibration target finds the `df` value that, when combined with the
+//! specified flat asset correlation, best reproduces the observed tranche
 //! upfront quote.
 //!
 //! # Calibration Algorithm
@@ -21,7 +21,7 @@
 //! 2. Price the reference tranche, including the quoted upfront at cash settlement
 //! 3. Normalize its NPV by tranche notional (a discounted upfront fraction)
 //! 4. Solve inside the requested `df` bounds and require the returned parameter
-//!    to reprice within 10 bp of tranche notional
+//!    to reprice within the quoted discounted upfront tolerance
 //!
 //! # References
 //!
@@ -38,8 +38,7 @@ use crate::quotes::MarketQuote;
 use crate::solver::bracketing::{ScanStrategy, bracket_solve_1d};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::types::CurveId;
+use finstack_quant_core::market_data::context::{MarketContext, StudentTFit};
 use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_valuations_credit::cds_tranche::{CdsTranche, CdsTranchePricer};
 use std::collections::BTreeMap;
@@ -48,8 +47,7 @@ use std::collections::BTreeMap;
 ///
 /// Searches over the `df` parameter space to match observed tranche upfront
 /// quotes using Brent root-finding. The calibrated `df` is stored in the
-/// market context as a `MarketScalar::unitless` under a key derived from
-/// the step configuration.
+/// market context together with its fixed correlation and dated tranche identity.
 pub(crate) struct StudentTTarget {
     /// Parameters defining the calibration structure.
     pub(crate) params: StudentTParams,
@@ -67,6 +65,16 @@ impl StudentTTarget {
     /// * `params` - Degrees-of-freedom bounds and initial guess, with a finite
     ///   asset correlation in `[0, 1)`; the initial guess must lie inside the bounds.
     pub(crate) fn validate_params(params: &StudentTParams) -> Result<()> {
+        if !params.notional.is_finite() || params.notional <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Student-t original pool notional must be finite and positive".into(),
+            ));
+        }
+        if params.fit_id.trim().is_empty() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Student-t fit ID is empty".into(),
+            ));
+        }
         let (lo, hi) = params.df_bounds;
         if !lo.is_finite()
             || !hi.is_finite()
@@ -93,47 +101,13 @@ impl StudentTTarget {
         Ok(())
     }
 
-    fn resolve_discount_curve_id(
-        params: &StudentTParams,
-        context: &MarketContext,
-    ) -> Result<CurveId> {
-        if let Some(curve_id) = &params.discount_curve_id {
-            return Ok(curve_id.clone());
-        }
-        // Preflight has already verified exactly one discount curve is present.
-        let (discount_curve_id, _) = context.iter_discount_curves().next().ok_or_else(|| {
-            finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
-                id: "discount curve".to_string(),
-            })
-        })?;
-        Ok(discount_curve_id.clone())
-    }
-
-    fn flat_base_correlation_template(
-        template: &finstack_quant_core::market_data::term_structures::BaseCorrelationCurve,
-        correlation: f64,
-    ) -> Result<finstack_quant_core::market_data::term_structures::BaseCorrelationCurve> {
-        let knots: Vec<(f64, f64)> = template
-            .detachment_points()
-            .iter()
-            .copied()
-            .map(|k| (k, correlation))
-            .collect();
-        finstack_quant_core::market_data::term_structures::BaseCorrelationCurve::builder(
-            template.id().clone(),
-        )
-        .knots(knots)
-        .build()
-    }
-
     /// Create a calibrator after checking its scalar domain and correlation.
     ///
     /// # Arguments
     ///
     /// * `params` - Search bounds, an in-bounds initial guess and fixed correlation.
     /// * `base_context` - Discount, hazard and index curves used for trial pricing.
-    /// * `config` - Solver iteration controls; fit acceptance remains 10 bp of
-    ///   tranche notional in discounted upfront units.
+    /// * `config` - Numerical solver controls distinct from the observed quote acceptance tolerance.
     pub(crate) fn new(
         params: StudentTParams,
         base_context: MarketContext,
@@ -151,18 +125,18 @@ impl StudentTTarget {
     ///
     /// This is a scalar calibration: it finds a single `df` value that
     /// minimizes the pricing residual for a reference tranche. The runtime
-    /// stores the returned scalar in the market context.
+    /// stores the fitted law and its calibrated tranche identity in the market context.
     ///
     /// # Returns
     ///
     /// The calibrated degrees of freedom and its fit report, ready for the
-    /// runtime to publish under `"{tranche_instrument_id}_STUDENT_T_DF"`.
+    /// runtime to publish under the authored fit ID.
     pub(crate) fn solve(
         params: &StudentTParams,
         quotes: &[MarketQuote],
         context: &MarketContext,
         global_config: &CalibrationConfig,
-    ) -> Result<(f64, CalibrationReport)> {
+    ) -> Result<(StudentTFit, CalibrationReport)> {
         Self::validate_params(params)?;
         let tranche_quote = quotes
             .iter()
@@ -184,29 +158,15 @@ impl StudentTTarget {
         let attachment = tranche_quote.attachment;
         let detachment = tranche_quote.detachment;
 
-        let base_correlation_curve =
-            context.get_base_correlation(&params.base_correlation_curve_id)?;
-        let flat_base_correlation = Self::flat_base_correlation_template(
-            base_correlation_curve.as_ref(),
-            params.correlation,
-        )?;
-        let credit_index = context.get_credit_index(&index_id)?;
-        let rebound_credit_index = credit_index
-            .to_builder()
-            .base_correlation_curve(std::sync::Arc::new(flat_base_correlation.clone()))
-            .build()?;
-        // Keep the context-level base correlation curve in sync with the overridden
-        // credit-index reference. Insertion resolves the index dependencies from
-        // the context, so install the requested flat-correlation override first.
-        let pricing_context = context
-            .clone()
-            .insert(flat_base_correlation)?
-            .insert_credit_index(&index_id, rebound_credit_index)?;
+        let _ = context.get_discounting(&params.discount_curve_id)?;
+        let _ = context.get_credit_index(&index_id)?;
+        let as_of = params.base_date;
 
-        let discount_curve_id = Self::resolve_discount_curve_id(params, &pricing_context)?;
-        let discount_curve = pricing_context.get_discount(&discount_curve_id)?;
-        let as_of = discount_curve.base_date();
-
+        if attachment == 0.0 && detachment == 1.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "whole-index tranche cannot identify Student-t degrees of freedom".into(),
+            ));
+        }
         let tranche_width = detachment - attachment;
         if !tranche_width.is_finite() || tranche_width <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -214,23 +174,41 @@ impl StudentTTarget {
             )));
         }
         let mut curve_ids = finstack_quant_core::FxHashMap::default();
-        curve_ids.insert("discount".to_string(), discount_curve_id.to_string());
+        curve_ids.insert("discount".to_string(), params.discount_curve_id.to_string());
         curve_ids.insert("credit".to_string(), index_id);
-        let build_context = BuildCtx::new(as_of, 1.0 / tranche_width, curve_ids);
+        let build_context = BuildCtx::new(as_of, params.notional, curve_ids);
         let tranche = build_cds_tranche_instrument(
             &tranche_quote,
             &build_context,
-            &CdsTrancheBuildOverrides::for_regime(
-                finstack_quant_valuations_credit::CdsDateRegime::Standard,
-            ),
+            &CdsTrancheBuildOverrides::for_regime(params.date_regime),
         )?;
 
-        let calibrator = Self::new(params.clone(), pricing_context, global_config.clone())?;
-        calibrator.calibrate_df(&tranche, as_of)
+        let calibrator = Self::new(params.clone(), context.clone(), global_config.clone())?;
+        let (df, report) = calibrator.calibrate_df(&tranche, as_of, tranche_quote.fit_tolerance)?;
+        let fit = StudentTFit {
+            id: params.fit_id.clone(),
+            quote_id: tranche_quote.id().to_string(),
+            index_id: tranche_quote.index,
+            series: tranche_quote.series,
+            index_version: tranche_quote.index_version,
+            maturity: tranche_quote.maturity,
+            discount_curve_id: params.discount_curve_id.clone(),
+            base_date: as_of,
+            attachment: tranche_quote.attachment,
+            detachment: tranche_quote.detachment,
+            degrees_of_freedom: df,
+            correlation: params.correlation,
+        };
+        Ok((fit, report))
     }
 
     /// Run the Brent root-finding calibration over the df domain.
-    fn calibrate_df(&self, tranche: &CdsTranche, as_of: Date) -> Result<(f64, CalibrationReport)> {
+    fn calibrate_df(
+        &self,
+        tranche: &CdsTranche,
+        as_of: Date,
+        acceptance_tolerance: f64,
+    ) -> Result<(f64, CalibrationReport)> {
         let (df_lo, df_hi) = self.params.df_bounds;
         let initial_df = self.params.initial_df;
         let max_iters = self.config.solver.max_iterations();
@@ -238,8 +216,6 @@ impl StudentTTarget {
         // The residual is the complete quote-built contract's NPV divided by
         // tranche notional. The upfront cashflow is discounted at its contractual
         // settlement date by the pricer, just like the premium/protection legs.
-        const STUDENT_T_UPFRONT_TOLERANCE: f64 = 1e-3;
-        let acceptance_tolerance = STUDENT_T_UPFRONT_TOLERANCE;
 
         let first_pricing_error = std::cell::RefCell::new(None);
         let price_residual = |df: f64| -> f64 {
@@ -249,7 +225,9 @@ impl StudentTTarget {
             let Ok(copula) = CopulaSpec::student_t(df) else {
                 return f64::INFINITY;
             };
-            let Ok(pricer) = CdsTranchePricer::with_copula(copula) else {
+            let Ok(pricer) =
+                CdsTranchePricer::with_fixed_correlation(copula, self.params.correlation)
+            else {
                 return f64::INFINITY;
             };
             match pricer.price_tranche(tranche, &self.base_context, as_of) {
@@ -261,62 +239,39 @@ impl StudentTTarget {
             }
         };
 
-        let residual0 = price_residual(initial_df);
-        let (calibrated_df, eval_count, residual) = if residual0.is_finite()
-            && residual0.abs() <= acceptance_tolerance
+        let scan = self.build_scan_grid(df_lo, df_hi, initial_df);
+        let (root, diagnostics) = bracket_solve_1d(
+            &price_residual,
+            initial_df,
+            &scan,
+            self.config.solver.tolerance(),
+            max_iters,
+            ScanStrategy::NearestFirst,
+        )?;
+        if diagnostics.best_value.is_none()
+            && let Some(error) = first_pricing_error.take()
         {
-            (initial_df, 1usize, residual0)
-        } else {
-            let scan = self.build_scan_grid(df_lo, df_hi, initial_df);
-            let (root, diagnostics) = bracket_solve_1d(
-                &price_residual,
-                initial_df,
-                &scan,
-                acceptance_tolerance,
-                max_iters,
-                ScanStrategy::NearestFirst,
-            )?;
-            match root {
-                Some(df) if df.is_finite() && (df_lo..=df_hi).contains(&df) => {
-                    let residual = diagnostics
-                        .best_value
-                        .filter(|_| {
-                            diagnostics
-                                .best_point
-                                .is_some_and(|point| (point - df).abs() < 1e-12)
-                        })
-                        .unwrap_or_else(|| price_residual(df));
-                    if residual.abs() <= acceptance_tolerance {
-                        (df, diagnostics.eval_count, residual)
-                    } else {
-                        return Err(finstack_quant_core::Error::Calibration {
-                            message: format!(
-                                "Student-t df calibration failed: best df={:.4} but residual {:.2e} exceeds tolerance {:.2e}",
-                                df,
-                                residual.abs(),
-                                acceptance_tolerance
-                            ),
-                            category: "student_t_df".to_string(),
-                        });
-                    }
-                }
-                _ => {
-                    if diagnostics.best_value.is_none()
-                        && let Some(error) = first_pricing_error.take()
-                    {
-                        return Err(error);
-                    }
-                    let fallback_df = diagnostics.best_point.unwrap_or(initial_df);
-                    return Err(finstack_quant_core::Error::Calibration {
-                        message: format!(
-                            "Student-t df calibration failed to converge (bracket_found={}, best df={:.4})",
-                            diagnostics.bracket_found, fallback_df
-                        ),
-                        category: "student_t_df".to_string(),
-                    });
-                }
-            }
-        };
+            return Err(error);
+        }
+        let calibrated_df = root
+            .filter(|df| {
+                df.is_finite() && (df_lo..=df_hi).contains(df) && diagnostics.is_sign_change_bracket
+            })
+            .ok_or_else(|| finstack_quant_core::Error::Calibration {
+                message: "Student-t df calibration failed to identify a bracketed root".into(),
+                category: "student_t_df".into(),
+            })?;
+        let residual = price_residual(calibrated_df);
+        let h = (calibrated_df.abs() * 1e-3).max(1e-4);
+        let left = (calibrated_df - h).max(df_lo);
+        let right = (calibrated_df + h).min(df_hi);
+        let change = (price_residual(right) - price_residual(left)).abs();
+        if right <= left || !change.is_finite() || change <= self.config.solver.tolerance() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Student-t quote has unresolved local df sensitivity".into(),
+            ));
+        }
+        let eval_count = diagnostics.eval_count + 3;
 
         if !residual.is_finite() || residual.abs() > acceptance_tolerance {
             return Err(finstack_quant_core::Error::Calibration {
@@ -343,7 +298,12 @@ impl StudentTTarget {
             .with_solver_method(crate::report::SolverMethod::ScalarRootFind)
             .with_residual_units(crate::report::ResidualUnits::DiscountedUpfrontFraction)
             .with_metadata("tranche_instrument_id", &self.params.tranche_instrument_id)
-            .with_metadata("calibrated_df", format!("{:.6}", calibrated_df))
+            .with_metadata("calibrated_df", calibrated_df.to_string())
+            .with_metadata("fixed_correlation", self.params.correlation.to_string())
+            .with_metadata(
+                "discount_curve_id",
+                self.params.discount_curve_id.to_string(),
+            )
             .with_metadata("df_bounds", format!("[{:.2}, {:.2}]", df_lo, df_hi))
             .with_model_version(crate::versions::STUDENT_T_COPULA);
         let mut report = report;
@@ -405,9 +365,12 @@ mod tests {
 
     fn params() -> StudentTParams {
         StudentTParams {
+            base_date: time::macros::date!(2025 - 03 - 21),
+            notional: 1_000_000.0,
+            date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
+            fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
             tranche_instrument_id: "TRANCHE-1".to_string(),
-            base_correlation_curve_id: "CDX_CORR".to_string(),
-            discount_curve_id: Some("USD-OIS".into()),
+            discount_curve_id: "USD-OIS".into(),
             initial_df: 32.0,
             df_bounds: (16.0, 48.0),
             correlation: 0.3,
@@ -448,9 +411,14 @@ mod tests {
 
     fn fixture_quote(upfront_pct: f64) -> CdsTrancheQuote {
         CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2025 - 03 - 26),
+            credit_events: Vec::new(),
             id: QuoteId::new("TRANCHE-1"),
             index: "CDX.NA.IG".to_string(),
             series: 42,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
             maturity: Date::from_calendar_date(2025, Month::June, 20).expect("maturity"),
@@ -645,6 +613,23 @@ mod tests {
     }
 
     #[test]
+    fn whole_portfolio_quote_cannot_identify_tail_dependence() {
+        let settings = params();
+        let market = fixture_market(settings.base_date, 0.03);
+        let mut quote = fixture_quote(0.0);
+        quote.attachment = 0.0;
+        quote.detachment = 1.0;
+        let error = StudentTTarget::solve(
+            &settings,
+            &[MarketQuote::CdsTranche(quote)],
+            &market,
+            &CalibrationConfig::default(),
+        )
+        .expect_err("no df exposure");
+        assert!(error.to_string().contains("cannot identify"));
+    }
+
+    #[test]
     fn student_t_reprices_upfront_at_cash_settlement() {
         let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
         let market = fixture_market(base_date, 0.15);
@@ -659,14 +644,15 @@ mod tests {
             (no_upfront_pv - quote.upfront_pct).abs() > 1e-5,
             "the fixture must distinguish today's PV from cash due at settlement"
         );
-        let (df, report) = StudentTTarget::solve(
+        let (fit, report) = StudentTTarget::solve(
             &params(),
             &[MarketQuote::CdsTranche(quote.clone())],
             &market,
             &CalibrationConfig::default(),
         )
         .expect("the exact settled quote should calibrate");
-        assert_eq!(df, 32.0);
+        let df = fit.degrees_of_freedom;
+        assert!((df - 32.0).abs() < 1e-6);
         assert!(report.success);
         assert!(report.max_residual < 1e-12);
         assert_eq!(report.success_tolerance, Some(1e-3));
@@ -675,6 +661,71 @@ mod tests {
             .expect("full quote-built trade price")
             .amount();
         assert!(full_trade_pv.abs() < 1e-12);
+        // The ordinary instrument price must consume exactly the fitted law and flat basis.
+        let settings = params();
+        let mut fitted_market = market.clone();
+        fitted_market
+            .insert_student_t_fit_mut(fit.clone())
+            .expect("publish fitted model");
+        use finstack_quant_core::market_data::context::MarketContextState;
+        let wire =
+            serde_json::to_vec(&MarketContextState::try_from(&fitted_market).expect("snapshot"))
+                .expect("serialize fitted basis");
+        let state: MarketContextState = serde_json::from_slice(&wire).expect("read fitted basis");
+        let fitted_market = MarketContext::try_from(state).expect("restored fit");
+        let mut trade = quoted_tranche(&quote, base_date);
+        trade.copula =
+            finstack_quant_valuations_credit::cds_tranche::TrancheCopula::FittedStudentT {
+                fit_id: settings.fit_id,
+            };
+        let published_pv = finstack_quant_valuations_core::instruments::Instrument::value(
+            &trade,
+            &fitted_market,
+            base_date,
+        )
+        .expect("ordinary fitted PV");
+        assert!(published_pv.amount().abs() < 1e-10);
+        assert!(
+            finstack_quant_valuations_core::instruments::Instrument::value(
+                &trade, &market, base_date
+            )
+            .is_err()
+        );
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        let published_flows = trade
+            .raw_cashflow_schedule(&fitted_market, base_date)
+            .expect("fitted cashflows");
+        let explicit = CdsTranchePricer::with_fixed_correlation(
+            CopulaSpec::student_t(df).expect("fitted df"),
+            fit.correlation,
+        )
+        .expect("fitted basis");
+        let reference_flows = explicit
+            .build_projected_schedule(&trade, &market, base_date)
+            .expect("reference cashflows");
+        assert_eq!(published_flows.get_flows(), reference_flows.get_flows());
+        let fitted_pricer =
+            CdsTranchePricer::for_tranche(&trade, &fitted_market).expect("fitted pricer");
+        let actual = fitted_pricer
+            .calculate_correlation_delta(&trade, &fitted_market, base_date)
+            .expect("fitted risk");
+        let expected = explicit
+            .calculate_correlation_delta(&trade, &market, base_date)
+            .expect("reference risk");
+        assert_eq!(actual, expected);
+        let gaussian = CdsTranchePricer::new()
+            .price_tranche(&trade, &market, base_date)
+            .expect("Gaussian comparison");
+        assert!((gaussian.amount() - published_pv.amount()).abs() > 1e-4);
+        trade.index_version += 1;
+        assert!(
+            finstack_quant_valuations_core::instruments::Instrument::value(
+                &trade,
+                &fitted_market,
+                base_date
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -684,13 +735,14 @@ mod tests {
         let quote = settled_quote(&market, base_date, 32.0);
         let mut params = params();
         params.initial_df = 16.0;
-        let (df, report) = StudentTTarget::solve(
+        let (fit, report) = StudentTTarget::solve(
             &params,
             &[MarketQuote::CdsTranche(quote.clone())],
             &market,
             &CalibrationConfig::default(),
         )
         .expect("bounded solver should find the market fit");
+        let df = fit.degrees_of_freedom;
         assert!((params.df_bounds.0..=params.df_bounds.1).contains(&df));
         assert!(
             (df - params.initial_df).abs() > 0.1,

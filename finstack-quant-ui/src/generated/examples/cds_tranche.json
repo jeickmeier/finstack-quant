@@ -5,7 +5,14 @@
       "attributes": {},
       "business_day_convention": "following",
       "calendar_id": null,
+      "copula": {
+        "spec": {
+          "type": "gaussian"
+        },
+        "type": "explicit"
+      },
       "coupon_bp": 100.0,
+      "credit_events": [],
       "credit_index_id": "CDX.NA.IG.HAZARD",
       "date_regime": "standard",
       "day_count": "act_360",
@@ -17,12 +24,12 @@
       },
       "id": "CDXIG-42-0X3",
       "index_name": "CDX.NA.IG",
+      "index_version": 1,
       "maturity": "2029-12-20",
       "notional": {
         "amount": "10000000",
         "currency": "USD"
       },
-      "realized_loss": 0.0,
       "series": 42,
       "side": "pay",
       "start_date": null,

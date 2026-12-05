@@ -190,7 +190,7 @@ pub fn check_surface(
     let forwards = if let Some(forwards) = &config.forward_prices {
         let require_expiry_forwards = config.check_call_price_spreads
             || (config.check_calendar_spread
-                && config.calendar_probe_scope == CalendarProbeScope::LaterOverlap);
+                && config.calendar_probe_scope == CalendarProbeScope::CommonOverlap);
         if require_expiry_forwards && forwards.len() != surface.expiries().len() {
             return Err(finstack_quant_core::Error::Validation(
                 "call-price spreads and overlap calendars require one forward per expiry".into(),
@@ -216,15 +216,20 @@ pub fn check_surface(
         );
     }
 
+    let mut calendar = super::checks::CalendarCoverage::default();
     if config.check_calendar_spread && !forwards.is_empty() {
         let checker = CalendarSpreadCheck {
             forwards: forwards.clone(),
             tolerance: config.tolerance,
         };
-        let mut counts = [0, 0];
         let findings =
-            checker.check_with_scope(surface, config.calendar_probe_scope, &mut counts)?;
-        record("calendar_spread", counts[0], counts[1].max(2), findings);
+            checker.check_with_scope(surface, config.calendar_probe_scope, &mut calendar)?;
+        record(
+            "calendar_spread",
+            calendar.evaluated,
+            calendar.required.max(2),
+            findings,
+        );
     }
 
     if config.check_local_vol_density && !forwards.is_empty() {
@@ -263,6 +268,7 @@ pub fn check_surface(
         surface.id().to_string(),
         all_violations,
         coverage,
+        calendar.gaps,
     ))
 }
 

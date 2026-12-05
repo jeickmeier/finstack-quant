@@ -162,6 +162,14 @@ export default [
     "description": "Dupire local variance is non-positive: sigma^2_local(K, T) <= 0.\nThis is the definitive no-arbitrage condition for a vol surface."
   },
   {
+    "path": "#/properties/calendar_coverage_gaps",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/calendar_coverage_gaps"
+  },
+  {
+    "path": "#/properties/calendar_coverage_gaps/items",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/calendar_coverage_gaps/items"
+  },
+  {
     "path": "#/properties/counts_by_type",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/counts_by_type"
   },

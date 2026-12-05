@@ -72,6 +72,81 @@
         }
       ]
     },
+    "CopulaSpec": {
+      "description": "Copula model specification for configuration and serialization.\n\nAllows copula selection without constructing the full model,\nenabling deferred construction with market data.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One-factor Gaussian copula (market standard default).\n\nSimple and fast, but lacks tail dependence.",
+          "properties": {
+            "type": {
+              "const": "gaussian",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Student-t copula with specified degrees of freedom.\n\nCaptures tail dependence - joint extreme defaults are more likely\nthan Gaussian predicts. Lower df = more tail dependence.\n\nTypical calibration: df ∈ [4, 10] for CDX tranches.\n\n# Invariant\n\n`degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic\nconstruction and [`CopulaSpec::build`] both reject invalid values.",
+          "properties": {
+            "degrees_of_freedom": {
+              "description": "Degrees of freedom (must lie in `(2, 1e8]`)",
+              "exclusiveMinimum": 2.0,
+              "format": "double",
+              "maximum": 100000000.0,
+              "type": "number"
+            },
+            "type": {
+              "const": "student_t",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "degrees_of_freedom"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Random Factor Loading copula (stochastic correlation).\n\nModels correlation itself as random, capturing the empirical\nobservation that correlation increases during market stress.",
+          "properties": {
+            "loading_volatility": {
+              "description": "Volatility of the factor loading (correlation vol proxy)",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "random_factor_loading",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "loading_volatility"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two-factor Gaussian copula with one global and one shared sector factor.",
+          "properties": {
+            "type": {
+              "const": "multi_factor",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ExtrapolationPolicy": {
       "description": "Extrapolation policy for evaluation outside the knot range.\n\nEvery interpolation strategy honours this policy at both ends of the knot\nrange. Callers must choose an explicit policy:\n\n- `Flat`: hold the boundary ordinate constant outside the knot range\n  (and return derivative `0.0` strictly outside the knot range).\n- `Extend`: extend the boundary segment's slope in the interpolation style's\n  working space (table below).\n- `Error`: refuse to extrapolate; return an explicit error for queries\n  outside `[knots[0], knots[last]]`.\n\nWhat `Extend` extends depends on the [`InterpStyle`]:\n\n| Style | `Extend` extends | On a discount-factor curve | On a rate-valued curve |\n|---|---|---|---|\n| `Linear` | the value linearly | - | rates keep trending |\n| `CubicHermite` | the value linearly, with the end-knot slope | - | rates keep trending |\n| `LogLinear` | `ln(value)` linearly | flat forward rate | - |\n| `PiecewiseQuadraticForward` | `ln(value)` linearly | flat forward rate | - |\n| `MonotoneConvex` | the boundary instantaneous forward | flat forward rate | - |\n\nThe market-standard tail for a discount-factor curve is a flat forward\nrate (`Extend` with a log-space style). For a curve that stores rates or\nspreads, holding the last rate constant is `Flat`.",
       "oneOf": [
@@ -88,6 +163,21 @@
         {
           "const": "error",
           "description": "Return an error for queries outside `[knots[0], knots[last]]`.",
+          "type": "string"
+        }
+      ]
+    },
+    "FittedExpiryExtrapolation": {
+      "description": "Tail used when sampling fitted equity smile slices outside their expiry range.",
+      "oneOf": [
+        {
+          "const": "error",
+          "description": "Reject any requested expiry before the first fit or after the last fit.",
+          "type": "string"
+        },
+        {
+          "const": "flat_total_variance",
+          "description": "Hold the nearest fitted slice's total variance fixed, annualizing at the requested expiry.",
           "type": "string"
         }
       ]
@@ -195,7 +285,7 @@
         },
         {
           "const": "piecewise",
-          "description": "Bootstrap a piecewise-constant short-rate volatility schedule at quote expiries.",
+          "description": "Bootstrap right-continuous short-rate volatility with new segments beginning at prior strips’ last eligible fixing times.",
           "type": "string"
         }
       ]
@@ -328,6 +418,25 @@
         }
       ]
     },
+    "OvernightProjection": {
+      "additionalProperties": false,
+      "description": "A named overnight projection role supplied by the fitted discount evaluator.",
+      "properties": {
+        "index_id": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "description": "Exact overnight fixing benchmark authorized for discount-backed projection."
+        },
+        "projection_curve_id": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "description": "Market identifier for the projection role. A distinct ID publishes an exact named view."
+        }
+      },
+      "required": [
+        "index_id",
+        "projection_curve_id"
+      ],
+      "type": "object"
+    },
     "RatesStepConventions": {
       "additionalProperties": false,
       "description": "Step-level conventions for rates calibration (discount and forward curves).\n\nThis is a Bloomberg/FinCad-style design: curve construction uses a small set of\n*step-level* conventions (e.g., curve time-axis day count).",
@@ -454,7 +563,6 @@
       "interpolation": "log_linear",
       "kind": "discount",
       "method": "bootstrap",
-      "pricing_discount_id": null,
       "pricing_forward_id": null
     }
   ],
@@ -502,17 +610,16 @@
           "default": "bootstrap",
           "description": "Calibration method to use."
         },
-        "pricing_discount_id": {
+        "overnight_projection": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/OvernightProjection"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "description": "Optional separate ID for pricing logic (defaults to curve_id)."
+          "description": "Optional shared overnight projection role; mutually exclusive with an independent projection curve."
         },
         "pricing_forward_id": {
           "anyOf": [
@@ -639,7 +746,7 @@
           "description": "Identifier for the discount curve to use."
         },
         "doc_clause": {
-          "description": "Optional CDS documentation-clause assertion.\n\nHazard schedule conventions come from the quote `CdsConventionKey`. When\nthis field is set, it must be consistent with those quote-derived\nconventions (same clause or the matching regional family).",
+          "description": "Optional CDS documentation-clause assertion.\n\nHazard schedule conventions come from the quote `CdsConventionKey`. When\nthis field is set, it must be consistent with those quote-derived\nconventions (the exact clause, including its restructuring terms).",
           "type": [
             "string",
             "null"
@@ -816,9 +923,8 @@
           ]
         },
         "expiry_extrapolation": {
-          "$ref": "#/$defs/SurfaceExtrapolationPolicy",
-          "default": "error",
-          "description": "Extrapolation policy for total-variance fill across expiries.\n\nAfter each quoted expiry is calibrated, the published expiry×strike\ngrid is filled by interpolating total variance `w = σ²T` in expiry\n(not by interpolating SABR α/ν/ρ and evaluating Hagan at the target\n`T`). This policy controls targets that fall outside the calibrated\nexpiry range: `Error` rejects them; `Clamp` holds the nearest slice's\ntotal variance flat."
+          "$ref": "#/$defs/FittedExpiryExtrapolation",
+          "description": "Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range."
         },
         "kind": {
           "const": "vol_surface",
@@ -864,7 +970,8 @@
         "kind",
         "vol_surface_id",
         "base_date",
-        "underlying_ticker"
+        "underlying_ticker",
+        "expiry_extrapolation"
       ],
       "type": "object"
     },
@@ -1018,9 +1125,17 @@
             "null"
           ]
         },
+        "copula": {
+          "$ref": "#/$defs/CopulaSpec",
+          "description": "Fixed dependence law used to infer all detachment correlations."
+        },
         "currency": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
           "description": "Currency used for synthetic tranche pricing."
+        },
+        "curve_id": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "description": "Explicit output ID, unique to this fitted index series, version and maturity."
         },
         "date_regime": {
           "$ref": "#/$defs/CdsDateRegime",
@@ -1067,14 +1182,20 @@
           "description": "Credit index identifier (e.g., CDX, iTraxx).",
           "type": "string"
         },
+        "index_version": {
+          "description": "Published version of the series, starting at one.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
         "kind": {
           "const": "base_correlation",
           "type": "string"
         },
-        "maturity_years": {
-          "description": "Finite positive CDS tenor in years, representable as a whole number of months.\nQuotes must resolve to the same CDS convention maturity as this tenor.",
-          "format": "double",
-          "type": "number"
+        "maturity": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Literal contractual maturity of every calibration tranche."
         },
         "notional": {
           "default": 1.0,
@@ -1092,9 +1213,12 @@
       },
       "required": [
         "kind",
+        "copula",
         "index_id",
         "series",
-        "maturity_years",
+        "curve_id",
+        "index_version",
+        "maturity",
         "base_date",
         "discount_curve_id",
         "currency",
@@ -1106,15 +1230,18 @@
       "additionalProperties": false,
       "description": "Student-t copula degrees of freedom calibration.",
       "properties": {
-        "base_correlation_curve_id": {
-          "description": "Identifier for the pre-calibrated base correlation curve.",
-          "type": "string"
+        "base_date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Valuation close used for quote accrual and protection."
         },
         "correlation": {
-          "default": 0.3,
           "description": "Market-implied flat correlation for the tranche.",
           "format": "double",
           "type": "number"
+        },
+        "date_regime": {
+          "$ref": "#/$defs/CdsDateRegime",
+          "description": "Contractual tranche schedule, matching the terms of the observed quote."
         },
         "df_bounds": {
           "default": [
@@ -1137,16 +1264,12 @@
           "type": "array"
         },
         "discount_curve_id": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Discount curve identifier used to price the tranche.\n\nWhen omitted, calibration falls back to the only discount curve present\nin the market context as a convenience default."
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "description": "Discounting source for settlement, premium and protection cashflows."
+        },
+        "fit_id": {
+          "description": "Authored market ID for the fitted degrees of freedom and companion correlation basis.",
+          "type": "string"
         },
         "initial_df": {
           "default": 5.0,
@@ -1158,6 +1281,11 @@
           "const": "student_t",
           "type": "string"
         },
+        "notional": {
+          "description": "Positive original pool notional in the tranche quote currency.",
+          "format": "double",
+          "type": "number"
+        },
         "tranche_instrument_id": {
           "description": "Identifier for the reference tranche instrument.",
           "type": "string"
@@ -1165,8 +1293,13 @@
       },
       "required": [
         "kind",
+        "base_date",
+        "notional",
+        "date_regime",
+        "fit_id",
         "tranche_instrument_id",
-        "base_correlation_curve_id"
+        "discount_curve_id",
+        "correlation"
       ],
       "type": "object"
     },
@@ -1286,7 +1419,7 @@
         "volatility_mode": {
           "$ref": "#/$defs/HullWhiteVolatilityMode",
           "default": "scalar",
-          "description": "Scalar or expiry-bootstraped piecewise short-rate volatility calibration."
+          "description": "Scalar short-rate volatility or a term structure bootstrapped across the dated strips."
         }
       },
       "required": [
@@ -1329,9 +1462,18 @@
             "null"
           ]
         },
+        "expiry_extrapolation": {
+          "$ref": "#/$defs/FittedExpiryExtrapolation",
+          "description": "Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range."
+        },
         "kind": {
           "const": "svi_surface",
           "type": "string"
+        },
+        "slice_vol_tolerance": {
+          "description": "Maximum absolute annual Black volatility error on each original fitted-slice quote.\nMust be finite and nonnegative. Zero requires exact agreement.",
+          "format": "double",
+          "type": "number"
         },
         "spot_override": {
           "default": null,
@@ -1373,7 +1515,9 @@
         "kind",
         "vol_surface_id",
         "base_date",
-        "underlying_ticker"
+        "underlying_ticker",
+        "expiry_extrapolation",
+        "slice_vol_tolerance"
       ],
       "type": "object"
     },
@@ -1428,6 +1572,13 @@
           "$ref": "#/$defs/CalibrationMethod",
           "default": "bootstrap",
           "description": "Sequential bootstrap method. `GlobalSolve` is unsupported and rejected."
+        },
+        "rate_anchor_collateral": {
+          "additionalProperties": {
+            "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json"
+          },
+          "description": "Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.\nEach deposit or swap must be collateralized in the domestic currency of the XCCY pair.",
+          "type": "object"
         }
       },
       "required": [
@@ -1448,9 +1599,24 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
           "description": "Base date for the curve."
         },
+        "currency": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+          "description": "Currency shared by the source and all calibration instruments."
+        },
         "curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-          "description": "Identifier for the single discount curve being fitted. All calibration\ninstruments use this curve for discounting and implied projection."
+          "description": "Identifier of the analytical discount source being fitted."
+        },
+        "forward_curve_id": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Independent index projection for swaps. When absent, eligible overnight\nobservations project from the fitted discount factors."
         },
         "initial_params": {
           "anyOf": [
@@ -1475,6 +1641,7 @@
       },
       "required": [
         "kind",
+        "currency",
         "curve_id",
         "base_date",
         "model"

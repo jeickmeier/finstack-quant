@@ -1353,6 +1353,7 @@
   ],
   "volatility.arbitrage": [
     {
+      "calendar_coverage_gaps": [],
       "coverage": [
         {"check": "butterfly_density", "evaluated": 6, "required": 6, "breaches": 0, "status": "passed"},
         {"check": "calendar_spread", "evaluated": 5, "required": 5, "breaches": 0, "status": "passed"},

@@ -7132,6 +7132,55 @@ TouchType: TypeAlias = Literal["one_touch", "no_touch"]
 Touch type: one-touch (pays if barrier is hit) or no-touch (pays if not hit).
 """
 
+class TrancheCopulaExplicit(TypedDict):
+    """
+    Use the authored copula with the market's qualified base correlation.
+    """
+
+    spec: CopulaSpec
+    """
+    Fully specified dependence law.
+    """
+    type: Literal["explicit"]
+
+class TrancheCopulaFittedStudentT(TypedDict):
+    """
+    Use the fitted Student-t degrees of freedom and its fixed correlation basis.
+    """
+
+    fit_id: str
+    """
+    Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+    """
+    type: Literal["fitted_student_t"]
+
+TrancheCopula: TypeAlias = TrancheCopulaExplicit | TrancheCopulaFittedStudentT
+"""
+Explicit source of the copula used by a tranche and its risk calculations.
+"""
+
+class TrancheCreditEvent(TypedDict):
+    """
+    Recognized principal loss and recovery at the close of one credit event date.
+    """
+
+    date: DateWire
+    """
+    Recognition date. The change affects opening outstanding the following day.
+    """
+    exited_issuers: list[str]
+    """
+    Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+    """
+    loss: float
+    """
+    Incremental recognized loss as a fraction of original pool principal.
+    """
+    recovered: float
+    """
+    Incremental recovered principal as a fraction of original pool principal.
+    """
+
 class TrancheDraw(TypedDict):
     """
     A scheduled increase of one note's balance: the lender advances `amount`
@@ -16261,6 +16310,11 @@ class CapFloorDict(TypedDict):
     """
     Unique instrument identifier
     """
+    index_id: NotRequired[Id | None]
+    """
+    Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+    When omitted the projection curve identifier is also the contractual index.
+    """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
@@ -16713,9 +16767,17 @@ class CdsTrancheDict(TypedDict):
     """
     Optional holiday calendar id
     """
+    copula: TrancheCopula
+    """
+    Contract's selected dependence law, used across valuation and risk.
+    """
     coupon_bp: float
     """
     Running coupon in basis points (e.g., 100 = 1.00%)
+    """
+    credit_events: list[TrancheCreditEvent]
+    """
+    Original-pool loss and recovery increments by recognition date. An empty history is pristine.
     """
     credit_index_id: Id
     """
@@ -16752,6 +16814,10 @@ class CdsTrancheDict(TypedDict):
     """
     Index name (e.g., "CDX.NA.IG", "CDX.NA.HY", "iTraxx EUR")
     """
+    index_version: int
+    """
+    Published version of this index series, starting at one.
+    """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
@@ -16767,11 +16833,6 @@ class CdsTrancheDict(TypedDict):
     notional: Money
     """
     Notional amount of the tranche
-    """
-    realized_loss: NotRequired[float]
-    """
-    Realized (settled) loss on the reference pool as a decimal fraction of
-    the original portfolio notional, in `[0, 1]`.
     """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
@@ -24238,6 +24299,8 @@ __all__ = [
     "ToleranceConfig",
     "TouchType",
     "Tranche",
+    "TrancheCopula",
+    "TrancheCreditEvent",
     "TrancheDraw",
     "TrancheReadvance",
     "TrancheSeniority",

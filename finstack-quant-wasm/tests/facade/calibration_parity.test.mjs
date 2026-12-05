@@ -44,7 +44,11 @@ test('Student-t calibration propagates an unresolved tranche marginal', () => {
 test('Student-t two-name upfront matches the bivariate-t reference at 32 degrees of freedom', () => {
   const envelope = studentTFixture('student_t_two_name_calibration.json');
   const { result } = calibration.calibrate(envelope);
-  assert.equal(result.final_market.prices.TR1_STUDENT_T_DF.unitless, 32);
+  assert.equal(result.final_market.student_t_fits.length, 1);
+  const [fit] = result.final_market.student_t_fits;
+  assert.equal(fit.id, 'TR1-DF');
+  assert.equal(fit.quote_id, 'TR1');
+  assert.ok(Math.abs(fit.degrees_of_freedom - 32) < 1e-6);
   assert.ok(result.step_reports.T.max_residual < 1e-10);
 });
 
@@ -249,6 +253,7 @@ const STEPS = {
   vol_surface: () =>
     calibration.calibrationStep('AAPL-VOL', {
       kind: 'vol_surface',
+      expiry_extrapolation: 'error',
       base_date: BASE,
       underlying_ticker: 'AAPL',
     }),
@@ -261,18 +266,26 @@ const STEPS = {
   base_correlation: () =>
     calibration.calibrationStep('CDX-CORR', {
       kind: 'base_correlation',
+      copula: { type: 'gaussian' },
       ...RATES,
       index_id: 'CDX.NA.IG',
       series: 42,
-      maturity_years: 5.0,
+      index_version: 1,
+      curve_id: 'CDX-42-V1-2031',
+      maturity: '2031-05-08',
       discount_curve_id: 'USD-OIS',
       date_regime: 'bespoke',
     }),
   student_t: () =>
     calibration.calibrationStep('T', {
       kind: 'student_t',
+      base_date: BASE,
+      notional: 1,
+      date_regime: 'bespoke',
+      fit_id: 'TRANCHE-1-DF',
       tranche_instrument_id: 'TRANCHE-1',
-      base_correlation_curve_id: 'CDX.NA.IG_CORR',
+      discount_curve_id: 'USD-OIS',
+      correlation: 0.3,
     }),
   hull_white: () =>
     calibration.calibrationStep('HW', {
@@ -293,6 +306,8 @@ const STEPS = {
   svi_surface: () =>
     calibration.calibrationStep('AAPL-SVI', {
       kind: 'svi_surface',
+      expiry_extrapolation: 'error',
+      slice_vol_tolerance: 0.001,
       base_date: BASE,
       underlying_ticker: 'AAPL',
     }),
@@ -304,7 +319,7 @@ const STEPS = {
       fx_spot: 1.1,
       domestic_discount_id: 'USD-OIS',
     }),
-  parametric: () => calibration.calibrationStep('USD-NS', { kind: 'parametric', base_date: BASE }),
+  parametric: () => calibration.calibrationStep('USD-NS', { kind: 'parametric', ...RATES }),
 };
 
 for (const [name, build] of Object.entries(STEPS)) {
@@ -351,7 +366,13 @@ test('a plan built from the step and quote twins calibrates', () => {
     plan: {
       id: 'parity',
       quote_sets: { 'USD-OIS': quotes.map((quote) => quote.id) },
-      steps: [calibration.calibrationStep('USD-OIS', { kind: 'discount', ...RATES })],
+      steps: [
+        calibration.calibrationStep('USD-OIS', {
+          kind: 'discount',
+          ...RATES,
+          overnight_projection: { index_id: 'USD-SOFR-OIS', projection_curve_id: 'USD-OIS' },
+        }),
+      ],
     },
     market_data: quotes.map((quote) => ({ kind: 'rate_quote', ...quote })),
   };
@@ -361,8 +382,13 @@ test('a plan built from the step and quote twins calibrates', () => {
 
 test('explicit calibration plans share named quote sets and support quote shocks', () => {
   const { plan, market_data: quotes, schema } = GOLDEN.envelope;
-  const step = calibration.calibrationStep('USD-OIS', { kind: 'discount', ...RATES });
-  const next = calibration.calibrationStep('USD-OIS-2', { kind: 'discount', ...RATES }, 'USD-OIS');
+  const discount = (id) => ({
+    kind: 'discount',
+    ...RATES,
+    overnight_projection: { index_id: 'USD-SOFR-OIS', projection_curve_id: id },
+  });
+  const step = calibration.calibrationStep('USD-OIS', discount('USD-OIS'));
+  const next = calibration.calibrationStep('USD-OIS-2', discount('USD-OIS-2'), 'USD-OIS');
   const envelope = { schema, plan: { ...plan, steps: [step, next] }, market_data: quotes };
   assert.equal(calibration.calibrate(envelope).result.report.success, true);
   const shifted = calibration.calibrationEnvelopeBumpQuotesBp(envelope, 'USD-OIS', 2.5);
@@ -682,7 +708,7 @@ const overlapChecks = (forwardPrices) => ({
   check_butterfly: false,
   check_calendar_spread: true,
   check_local_vol_density: false,
-  calendar_probe_scope: 'later_overlap',
+  calendar_probe_scope: 'common_overlap',
   forward_prices: forwardPrices,
   tolerance: 1e-8,
 });
@@ -764,7 +790,7 @@ test('overlap checks use the actual forward at every expiry', () => {
   });
   assert.equal(
     models.volatility.checkSurface(expiring, overlapChecks([100, 105])).status,
-    'incomplete'
+    'passed'
   );
   for (const forwards of [[], [100], [100, 0], [100, -1], [100, NaN], [100, Infinity]]) {
     assert.throws(() => models.volatility.checkSurface(expiring, overlapChecks(forwards)));
@@ -779,11 +805,17 @@ test('calendar acceptance uses forward moneyness and the configured tolerance', 
     interpolationMode: 'vol',
   });
   assert.equal(models.volatility.checkSurface(surface, overlapChecks([100, 100])).status, 'passed');
-  const drift = overlapChecks([100, 200]);
+  const pointOnly = models.volatility.checkSurface(surface, {
+    ...overlapChecks([100, 200]),
+    tolerance: 0.09,
+  });
+  assert.equal(pointOnly.status, 'incomplete');
+  assert.equal(pointOnly.calendar_coverage_gaps.length, 1);
+  const drift = overlapChecks([100, 150]);
   assert.equal(models.volatility.checkSurface(surface, drift).status, 'failed');
   assert.equal(
     models.volatility.checkSurface(surface, { ...drift, tolerance: 0.09 }).status,
-    'incomplete'
+    'passed'
   );
   surface.free();
 });
@@ -827,4 +859,219 @@ test('native step constructor keeps the output, step and quote-set identities di
   const defaulted = calibration.calibrationStep('discount-front', { ...RATES, kind: 'discount' });
   assert.equal(defaulted.curve_id, 'discount-front');
   assert.equal(defaulted.quote_set, 'discount-front');
+});
+
+test('a restored parametric market prices the quoted deposit', () => {
+  const { envelope, deposit, expected_spot_df, expected_maturity_df } = GOLDEN.restored_parametric;
+  const result = calibration.calibrate(envelope).result;
+  assert.equal(result.report.success, true);
+  const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
+  const source = market.getDiscounting('USD-NS');
+  try {
+    assert.equal(source.df(0), 1);
+    for (const time of ['1', null]) {
+      assert.throws(
+        () => source.df(time),
+        (error) => error.name === 'TypeError' && error.kind === 'invalid_type'
+      );
+    }
+    const { start_date, maturity } = deposit.instrument.spec;
+    assert.ok(Math.abs(source.dfOnDate(start_date) - expected_spot_df) < 1e-10);
+    assert.ok(Math.abs(source.dfOnDate(maturity) - expected_maturity_df) < 1e-10);
+    const pv = valuations.instruments.priceInstrument(
+      JSON.stringify(deposit),
+      market.toJson(),
+      '2025-01-02'
+    );
+    assert.ok(Math.abs(Number(pv.value.amount)) < 1e-4);
+  } finally {
+    source.free();
+    market.free();
+  }
+});
+
+test('scalar cap refit replaces the prior schedule before restored pricing', () => {
+  const { cap } = GOLDEN.restored_cap_fit;
+  const price = (warmStart) => {
+    const envelope = structuredClone(GOLDEN.restored_cap_fit.envelope);
+    if (warmStart) {
+      envelope.plan.steps.unshift({
+        ...envelope.plan.steps[0],
+        id: 'old-strip',
+        quote_set: 'old-caps',
+        volatility_mode: 'piecewise',
+      });
+      envelope.market_data.push({
+        kind: 'vol_quote',
+        cap_floor_vol: { ...envelope.market_data[0].cap_floor_vol, id: 'old-cap', vol: 0.02 },
+      });
+      envelope.plan.quote_sets['old-caps'] = ['old-cap'];
+    }
+    const result = calibration.calibrate(envelope).result;
+    assert.equal(result.report.success, true);
+    const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
+    try {
+      const { cap_floor_hw1f_models } = JSON.parse(market.toJson());
+      assert.equal(cap_floor_hw1f_models.length, 1);
+      assert.ok(cap_floor_hw1f_models[0].volatility.scalar > 0);
+      return Number(
+        valuations.instruments.priceInstrument(
+          JSON.stringify(cap),
+          market.toJson(),
+          '2025-01-02',
+          'hull_white_1f'
+        ).value.amount
+      );
+    } finally {
+      market.free();
+    }
+  };
+  const cold = price(false);
+  close(cold, GOLDEN.restored_cap_fit.expected_pv, 1e-10, 'restored cap PV');
+  assert.ok(Math.abs(price(true) - cold) < 1e-7);
+});
+
+test('LMM calibration preserves total Black variance across restored surface clocks', () => {
+  const asOf = '2025-01-02';
+  const trade = valuations.instruments.BermudanSwaption.fromJson(
+    JSON.stringify(GOLDEN.restored_lmm)
+  );
+  const evaluate = (clockDayCount, annualVol, lastExpiry) => {
+    const date = core.createDate(2025, 1, 2);
+    const clock = new core.VolatilityClock(date, clockDayCount);
+    const surface = new core.VolSurface(
+      'USD-SWPNVOL',
+      [0.001, lastExpiry],
+      [0.001, 0.2],
+      Array(4).fill(annualVol),
+      {
+        secondaryAxis: 'strike',
+        quoteType: 'black_lognormal',
+        interpolationMode: 'vol',
+        expiryClock: clock,
+      }
+    );
+    const curve = core.DiscountCurve.flat('D', asOf, 0.03, 'act_365f');
+    const market = new core.MarketContext().insert(curve).insert(surface);
+    const restored = core.MarketContext.fromJson(market.toJson());
+    try {
+      return calibration.calibrateBermudanLmmBaseVol(trade.toJson(), restored, asOf);
+    } finally {
+      restored.free();
+      market.free();
+      curve.free();
+      surface.free();
+      clock.free();
+      clockDayCount.free();
+    }
+  };
+  try {
+    const modelSigma = evaluate(core.DayCount.act365f(), 0.2, 15);
+    assert.ok(modelSigma > 0);
+    assert.ok(
+      Math.abs(evaluate(core.DayCount.act360(), 0.2 * Math.sqrt(360 / 365), 15) - modelSigma) <
+        1e-12
+    );
+    assert.throws(
+      () => evaluate(core.DayCount.act365f(), 0.2, 3),
+      (error) => error.kind === 'validation'
+    );
+  } finally {
+    trade.free();
+  }
+});
+
+function cdxCalibrationEnvelope() {
+  const fixture = new URL(
+    '../../../finstack-quant/calibration/examples/market_bootstrap/05_cdx_base_correlation.json',
+    import.meta.url
+  );
+  const envelope = JSON.parse(readFileSync(fixture, 'utf8'));
+  delete envelope.$schema;
+  return envelope;
+}
+
+test('restored tranche pricing selects the quoted index version and maturity', () => {
+  const envelope = cdxCalibrationEnvelope();
+  const result = calibration.calibrate(envelope).result;
+  assert.equal(result.report.success, true);
+  const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
+  const wire = structuredClone(GOLDEN.restored_tranche);
+  const spec = wire.instrument.spec;
+  const index = market.getCreditIndex(spec.credit_index_id);
+  try {
+    assert.equal(index.correlationBindings.length, 1);
+    const binding = index.correlationBindings[0];
+    assert.deepEqual(
+      [binding.series, binding.index_version, binding.maturity],
+      [46, 1, '2031-06-20']
+    );
+    assert.ok(binding.copula_fingerprint);
+    const price = () =>
+      Number(
+        valuations.instruments.priceInstrument(JSON.stringify(wire), market.toJson(), '2026-05-08')
+          .value.amount
+      );
+    const quote = envelope.market_data.find((q) => q.kind === 'cds_tranche_quote');
+    assert.ok(Math.abs(price()) <= Number(spec.notional.amount) * quote.fit_tolerance);
+    spec.index_version = 2;
+    assert.throws(price, /correlation/i);
+  } finally {
+    index.free();
+    market.free();
+  }
+});
+
+test('restored Student-t fit reprices the actual cash settlement', () => {
+  const envelope = studentTFixture('student_t_two_name_calibration.json');
+  const [step] = envelope.plan.steps;
+  const quote = envelope.market_data.find((row) => row.kind === 'cds_tranche_quote');
+  const result = calibration.calibrate(envelope).result;
+  assert.equal(result.report.success, true);
+  const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
+  try {
+    const state = JSON.parse(market.toJson());
+    assert.equal(state.student_t_fits.length, 1);
+    const [fit] = state.student_t_fits;
+    assert.equal(fit.id, step.fit_id);
+    assert.equal(fit.quote_id, quote.id);
+    assert.ok(Math.abs(fit.degrees_of_freedom - 32) < 1e-6);
+    assert.equal(fit.correlation, step.correlation);
+    const wire = structuredClone(GOLDEN.restored_student_t);
+    const spec = wire.instrument.spec;
+    const [settlement, cash] = spec.upfront;
+    assert.equal(settlement, quote.settlement_date);
+    assert.equal(Number(cash.amount), quote.upfront_pct * Number(spec.notional.amount));
+    const price = () =>
+      Number(
+        valuations.instruments.priceInstrument(
+          JSON.stringify(wire),
+          market.toJson(),
+          step.base_date
+        ).value.amount
+      );
+    const netPv = price();
+    assert.ok(Math.abs(netPv) < 1e-10);
+    spec.upfront = null;
+    // The protection buyer pays this upfront in five days at the fixture's flat 3% rate.
+    assert.ok(
+      Math.abs(price() - netPv - Number(cash.amount) * Math.exp((-0.03 * 5) / 365)) < 1e-10
+    );
+    spec.index_version += 1;
+    assert.throws(price, /Student-t fit.*different index/);
+  } finally {
+    market.free();
+  }
+});
+
+test('FRA accrual must match the benchmark tenor', () => {
+  const fixture = new URL(
+    '../../../finstack-quant/calibration/examples/market_bootstrap/02_usd_3m_forward_curve.json',
+    import.meta.url
+  );
+  const envelope = JSON.parse(readFileSync(fixture, 'utf8'));
+  delete envelope.$schema;
+  const quote = envelope.market_data.find((row) => row.id === 'FRA-SOFR-3M-12X15');
+  quote.end = { date: '2027-11-12' };
+  assert.throws(() => calibration.calibrate(envelope), /FRA.*tenor of USD-SOFR-3M/);
 });

@@ -5,6 +5,10 @@ use std::f64::consts::{LN_2, TAU};
 const MAX_TAIL_UPDATES: u32 = 100_000;
 const TAIL_REL_TOL: f64 = 1e-15;
 
+/// Largest degree of freedom supported for an interior chi-squared quantile.
+/// Student-t copula models use these quantiles for their common scale factor.
+pub const MAX_CHI_SQUARED_DF: f64 = 1e8;
+
 /// Return the central chi-squared quantile using a bounded logarithmic tail inversion.
 ///
 /// # Arguments
@@ -32,7 +36,7 @@ pub fn chi_squared_quantile(p: f64, df: f64) -> Result<f64> {
     if p.to_bits() == 1.0_f64.to_bits() {
         return Ok(f64::INFINITY);
     }
-    if df > 1e8 {
+    if df > MAX_CHI_SQUARED_DF {
         return Err(Error::Validation(format!(
             "Chi-squared df={df} exceeds the interior evaluation limit of 1e8"
         )));

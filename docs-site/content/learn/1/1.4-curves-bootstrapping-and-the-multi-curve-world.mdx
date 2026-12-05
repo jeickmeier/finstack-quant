@@ -106,7 +106,12 @@ OIS_QUOTES = [
 
 def ois_envelope(interpolation: str = "log_linear") -> CalibrationEnvelope:
     """One discount step over the six quotes, with the interpolation used between its pillars."""
-    discount = DiscountCurveParams(currency="USD", base_date=AS_OF, interpolation=interpolation)
+    discount = DiscountCurveParams(
+        currency="USD",
+        base_date=AS_OF,
+        interpolation=interpolation,
+        overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+    )
     plan = CalibrationPlan(
         [CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes")],
         quote_sets={"usd_rate_quotes": [quote.id for quote in OIS_QUOTES]},
@@ -164,40 +169,46 @@ The five FRAs are dated from the shared valuation date. Their plan has two steps
 from finstack_quant.calibration import ForwardCurveParams
 from finstack_quant.core.dates import Tenor
 
-# Five FRAs on 3M SOFR, each dated from the valuation date: 0x3, 3x6, 6x9, 9x12 and 12x18 months.
+# Five consecutive 3M SOFR FRAs, starting 22 January 2025. All five resets are live at valuation.
 fra_quotes = [
-    RateQuote.fra("FRA-SOFR-3M-0X3", "USD-SOFR-3M", "2025-01-15", "2025-04-15", 0.0495),
-    RateQuote.fra("FRA-SOFR-3M-3X6", "USD-SOFR-3M", "2025-04-15", "2025-07-15", 0.05),
-    RateQuote.fra("FRA-SOFR-3M-6X9", "USD-SOFR-3M", "2025-07-15", "2025-10-15", 0.051),
-    RateQuote.fra("FRA-SOFR-3M-9X12", "USD-SOFR-3M", "2025-10-15", "2026-01-15", 0.0515),
-    RateQuote.fra("FRA-SOFR-3M-12X18", "USD-SOFR-3M", "2026-01-15", "2026-07-15", 0.052),
+    RateQuote.fra("FRA-SOFR-3M-JAN25", "USD-SOFR-3M", "2025-01-22", "2025-04-22", 0.0495),
+    RateQuote.fra("FRA-SOFR-3M-APR25", "USD-SOFR-3M", "2025-04-22", "2025-07-22", 0.05),
+    RateQuote.fra("FRA-SOFR-3M-JUL25", "USD-SOFR-3M", "2025-07-22", "2025-10-22", 0.051),
+    RateQuote.fra("FRA-SOFR-3M-OCT25", "USD-SOFR-3M", "2025-10-22", "2026-01-22", 0.0515),
+    RateQuote.fra("FRA-SOFR-3M-JAN26", "USD-SOFR-3M", "2026-01-22", "2026-04-22", 0.052),
 ]
 
 
-def projection_envelope(projection_quotes: list[RateQuote]) -> CalibrationEnvelope:
-    """USD-OIS from the six quotes, then USD-SOFR-3M from `projection_quotes` on that curve."""
-    discount = DiscountCurveParams(currency="USD", base_date=AS_OF)
+def projection_envelope(
+    projection_quotes: list[RateQuote], curve_id: str, index_tenor: Tenor | None
+) -> CalibrationEnvelope:
+    """Fit USD-OIS, then project the selected benchmark from its own quote strip."""
+    discount = DiscountCurveParams(
+        currency="USD",
+        base_date=AS_OF,
+        overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+    )
     projection = ForwardCurveParams(
         currency="USD",
         base_date=AS_OF,
-        index_tenor=Tenor.parse("3M"),
+        index_tenor=index_tenor,
         discount_curve_id="USD-OIS",
         interpolation="cubic_hermite",
     )
     plan = CalibrationPlan(
         [
             CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes"),
-            CalibrationStep("USD-SOFR-3M", projection, quote_set="sofr_3m_quotes"),
+            CalibrationStep(curve_id, projection, quote_set="projection_quotes"),
         ],
         quote_sets={
             "usd_rate_quotes": [quote.id for quote in OIS_QUOTES],
-            "sofr_3m_quotes": [quote.id for quote in projection_quotes],
+            "projection_quotes": [quote.id for quote in projection_quotes],
         },
     )
     return CalibrationEnvelope(plan, [*OIS_QUOTES, *projection_quotes])
 
 
-forward_fit = calibrate(projection_envelope(fra_quotes))
+forward_fit = calibrate(projection_envelope(fra_quotes, "USD-SOFR-3M", Tenor.parse("3M")))
 forward_curve = forward_fit.market.get_forward("USD-SOFR-3M")
 discount_curve = forward_fit.market.get_discount("USD-OIS")
 
@@ -241,8 +252,8 @@ futures_quotes = [
     for month, fra in zip((6, 9, 12), fra_quotes)
 ]
 
-# The same two-step plan, with the futures strip as the projection quotes.
-futures_fit = calibrate(projection_envelope(futures_quotes))
+# SR3 compounds overnight SOFR through the quarter. Its fixing index has no term tenor.
+futures_fit = calibrate(projection_envelope(futures_quotes, "USD-SOFR", None))
 
 print({
     "deposit_swap_discount_plus_futures_projection_residual": futures_fit.report.max_residual,

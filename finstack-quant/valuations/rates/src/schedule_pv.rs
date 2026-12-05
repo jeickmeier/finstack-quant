@@ -36,7 +36,7 @@ where
             .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
         return Ok(0.0);
     }
-    let disc = market.get_discount(discount_curve_id.as_str())?;
+    let disc = market.get_discounting(discount_curve_id.as_str())?;
 
     let amounts = flows
         .into_iter()

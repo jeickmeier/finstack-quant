@@ -322,7 +322,7 @@ fn create_tranche(attach_pct: f64, detach_pct: f64, tenor_years: i32) -> CdsTran
     let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = base + time::Duration::days((tenor_years * 365) as i64);
 
-    let tranche_params = CdsTrancheParams::new(
+    let tranche_params = CdsTrancheParams::gaussian(
         "CDX.NA.IG.42",
         42,
         attach_pct,

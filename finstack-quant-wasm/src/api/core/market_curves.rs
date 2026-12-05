@@ -691,7 +691,15 @@ impl JsCreditIndexData {
         }
     }
 
-    /// Base-correlation curve used for tranche pricing, as a `BaseCorrelationCurve`.
+    /// Read the qualified correlation curve for each calibrated tranche market.
+    /// @returns Entries identifying the curve by series, version, maturity and copula fingerprint, or an empty list for an unqualified input index.
+    /// @throws FinstackError if the stored records cannot be encoded as wire values.
+    #[wasm_bindgen(getter, js_name = correlationBindings, unchecked_return_type = "generated.core.TrancheCorrelationBinding[]")]
+    pub fn correlation_bindings(&self) -> Result<JsValue, JsValue> {
+        crate::utils::to_js_value(&self.inner.correlation_bindings())
+    }
+
+    /// Unqualified correlation curve supplied with the initial credit index.
     #[wasm_bindgen(getter, js_name = baseCorrelationCurve)]
     pub fn base_correlation_curve(&self) -> JsBaseCorrelationCurve {
         JsBaseCorrelationCurve::from_inner(Arc::clone(self.inner.base_correlation_curve()))

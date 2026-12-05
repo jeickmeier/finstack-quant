@@ -10,6 +10,7 @@ export type D_9A9F1Bdfdbdfb926C8D3 = "failed" | "incomplete" | "passed";
  * Aggregated arbitrage report for a volatility surface.
  */
 export interface ArbitrageReportWire {
+  calendar_coverage_gaps: string[];
   counts_by_type: {
     [k: string]: number;
   };

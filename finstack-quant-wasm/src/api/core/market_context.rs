@@ -26,6 +26,48 @@ use finstack_quant_core::market_data::scalars::MarketScalar;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
+/// Read discount factors from a calibrated discount source using its own clock.
+/// @example
+/// ```typescript
+/// import init, { core } from "finstack-quant-wasm";
+/// await init();
+/// const market = new core.MarketContext();
+/// market.insert(core.DiscountCurve.flat("USD-OIS", "2026-01-02", 0.04, "act_365f"));
+/// market.getDiscounting("USD-OIS").dfOnDate("2026-01-02"); // 1
+/// ```
+#[wasm_bindgen(js_name = Discounting)]
+pub struct JsDiscounting {
+    inner: Arc<dyn finstack_quant_core::market_data::traits::Discounting>,
+}
+
+#[wasm_bindgen(js_class = Discounting)]
+impl JsDiscounting {
+    /// Discount one unit of currency from a curve time to its base date.
+    /// @param t - Finite year fraction measured on the curve clock.
+    /// @returns The positive discount factor.
+    /// @throws `TypeError` for a nonnumeric time or `FinstackError` for a coordinate outside the source domain.
+    pub fn df(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
+    ) -> Result<f64, JsValue> {
+        self.inner.df(js_f64(&t, "t")?).map_err(to_js_err)
+    }
+
+    /// Discount one unit of currency from a dated payment to the curve base date.
+    /// @param date - ISO payment date, evaluated using the source day count and calendar.
+    /// @returns The positive discount factor.
+    /// @throws FinstackError for invalid dates or coordinates outside the source domain.
+    #[wasm_bindgen(js_name = dfOnDate)]
+    pub fn df_on_date(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] date: JsValue,
+    ) -> Result<f64, JsValue> {
+        self.inner
+            .df_on_date(js_date(&date, "date")?)
+            .map_err(to_js_err)
+    }
+}
+
 /// Strictly load canonical market state from a JavaScript object or JSON text.
 pub(crate) fn load_market(value: &JsValue, label: &str) -> Result<MarketContext, JsValue> {
     load_market_text(&json_text(value, label)?)
@@ -438,6 +480,21 @@ impl JsMarketContext {
         self.inner
             .get_discount(js_string(&id, "id")?)
             .map(|inner| JsDiscountCurve { inner })
+            .map_err(to_js_err)
+    }
+
+    /// Resolve the source that discounts cash flows under the supplied ID.
+    /// @param id - Identifier of a stored discount curve or parametric yield curve.
+    /// @returns A discounting handle sharing the calibrated market source.
+    /// @throws FinstackError for a missing source or a curve with the wrong role.
+    #[wasm_bindgen(js_name = getDiscounting)]
+    pub fn get_discounting(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+    ) -> Result<JsDiscounting, JsValue> {
+        self.inner
+            .get_discounting(js_string(&id, "id")?)
+            .map(|inner| JsDiscounting { inner })
             .map_err(to_js_err)
     }
 

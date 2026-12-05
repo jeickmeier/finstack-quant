@@ -13,14 +13,17 @@
         "quote_set": "q",
         "kind": "student_t",
         "tranche_instrument_id": "TR1",
-        "base_correlation_curve_id": "CDX.NA.IG.42_5Y",
         "discount_curve_id": "USD-OIS",
         "initial_df": 32.0,
         "df_bounds": [
           16.0,
           48.0
         ],
-        "correlation": 0.3
+        "correlation": 0.3,
+        "base_date": "2025-03-20",
+        "notional": 25.0,
+        "date_regime": "standard",
+        "fit_id": "TR1-DF"
       }
     ]
   },
@@ -46,7 +49,12 @@
       "convention": {
         "currency": "USD",
         "doc_clause": "isda_na"
-      }
+      },
+      "index_version": 1,
+      "settlement_date": "2025-03-25",
+      "upfront_basis": "actual_cash",
+      "fit_tolerance": 0.001,
+      "credit_events": []
     }
   ],
   "prior_market": [

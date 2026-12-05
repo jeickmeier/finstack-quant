@@ -55,7 +55,12 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
     (
         "vol_surface",
         "VolSurfaceParams",
-        {"vol_surface_id": "AAPL-VOL", "base_date": BASE_DATE, "underlying_ticker": "AAPL"},
+        {
+            "vol_surface_id": "AAPL-VOL",
+            "base_date": BASE_DATE,
+            "underlying_ticker": "AAPL",
+            "expiry_extrapolation": "error",
+        },
     ),
     (
         "swaption_vol",
@@ -68,7 +73,10 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
         {
             "index_id": "CDX.NA.IG",
             "series": 42,
-            "maturity_years": 5.0,
+            "copula": {"type": "gaussian"},
+            "index_version": 1,
+            "curve_id": "CDX-42-V1-2031",
+            "maturity": "2031-05-08",
             "base_date": BASE_DATE,
             "currency": "USD",
             "discount_curve_id": "USD-OIS",
@@ -78,7 +86,15 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
     (
         "student_t",
         "StudentTParams",
-        {"tranche_instrument_id": "TRANCHE-1", "base_correlation_curve_id": "CDX.NA.IG_CORR"},
+        {
+            "notional": 1.0,
+            "date_regime": "bespoke",
+            "base_date": BASE_DATE,
+            "fit_id": "TRANCHE-1-DF",
+            "tranche_instrument_id": "TRANCHE-1",
+            "discount_curve_id": "USD-OIS",
+            "correlation": 0.3,
+        },
     ),
     (
         "hull_white",
@@ -100,7 +116,13 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
     (
         "svi_surface",
         "SviSurfaceParams",
-        {"vol_surface_id": "AAPL-SVI", "base_date": BASE_DATE, "underlying_ticker": "AAPL"},
+        {
+            "vol_surface_id": "AAPL-SVI",
+            "base_date": BASE_DATE,
+            "underlying_ticker": "AAPL",
+            "expiry_extrapolation": "error",
+            "slice_vol_tolerance": 0.001,
+        },
     ),
     (
         "xccy_basis",
@@ -113,7 +135,11 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
             "domestic_discount_id": "USD-OIS",
         },
     ),
-    ("parametric", "ParametricCurveParams", {"curve_id": "USD-NS", "base_date": BASE_DATE, "model": "ns"}),
+    (
+        "parametric",
+        "ParametricCurveParams",
+        {"curve_id": "USD-NS", "currency": "USD", "base_date": BASE_DATE, "model": "ns"},
+    ),
 ]
 KIND_IDS = [kind for kind, _, _ in KINDS]
 

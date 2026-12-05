@@ -858,10 +858,14 @@ test('calibration content hashes match the Python/Rust hashes', () => {
   const envelope = repoFile(
     'finstack-quant/calibration/examples/market_bootstrap/01_usd_discount.json'
   );
+  const envelopeHash = calibration.calibrationEnvelopeContentHash(envelope);
   assert.equal(
-    calibration.calibrationEnvelopeContentHash(envelope),
-    'sha256:07251d39c36f2f88940c4b0a9ea339f809144bcbc09c195bbdfbe7ac40a0405b'
+    envelopeHash,
+    'sha256:2deac7c580535b610d633462a310b49f2806148ad97af128f1e9b7be190ef904'
   );
+  const bumped = JSON.parse(envelope);
+  bumped.market_data[0].rate += 0.0001;
+  assert.notEqual(calibration.calibrationEnvelopeContentHash(bumped), envelopeHash);
   // The solved residuals differ from the native build in the last bits
   // (wasm32 libm), so the result hash is pinned against its own JSON text:
   // the typed load normalises number spelling and key order.

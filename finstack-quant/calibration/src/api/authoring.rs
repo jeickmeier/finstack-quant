@@ -755,9 +755,14 @@ mod tests {
         );
 
         let tranche = |attachment: f64| CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2025 - 03 - 26),
+            credit_events: Vec::new(),
             id: "IG-3-7".into(),
             index: "CDX.NA.IG".into(),
             series: 42,
+            index_version: 1,
             attachment,
             detachment: 0.07,
             maturity: date!(2031 - 06 - 20),
@@ -786,7 +791,7 @@ mod tests {
             ),
             (
                 "vol_surface",
-                json!({"base_date": "2026-05-08", "underlying_ticker": "AAPL"}),
+                json!({"base_date": "2026-05-08", "underlying_ticker": "AAPL", "expiry_extrapolation": "error"}),
                 "vol_surface_id",
                 "step",
             ),
@@ -802,7 +807,7 @@ mod tests {
             ),
             (
                 "parametric",
-                json!({"base_date": "2026-05-08", "curve_id": "USD-NS"}),
+                json!({"base_date": "2026-05-08", "currency": "USD", "curve_id": "USD-NS"}),
                 "model",
                 "ns",
             ),

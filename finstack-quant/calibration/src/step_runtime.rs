@@ -30,15 +30,15 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, DayCountContext};
 use finstack_quant_core::explain::TraceEntry;
-use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
-use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
-use finstack_quant_core::market_data::surfaces::{VolCube, VolQuoteType, VolSurface};
-use finstack_quant_core::market_data::term_structures::{CreditIndexData, DiscountCurve};
-use finstack_quant_models::rates::clock::model_time_on_curve;
-use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, capfloor_hw1f_scalar_keys, capfloor_hw1f_sigma_schedule_key,
-    hw1f_scalar_keys,
+use finstack_quant_core::market_data::context::{
+    CapFloorHullWhiteModel, CapFloorHullWhiteVolatility, CurveStorage, MarketContext,
 };
+use finstack_quant_core::market_data::scalars::MarketScalar;
+use finstack_quant_core::market_data::surfaces::{VolCube, VolQuoteType, VolSurface};
+use finstack_quant_core::market_data::term_structures::CreditIndexData;
+use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_models::rates::clock::model_time_on_curve;
+use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, hw1f_scalar_keys};
 use std::sync::Arc;
 
 /// Normalized output payload for a step.
@@ -47,10 +47,8 @@ pub(crate) enum StepOutput {
     Surface(Arc<VolSurface>),
     VolCube(Arc<VolCube>),
     Scalars(Vec<(String, MarketScalar)>),
-    ScalarsAndSeries {
-        scalars: Vec<(String, MarketScalar)>,
-        series: ScalarTimeSeries,
-    },
+    CapFloorHw1f(CapFloorHullWhiteModel),
+    StudentTFit(finstack_quant_core::market_data::context::StudentTFit),
 }
 
 /// Aggregated outcome of a single calibration step.
@@ -95,7 +93,7 @@ fn hw_quote_is_normal(quote_type: VolQuoteType) -> Result<bool> {
 
 fn prepare_hw_swaption_input(
     vol_quote: &VolQuote,
-    disc_curve: &DiscountCurve,
+    disc_curve: &dyn Discounting,
     expected_currency: Currency,
     base_date: finstack_quant_core::dates::Date,
 ) -> Result<(SwaptionQuote, SwaptionSchedule)> {
@@ -245,27 +243,51 @@ fn prepare_hw_cap_schedule(
         end_of_month: false,
         day_count: convention.day_count,
         payment_lag_days: convention.default_payment_lag_days,
-        reset_lag_days: Some(convention.default_reset_lag_days),
+        reset_lag_days: None,
         adjust_accrual_dates: false,
         roll_rule: finstack_quant_cashflows::builder::RollRule::None,
     })?;
-    Ok(CapFloorSchedule {
-        periods: periods
-            .iter()
-            // Standard term cap quotes exclude the first spot-start coupon.
-            .skip(1)
-            .map(|period| CapletSchedule {
-                fixing_time: model_time(
-                    params.base_date,
-                    period.reset_date.unwrap_or(period.accrual_start),
-                ),
-                start_time: model_time(params.base_date, period.accrual_start),
-                end_time: model_time(params.base_date, period.accrual_end),
-                payment_time: model_time(params.base_date, period.payment_date),
+    let calendar =
+        finstack_quant_core::dates::calendar_by_id_strict(&convention.market_calendar_id)?;
+    let to_time = |date| model_time(params.base_date, date);
+    let periods = periods
+        .iter()
+        // Standard term cap quotes exclude the first spot-start coupon.
+        .skip(1)
+        .map(|period| {
+            let fixing = finstack_quant_cashflows::builder::term_reset_date(
+                params.index_id.as_str(),
+                period.accrual_start,
+                convention.default_reset_lag_days,
+                Some(convention.market_business_day_convention),
+                Some(&convention.market_calendar_id),
+            )?;
+            let (index_start, index_end, index_accrual) =
+                finstack_quant_cashflows::builder::term_index_interval(
+                    params.index_id.as_str(),
+                    None,
+                    None,
+                    fixing,
+                    (
+                        period.accrual_start,
+                        period.accrual_end,
+                        period.accrual_year_fraction,
+                    ),
+                    calendar,
+                )?;
+            Ok(CapletSchedule {
+                fixing_time: to_time(fixing),
+                start_time: to_time(period.accrual_start),
+                end_time: to_time(period.accrual_end),
+                payment_time: to_time(period.payment_date),
+                index_start_time: to_time(index_start),
+                index_end_time: to_time(index_end),
+                index_accrual,
                 accrual: period.accrual_year_fraction,
             })
-            .collect(),
-    })
+        })
+        .collect::<Result<_>>()?;
+    Ok(CapFloorSchedule { periods })
 }
 
 /// Apply a normalized step output into the mutable market context.
@@ -289,12 +311,8 @@ pub(crate) fn apply_output(
                 context.insert_price_mut(&key, value);
             }
         }
-        StepOutput::ScalarsAndSeries { scalars, series } => {
-            for (key, value) in scalars {
-                context.insert_price_mut(&key, value);
-            }
-            context.insert_series_mut(series);
-        }
+        StepOutput::StudentTFit(fit) => context.insert_student_t_fit_mut(fit)?,
+        StepOutput::CapFloorHw1f(model) => context.insert_cap_floor_hw1f_mut(model)?,
     }
 
     if let Some((id, data)) = credit_index_update {
@@ -379,19 +397,15 @@ fn execute_params(
             })
         }
         StepParams::StudentT(p) => {
-            let (calibrated_df, report) = StudentTTarget::solve(p, quotes, context, global_config)?;
-            let scalar_key = format!("{}_STUDENT_T_DF", p.tranche_instrument_id);
+            let (fit, report) = StudentTTarget::solve(p, quotes, context, global_config)?;
             Ok(StepOutcome {
-                output: StepOutput::Scalars(vec![(
-                    scalar_key,
-                    MarketScalar::unitless(calibrated_df)?,
-                )]),
+                output: StepOutput::StudentTFit(fit),
                 credit_index_update: None,
                 report,
             })
         }
         StepParams::HullWhite(p) => {
-            let disc_curve = context.get_discount(&p.curve_id)?;
+            let disc_curve = context.get_discounting(&p.curve_id)?;
             let model_curve = finstack_quant_models::rates::clock::ModelDiscountCurve::new(
                 disc_curve.as_ref(),
                 p.base_date,
@@ -444,7 +458,8 @@ fn execute_params(
             })
         }
         StepParams::CapFloorHullWhite(p) => {
-            let disc_curve = context.get_discount(&p.discount_curve_id)?;
+            context.validate_term_projection(&p.forward_curve_id)?;
+            let disc_curve = context.get_discounting(&p.discount_curve_id)?;
             let model_curve = finstack_quant_models::rates::clock::ModelDiscountCurve::new(
                 disc_curve.as_ref(),
                 p.base_date,
@@ -453,7 +468,13 @@ fn execute_params(
             let forward_curve = if p.forward_curve_id == p.discount_curve_id {
                 None
             } else {
-                Some(context.get_forward(&p.forward_curve_id)?)
+                let curve = context.get_forward(&p.forward_curve_id)?;
+                finstack_quant_cashflows::builder::validate_projection_tenor(
+                    p.index_id.as_str(),
+                    None,
+                    &curve,
+                )?;
+                Some(curve)
             };
             let forward_base_df = match &forward_curve {
                 Some(curve) => curve.df(model_time_on_curve(
@@ -515,8 +536,7 @@ fn execute_params(
                     ))
                 }
             };
-            let (kappa_key, sigma_key) = capfloor_hw1f_scalar_keys(p.discount_curve_id.as_str());
-            match p.volatility_mode {
+            let (kappa, volatility, report) = match p.volatility_mode {
                 HullWhiteVolatilityMode::Scalar => {
                     let (hw_params, report) = calibrate_hull_white_to_cap_floors_with_fn(
                         &discount_df,
@@ -530,14 +550,11 @@ fn execute_params(
                             initial_guess,
                         },
                     )?;
-                    Ok(StepOutcome {
-                        output: StepOutput::Scalars(vec![
-                            (kappa_key, MarketScalar::unitless(hw_params.kappa)?),
-                            (sigma_key, MarketScalar::unitless(hw_params.sigma)?),
-                        ]),
-                        credit_index_update: None,
+                    (
+                        hw_params.kappa,
+                        CapFloorHullWhiteVolatility::Scalar(hw_params.sigma),
                         report,
-                    })
+                    )
                 }
                 HullWhiteVolatilityMode::Piecewise => {
                     let fixed_kappa = p.fixed_kappa.ok_or_else(|| {
@@ -559,34 +576,24 @@ fn execute_params(
                                 frequency: SwapFrequency::Annual,
                             },
                         )?;
-                    let observations = model
-                        .get_times()
-                        .iter()
-                        .zip(model.get_values())
-                        .map(|(&time, &sigma)| {
-                            (
-                                p.base_date + time::Duration::days((time * 365.0).round() as i64),
-                                sigma,
-                            )
-                        })
-                        .collect();
-                    let series = ScalarTimeSeries::new(
-                        capfloor_hw1f_sigma_schedule_key(p.discount_curve_id.as_str()),
-                        observations,
-                        None,
-                        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-                        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Flat,
-                    )?;
-                    Ok(StepOutcome {
-                        output: StepOutput::ScalarsAndSeries {
-                            scalars: vec![(kappa_key, MarketScalar::unitless(model.kappa)?)],
-                            series,
-                        },
-                        credit_index_update: None,
+                    let kappa = model.kappa;
+                    (
+                        kappa,
+                        CapFloorHullWhiteVolatility::Piecewise(model.into_volatility()),
                         report,
-                    })
+                    )
                 }
-            }
+            };
+            Ok(StepOutcome {
+                output: StepOutput::CapFloorHw1f(CapFloorHullWhiteModel {
+                    key: p.model_key(),
+                    base_date: p.base_date,
+                    kappa,
+                    volatility,
+                }),
+                credit_index_update: None,
+                report,
+            })
         }
         StepParams::SviSurface(p) => {
             let (surface, report) = svi::solve(p, quotes, context, global_config)?;
@@ -754,9 +761,14 @@ mod tests {
     fn build_student_t_quote(upfront_pct: f64) -> CdsTrancheQuote {
         let maturity = Date::from_calendar_date(2025, Month::June, 20).expect("valid maturity");
         CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2025 - 03 - 25),
+            credit_events: Vec::new(),
             id: QuoteId::new("TRANCHE-1"),
             index: "CDX.NA.IG".to_string(),
             series: 42,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
             maturity,
@@ -820,9 +832,12 @@ mod tests {
     fn student_t_step_calibrates_and_returns_scalar_output() {
         let base_date = Date::from_calendar_date(2025, Month::March, 20).expect("valid date");
         let params = StepParams::StudentT(StudentTParams {
+            base_date,
+            notional: 1_000_000.0,
+            date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
+            fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
             tranche_instrument_id: "TRANCHE-1".to_string(),
-            base_correlation_curve_id: "CDX_CORR".to_string(),
-            discount_curve_id: Some("USD-OIS".into()),
+            discount_curve_id: "USD-OIS".into(),
             initial_df: 32.0,
             df_bounds: (16.0, 48.0),
             correlation: 0.3,
@@ -835,15 +850,11 @@ mod tests {
         let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
             .expect("Student-t step should calibrate");
 
-        let StepOutput::Scalars(values) = outcome.output else {
-            unreachable!("Student-t calibration should return a scalar output");
+        let StepOutput::StudentTFit(fit) = outcome.output else {
+            unreachable!("expected a complete Student-t fit");
         };
-        assert_eq!(values.len(), 1);
-        let (key, value) = values.into_iter().next().expect("one scalar");
-        assert_eq!(key, "TRANCHE-1_STUDENT_T_DF");
-        let calibrated_df = value
-            .get_unitless()
-            .expect("Student-t degrees of freedom should be unitless");
+        assert_eq!(fit.id, "TRANCHE-1_STUDENT_T_DF");
+        let calibrated_df = fit.degrees_of_freedom;
         assert!(
             (calibrated_df - 32.0).abs() < 0.01,
             "expected calibrated df near 32.0, got {calibrated_df}"
@@ -1138,7 +1149,7 @@ mod tests {
     }
 
     #[test]
-    fn cap_floor_hull_white_step_persists_both_kappa_and_sigma_scalars() {
+    fn cap_floor_hull_white_step_publishes_one_scalar_model() {
         let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
         let params = StepParams::CapFloorHullWhite(CapFloorHullWhiteStepParams {
             fit_tolerance: 1e-6,
@@ -1174,28 +1185,13 @@ mod tests {
             Some("contractual")
         );
 
-        let StepOutput::Scalars(values) = outcome.output else {
-            unreachable!("cap/floor Hull-White calibration should return scalar outputs");
+        let StepOutput::CapFloorHw1f(model) = outcome.output else {
+            unreachable!("cap/floor Hull-White calibration must publish the fitted model");
         };
-        assert!(
-            values
-                .iter()
-                .any(|(key, _)| key == "USD-OIS_CAPFLOOR_HW1F_KAPPA"),
-            "expected calibrated cap/floor kappa scalar output"
-        );
-        assert!(
-            values
-                .iter()
-                .any(|(key, _)| key == "USD-OIS_CAPFLOOR_HW1F_SIGMA"),
-            "expected calibrated cap/floor sigma scalar output"
-        );
-        let sigma = values
-            .iter()
-            .find(|(key, _)| key == "USD-OIS_CAPFLOOR_HW1F_SIGMA")
-            .expect("sigma scalar")
-            .1
-            .get_unitless()
-            .expect("sigma must be unitless");
+        assert!((model.kappa - 0.0342).abs() < 1e-12);
+        let CapFloorHullWhiteVolatility::Scalar(sigma) = model.volatility else {
+            unreachable!("expected constant sigma");
+        };
         assert!((sigma - 0.0095).abs() < 1e-9);
     }
 
@@ -1240,6 +1236,34 @@ mod tests {
         let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
             .expect("valid term cap with an earlier adjusted payment");
         assert!(outcome.report.success);
+    }
+
+    #[test]
+    fn term_cap_quote_uses_the_benchmark_publication_calendar_for_reset() {
+        use time::macros::date;
+        let params = CapFloorHullWhiteStepParams {
+            base_date: date!(2025 - 01 - 17),
+            discount_curve_id: "USD-OIS".into(),
+            forward_curve_id: "USD-TERM".into(),
+            index_id: "USD-SOFR-3M".into(),
+            currency: Currency::USD,
+            fit_tolerance: 1e-6,
+            fixed_kappa: Some(0.0342),
+            initial_kappa: None,
+            initial_sigma: None,
+            volatility_mode: HullWhiteVolatilityMode::Scalar,
+        };
+        let schedule =
+            prepare_hw_cap_schedule(&params, date!(2025 - 05 - 14)).expect("USD term cap");
+        let [stub] = &schedule.periods[..] else {
+            unreachable!("one live stub coupon")
+        };
+        let time = |date| finstack_quant_models::rates::clock::model_time(params.base_date, date);
+        // Good Friday is open on USNY and closed for the SOFR fixing. The coupon
+        // starts Tuesday April 22, so its two-business-day reset is Thursday April 17.
+        assert_eq!(stub.fixing_time, time(date!(2025 - 04 - 17)));
+        assert_eq!(stub.index_start_time, time(date!(2025 - 04 - 22)));
+        assert_eq!(stub.index_end_time, time(date!(2025 - 07 - 22)));
     }
 
     #[test]
@@ -1296,13 +1320,14 @@ mod tests {
 
         let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
             .expect("piecewise cap/floor calibration");
-        let StepOutput::ScalarsAndSeries { scalars, series } = outcome.output else {
-            unreachable!("piecewise cap/floor calibration should persist scalars and a schedule");
+        let StepOutput::CapFloorHw1f(model) = outcome.output else {
+            unreachable!("piecewise cap/floor calibration must publish the fitted model");
         };
-        assert_eq!(scalars.len(), 1);
-        assert_eq!(scalars[0].0, "USD-OIS_CAPFLOOR_HW1F_KAPPA");
-        assert_eq!(series.id().as_str(), "USD-OIS_CAPFLOOR_HW1F_SIGMA_SCHEDULE");
-        assert_eq!(series.len(), 1);
+        assert_eq!(model.key.index_id.as_str(), "USD-SOFR-3M");
+        let CapFloorHullWhiteVolatility::Piecewise(schedule) = model.volatility else {
+            unreachable!("expected piecewise sigma");
+        };
+        assert_eq!(schedule.get_times(), &[0.0]);
     }
 
     #[test]
@@ -1319,6 +1344,9 @@ mod tests {
             .expect("valid year fraction");
 
         let params = StepParams::SviSurface(SviSurfaceParams {
+            expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
+
+            slice_vol_tolerance: 0.005,
             vol_surface_id: "SPX-SVI".to_string(),
             base_date,
             underlying_ticker: "SPX".to_string(),

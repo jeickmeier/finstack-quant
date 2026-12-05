@@ -144,12 +144,19 @@ pub(crate) fn rate_calibration_recipe(
             params.currency,
             &params.method,
             &params.conventions,
-            RateCalibrationCurveRole::Discount {
-                projection_curve_id: params
-                    .pricing_forward_id
-                    .as_ref()
-                    .unwrap_or(&params.curve_id)
-                    .clone(),
+            match &params.overnight_projection {
+                Some(link) => RateCalibrationCurveRole::LinkedOvernight {
+                    discount_curve_id: params.curve_id.clone(),
+                    projection_curve_id: link.projection_curve_id.clone(),
+                    index_id: link.index_id.clone(),
+                },
+                None => RateCalibrationCurveRole::Discount {
+                    projection_curve_id: params
+                        .pricing_forward_id
+                        .as_ref()
+                        .unwrap_or(&params.curve_id)
+                        .clone(),
+                },
             },
         ),
         StepParams::Forward(params) => (

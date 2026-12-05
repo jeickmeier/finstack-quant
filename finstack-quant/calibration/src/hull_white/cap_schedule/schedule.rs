@@ -20,7 +20,13 @@ pub(crate) struct CapletSchedule {
     /// Coupon payment time, at or after accrual start. Calendar adjustment may
     /// move payment before the unadjusted accrual end.
     pub(crate) payment_time: f64,
-    /// Positive coupon year fraction under the index day count, including stubs.
+    /// Model-clock value date of the published term fixing.
+    pub(crate) index_start_time: f64,
+    /// Model-clock maturity of that fixing, including its full quoted tenor on stubs.
+    pub(crate) index_end_time: f64,
+    /// Published index year fraction used to annualize its forward rate.
+    pub(crate) index_accrual: f64,
+    /// Contractual coupon year fraction multiplying the option payoff, including stubs.
     pub(crate) accrual: f64,
 }
 
@@ -44,6 +50,9 @@ impl CapFloorSchedule {
                     start_time,
                     end_time,
                     payment_time: end_time,
+                    index_start_time: start_time,
+                    index_end_time: end_time,
+                    index_accrual: accrual,
                     accrual,
                 })
                 .collect(),
@@ -63,12 +72,18 @@ impl CapFloorSchedule {
                 period.start_time,
                 period.end_time,
                 period.payment_time,
+                period.index_start_time,
+                period.index_end_time,
+                period.index_accrual,
                 period.accrual,
             ]
             .iter()
             .all(|value| value.is_finite())
                 || period.fixing_time <= 0.0
                 || period.start_time < period.fixing_time
+                || period.index_start_time < period.fixing_time
+                || period.index_end_time <= period.index_start_time
+                || period.index_accrual <= 0.0
                 || period.end_time <= period.start_time
                 || period.payment_time < period.start_time
                 || period.accrual <= 0.0

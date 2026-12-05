@@ -77,6 +77,7 @@ fn create_standard_cap(as_of: Date, end: Date, strike: f64) -> CapFloor {
         exercise_style: ExerciseStyle::European,
         settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
         vol_type: CapFloorVolType::Lognormal,
@@ -147,6 +148,7 @@ fn test_floor_theta() {
         exercise_style: ExerciseStyle::European,
         settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
         vol_type: CapFloorVolType::Lognormal,
@@ -289,6 +291,7 @@ fn same_day_unpublished_fixing_caps_theta_without_historical_series() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     })

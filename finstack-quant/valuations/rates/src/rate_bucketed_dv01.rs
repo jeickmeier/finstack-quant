@@ -1,5 +1,4 @@
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::term_structures::RateCalibrationCurveRole;
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_valuations_core::instruments::RatesCurveKind;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
@@ -26,7 +25,11 @@ impl MetricCalculator for RateDv01 {
         let [(discount_id, RatesCurveKind::Discount), remaining @ ..] = curves.as_slice() else {
             return direct.calculate(context);
         };
-        let discount = context.curves.get_discount(discount_id)?;
+        // Discovery already verified the discounting role. Analytic curves have
+        // native zero-rate shocks and no nodal quote-replay recipe.
+        let Ok(discount) = context.curves.get_discount(discount_id) else {
+            return direct.calculate(context);
+        };
         let Some(discount_recipe) = discount.rate_calibration() else {
             return direct.calculate(context);
         };
@@ -85,18 +88,10 @@ impl MetricCalculator for RateDv01 {
         if let Some((id, curve)) = &forward
             && let Some(recipe) = curve.rate_calibration()
         {
-            let shared_ois = recipe.ois_compounding.is_some()
-                && matches!(
-                    &recipe.role,
-                    RateCalibrationCurveRole::Projection { discount_curve_id: linked, .. }
-                    if linked == discount_id
-                );
-            if !shared_ois {
-                result.push((
-                    (*id).clone(),
-                    rate_quote_dv01_series(id, recipe, bump_bp, reprice)?,
-                ));
-            }
+            result.push((
+                (*id).clone(),
+                rate_quote_dv01_series(id, recipe, bump_bp, reprice)?,
+            ));
         }
         let total = neumaier_sum(
             result

@@ -84,6 +84,9 @@ impl MarketContext {
         let mut new_ctx = self.clone();
         new_ctx.curves = Arc::new(conditioned_curves);
 
+        for source in self.overnight_projections.keys() {
+            new_ctx.refresh_overnight_projection(source);
+        }
         new_ctx.rebind_all_credit_indices()?;
 
         Ok(new_ctx)

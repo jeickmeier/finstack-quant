@@ -1,11 +1,7 @@
 //! Curve validators (discount/forward/hazard/inflation/base-correlation).
 
 use crate::validation::ValidationConfig;
-use crate::validation::points::{
-    DF_ARBI_POINTS, DF_BOUNDS_POINTS, DF_MONO_POINTS, FWD_ARBI_POINTS, FWD_BOUNDS_POINTS,
-    HAZARD_ARBI_POINTS, HAZARD_BOUNDS_POINTS, HAZARD_MONO_POINTS, INFL_ARBI_POINTS,
-    INFL_BOUNDS_POINTS, INFL_MONO_POINTS,
-};
+use crate::validation::points::{DF_ARBI_POINTS, DF_BOUNDS_POINTS, DF_MONO_POINTS};
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, DiscountCurve, ForwardCurve, HazardCurve, InflationCurve,
 };
@@ -240,119 +236,33 @@ impl CurveValidator for DiscountCurve {
 
 /// Validation for forward curves.
 impl CurveValidator for ForwardCurve {
-    fn validate_no_arbitrage(&self, config: &ValidationConfig) -> Result<()> {
-        if !config.check_arbitrage && !config.check_forward_positivity {
-            return Ok(());
+    fn validate_no_arbitrage(&self, _config: &ValidationConfig) -> Result<()> {
+        if self.df(0.0)? != 1.0 {
+            return Err(Error::Validation(format!(
+                "Projection curve {} must have unit origin factor",
+                self.id()
+            )));
         }
-
-        let max_knot_arbi = self.knots().last().copied().unwrap_or(0.0);
-        let mut points: Vec<f64> = std::iter::once(0.0)
-            .chain(self.knots().iter().copied())
-            .chain(
-                FWD_ARBI_POINTS
-                    .iter()
-                    .copied()
-                    .filter(|&time| time < max_knot_arbi),
-            )
-            .collect();
-        points.sort_by(f64::total_cmp);
-        points.dedup();
-
-        // Check segment continuous forward rates (with small tolerance for negative rates)
-        for segment in points.windows(2) {
-            let t1 = segment[0];
-            let t2 = segment[1];
-            let df1 = self.df(t1)?;
-            let df2 = self.df(t2)?;
-            if df1.is_finite() && df2.is_finite() && df1 > 0.0 && df2 > 0.0 {
-                let fwd = (df1.ln() - df2.ln()) / (t2 - t1);
-
-                if fwd < config.min_forward_rate {
-                    return Err(Error::Validation(format!(
-                        "Negative forward rate {:.4}% between t={} and t={} in {} (limit: {:.2}%)",
-                        fwd * 100.0,
-                        t1,
-                        t2,
-                        self.id().as_str(),
-                        config.min_forward_rate * 100.0
-                    )));
-                }
-            }
-        }
-
         Ok(())
     }
 
-    fn validate_monotonicity(&self, config: &ValidationConfig) -> Result<()> {
-        if !config.check_monotonicity {
-            return Ok(());
-        }
-
-        // Forward curves don't have strict monotonicity requirements
-        // but we check for reasonable smoothness within the calibrated horizon
-        let max_knot = self.knots().last().copied().unwrap_or(0.0);
-        let test_points: Vec<f64> = FWD_ARBI_POINTS
-            .iter()
-            .copied()
-            .filter(|&time| time <= max_knot)
-            .collect();
-
-        for i in 0..test_points.len().saturating_sub(2) {
-            let df0 = self.df(test_points[i])?;
-            let df1 = self.df(test_points[i + 1])?;
-            let df2 = self.df(test_points[i + 2])?;
-            if df0 > 0.0 && df1 > 0.0 && df2 > 0.0 {
-                let fwd1 = (df0.ln() - df1.ln()) / (test_points[i + 1] - test_points[i]);
-                let fwd2 = (df1.ln() - df2.ln()) / (test_points[i + 2] - test_points[i + 1]);
-
-                // Check for unreasonable jumps (more than 10% absolute change)
-                let jump = (fwd2 - fwd1).abs();
-                if jump > 0.10 {
-                    // This is a warning, not necessarily an error
-                    tracing::warn!(
-                        "Large forward rate jump of {:.2}% between t={} and t={} in {}",
-                        jump * 100.0,
-                        test_points[i],
-                        test_points[i + 2],
-                        self.id().as_str()
-                    );
-                }
-            }
-        }
-
+    fn validate_monotonicity(&self, _config: &ValidationConfig) -> Result<()> {
+        // Positive projection factors may rise in a negative-rate environment.
         Ok(())
     }
 
-    fn validate_bounds(&self, config: &ValidationConfig) -> Result<()> {
-        let max_knot_bounds = self.knots().last().copied().unwrap_or(0.0);
-        for &t in FWD_BOUNDS_POINTS {
-            if t > max_knot_bounds {
-                break;
-            }
-            let rate =
-                finstack_quant_core::math::Compounding::Continuous.rate_from_df(self.df(t)?, t)?;
-
-            // Allow slightly negative but bounded
-            if rate < config.min_forward_rate * 5.0 {
+    fn validate_bounds(&self, _config: &ValidationConfig) -> Result<()> {
+        // A simple index forward requires contractual dates and accrual. The
+        // forward calibration target checks all repriced index observations.
+        for &time in self.knots() {
+            let factor = self.df(time)?;
+            if !factor.is_finite() || factor <= 0.0 {
                 return Err(Error::Validation(format!(
-                    "Forward rate {:.2}% too negative at t={} in {}",
-                    rate * 100.0,
-                    t,
-                    self.id().as_str()
-                )));
-            }
-
-            // Cap at reasonable maximum
-            if rate > config.max_forward_rate {
-                return Err(Error::Validation(format!(
-                    "Forward rate {:.2}% too high at t={} in {}",
-                    rate * 100.0,
-                    t,
-                    self.id().as_str()
+                    "Projection factor {factor} at t={time} in {} must be finite and positive",
+                    self.id()
                 )));
             }
         }
-
         Ok(())
     }
 }
@@ -360,98 +270,36 @@ impl CurveValidator for ForwardCurve {
 /// Validation for hazard curves.
 impl CurveValidator for HazardCurve {
     fn validate_no_arbitrage(&self, config: &ValidationConfig) -> Result<()> {
-        if !config.check_arbitrage {
-            return Ok(());
-        }
-
-        // Check hazard rates are non-negative using survival probability
-        for &t in HAZARD_ARBI_POINTS {
-            // Use the curve's native hazard_rate(t) method directly
-            // instead of finite-difference approximation.
-            let lambda = self.hazard_rate(t)?;
-
-            if lambda < 0.0 {
+        for (end, intensity) in self.iter_knots() {
+            if !intensity.is_finite() || intensity < 0.0 {
                 return Err(Error::Validation(format!(
-                    "Negative hazard rate {:.4} at t={} in {}",
-                    lambda,
-                    t,
-                    self.id().as_str()
+                    "Invalid annual hazard intensity {intensity} on segment ending at {end} in {}",
+                    self.id()
                 )));
             }
-
-            // Check for unreasonably high hazard rates (>50% instantaneous default prob)
-            if lambda > config.max_hazard_rate {
+            if let Some(cap) = config.max_hazard_rate
+                && intensity > cap
+            {
                 return Err(Error::Validation(format!(
-                    "Unreasonably high hazard rate {:.2} at t={} in {} (limit: {:.2})",
-                    lambda,
-                    t,
-                    self.id().as_str(),
-                    config.max_hazard_rate
+                    "Annual hazard intensity {intensity} exceeds cap {cap} on segment ending at {end} in {}",
+                    self.id()
                 )));
             }
         }
-
         Ok(())
     }
 
-    fn validate_monotonicity(&self, config: &ValidationConfig) -> Result<()> {
-        if !config.check_monotonicity {
-            return Ok(());
-        }
-
-        // Survival probabilities must be monotonically decreasing
-        let mut prev_sp = 1.0;
-
-        for &t in HAZARD_MONO_POINTS {
-            let sp = self.sp(t)?;
-
-            // Allow for numerical tolerance
-            if sp > prev_sp + config.tolerance {
-                return Err(Error::Validation(format!(
-                    "Survival probability not monotonically decreasing: SP({})={:.6} > SP(prev)={:.6} in {}",
-                    t,
-                    sp,
-                    prev_sp,
-                    self.id().as_str()
-                )));
-            }
-
-            prev_sp = sp;
-        }
-
+    fn validate_monotonicity(&self, _config: &ValidationConfig) -> Result<()> {
+        // Nonnegative piecewise constant intensities imply nonincreasing survival.
         Ok(())
     }
 
     fn validate_bounds(&self, _config: &ValidationConfig) -> Result<()> {
-        // Check that survival probabilities are in [0, 1]
-        for &t in HAZARD_BOUNDS_POINTS {
-            let sp = self.sp(t)?;
-
-            if sp < 0.0 {
-                return Err(Error::Validation(format!(
-                    "Negative survival probability {:.6} at t={} in {}",
-                    sp,
-                    t,
-                    self.id().as_str()
-                )));
-            }
-
-            if sp > 1.0 {
-                return Err(Error::Validation(format!(
-                    "Survival probability {:.6} exceeds 1.0 at t={} in {}",
-                    sp,
-                    t,
-                    self.id().as_str()
-                )));
-            }
-        }
-
         let recovery = self.recovery_rate();
         if !(0.0..=1.0).contains(&recovery) {
             return Err(Error::Validation(format!(
-                "Recovery rate {:.2}% outside [0, 100%] range in {}",
-                recovery * 100.0,
-                self.id().as_str()
+                "Recovery rate {recovery} outside [0, 1] in {}",
+                self.id()
             )));
         }
         Ok(())
@@ -466,10 +314,10 @@ impl CurveValidator for InflationCurve {
         }
 
         // CPI levels should be positive
-        for &t in INFL_ARBI_POINTS {
+        for &t in self.knots() {
             let cpi = self.cpi(t)?;
 
-            if cpi <= 0.0 {
+            if !cpi.is_finite() || cpi <= 0.0 {
                 return Err(Error::Validation(format!(
                     "Non-positive CPI level {:.2} at t={} in {}",
                     cpi,
@@ -489,7 +337,7 @@ impl CurveValidator for InflationCurve {
 
         // CPI doesn't need to be strictly monotonic (deflation is possible)
         // but check for reasonable growth rates
-        for &t in INFL_MONO_POINTS {
+        for &t in self.knots().iter().filter(|&&t| t > 0.0) {
             let annual_inflation = self.inflation_rate(0.0, t)?;
 
             // Check for extreme deflation (< -10% annual)
@@ -519,24 +367,29 @@ impl CurveValidator for InflationCurve {
     }
 
     fn validate_bounds(&self, config: &ValidationConfig) -> Result<()> {
-        // Check reasonable inflation expectations
-        for &t in INFL_BOUNDS_POINTS {
-            // Calculate forward inflation over 1-year period
-            let fwd_inflation = self.inflation_rate(t, t + 1.0)?;
-
-            // Forward inflation should be in reasonable range
-            if !(config.min_fwd_inflation..=config.max_fwd_inflation).contains(&fwd_inflation) {
+        let check_interval = |start, end| {
+            let growth = self.inflation_rate(start, end)?;
+            if !(config.min_fwd_inflation..=config.max_fwd_inflation).contains(&growth) {
                 return Err(Error::Validation(format!(
-                    "Forward inflation {:.2}% outside reasonable range [{:.2}%, {:.2}%] at t={} in {}",
-                    fwd_inflation * 100.0,
+                    "Forward inflation {:.2}% outside [{:.2}%, {:.2}%] on [{start}, {end}] in {}",
+                    growth * 100.0,
                     config.min_fwd_inflation * 100.0,
                     config.max_fwd_inflation * 100.0,
-                    t,
-                    self.id().as_str()
+                    self.id()
                 )));
             }
+            Ok(())
+        };
+        for segment in self.knots().windows(2) {
+            let (start, end) = (segment[0], segment[1]);
+            check_interval(start, end)?;
+            // Include a complete source-clock year at each end of a long
+            // segment. For shorter segments the actual stub is the full scope.
+            if end - start > 1.0 {
+                check_interval(start, start + 1.0)?;
+                check_interval(end - 1.0, end)?;
+            }
         }
-
         Ok(())
     }
 }

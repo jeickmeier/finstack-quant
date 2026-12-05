@@ -810,11 +810,12 @@ fn hazard_calibration_handles_extreme_high_spread() {
         prior_market: prior,
     };
 
+    envelope.plan.settings.validation.max_hazard_rate = Some(0.5);
     assert!(
         engine::calibrate(&envelope).is_err(),
-        "default hazard cap must be respected"
+        "elected hazard cap must be respected"
     );
-    envelope.plan.settings.validation.max_hazard_rate = 2.0;
+    envelope.plan.settings.validation.max_hazard_rate = Some(2.0);
     let result =
         engine::calibrate(&envelope).expect("explicit distressed-credit cap permits calibration");
     assert!(result.result.report.success);

@@ -9,8 +9,8 @@
           "type": "string"
         },
         {
-          "const": "later_overlap",
-          "description": "Probe later-expiry strikes with matching earlier strikes inside the common grid.",
+          "const": "common_overlap",
+          "description": "Probe the union of both rows’ forward-moneyness knots within their common support.",
           "type": "string"
         }
       ]

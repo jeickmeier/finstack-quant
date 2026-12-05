@@ -2271,6 +2271,51 @@ export type CdsValuationConvention =
  */
 export type IndexPricing = "single_curve" | "constituents";
 /**
+ * Explicit source of the copula used by a tranche and its risk calculations.
+ */
+export type TrancheCopula =
+  | {
+      /**
+       * Fully specified dependence law.
+       */
+      spec: CopulaSpec;
+      type: "explicit";
+    }
+  | {
+      /**
+       * Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+       */
+      fit_id: string;
+      type: "fitted_student_t";
+    };
+/**
+ * Copula model specification for configuration and serialization.
+ *
+ * Allows copula selection without constructing the full model,
+ * enabling deferred construction with market data.
+ */
+export type CopulaSpec =
+  | {
+      type: "gaussian";
+    }
+  | {
+      /**
+       * Degrees of freedom (must lie in `(2, 1e8]`)
+       */
+      degrees_of_freedom: number;
+      type: "student_t";
+    }
+  | {
+      /**
+       * Volatility of the factor loading (correlation vol proxy)
+       */
+      loading_volatility: number;
+      type: "random_factor_loading";
+    }
+  | {
+      type: "multi_factor";
+    };
+/**
  * Accrual-start convention for the synthetic underlying CDS used by CDSO.
  */
 export type ProtectionStartConvention = "spot" | "forward";
@@ -3333,33 +3378,6 @@ export type StochasticDefaultSpec =
        */
       factor_loading: number;
       model: "factor_correlated";
-    };
-/**
- * Copula model specification for configuration and serialization.
- *
- * Allows copula selection without constructing the full model,
- * enabling deferred construction with market data.
- */
-export type CopulaSpec =
-  | {
-      type: "gaussian";
-    }
-  | {
-      /**
-       * Degrees of freedom (must lie in `(2, 1e8]`)
-       */
-      degrees_of_freedom: number;
-      type: "student_t";
-    }
-  | {
-      /**
-       * Volatility of the factor loading (correlation vol proxy)
-       */
-      loading_volatility: number;
-      type: "random_factor_loading";
-    }
-  | {
-      type: "multi_factor";
     };
 /**
  * Stochastic prepayment model specification.
@@ -10702,6 +10720,11 @@ export interface CapFloor {
    */
   id: Id;
   /**
+   * Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+   * When omitted the projection curve identifier is also the contractual index.
+   */
+  index_id?: Id | null;
+  /**
    * Instrument-owned pricing inputs.
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
@@ -11707,9 +11730,17 @@ export interface CdsTranche {
    */
   calendar_id?: Id | null;
   /**
+   * Contract's selected dependence law, used across valuation and risk.
+   */
+  copula: TrancheCopula;
+  /**
    * Running coupon in basis points (e.g., 100 = 1.00%)
    */
   coupon_bp: number;
+  /**
+   * Original-pool loss and recovery increments by recognition date. An empty history is pristine.
+   */
+  credit_events: TrancheCreditEvent[];
   /**
    * Credit index identifier for survival/loss modeling (placeholder)
    */
@@ -11746,6 +11777,10 @@ export interface CdsTranche {
    */
   index_name: string;
   /**
+   * Published version of this index series, starting at one.
+   */
+  index_version: number;
+  /**
    * Instrument-owned pricing inputs.
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
@@ -11761,11 +11796,6 @@ export interface CdsTranche {
    * Notional amount of the tranche
    */
   notional: Money;
-  /**
-   * Realized (settled) loss on the reference pool as a decimal fraction of
-   * the original portfolio notional, in `[0, 1]`.
-   */
-  realized_loss?: number;
   /**
    * Scenario-only pricing adjustments.
    */
@@ -11795,6 +11825,27 @@ export interface CdsTranche {
    * @maxItems 2
    */
   upfront?: [DateWire, Money] | null;
+}
+/**
+ * Recognized principal loss and recovery at the close of one credit event date.
+ */
+export interface TrancheCreditEvent {
+  /**
+   * Recognition date. The change affects opening outstanding the following day.
+   */
+  date: DateWire;
+  /**
+   * Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+   */
+  exited_issuers: string[];
+  /**
+   * Incremental recognized loss as a fraction of original pool principal.
+   */
+  loss: number;
+  /**
+   * Incremental recovered principal as a fraction of original pool principal.
+   */
+  recovered: number;
 }
 /**
  * Credit option instrument (option on CDS spread or clean index price)

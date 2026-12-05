@@ -347,6 +347,11 @@ export interface D_0F0Bc7Eb50B67F9D73D0 {
   forward_curve_id: Id2;
   frequency: Tenor;
   id: Id3;
+  /**
+   * Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+   * When omitted the projection curve identifier is also the contractual index.
+   */
+  index_id?: Id | null;
   instrument_pricing_overrides?: InstrumentPricingOverrides;
   maturity: Date;
   metric_pricing_overrides?: MetricPricingOverrides;

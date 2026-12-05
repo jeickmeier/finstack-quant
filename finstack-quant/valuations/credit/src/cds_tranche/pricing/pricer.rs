@@ -42,12 +42,6 @@ pub(super) const CORR_BOUNDARY_WIDTH: f64 = 0.005;
 /// notional). Grid error is separate from the factor integration tolerance.
 pub(super) const GRID_STEP: f64 = 0.001;
 
-/// Settlement lag for index CDS (T+1 since Big Bang 2009)
-pub(super) const INDEX_SETTLEMENT_DAYS: i32 = 1;
-
-/// Settlement lag for bespoke CDS tranches (T+3 per ISDA)
-pub(super) const BESPOKE_SETTLEMENT_DAYS: i32 = 3;
-
 // Numerical-Stability Constants
 //
 // These epsilons/limits are never varied by callers; they are fixed
@@ -85,6 +79,7 @@ pub(super) const PAR_SPREAD_TOLERANCE: f64 = 1e-6;
 #[derive(Clone)]
 pub struct CdsTranchePricer {
     pub(super) copula_spec: CopulaSpec,
+    pub(super) fixed_correlation: Option<f64>,
     pub(super) copula: Arc<dyn Copula>,
     /// Lazily prepared 32- and 64-node positive chi-squared scale rules.
     pub(super) student_t_rules: Arc<OnceLock<Result<StudentTScaleRules>>>,

@@ -37,8 +37,6 @@ pub(crate) struct DiscountCurveTargetParams {
     pub(crate) currency: Currency,
     /// Identifier for the curve being built.
     pub(crate) curve_id: CurveId,
-    /// Effective ID for pricing (usually same as curve_id).
-    pub(crate) discount_curve_id: CurveId,
     /// Interpolation style for solving.
     pub(crate) solve_interp: InterpStyle,
     /// Extrapolation policy.
@@ -294,14 +292,77 @@ impl DiscountCurveTarget {
             .curve_day_count
             .unwrap_or(finstack_quant_core::dates::DayCount::Act365F);
 
-        let discount_id = params
-            .pricing_discount_id
-            .as_ref()
-            .unwrap_or(&params.curve_id);
-        let forward_id = params
-            .pricing_forward_id
-            .as_ref()
-            .unwrap_or(&params.curve_id);
+        if raw_rates_quotes.len() != quotes.len() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Discount curve calibration requires rate quotes".into(),
+            ));
+        }
+        let discount_id = &params.curve_id;
+        let forward_id = params.pricing_forward_id.as_ref().unwrap_or(discount_id);
+        if let Some(external) = &params.pricing_forward_id {
+            if external == discount_id {
+                return Err(finstack_quant_core::Error::Validation(
+                    "An independent pricing_forward_id must differ from the fitted discount curve"
+                        .into(),
+                ));
+            }
+            context.get_forward(external)?;
+        }
+        let registry =
+            finstack_quant_valuations_core::market::conventions::ConventionRegistry::try_global()?;
+        if let Some(link) = &params.overnight_projection {
+            if params.pricing_forward_id.is_some() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Select either a shared overnight projection or an independent pricing_forward_id".into(),
+                ));
+            }
+            let index = registry.require_rate_index(&link.index_id)?;
+            if index.currency != params.currency
+                || !matches!(index.kind,
+                finstack_quant_valuations_core::market::conventions::RateIndexKind::OvernightRfr)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Linked projection {} must be an overnight index in {}",
+                    link.index_id, params.currency
+                )));
+            }
+        }
+        for quote in &raw_rates_quotes {
+            super::setup::validate_rate_currency(quote, params.currency)?;
+            let live_index = match quote {
+                RateQuote::Deposit { .. } => continue,
+                RateQuote::Swap { index, .. } | RateQuote::Fra { index, .. } => index,
+                RateQuote::Futures { contract, .. } => {
+                    &registry.require_ir_future(contract)?.index_id
+                }
+            };
+            if params.overnight_projection.is_none() && params.pricing_forward_id.is_none() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Quote {} requires an explicit linked overnight benchmark or an independent projection",
+                    quote.id()
+                )));
+            }
+            if let Some(external) = &params.pricing_forward_id {
+                context.validate_projection_index(external, live_index)?;
+            }
+            if let Some(link) = &params.overnight_projection
+                && (live_index != &link.index_id || matches!(quote, RateQuote::Fra { .. }))
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Quote {} does not use linked overnight benchmark {}",
+                    quote.id(),
+                    link.index_id
+                )));
+            }
+            if matches!(quote, RateQuote::Futures { .. } | RateQuote::Fra { .. })
+                && (forward_id != discount_id || params.overnight_projection.is_none())
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Quote {} cannot identify a discount knot without live linked overnight projection",
+                    quote.id()
+                )));
+            }
+        }
         // Notional 1_000_000 keeps coupon-money construction off floating-point
         // rounding edges. The OIS-compounding override is threaded through so
         // bootstrap-internal swaps for OvernightRfr indices use the step-level
@@ -316,16 +377,17 @@ impl DiscountCurveTarget {
             params.conventions.ois_compounding,
         )?;
         let prepared_quotes = prepared.quotes;
+        if params.pricing_forward_id.is_some() {
+            for quote in &prepared_quotes {
+                quote.require_discount_cash_dates()?;
+            }
+        }
 
         let mut target = DiscountCurveTarget::new(
             DiscountCurveTargetParams {
                 base_date: params.base_date,
                 currency: params.currency,
                 curve_id: params.curve_id.clone(),
-                discount_curve_id: params
-                    .pricing_discount_id
-                    .clone()
-                    .unwrap_or(params.curve_id.clone()),
                 solve_interp: params.interpolation,
                 extrapolation: params.extrapolation,
                 config: config.clone(),
@@ -408,15 +470,56 @@ impl DiscountCurveTarget {
             && seed_rep.success
             && seed_rep.max_residual <= config.discount_curve.validation_tolerance
             && seed_rep.max_residual <= report.max_residual
-            && let Some(seed_curve) = target.initial_curve
+            && let Some(seed_curve) = &target.initial_curve
         {
-            curve = seed_curve;
+            curve = seed_curve.clone();
             report = seed_rep.clone();
             report
                 .metadata
                 .insert("adopted_bootstrap_seed".to_string(), "true".to_string());
         }
 
+        if params.pricing_forward_id.is_some() && report.success {
+            // Held projection can leave whole discount directions unobservable even
+            // when every par swap has several cash dates and its quote residual vanishes.
+            let times = &curve.knots()[1..];
+            let zeros = times
+                .iter()
+                .zip(&curve.dfs()[1..])
+                .map(|(t, df)| -df.ln() / t)
+                .collect::<Vec<_>>();
+            let mut derivatives = vec![vec![0.0; times.len()]; prepared_quotes.len()];
+            target.jacobian(&zeros, times, &prepared_quotes, &mut derivatives)?;
+            // A PV per unit notional has unit cash scale. A central difference
+            // below roundoff/h is indistinguishable from cancellation on that scale.
+            let derivative_floor = f64::EPSILON / config.discount_curve.jacobian_step_size;
+            for derivative in derivatives.iter_mut().flatten() {
+                if derivative.abs() <= derivative_floor {
+                    *derivative = 0.0;
+                }
+            }
+            let mut weights = vec![0.0; prepared_quotes.len()];
+            target.residual_weights(&prepared_quotes, &mut weights)?;
+            for weight in &mut weights {
+                *weight = weight.sqrt();
+            }
+            if let Some(row) = derivatives
+                .iter()
+                .position(|row| row.iter().all(|value| *value == 0.0))
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Quote {} has zero sensitivity to the fitted discount curve {}",
+                    prepared_quotes[row].quote.id(),
+                    params.curve_id
+                )));
+            }
+            if global::compute_condition_number(&derivatives, times.len(), &weights).is_none() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Discount quotes do not identify all fitted knots of {}",
+                    params.curve_id
+                )));
+            }
+        }
         let id = curve.id().to_string();
         let rate_calibration = rate_calibration_recipe(
             crate::api::schema::StepParams::Discount(params.clone()),
@@ -500,7 +603,7 @@ impl BootstrapTarget for DiscountCurveTarget {
             });
         }
 
-        self.curve_builder(&self.params.discount_curve_id, knots)
+        self.curve_builder(&self.params.curve_id, knots)
             .build()
             .map_err(|e| finstack_quant_core::Error::Calibration {
                 message: format!("Failed to build temp curve: {}", e),
@@ -869,7 +972,6 @@ mod tests {
                 base_date,
                 currency: Currency::USD,
                 curve_id: CurveId::new("USD-OIS"),
-                discount_curve_id: CurveId::new("USD-OIS"),
                 solve_interp: InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Flat,
                 config: CalibrationConfig::default(),
@@ -919,7 +1021,6 @@ mod tests {
                 base_date,
                 currency: Currency::USD,
                 curve_id: CurveId::new("USD-OIS"),
-                discount_curve_id: CurveId::new("USD-OIS"),
                 solve_interp: InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Flat,
                 config: config.clone(),
@@ -989,7 +1090,6 @@ mod tests {
                     base_date,
                     currency: Currency::USD,
                     curve_id: CurveId::new("USD-OIS"),
-                    discount_curve_id: CurveId::new("USD-OIS"),
                     solve_interp: InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Flat,
                     config: config.clone(),
@@ -1101,7 +1201,6 @@ mod tests {
                 base_date,
                 currency: Currency::USD,
                 curve_id: CurveId::new("USD-OIS"),
-                discount_curve_id: CurveId::new("USD-OIS"),
                 solve_interp: InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Flat,
                 config,

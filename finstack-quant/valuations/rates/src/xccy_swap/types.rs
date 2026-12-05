@@ -8,7 +8,7 @@
 //!
 //! Notes:
 //! - Term reset lags use the contractual fixing and benchmark publication calendars.
-//! - Term legs project a simple forward over the accrual window. Overnight RFR
+//! - Term legs project the registered benchmark tenor from its fixing. Overnight RFR
 //!   legs (`compounding` other than Simple) use the shared daily compounded
 //!   projector. Historical fixings are required once the fixing date is past.
 
@@ -20,7 +20,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::fixing_series_id;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxQuery;
@@ -453,12 +452,6 @@ impl XccySwap {
                 self.id
             )));
         }
-        if leg.leg.compounding.is_overnight() && leg.leg.fixing_calendar_id.is_some() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "XccySwap '{}' overnight legs observe on leg.calendar_id and do not support a separate fixing calendar",
-                self.id
-            )));
-        }
         if let Some(id) = leg.leg.fixing_calendar_id.as_deref() {
             finstack_quant_core::dates::calendar_by_id_strict(id)?;
         }
@@ -498,8 +491,7 @@ impl XccySwap {
         Ok(())
     }
 
-    /// Resolve the calendar ID used for both schedule build and overnight
-    /// observation. Unresolved IDs error unless `allow_calendar_fallback`.
+    /// Resolve the payment schedule calendar. Unresolved IDs error unless `allow_calendar_fallback`.
     ///
     /// # Arguments
     ///
@@ -528,6 +520,17 @@ impl XccySwap {
         finstack_quant_core::dates::calendar_by_id_strict(self.resolve_leg_calendar_id(leg)?)
     }
 
+    fn leg_fixing_calendar(
+        &self,
+        leg: &XccySwapLeg,
+    ) -> Result<&'static dyn finstack_quant_core::dates::HolidayCalendar> {
+        if let Some(id) = &leg.leg.fixing_calendar_id {
+            finstack_quant_core::dates::calendar_by_id_strict(id.as_str())
+        } else {
+            self.resolve_leg_calendar(leg)
+        }
+    }
+
     pub(crate) fn adjusted_leg_start(&self, leg: &XccySwapLeg) -> Result<Date> {
         let cal = self.resolve_leg_calendar(leg)?;
         finstack_quant_core::dates::adjust(leg.leg.start, leg.leg.business_day_convention, cal)
@@ -548,25 +551,62 @@ impl XccySwap {
         leg: &XccySwapLeg,
         calendar_id: &str,
     ) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
-        let term = !leg.leg.compounding.is_overnight();
-        let mut periods =
-            finstack_quant_cashflows::builder::build_periods(leg.leg.schedule_params(
-                calendar_id,
-                (!term && leg.leg.reset_lag_days != 0).then_some(leg.leg.reset_lag_days),
-                false,
-            ))?;
-        if term {
+        let mut periods = finstack_quant_cashflows::builder::build_periods(
+            leg.leg.schedule_params(calendar_id, None, false),
+        )?;
+        if !leg.leg.compounding.is_overnight() {
             for period in &mut periods {
                 period.reset_date =
                     Some(leg.leg.term_reset_date(period.accrual_start, calendar_id)?);
+            }
+        } else if leg.leg.reset_lag_days != 0 {
+            let calendar = self.leg_fixing_calendar(leg)?;
+            for period in &mut periods {
+                period.reset_date = Some(finstack_quant_cashflows::builder::compute_reset_date(
+                    period.accrual_start,
+                    leg.leg.reset_lag_days,
+                    leg.leg.business_day_convention,
+                    calendar,
+                )?);
             }
         }
         Ok(periods)
     }
 
+    /// Return the final contractual payment or principal exchange date for one leg.
+    ///
+    /// # Arguments
+    ///
+    /// * `leg` - Foreign or domestic leg whose schedule, holidays and payment lag govern its cashflows.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the payment schedule is empty or its calendar cannot be resolved.
+    pub fn get_leg_last_cash_date(&self, leg: &XccySwapLeg) -> Result<Date> {
+        let periods = self.leg_build_periods(leg, self.resolve_leg_calendar_id(leg)?)?;
+        let last_coupon = periods
+            .last()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "XCCY swap {} generated an empty leg",
+                    self.id
+                ))
+            })?
+            .payment_date;
+        if matches!(
+            self.notional_exchange,
+            NotionalExchange::Final
+                | NotionalExchange::InitialAndFinal
+                | NotionalExchange::MtmResetting { .. }
+        ) {
+            Ok(last_coupon.max(self.adjusted_leg_end(leg)?))
+        } else {
+            Ok(last_coupon)
+        }
+    }
+
     /// Projected index rate, coupon year fraction, and compound factor for one
-    /// floating period. Overnight legs use the shared projector on the same
-    /// calendar that built the schedule.
+    /// floating period. Overnight legs observe their fixing calendar.
     ///
     /// # Arguments
     ///
@@ -595,7 +635,7 @@ impl XccySwap {
         } = args;
 
         let projected = if !matches!(leg.leg.compounding, FloatingLegCompounding::Simple) {
-            let calendar = self.resolve_leg_calendar(leg)?;
+            let calendar = self.leg_fixing_calendar(leg)?;
             match crate::swap_legs::project_float_leg_overnight(
                 &leg.leg,
                 period,
@@ -683,6 +723,7 @@ impl XccySwap {
     ) -> Result<CashFlowSchedule> {
         let calendar_id = self.resolve_leg_calendar_id(leg)?;
         let periods = self.leg_build_periods(leg, calendar_id)?;
+        market.validate_projection_index(&leg.leg.forward_curve_id, &leg.leg.index_id)?;
         let fwd = crate::swap_legs::ResolvedProjectionCurve::resolve(
             market,
             &leg.leg.forward_curve_id,
@@ -830,7 +871,8 @@ impl XccySwap {
             return Ok(0.0);
         }
 
-        let disc = context.get_discount(&leg.leg.discount_curve_id)?;
+        let disc = context.get_discounting(&leg.leg.discount_curve_id)?;
+        context.validate_projection_index(&leg.leg.forward_curve_id, &leg.leg.index_id)?;
         let fwd = crate::swap_legs::ResolvedProjectionCurve::resolve(
             context,
             &leg.leg.forward_curve_id,

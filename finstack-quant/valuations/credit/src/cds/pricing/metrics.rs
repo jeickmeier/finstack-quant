@@ -10,7 +10,7 @@ use crate::CdsDateRegime;
 use crate::cds::CreditDefaultSwap;
 use crate::constants::numerical;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Schedule, StubKind, Tenor};
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::{Error, Result};
@@ -167,7 +167,7 @@ pub(crate) fn clean_quote_accrual_fraction(cds: &CreditDefaultSwap, as_of: Date)
 
 fn clean_par_spread_denominator(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
@@ -180,7 +180,7 @@ fn clean_par_spread_denominator(
 #[must_use = "denominator computation is pure"]
 pub(crate) fn par_spread_denominator(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
@@ -191,17 +191,36 @@ pub(crate) fn par_spread_denominator(
     }
 }
 
-/// Calculate par spread (bp) that sets NPV to zero.
+/// Calculate the displayed par spread in basis points using the elected convention denominator.
 #[must_use = "par spread calculation is pure computation"]
 pub(crate) fn par_spread(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
     let protection_pv = pv_protection_leg(cds, disc, surv, as_of)?;
     let denom = par_spread_denominator(cds, disc, surv, as_of)?;
+    spread_from_annuity(protection_pv.amount(), cds.notional.amount(), denom)
+}
 
+/// Coupon of a no-upfront CDS that zeroes the selected clean or dirty PV.
+pub(crate) fn zero_upfront_spread(
+    cds: &CreditDefaultSwap,
+    disc: &dyn Discounting,
+    surv: &HazardCurve,
+    as_of: Date,
+) -> Result<f64> {
+    let protection_pv = pv_protection_leg_raw(cds, disc, surv, as_of)?;
+    let annuity = if cds.uses_clean_price() {
+        clean_par_spread_denominator(cds, disc, surv, as_of)?
+    } else {
+        premium_leg_annuity(cds, disc, surv, as_of, 1.0, true)?
+    };
+    spread_from_annuity(protection_pv, cds.notional.amount(), annuity)
+}
+
+fn spread_from_annuity(protection_pv: f64, notional: f64, denom: f64) -> Result<f64> {
     // Guard `denom < tolerance` (not `denom.abs() < tolerance`): a seasoned
     // clean denominator can go negative near a coupon date.
     if denom < numerical::RATE_COMPARISON_TOLERANCE {
@@ -214,14 +233,14 @@ pub(crate) fn par_spread(
         ));
     }
 
-    Ok(protection_pv.amount() / (denom * cds.notional.amount()) * BASIS_POINTS_PER_UNIT)
+    Ok(protection_pv / (denom * notional) * BASIS_POINTS_PER_UNIT)
 }
 
 /// Risky annuity: survival-weighted duration of premium payments (without AoD).
 #[must_use = "risky annuity calculation is pure computation"]
 pub(crate) fn risky_annuity(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
@@ -233,7 +252,7 @@ pub(crate) fn risky_annuity(
 /// accrual-on-default integral when `include_aod` is set.
 pub(crate) fn premium_leg_annuity(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
     spread: f64,
@@ -285,7 +304,7 @@ pub(crate) fn premium_leg_annuity(
 #[must_use = "risky PV01 calculation is pure computation"]
 pub(crate) fn risky_pv01(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
@@ -301,7 +320,7 @@ pub(crate) fn risky_pv01(
 /// upfront cash at its discount factor and Bloomberg CDSW clean accrued add-back.
 pub(crate) fn npv_full(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {

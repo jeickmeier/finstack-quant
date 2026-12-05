@@ -114,6 +114,36 @@ fn sparse_quotes_retain_known_breaches_and_missing_coverage() {
 }
 
 #[test]
+fn calendar_coverage_counts_each_expiry_pair_and_preserves_gap_diagnostics() {
+    // Five shared knots, one point of contact, then disjoint quoted support.
+    let report = check_surface(
+        &flat_surface(),
+        &ArbitrageCheckConfig {
+            check_butterfly: false,
+            check_calendar_spread: true,
+            check_local_vol_density: false,
+            calendar_probe_scope: CalendarProbeScope::CommonOverlap,
+            forward_prices: Some(vec![80.0, 80.0, 120.0, 240.0]),
+            ..Default::default()
+        },
+    )
+    .expect("calendar report");
+    assert_eq!(report.status, ArbitrageStatus::Incomplete);
+    let calendar = &report.coverage[0];
+    assert_eq!((calendar.evaluated, calendar.required), (6, 9));
+    assert_eq!(calendar.status, ArbitrageStatus::Incomplete);
+    assert!(report.calendar_coverage_gaps[0].contains("Point-only"));
+    assert!(report.calendar_coverage_gaps[1].contains("No common"));
+
+    let wire = serde_json::to_value(&report).expect("report wire");
+    let restored: ArbitrageReport = serde_json::from_value(wire).expect("restore report");
+    assert_eq!(
+        restored.calendar_coverage_gaps,
+        report.calendar_coverage_gaps
+    );
+}
+
+#[test]
 fn expand_forward_prices_broadcasts_single_value() {
     assert_eq!(
         expand_forward_prices(3, vec![100.0]).expect("broadcast forwards"),

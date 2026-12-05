@@ -207,6 +207,50 @@ fn classify_fixture_run(
 }
 
 #[test]
+fn bloomberg_sofr_cap_payment_discount_factors() {
+    use finstack_quant_core::dates::parse_iso_date;
+    let fixture: GoldenFixture = serde_json::from_str(include_str!(
+        "data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black.json"
+    ))
+    .expect("SWPM cap fixture");
+    let market = super::pricing_common::resolve_market(&fixture.pricing().expect("cap").market)
+        .expect("bootstrap Curve 490");
+    let curve = market.get_discounting("USD-SOFR").expect("Curve 490");
+    let as_of = parse_iso_date(&fixture.metadata.valuation_date).expect("SWPM valuation date");
+    // SWPM Cashflow Table. Each discount factor is displayed to six decimals.
+    for (payment, expected) in [
+        ("2026-08-10", 0.990248),
+        ("2026-11-10", 0.981108),
+        ("2027-02-10", 0.971969),
+        ("2027-05-10", 0.963110),
+        ("2027-08-10", 0.953995),
+        ("2027-11-10", 0.945060),
+        ("2028-02-09", 0.936499),
+        ("2028-05-10", 0.928131),
+        ("2028-08-09", 0.919856),
+        ("2028-11-08", 0.911644),
+        ("2029-02-08", 0.903390),
+        ("2029-05-09", 0.895351),
+        ("2029-08-08", 0.887247),
+        ("2029-11-08", 0.879072),
+        ("2030-02-08", 0.870912),
+        ("2030-05-08", 0.863027),
+        ("2030-08-08", 0.854883),
+        ("2030-11-08", 0.846742),
+        ("2031-02-10", 0.838421),
+        ("2031-05-08", 0.830715),
+    ] {
+        let df = curve
+            .df_between_dates(as_of, parse_iso_date(payment).expect("SWPM payment date"))
+            .expect("payment DF");
+        assert!(
+            (df - expected).abs() <= 1e-6,
+            "{payment}: Curve 490 DF {df} vs SWPM {expected}"
+        );
+    }
+}
+
+#[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn golden_pricing_fixtures_from_existing_json_files() {
     let mut paths =

@@ -25,8 +25,9 @@ pub(crate) struct CdsTrancheCs01Calculator;
 impl MetricCalculator for CdsTrancheCs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let tranche = context.instrument_as::<CdsTranche>()?.clone();
-        let index = context.curves.get_credit_index(&tranche.credit_index_id)?;
-        let hazards = active_hazards(&index);
+        let index = crate::cds_tranche::CdsTranchePricer::for_tranche(&tranche, &context.curves)?
+            .resolve_index(&tranche, &context.curves)?;
+        let hazards = active_hazards(&index, &tranche);
         let bump = bump_config::resolve(context)?.credit_spread_bump_bp;
         let provider = context.recalibration_provider("cs01")?;
         let dispatch = context.clone_pricer_dispatch();
@@ -72,8 +73,9 @@ pub(crate) struct CdsTrancheBucketedCs01Calculator;
 impl MetricCalculator for CdsTrancheBucketedCs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let tranche = context.instrument_as::<CdsTranche>()?.clone();
-        let index = context.curves.get_credit_index(&tranche.credit_index_id)?;
-        let hazards = active_hazards(&index);
+        let index = crate::cds_tranche::CdsTranchePricer::for_tranche(&tranche, &context.curves)?
+            .resolve_index(&tranche, &context.curves)?;
+        let hazards = active_hazards(&index, &tranche);
         let bump = bump_config::resolve(context)?.credit_spread_bump_bp;
         let request = Cs01Request::generic(bump, tranche.discount_curve_id);
         let instrument = Arc::clone(&context.instrument);
@@ -97,11 +99,17 @@ impl MetricCalculator for CdsTrancheBucketedCs01Calculator {
 
 // Resolve and rebootstrap the credit curves consumed by tranche pricing.
 
-pub(super) fn active_hazards(index: &CreditIndexData) -> Vec<Arc<HazardCurve>> {
+pub(super) fn active_hazards(
+    index: &CreditIndexData,
+    tranche: &CdsTranche,
+) -> Vec<Arc<HazardCurve>> {
     if let Some(issuers) = index.issuer_credit_curves() {
         // One quote shock per curve, even if several names share its recipe.
+        let exited = tranche.exited_issuers();
         issuers
-            .values()
+            .iter()
+            .filter(|(id, _)| !exited.contains(id.as_str()))
+            .map(|(_, curve)| curve)
             .map(|curve| (curve.id().clone(), Arc::clone(curve)))
             .collect::<BTreeMap<_, _>>()
             .into_values()

@@ -191,15 +191,15 @@ pub struct ValidationConfig {
     pub check_arbitrage: bool,
     /// Numerical tolerance for comparisons
     pub tolerance: f64,
-    /// Maximum allowed hazard rate (default 0.5 = 50%)
-    pub max_hazard_rate: f64,
-    /// Minimum allowed annual CPI growth (default -0.10 = -10%)
+    /// Optional annual intensity cap applied to each native segment. Omit for no cap.
+    pub max_hazard_rate: Option<f64>,
+    /// Minimum annualized CPI growth from the source origin to each knot (default -10%).
     pub min_cpi_growth: f64,
-    /// Maximum allowed annual CPI growth (default 0.50 = 50%)
+    /// Maximum annualized CPI growth from the source origin to each knot (default 50%).
     pub max_cpi_growth: f64,
-    /// Minimum allowed forward inflation (default -0.20 = -20%)
+    /// Minimum annualized CPI growth across native intervals and their in-domain one-year windows (default -20%).
     pub min_fwd_inflation: f64,
-    /// Maximum allowed forward inflation (default 0.50 = 50%)
+    /// Maximum annualized CPI growth across native intervals and their in-domain one-year windows (default 50%).
     pub max_fwd_inflation: f64,
     /// Maximum allowed volatility (default 5.0 = 500%)
     pub max_volatility: f64,
@@ -231,7 +231,7 @@ impl Default for ValidationConfig {
             check_monotonicity: true,
             check_arbitrage: true,
             tolerance: 1e-10,
-            max_hazard_rate: 0.50,
+            max_hazard_rate: None,
             min_cpi_growth: -0.10,
             max_cpi_growth: 0.50,
             min_fwd_inflation: -0.20,
@@ -260,7 +260,6 @@ impl ValidationConfig {
             ("min_forward_rate", self.min_forward_rate),
             ("max_forward_rate", self.max_forward_rate),
             ("tolerance", self.tolerance),
-            ("max_hazard_rate", self.max_hazard_rate),
             ("min_cpi_growth", self.min_cpi_growth),
             ("max_cpi_growth", self.max_cpi_growth),
             ("min_fwd_inflation", self.min_fwd_inflation),
@@ -297,10 +296,11 @@ impl ValidationConfig {
                 self.tolerance
             )));
         }
-        if self.max_hazard_rate <= 0.0 {
+        if let Some(cap) = self.max_hazard_rate
+            && (!cap.is_finite() || cap < 0.0)
+        {
             return Err(Error::Validation(format!(
-                "ValidationConfig invalid: max_hazard_rate must be > 0.0, got {}",
-                self.max_hazard_rate
+                "ValidationConfig invalid: max_hazard_rate must be finite and nonnegative, got {cap}"
             )));
         }
         if self.min_cpi_growth > self.max_cpi_growth {

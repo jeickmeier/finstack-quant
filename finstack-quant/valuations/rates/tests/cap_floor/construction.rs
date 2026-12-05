@@ -30,6 +30,7 @@ fn test_cap_creation_basic() {
         frequency: Some(Tenor::quarterly()),
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-LIBOR-3M".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })
@@ -62,6 +63,7 @@ fn test_floor_creation_basic() {
         frequency: Some(Tenor::semi_annual()),
         day_count: DayCount::Thirty360,
         discount_curve_id: "EUR-OIS".into(),
+        index_id: None,
         forward_curve_id: "EUR-EURIBOR-6M".into(),
         vol_surface_id: "EUR-CAP-VOL".into(),
     })
@@ -94,6 +96,7 @@ fn test_cap_new_cap_helper() {
         frequency: Some(Tenor::quarterly()),
         day_count: DayCount::Act365F,
         discount_curve_id: "GBP-OIS".into(),
+        index_id: None,
         forward_curve_id: "GBP-LIBOR-3M".into(),
         vol_surface_id: "GBP-CAP-VOL".into(),
     })
@@ -120,6 +123,7 @@ fn test_floor_new_floor_helper() {
         frequency: Some(Tenor::quarterly()),
         day_count: DayCount::Act360,
         discount_curve_id: "JPY-OIS".into(),
+        index_id: None,
         forward_curve_id: "JPY-LIBOR-3M".into(),
         vol_surface_id: "JPY-CAP-VOL".into(),
     })
@@ -153,6 +157,7 @@ fn test_caplet_creation() {
         exercise_style: ExerciseStyle::European,
         settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
         vol_type: Default::default(),
@@ -191,6 +196,7 @@ fn test_floorlet_creation() {
         exercise_style: ExerciseStyle::European,
         settlement: SettlementType::Cash,
         discount_curve_id: "EUR_OIS".into(),
+        index_id: None,
         forward_curve_id: "EUR_EURIBOR_6M".into(),
         vol_surface_id: "EUR_CAP_VOL".into(),
         vol_type: Default::default(),
@@ -223,6 +229,7 @@ fn test_custom_calendar() {
         frequency: Some(Tenor::quarterly()),
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-LIBOR-3M".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })
@@ -256,6 +263,7 @@ fn test_different_day_counts() {
             frequency: Some(Tenor::quarterly()),
             day_count,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "USD-LIBOR-3M".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         })
@@ -289,6 +297,7 @@ fn test_different_frequencies() {
             frequency: Some(frequency),
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "USD-LIBOR-3M".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         })
@@ -314,6 +323,7 @@ fn test_new_caplet_rejects_nan_strike() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     });
@@ -336,6 +346,7 @@ fn test_new_caplet_rejects_infinite_strike() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     });
@@ -361,6 +372,7 @@ fn test_new_floorlet_rejects_nan_strike() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     });
@@ -383,6 +395,7 @@ fn test_new_caplet_accepts_valid_strike() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     });
@@ -404,6 +417,7 @@ fn term_index_rejects_overnight_coupon_settings() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-LIBOR-3M".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })
@@ -437,6 +451,7 @@ fn legacy_cap_json_defaults_overnight_coupon_to_none() {
         frequency: Some(Tenor::quarterly()),
         day_count: DayCount::Act360,
         discount_curve_id: "USD-OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-LIBOR-3M".into(),
         vol_surface_id: "USD-CAP-VOL".into(),
     })

@@ -26,6 +26,7 @@ struct RateIndexConventionsRecord {
     #[serde(default, rename = "publication_lag_days")]
     _publication_lag_days: u32,
     market_calendar_id: String,
+    fixing_calendar_id: String,
     market_settlement_days: i32,
     #[serde(default, rename = "index_settlement_days")]
     _index_settlement_days: Option<i32>,
@@ -36,6 +37,8 @@ struct RateIndexConventionsRecord {
     market_business_day_convention: BusinessDayConvention,
     default_fixed_leg_day_count: DayCount,
     default_fixed_leg_frequency: String,
+    swap_end_of_month: bool,
+    swap_stub: finstack_quant_core::dates::StubKind,
 }
 
 impl RateIndexConventionsRecord {
@@ -112,10 +115,13 @@ impl RateIndexConventionsRecord {
             default_reset_lag_days: self.default_reset_lag_days,
             ois_compounding: self.ois_compounding,
             market_calendar_id: self.market_calendar_id,
+            fixing_calendar_id: self.fixing_calendar_id,
             market_settlement_days: self.market_settlement_days,
             market_business_day_convention: self.market_business_day_convention,
             default_fixed_leg_day_count: self.default_fixed_leg_day_count,
             default_fixed_leg_frequency,
+            swap_end_of_month: self.swap_end_of_month,
+            swap_stub: self.swap_stub,
         })
     }
 }

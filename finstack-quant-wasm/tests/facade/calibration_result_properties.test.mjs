@@ -19,7 +19,15 @@ test('calibration plan and result expose execution order and Rust string sort or
   const [originalStep] = envelope.plan.steps;
   envelope.plan.steps = [
     { ...originalStep, id: '2' },
-    { ...originalStep, id: '10', curve_id: 'USD-OIS-2' },
+    {
+      ...originalStep,
+      id: '10',
+      curve_id: 'USD-OIS-2',
+      overnight_projection: {
+        ...originalStep.overnight_projection,
+        projection_curve_id: 'USD-OIS-2',
+      },
+    },
   ];
   assert.deepEqual(calibration.calibrationPlanStepIds(envelope.plan), ['2', '10']);
 

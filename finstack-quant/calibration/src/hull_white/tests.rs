@@ -1142,6 +1142,9 @@ fn scheduled_forward_rate_propagates_bad_dfs() {
         start_time: 0.25,
         end_time: 0.5,
         payment_time: 0.5,
+        index_start_time: 0.25,
+        index_end_time: 0.5,
+        index_accrual: 0.25,
         accrual: 0.25,
     };
     let nan_df = |_: f64| f64::NAN;
@@ -1498,4 +1501,31 @@ fn m11_quote_fit_budget_controls_acceptance_without_changing_parameters() {
     assert!(accepted.success);
     assert!((accepted.max_residual - 0.001).abs() < 1e-8);
     assert_eq!(accepted.success_tolerance, Some(0.0011));
+}
+
+#[test]
+fn duplicate_atm_quotes_do_not_identify_mean_reversion() {
+    let df = |time: f64| (-0.03 * time).exp();
+    let quote = SwaptionQuote {
+        expiry: 1.0,
+        tenor: 1.0,
+        volatility: 0.010304502404090594,
+        is_normal_vol: true,
+    };
+    for (kappa, sigma) in [(0.02, 0.010201503317450481), (0.5, 0.015983031283689393)] {
+        let result = calibrate_hull_white_to_swaptions_with_fn(
+            &df,
+            &[quote, quote],
+            SwapFrequency::Annual,
+            None,
+            Some(HullWhiteCalibrationParams::new(kappa, sigma).expect("seed")),
+            1e-7,
+        );
+        assert!(
+            result
+                .expect_err("rank-one fit")
+                .to_string()
+                .contains("independent")
+        );
+    }
 }

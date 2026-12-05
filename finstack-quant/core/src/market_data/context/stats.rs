@@ -114,6 +114,8 @@ impl MarketContext {
             vol_cube_count: self.vol_cubes.len(),
             price_count: self.prices.len(),
             series_count: self.series.len(),
+            student_t_fit_count: self.student_t_fits.len(),
+            cap_floor_hw1f_model_count: self.cap_floor_hw1f_models.len(),
             inflation_index_count: self.inflation_indices.len(),
             credit_index_count: self.credit_indices.len(),
             dividend_schedule_count: self.dividends.len(),
@@ -125,13 +127,19 @@ impl MarketContext {
     pub fn contains(&self, id: impl AsRef<str>) -> bool {
         let id = id.as_ref();
         self.keyed_maps().iter().any(|map| map.has(id))
+            || self.student_t_fits.contains_key(id)
+            || (id.starts_with("cap_floor_hw1f/")
+                && self
+                    .cap_floor_hw1f_models
+                    .keys()
+                    .any(|key| key.to_string() == id))
     }
 
     /// Number of stored market-data objects.
     ///
     /// Counts every curve, volatility surface, volatility cube, price/scalar,
     /// time series, inflation index, credit index, dividend schedule and FX
-    /// delta-vol surface, plus one for an attached FX matrix. The optional data hierarchy is metadata and is not counted.
+    /// delta-vol surface and fitted cap/floor model, plus one for an attached FX matrix. The optional data hierarchy is metadata and is not counted.
     ///
     /// # Examples
     /// ```rust
@@ -146,6 +154,8 @@ impl MarketContext {
     /// ```
     pub fn len(&self) -> usize {
         usize::from(self.fx.is_some())
+            + self.cap_floor_hw1f_models.len()
+            + self.student_t_fits.len()
             + self
                 .keyed_maps()
                 .iter()
@@ -405,6 +415,10 @@ pub struct ContextStats {
     pub price_count: usize,
     /// Number of time series
     pub series_count: usize,
+    /// Number of dated single-tranche Student-t fits.
+    pub student_t_fit_count: usize,
+    /// Number of complete cap/floor Hull-White model calibrations.
+    pub cap_floor_hw1f_model_count: usize,
     /// Number of inflation indices
     pub inflation_index_count: usize,
     /// Number of credit indices
@@ -426,6 +440,12 @@ impl core::fmt::Display for ContextStats {
         writeln!(f, "  Vol cubes: {}", self.vol_cube_count)?;
         writeln!(f, "  Prices: {}", self.price_count)?;
         writeln!(f, "  Series: {}", self.series_count)?;
+        writeln!(
+            f,
+            "  Cap/floor HW1F models: {}",
+            self.cap_floor_hw1f_model_count
+        )?;
+        writeln!(f, "  Student-t fits: {}", self.student_t_fit_count)?;
         writeln!(f, "  Inflation indices: {}", self.inflation_index_count)?;
         writeln!(f, "  Credit indices: {}", self.credit_index_count)?;
         writeln!(f, "  Dividend schedules: {}", self.dividend_schedule_count)?;
@@ -452,6 +472,7 @@ mod stats_serde_tests {
         assert_eq!(
             keys,
             [
+                "cap_floor_hw1f_model_count",
                 "credit_index_count",
                 "curve_counts",
                 "dividend_schedule_count",
@@ -460,6 +481,7 @@ mod stats_serde_tests {
                 "inflation_index_count",
                 "price_count",
                 "series_count",
+                "student_t_fit_count",
                 "surface_count",
                 "total_curves",
                 "vol_cube_count",

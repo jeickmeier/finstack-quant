@@ -609,7 +609,7 @@ impl CopulaSpec {
 }
 
 pub(super) fn validate_student_t_degrees_of_freedom(df: f64) -> Result<()> {
-    if df > 2.0 && df <= 1e8 {
+    if df > 2.0 && df <= finstack_quant_core::math::distributions::MAX_CHI_SQUARED_DF {
         Ok(())
     } else {
         Err(Error::InvalidStudentTDegreesOfFreedom { value: df })

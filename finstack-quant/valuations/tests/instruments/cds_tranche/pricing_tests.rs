@@ -172,6 +172,7 @@ fn test_missing_credit_index_errors_for_price_tranche() {
     let err = pricer
         .price_tranche(&tranche, &market, as_of)
         .expect_err("missing credit index should be rejected");
+    assert_eq!(err.kind(), finstack_quant_core::ErrorKind::NotFound);
     let err_text = err.to_string();
     assert!(err_text.contains("CDX.NA.IG.42"));
     assert!(err_text.contains(&tranche.id.to_string()));
@@ -181,7 +182,14 @@ fn test_missing_credit_index_errors_for_price_tranche() {
 fn test_fully_wiped_tranche_prices_to_zero() {
     let pricer = CdsTranchePricer::new();
     let mut tranche = custom_tranche(3.0, 7.0, 500.0, PayReceive::Receive);
-    tranche.realized_loss = tranche.detach_pct / 100.0;
+    tranche.credit_events = vec![
+        finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+            date: time::macros::date!(2000 - 01 - 01),
+            exited_issuers: vec![],
+            loss: tranche.detach_pct / 100.0,
+            recovered: 0.0,
+        },
+    ];
 
     let pv = pricer
         .price_tranche(&tranche, &standard_market_context(), base_date())

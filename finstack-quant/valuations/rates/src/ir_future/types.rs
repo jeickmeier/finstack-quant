@@ -418,10 +418,37 @@ impl InterestRateFuture {
         Ok(self.rate_projection(market, as_of)?.rate)
     }
 
+    /// Return the raw annualized decimal index rates projected for this contract.
+    /// Overnight contracts return each distinct contractual observation; realized
+    /// rates and the futures convexity adjustment are excluded.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market snapshot supplying the contract projection curve and any historical fixings.
+    /// * `as_of` - Valuation date. Observations strictly before this date are realized.
+    pub fn projected_index_rates(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Vec<(Date, f64)>> {
+        let mut rates = Vec::new();
+        self.project_rates(market, as_of, |date, rate| rates.push((date, rate)))?;
+        Ok(rates)
+    }
+
     pub(crate) fn rate_projection(
         &self,
         context: &MarketContext,
         as_of: Date,
+    ) -> finstack_quant_core::Result<RateFutureProjection> {
+        self.project_rates(context, as_of, |_, _| {})
+    }
+
+    fn project_rates(
+        &self,
+        context: &MarketContext,
+        as_of: Date,
+        mut record: impl FnMut(Date, f64),
     ) -> finstack_quant_core::Result<RateFutureProjection> {
         use crate::overnight::{
             OvernightArithmeticProjectionInput, project_arithmetic_overnight_rate,
@@ -433,6 +460,10 @@ impl InterestRateFuture {
         };
 
         let (fixing_date, period_start, period_end) = self.resolve_dates()?;
+        context.validate_projection_index(
+            &self.forward_curve_id,
+            &IndexId::new(self.resolved_index_id()),
+        )?;
         let fwd = crate::swap_legs::ResolvedProjectionCurve::resolve(
             context,
             &self.forward_curve_id,
@@ -455,16 +486,18 @@ impl InterestRateFuture {
                         parallel_forward_sensitivity: 0.0,
                     })
                 } else {
-                    Ok(RateFutureProjection {
-                        rate: fwd.rate_between_dates(
+                    let rate = fwd.rate_between_dates(
+                        period_start,
+                        period_end,
+                        self.day_count.year_fraction(
                             period_start,
                             period_end,
-                            self.day_count.year_fraction(
-                                period_start,
-                                period_end,
-                                DayCountContext::default(),
-                            )?,
+                            DayCountContext::default(),
                         )?,
+                    )?;
+                    record(fixing_date, rate);
+                    Ok(RateFutureProjection {
+                        rate,
                         parallel_forward_sensitivity: 1.0,
                     })
                 }
@@ -489,6 +522,11 @@ impl InterestRateFuture {
                         day_count: self.day_count,
                         fixing_calendar: calendar,
                     })?;
+                for observation in &projection.observation_exposures {
+                    if observation.observation_start >= as_of {
+                        record(observation.observation_start, observation.projected_rate);
+                    }
+                }
                 Ok(RateFutureProjection {
                     rate: projection.rate,
                     parallel_forward_sensitivity: projection.parallel_forward_sensitivity,
@@ -517,6 +555,11 @@ impl InterestRateFuture {
                     compounded_spread: 0.0,
                     need_observation_exposures: true,
                 })?;
+                for observation in &projection.observation_exposures {
+                    if observation.observation_start >= as_of {
+                        record(observation.observation_start, observation.projected_rate);
+                    }
+                }
                 Ok(RateFutureProjection {
                     rate: projection.rate,
                     parallel_forward_sensitivity: projection.parallel_forward_sensitivity,
@@ -745,7 +788,7 @@ impl InterestRateFuture {
     fn model_price(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
         // The discount curve is a declared market dependency even though the
         // daily-margined price does not discount.
-        let _disc = market.get_discount(&self.discount_curve_id)?;
+        let _disc = market.get_discounting(&self.discount_curve_id)?;
         let projection = self.rate_projection(market, as_of)?;
         let effective_adjustment = self.convexity_adjustment_for(market, as_of, &projection)?;
         Ok(100.0 * (1.0 - projection.rate - effective_adjustment))

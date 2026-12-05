@@ -6,11 +6,11 @@ use crate::cap_floor::pricing::projection::{
 };
 use crate::cap_floor::types::CapFloor;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::context::{CapFloorHullWhiteVolatility, MarketContext};
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, HullWhiteParams, TermCapletPeriod, capfloor_hw1f_scalar_keys,
-    capfloor_hw1f_sigma_schedule_key, hw_b, hw1f_term_caplet_price_from_dfs_with_model,
+    HullWhiteCalibrationParams, HullWhiteParams, TermCapletPeriod, hw_b,
+    hw1f_term_caplet_price_from_dfs_with_model,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
@@ -207,24 +207,6 @@ impl CapFloorHullWhitePricer {
         let ctx = DayCountContext::default();
         cap_floor.validate_for_pricing()?;
 
-        // Standard term caplets require an explicit forward curve. Compounded
-        // overnight coupons resolve through the shared projection path, which
-        // can derive forwards from a single OIS discount curve.
-        let fwd = if cap_floor.overnight_coupon.is_none() {
-            Some(
-                market
-                    .get_forward(cap_floor.forward_curve_id.as_str())
-                    .map_err(|e| {
-                        PricingError::missing_market_data_with_context(
-                            e.to_string(),
-                            PricingErrorContext::default(),
-                        )
-                    })?,
-            )
-        } else {
-            None
-        };
-
         let periods = cap_floor.pricing_periods()?;
 
         let net_result = |option_value: f64| {
@@ -296,24 +278,26 @@ impl CapFloorHullWhitePricer {
                     },
                 )?
             } else {
-                let fwd = fwd.as_ref().ok_or_else(|| {
-                    PricingError::missing_market_data_with_context(
-                        format!(
-                            "Forward curve '{}' is required for term-index cap/floor '{}'",
-                            cap_floor.forward_curve_id, cap_floor.id
-                        ),
-                        PricingErrorContext::default(),
-                    )
-                })?;
                 let (index_start, index_end, index_alpha) = crate::swap_legs::term_index_interval(
-                    cap_floor.forward_curve_id.as_str(),
+                    cap_floor.contractual_index(),
                     fixing_date,
                     period,
                     cap_floor.resolved_schedule_calendar_id()?,
                 )?;
-                let projection_df_as_of = fwd.df_on_date(as_of)?;
-                let pf_start = fwd.df_on_date(index_start)? / projection_df_as_of;
-                let pf_end = fwd.df_on_date(index_end)? / projection_df_as_of;
+                let (pf_start, pf_end) =
+                    if cap_floor.forward_curve_id == cap_floor.discount_curve_id {
+                        let curve = market.get_discounting(&cap_floor.discount_curve_id)?;
+                        (
+                            curve.df_between_dates(as_of, index_start)?,
+                            curve.df_between_dates(as_of, index_end)?,
+                        )
+                    } else {
+                        let curve = market.get_forward(&cap_floor.forward_curve_id)?;
+                        (
+                            curve.df_between_dates(as_of, index_start)?,
+                            curve.df_between_dates(as_of, index_end)?,
+                        )
+                    };
                 let t_end = finstack_quant_core::dates::DayCount::Act365F
                     .year_fraction(as_of, index_end, ctx)?;
                 let t_pay = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
@@ -363,8 +347,7 @@ pub(crate) fn resolve_capfloor_hw1f_params(
     market: &MarketContext,
 ) -> finstack_quant_core::Result<HullWhiteCalibrationParams> {
     resolve_hw1f_params(
-        Hw1fParamFamily::CapFloor,
-        cap_floor.discount_curve_id.as_str(),
+        Hw1fParamFamily::CapFloor(cap_floor.hw1f_key()),
         &cap_floor.instrument_pricing_overrides.model_config,
         None,
         &format!("CapFloor {}", cap_floor.id),
@@ -408,58 +391,30 @@ pub(crate) fn resolve_capfloor_hw1f_model_params(
             })?;
         return HullWhiteParams::new(kappa, schedule.clone());
     }
-    let explicit_scalar_sigma = cap_floor
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_sigma;
-    if explicit_scalar_sigma.is_none() {
-        let schedule_key = capfloor_hw1f_sigma_schedule_key(cap_floor.discount_curve_id.as_str());
-        if let Ok(series) = market.get_series(&schedule_key) {
-            let (kappa_key, _) = capfloor_hw1f_scalar_keys(cap_floor.discount_curve_id.as_str());
-            let stored_kappa = market.get_price(&kappa_key).ok().and_then(|scalar| {
-                scalar
-                    .get_unitless()
-                    .or_else(|| scalar.get_price().map(|money| money.amount()))
-                    .filter(|value| value.is_finite() && *value > 0.0)
-            });
-            let kappa = cap_floor
-                .instrument_pricing_overrides
-                .model_config
-                .hw1f_mean_reversion
-                .filter(|value| value.is_finite() && *value > 0.0)
-                .or(stored_kappa)
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "CapFloor '{}' has persisted HW1F sigma schedule '{}' without kappa",
-                        cap_floor.id, schedule_key
-                    ))
-                })?;
-            let discount = market.get_discount(cap_floor.discount_curve_id.as_str())?;
-            let anchor = as_of.max(discount.base_date());
-            let observations = series.observations();
-            let mut times = Vec::with_capacity(observations.len());
-            let mut values = Vec::with_capacity(observations.len());
-            if let Some((_, active_sigma)) = observations
-                .iter()
-                .rfind(|(date, _)| *date <= anchor)
-                .or_else(|| observations.first())
-            {
-                times.push(0.0);
-                values.push(*active_sigma);
+    let config = &cap_floor.instrument_pricing_overrides.model_config;
+    if config.hw1f_sigma.is_some() || config.hw1f_mean_reversion.is_some() {
+        return HullWhiteParams::try_from(resolve_capfloor_hw1f_params(cap_floor, market)?);
+    }
+    let model = market.get_cap_floor_hw1f(&cap_floor.hw1f_key())?;
+    match &model.volatility {
+        CapFloorHullWhiteVolatility::Scalar(sigma) => {
+            HullWhiteParams::constant(model.kappa, *sigma)
+        }
+        CapFloorHullWhiteVolatility::Piecewise(schedule) => {
+            let elapsed = DayCount::Act365F.signed_year_fraction(
+                model.base_date,
+                as_of,
+                DayCountContext::default(),
+            )?;
+            let mut times = vec![0.0];
+            let mut values = vec![schedule.get_value(elapsed)?];
+            for (&knot, &sigma) in schedule.get_times().iter().zip(schedule.get_values()) {
+                if knot > elapsed {
+                    times.push(knot - elapsed);
+                    values.push(sigma);
+                }
             }
-            for (date, sigma) in observations.iter().filter(|(date, _)| *date > anchor) {
-                times.push(DayCount::Act365F.year_fraction(
-                    anchor,
-                    *date,
-                    DayCountContext::default(),
-                )?);
-                values.push(*sigma);
-            }
-            return HullWhiteParams::new(
-                kappa,
-                finstack_quant_core::math::piecewise::PiecewiseConstantCurve::new(times, values)?,
-            );
+            HullWhiteParams::piecewise(model.kappa, times, values)
         }
     }
-    HullWhiteParams::try_from(resolve_capfloor_hw1f_params(cap_floor, market)?)
 }

@@ -85,7 +85,7 @@ mod beta_gamma;
 pub use beta_gamma::sample_beta;
 
 mod chi_squared;
-pub use chi_squared::chi_squared_quantile;
+pub use chi_squared::{MAX_CHI_SQUARED_DF, chi_squared_quantile};
 
 #[cfg(test)]
 mod tests;

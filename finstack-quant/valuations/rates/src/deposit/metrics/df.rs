@@ -66,7 +66,7 @@ impl MetricCalculator for DfCalculator {
             })?;
         let target_date = self.selector.resolve(context)?;
 
-        let disc = context.curves.get_discount(&discount_id)?;
+        let disc = context.curves.get_discounting(&discount_id)?;
         finstack_quant_core::market_data::traits::Discounting::df_between_dates(
             disc.as_ref(),
             context.as_of,

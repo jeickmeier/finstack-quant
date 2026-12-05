@@ -369,6 +369,9 @@ pub fn market_state(as_of: Date, rate: f64, curve_id: &str) -> MarketContextStat
         credit_indices: vec![],
         fx_delta_vol_surfaces: vec![],
         hierarchy: None,
+        overnight_projections: Default::default(),
+        student_t_fits: Vec::new(),
+        cap_floor_hw1f_models: Vec::new(),
         vol_cubes: vec![],
     }
 }

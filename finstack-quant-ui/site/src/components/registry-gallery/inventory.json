@@ -1696,19 +1696,19 @@
     },
     {
       "path": "finstack-quant-ui/tests/core/market-browser/cases.json",
-      "sha256": "a8222b06b03aef67e5662919c4120d7eb25d0acdeca0a561d8d77a0ccf35d726"
+      "sha256": "33880d442227d3b752f681056f60b18a5a5144f0f9b559198e3051386dcac4bb"
     },
     {
       "path": "finstack-quant-ui/tests/core/curve-query/cases.json",
-      "sha256": "ea53c71d39a3c1807e378567149ac0b608d44cdb66ebc2ad3b26e71746bc23ad"
+      "sha256": "e421f880e72c00152dd8bc72713b0c14a2fc117e223a9155a28a358914d0c5a1"
     },
     {
       "path": "finstack-quant-ui/tests/core/cubes/cases.json",
-      "sha256": "7a6ba6fec9bad6088f6fe3ef5516e45eececf7035d89a8b297fabecbddd0944c"
+      "sha256": "3dede949435221a67ed6ec07e678d1581e16e10da2bedf370ee3b7d6be5d7dce"
     },
     {
       "path": "finstack-quant-ui/tests/calibration/cases.json",
-      "sha256": "914224fbb4ed96323fda1481fb46cf27e2ddb99f248eaa467f9d42b82ce232ce"
+      "sha256": "9dd99efb6b329dab7f3e0b91c777aed484061b0d42042819215f32b8c2ab2d66"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/cases.json",
@@ -1716,11 +1716,11 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/tranche-analytics.json",
-      "sha256": "3a5716eb949718e0b891cc1ab9decd93721505075d7d9705b7aad3955b9e7b14"
+      "sha256": "c5b861e150ec14f48c79da28573ac4d7623532ea240a6e8080084b7e2100ad99"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/pool-report.json",
-      "sha256": "625ecb17e49380f134a4aa15de3705a2730f2e7b6f8433b726f93402c85c2d8c"
+      "sha256": "50d2e6e00ef971d68eb6ba88aa8cb9b207b269f3331ba6af872241bcfefcb051"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/waterfall-report.json",

@@ -118,6 +118,32 @@ impl MarketContext {
         })
     }
 
+    /// Resolve the discounting role to its native nodal or analytic evaluator.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Market identifier of the discount-factor source used to value dated cashflows.
+    ///
+    /// # Errors
+    ///
+    /// Returns an input error for an absent key or a source without a discount role.
+    pub fn get_discounting(
+        &self,
+        id: impl AsRef<str>,
+    ) -> Result<Arc<dyn crate::market_data::traits::Discounting>> {
+        self.get_curve_with_type_check(id.as_ref(), "Discount or Parametric", |storage| {
+            match storage {
+                CurveStorage::Discount(c) => {
+                    Some(Arc::clone(c) as Arc<dyn crate::market_data::traits::Discounting>)
+                }
+                CurveStorage::Parametric(c) => {
+                    Some(Arc::clone(c) as Arc<dyn crate::market_data::traits::Discounting>)
+                }
+                _ => None,
+            }
+        })
+    }
+
     /// Get a forward curve by identifier.
     ///
     /// Forward-curve identifiers usually encode both the market and tenor, such
@@ -452,6 +478,40 @@ impl MarketContext {
     /// ```
     pub fn get_credit_index(&self, id: impl AsRef<str>) -> Result<Arc<CreditIndexData>> {
         self.get_cloned(&self.credit_indices, id.as_ref())
+    }
+
+    /// Resolve the pool and correlation for a tranche's exact contract.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Market ID of the credit index and its constituent pool.
+    /// * `series` - Published index series.
+    /// * `index_version` - Published version within the series, starting at one.
+    /// * `maturity` - Literal contractual maturity before business-day adjustment.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the index or its dated correlation binding is missing.
+    pub fn get_tranche_index(
+        &self,
+        id: impl AsRef<str>,
+        series: u16,
+        index_version: u16,
+        maturity: crate::dates::Date,
+    ) -> Result<Arc<CreditIndexData>> {
+        let index = self.get_credit_index(id.as_ref())?;
+        if index.correlation_bindings.is_empty() {
+            return Ok(index);
+        }
+        let binding = index.correlation_bindings.iter().find(|b| b.series == series && b.index_version == index_version && b.maturity == maturity)
+            .ok_or_else(|| crate::Error::Validation(format!("No correlation binding for {} series {series} version {index_version} maturing {maturity}", id.as_ref())))?;
+        let curve = self.get_base_correlation(&binding.curve_id)?;
+        if Arc::ptr_eq(&index.base_correlation_curve, &curve) {
+            return Ok(index);
+        }
+        let mut selected = index.as_ref().clone();
+        selected.base_correlation_curve = curve;
+        Ok(Arc::new(selected))
     }
 
     /// Clone a SABR volatility cube by identifier.

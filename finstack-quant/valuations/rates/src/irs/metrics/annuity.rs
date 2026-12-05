@@ -63,7 +63,7 @@ impl MetricCalculator for AnnuityCalculator {
 
         let disc = context
             .curves
-            .get_discount(&irs.fixed_leg.discount_curve_id)?;
+            .get_discounting(&irs.fixed_leg.discount_curve_id)?;
 
         let fixed = irs.resolved_fixed_leg()?;
         let periods = finstack_quant_cashflows::builder::build_periods(

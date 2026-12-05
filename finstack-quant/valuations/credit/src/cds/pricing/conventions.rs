@@ -3,7 +3,8 @@
 
 use crate::constants::credit;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, HolidayCalendar};
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+use finstack_quant_core::market_data::term_structures::HazardCurve;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR;
@@ -163,9 +164,9 @@ pub(super) fn isda_standard_model_boundaries(
     t_start: f64,
     t_end: f64,
     surv: &HazardCurve,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
 ) -> Result<Vec<f64>> {
-    let mut boundaries = Vec::with_capacity(surv.len() + disc.knots().len() + 2);
+    let mut boundaries = Vec::with_capacity(surv.len() + disc.knot_times().len() + 2);
     boundaries.push(t_start);
     boundaries.push(t_end);
     boundaries.extend(
@@ -173,7 +174,7 @@ pub(super) fn isda_standard_model_boundaries(
             .map(|(t, _)| t)
             .filter(|&t| t > t_start && t < t_end),
     );
-    for &discount_time in disc.knots() {
+    for &discount_time in disc.knot_times() {
         if !discount_time.is_finite() || discount_time < 0.0 {
             return Err(finstack_quant_core::Error::Validation(
                 "CDS discount-curve knot times must be finite and non-negative".into(),
@@ -184,11 +185,9 @@ pub(super) fn isda_standard_model_boundaries(
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let date = disc.base_date() + Duration::days(mid);
-            let t = disc.day_count().year_fraction(
-                disc.base_date(),
-                date,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )?;
+            let t =
+                disc.day_count()
+                    .year_fraction(disc.base_date(), date, disc.day_count_context())?;
             if t < discount_time {
                 lo = mid + 1;
             } else {

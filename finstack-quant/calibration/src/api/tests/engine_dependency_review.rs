@@ -180,17 +180,21 @@ fn xccy_dependencies_include_both_convention_projection_curves()
 fn equity_dependency_fixture(
     kind: &str,
 ) -> std::result::Result<CalibrationEnvelope, Box<dyn std::error::Error>> {
-    let step = serde_json::json!({
+    let mut step = serde_json::json!({
         "id": "equity-vol",
         "quote_set": "equity-quotes",
         "kind": kind,
         "vol_surface_id": "AAPL-VOL",
+        "expiry_extrapolation": "error",
         "base_date": "2025-01-02",
         "underlying_ticker": "AAPL",
         "discount_curve_id": "USD-OIS",
         "target_expiries": [1.0],
         "target_strikes": [80.0, 90.0, 100.0, 110.0, 120.0]
     });
+    if kind == "svi_surface" {
+        step["slice_vol_tolerance"] = serde_json::json!(0.005);
+    }
     let mut envelope: CalibrationEnvelope = serde_json::from_value(serde_json::json!({
         "schema": "finstack_quant.calibration/1",
         "plan": {
@@ -361,10 +365,7 @@ fn hull_white_dependency_outputs_use_canonical_parameter_keys()
         ["USD-OIS_HW1F_KAPPA", "USD-OIS_HW1F_SIGMA"]
     );
 
-    for (mode, volatility_key) in [
-        ("scalar", "USD-OIS_CAPFLOOR_HW1F_SIGMA"),
-        ("piecewise", "USD-OIS_CAPFLOOR_HW1F_SIGMA_SCHEDULE"),
-    ] {
+    for mode in ["scalar", "piecewise"] {
         let params: StepParams = serde_json::from_value(serde_json::json!({
             "kind": "cap_floor_hull_white",
             "discount_curve_id": "USD-OIS",
@@ -377,7 +378,7 @@ fn hull_white_dependency_outputs_use_canonical_parameter_keys()
         }))?;
         assert_eq!(
             params.io().writes,
-            ["USD-OIS_CAPFLOOR_HW1F_KAPPA", volatility_key]
+            ["cap_floor_hw1f/7:USD-OIS/11:USD-SOFR-3M/11:USD-SOFR-3M"]
         );
     }
     Ok(())

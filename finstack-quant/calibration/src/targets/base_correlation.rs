@@ -2,7 +2,6 @@
 
 use crate::CalibrationReport;
 use crate::api::schema::BaseCorrelationParams;
-use crate::build::cds::resolve_cds_tenor_maturity;
 use crate::build::cds_tranche::{CdsTrancheBuildOverrides, build_cds_tranche_instrument};
 use crate::build::context::BuildCtx;
 use crate::config::CalibrationConfig;
@@ -12,10 +11,10 @@ use crate::solver::bootstrap;
 use crate::solver::traits::BootstrapTarget;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DateExt, Tenor, TenorUnit};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+#[cfg(test)]
 use finstack_quant_valuations_credit::CdsDateRegime;
 use finstack_quant_valuations_credit::cds_tranche::{CdsTranchePricer, PreparedTranche};
 use std::sync::Arc;
@@ -23,6 +22,9 @@ use std::sync::Arc;
 #[cfg(test)]
 #[path = "../../tests/performance/base_correlation.rs"]
 mod performance_diagnostics;
+
+// Detachments in a published curve are expressed in percentage points.
+const KNOT_TOLERANCE_PCT: f64 = 1e-12;
 
 /// Prepared CDS tranche quote paired with its normalized detachment percentage.
 #[derive(Debug, Clone)]
@@ -60,7 +62,7 @@ fn validate_detachment_in_expected(detachment_pct: f64, expected: &[f64]) -> Res
     if expected.is_empty() {
         return Ok(());
     }
-    let found = expected.iter().any(|d| (d - detachment_pct).abs() <= 1e-8);
+    let found = expected.contains(&detachment_pct);
     if !found {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Tranche detachment {detachment_pct} not in params.detachment_points {expected:?}"
@@ -69,42 +71,10 @@ fn validate_detachment_in_expected(detachment_pct: f64, expected: &[f64]) -> Res
     Ok(())
 }
 
-/// Validate the contractual maturity against the requested whole-month tenor.
-fn validate_maturity(
-    maturity: Date,
-    base_date: Date,
-    maturity_years: f64,
-    date_regime: CdsDateRegime,
-) -> Result<()> {
-    let months = maturity_years * 12.0;
-    if !months.is_finite()
-        || months < 1.0
-        || months > f64::from(i32::MAX)
-        || (months - months.round()).abs() > 1e-8
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "maturity_years must be positive and represent a whole number of months, got {maturity_years}"
-        )));
-    }
-    let months = months.round() as i32;
-    let expected = match date_regime {
-        CdsDateRegime::Standard => {
-            resolve_cds_tenor_maturity(base_date, &Tenor::new(months as u32, TenorUnit::Months)?)?
-        }
-        CdsDateRegime::Bespoke => base_date.add_months(months)?,
-    };
-    if maturity != expected {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Tranche maturity {maturity} does not match the {months}M contractual maturity {expected} for the {date_regime} date regime"
-        )));
-    }
-    Ok(())
-}
-
 /// Validate that all expected detachments were seen in the quotes.
 fn validate_all_detachments_seen(expected: &[f64], seen: &[f64]) -> Result<()> {
     for exp in expected {
-        if !seen.iter().any(|d| (d - exp).abs() <= 1e-8) {
+        if !seen.contains(exp) {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Missing tranche detachment {exp} from quotes"
             )));
@@ -133,12 +103,13 @@ pub(crate) struct BaseCorrelationTarget {
 
 impl BaseCorrelationTarget {
     /// Create a new base correlation bootstrapper.
-    pub(crate) fn new(params: BaseCorrelationParams, base_context: MarketContext) -> Self {
-        Self {
+    pub(crate) fn new(params: BaseCorrelationParams, base_context: MarketContext) -> Result<Self> {
+        let pricer = CdsTranchePricer::with_copula(params.copula.clone())?;
+        Ok(Self {
             params,
             context: base_context,
-            pricer: CdsTranchePricer::new(),
-        }
+            pricer,
+        })
     }
 
     fn validate_monotone_and_bounds(knots: &[(f64, f64)]) -> Result<()> {
@@ -231,10 +202,24 @@ impl BaseCorrelationTarget {
         let build_ctx = self.build_ctx();
         let overrides = self.build_overrides();
 
-        let mut prepared = Vec::with_capacity(quotes.len());
+        let mut prepared: Vec<CdsTrancheCalibrationQuote> = Vec::with_capacity(quotes.len());
         let mut seen_detachments = Vec::new();
 
         for q in quotes {
+            if q.convention.currency != self.params.currency {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "tranche quote {} currency {} differs from the fitted pool currency {}",
+                    q.id, q.convention.currency, self.params.currency
+                )));
+            }
+            if let Some(first) = prepared.first()
+                && (first.quote.credit_events != q.credit_events
+                    || first.quote.convention != q.convention)
+            {
+                return Err(finstack_quant_core::Error::Validation(
+                    "base correlation quotes must refer to one pool history and contract convention".into(),
+                ));
+            }
             validate_quote_index(q.index.as_str(), &self.params.index_id)?;
             if q.series != self.params.series {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -246,16 +231,37 @@ impl BaseCorrelationTarget {
 
             let detachment_pct = detachment_to_pct(q.detachment);
             validate_detachment_in_expected(detachment_pct, &expected_detachments)?;
-            validate_maturity(
-                q.maturity,
-                self.params.base_date,
-                self.params.maturity_years,
-                self.params.date_regime,
-            )?;
+            if q.index_version != self.params.index_version || q.maturity != self.params.maturity {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Tranche quote {} has version {} and maturity {}, expected version {} and maturity {}",
+                    q.id(),
+                    q.index_version,
+                    q.maturity,
+                    self.params.index_version,
+                    self.params.maturity
+                )));
+            }
 
             let calib_quote = self.build_calibration_quote(&q, &build_ctx, &overrides)?;
             seen_detachments.push(detachment_pct);
             prepared.push(calib_quote);
+        }
+
+        prepared.sort_by(|a, b| a.detachment_pct.total_cmp(&b.detachment_pct));
+        let mut fitted: Vec<f64> = Vec::with_capacity(prepared.len());
+        for row in &prepared {
+            let a = row.quote.attachment;
+            let d = row.quote.detachment;
+            let duplicate = fitted.last().is_some_and(|&last| {
+                row.detachment_pct - detachment_to_pct(last) <= KNOT_TOLERANCE_PCT
+            });
+            if d == 1.0 || duplicate || (a != 0.0 && !fitted.contains(&a)) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "tranche {} does not identify a new base correlation: require a unique detachment below 100% and zero or previously fitted attachment",
+                    row.quote.id
+                )));
+            }
+            fitted.push(d);
         }
 
         // Validate all expected detachments were seen
@@ -284,22 +290,35 @@ impl BaseCorrelationTarget {
             ));
         }
 
-        let target = BaseCorrelationTarget::new(params.clone(), context.clone());
+        let index = context.get_credit_index(&params.index_id)?;
+        let mut bindings = index.correlation_bindings().to_vec();
+        let binding =
+            finstack_quant_core::market_data::term_structures::TrancheCorrelationBinding {
+                series: params.series,
+                index_version: params.index_version,
+                maturity: params.maturity,
+                curve_id: params.curve_id.clone(),
+                copula_fingerprint: finstack_quant_core::canonical::content_hash(&params.copula)?,
+            };
+        // A refit can replace its own source. A distinct contract requires its own key.
+        bindings.retain(|existing| existing != &binding);
+        bindings.push(binding);
+        // The solver will provide the trial curve to each prepared quote, including the
+        // first quote for a maturity that has never had a published correlation source.
+        let preparation_market = context.clone().insert_credit_index(
+            &params.index_id,
+            index
+                .to_builder()
+                .correlation_bindings(Vec::new())
+                .build()?,
+        )?;
+        let target = BaseCorrelationTarget::new(params.clone(), preparation_market)?;
         let prepared_quotes = target.prepare_quotes(tranche_quotes)?;
 
-        // Base-correlation bootstrapping fits a correlation to each tranche's market
-        // upfront. Unlike a discount-curve bootstrap (which reprices par instruments to
-        // machine precision), tranche repricing carries its own loss-distribution /
-        // numerical-integration error, and a market upfront need not correspond exactly
-        // to any correlation in the model-admissible range. Holding it to the
-        // discount-curve machine-precision tolerance is unrealistic; use a
-        // tranche-appropriate validation tolerance. ~10 bp of discounted upfront
-        // per unit of tranche notional — generous
-        // relative to tranche-pricing precision, but still rejects a materially
-        // miscalibrated knot.
-        const BASE_CORRELATION_VALIDATION_TOLERANCE: f64 = 1e-3;
-        let success_tolerance = BASE_CORRELATION_VALIDATION_TOLERANCE;
-
+        let success_tolerance = prepared_quotes
+            .iter()
+            .map(|q| q.quote.fit_tolerance)
+            .fold(0.0_f64, f64::max);
         let (curve, mut report) = bootstrap::bootstrap(
             &target,
             &prepared_quotes,
@@ -308,11 +327,42 @@ impl BaseCorrelationTarget {
             success_tolerance,
         )?;
 
+        let knots: Vec<_> = curve
+            .detachment_points()
+            .iter()
+            .copied()
+            .zip(curve.correlations().iter().copied())
+            .collect();
+        for (i, quote) in prepared_quotes.iter().enumerate() {
+            let residual = target.calculate_residual(&curve, quote)?;
+            if !residual.is_finite() || residual.abs() > quote.quote.fit_tolerance {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "tranche {} repricing error {residual} exceeds its native quote tolerance {}",
+                    quote.quote.id, quote.quote.fit_tolerance
+                )));
+            }
+            let rho = knots[i].1;
+            let low = (rho - 0.001).max(0.0);
+            let high = (rho + 0.001).min(0.999);
+            let trial = |rho| {
+                let mut nodes = knots.clone();
+                nodes[i].1 = rho;
+                target.calculate_residual(&target.build_curve_for_solver(&nodes)?, quote)
+            };
+            let diff = (trial(high)? - trial(low)?).abs();
+            if !diff.is_finite() || diff <= global_config.solver.tolerance() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "tranche {} has unresolved sensitivity to its base correlation",
+                    quote.quote.id
+                )));
+            }
+        }
         report.update_solver_config(global_config.solver.clone());
 
         let index_update = context
             .get_credit_index(params.index_id.as_str())?
             .to_builder()
+            .correlation_bindings(bindings)
             .base_correlation_curve(Arc::new(curve.clone()))
             .build()?;
         Ok((curve, index_update, report))
@@ -331,14 +381,6 @@ impl BootstrapTarget for BaseCorrelationTarget {
         quote.quote.id.as_str().to_string()
     }
 
-    /// Base-correlation calibration opts into best-effort knots: the objective
-    /// (tranche upfront vs. correlation) is monotone, and a market upfront may
-    /// sit just outside the model-reachable correlation range, in which case the
-    /// closest admissible correlation is the correct calibrated value.
-    fn allow_approximate_knots(&self) -> bool {
-        true
-    }
-
     fn quote_time(&self, quote: &Self::Quote) -> Result<f64> {
         Ok(quote.detachment_pct)
     }
@@ -351,25 +393,10 @@ impl BootstrapTarget for BaseCorrelationTarget {
             ));
         }
 
-        if sorted_knots.len() == 1 {
-            let (k, v) = sorted_knots[0];
-            let bump = 10.0;
-            let k2 = if k + bump <= 100.0 {
-                k + bump
-            } else if k >= bump {
-                k - bump
-            } else {
-                (k + 1.0).min(100.0)
-            };
-            if (k2 - k).abs() > 1e-12 {
-                sorted_knots.push((k2, v));
-            }
-        }
-
         sorted_knots.sort_by(|a, b| a.0.total_cmp(&b.0));
-        sorted_knots.dedup_by(|a, b| (a.0 - b.0).abs() <= 1e-12);
+        sorted_knots.dedup_by(|a, b| (a.0 - b.0).abs() <= KNOT_TOLERANCE_PCT);
 
-        if sorted_knots.len() < 2 {
+        if sorted_knots.is_empty() {
             return Err(finstack_quant_core::Error::Input(
                 finstack_quant_core::InputError::TooFewPoints,
             ));
@@ -377,7 +404,7 @@ impl BootstrapTarget for BaseCorrelationTarget {
 
         Self::validate_monotone_and_bounds(&sorted_knots)?;
 
-        BaseCorrelationCurve::builder(format!("{}_CORR", self.params.index_id))
+        BaseCorrelationCurve::builder(self.params.curve_id.clone())
             .knots(sorted_knots)
             .build()
     }
@@ -480,9 +507,12 @@ mod tests {
 
     fn test_params() -> BaseCorrelationParams {
         BaseCorrelationParams {
+            copula: finstack_quant_models::correlation::CopulaSpec::Gaussian,
             index_id: "CDX.NA.IG".to_string(),
             series: 42,
-            maturity_years: 5.0,
+            index_version: 1,
+            curve_id: "CDX.NA.IG_CORR".into(),
+            maturity: time::macros::date!(2030 - 06 - 20),
             base_date: Date::from_calendar_date(2025, Month::January, 2).expect("base date"),
             discount_curve_id: "USD-OIS".into(),
             currency: Currency::USD,
@@ -497,7 +527,7 @@ mod tests {
     }
 
     fn test_target() -> BaseCorrelationTarget {
-        BaseCorrelationTarget::new(test_params(), MarketContext::new())
+        BaseCorrelationTarget::new(test_params(), MarketContext::new()).expect("test target")
     }
 
     #[test]
@@ -565,63 +595,12 @@ mod tests {
     }
 
     #[test]
-    fn detachment_and_maturity_validators_cover_boundary_cases() {
+    fn detachment_validator_covers_boundary_cases() {
         // Detachment points are decimals, like the tranche quotes they match.
         assert!(validate_detachment_points(&[0.03, 0.07, 0.1, 1.0]).is_ok());
         assert!(validate_detachment_points(&[0.0]).is_err());
         assert!(validate_detachment_points(&[1.01]).is_err());
         assert!(validate_detachment_points(&[3.0, 7.0]).is_err());
-
-        let base_date = Date::from_calendar_date(2025, Month::January, 2).expect("base date");
-        let expected = base_date.add_months(60).expect("valid date shift");
-        assert!(validate_maturity(expected, base_date, 5.0, CdsDateRegime::Bespoke).is_ok());
-        assert!(
-            validate_maturity(
-                expected + time::Duration::days(1),
-                base_date,
-                5.0,
-                CdsDateRegime::Bespoke
-            )
-            .is_err()
-        );
-        for years in [0.0, -1.0, f64::NAN, f64::INFINITY, 5.1] {
-            assert!(validate_maturity(expected, base_date, years, CdsDateRegime::Bespoke).is_err());
-        }
-        assert!(
-            validate_maturity(
-                base_date.add_months(6).expect("six months"),
-                base_date,
-                0.5,
-                CdsDateRegime::Bespoke
-            )
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn maturity_follows_semiannual_rolls_on_both_sides_of_the_roll_date() {
-        for (month, day, maturity_year, maturity_month) in [
-            (Month::March, 19, 2029, Month::December),
-            (Month::March, 20, 2030, Month::June),
-            (Month::March, 21, 2030, Month::June),
-            (Month::September, 19, 2030, Month::June),
-            (Month::September, 20, 2030, Month::December),
-            (Month::September, 21, 2030, Month::December),
-        ] {
-            let trade = Date::from_calendar_date(2025, month, day).expect("trade date");
-            let maturity = Date::from_calendar_date(maturity_year, maturity_month, 20)
-                .expect("standard maturity");
-            assert!(validate_maturity(maturity, trade, 5.0, CdsDateRegime::Standard).is_ok());
-            assert!(
-                validate_maturity(
-                    trade.add_months(60).expect("anniversary"),
-                    trade,
-                    5.0,
-                    CdsDateRegime::Standard
-                )
-                .is_err()
-            );
-        }
     }
 
     #[test]
@@ -645,14 +624,14 @@ mod tests {
     }
 
     #[test]
-    fn build_curve_sorts_dedups_and_synthesizes_single_knot() {
+    fn build_curve_preserves_fitted_singleton() {
         let target = test_target();
 
         let single = target
             .build_curve_for_solver(&[(7.0, 0.25)])
-            .expect("single knot should be expanded");
-        assert_eq!(single.detachment_points(), &[7.0, 17.0]);
-        assert_eq!(single.correlations(), &[0.25, 0.25]);
+            .expect("single fitted knot should be preserved");
+        assert_eq!(single.detachment_points(), &[7.0]);
+        assert_eq!(single.correlations(), &[0.25]);
 
         let unsorted = target
             .build_curve_for_solver(&[(10.0, 0.4), (3.0, 0.2), (10.0 + 1e-13, 0.4)])

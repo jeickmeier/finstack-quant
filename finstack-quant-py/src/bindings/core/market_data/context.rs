@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::market_data::context::{ConvertedMoney, MarketContext};
+use finstack_quant_core::market_data::traits::Discounting;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
@@ -22,6 +23,38 @@ use super::fx::{PyFxMatrix, PyFxRateResult, extract_fx_policy};
 use super::scalars::{
     PyInflationIndex, PyScalarTimeSeries, extract_market_scalar, market_scalar_to_py,
 };
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "Discounting")]
+#[pyclass(
+    name = "Discounting",
+    module = "finstack_quant.core.market_data",
+    frozen,
+    skip_from_py_object
+)]
+pub struct PyDiscounting {
+    inner: Arc<dyn Discounting>,
+}
+
+#[pymethods]
+impl PyDiscounting {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "Discounting.df")]
+    fn df(&self, t: f64) -> PyResult<f64> {
+        self.inner.df(t).map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "Discounting.df_on_date")]
+    fn df_on_date(&self, date: &Bound<'_, PyAny>) -> PyResult<f64> {
+        self.inner.df_on_date(py_to_date(date)?).map_err(core_to_py)
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Discounting(id={:?}, base_date={})",
+            self.inner.id().as_str(),
+            self.inner.base_date()
+        )
+    }
+}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext")]
 #[pyclass(
@@ -63,6 +96,17 @@ macro_rules! market_getters {
             )+
         }
     };
+}
+
+#[pymethods]
+impl PyMarketContext {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.get_discounting")]
+    fn get_discounting(&self, id: &str) -> PyResult<PyDiscounting> {
+        self.inner
+            .get_discounting(id)
+            .map(|inner| PyDiscounting { inner })
+            .map_err(core_to_py)
+    }
 }
 
 market_getters!(
@@ -458,10 +502,11 @@ fn load_market_json(py: Python<'_>, json: &str) -> PyResult<MarketContext> {
         .map_err(|e| crate::errors::contract_to_py(py, e))
 }
 
-pub(super) const EXPORTS: &[&str] = &["ConvertedMoney", "MarketContext"];
+pub(super) const EXPORTS: &[&str] = &["ConvertedMoney", "Discounting", "MarketContext"];
 
 /// Register `MarketContext` on `finstack_quant.core.market_data`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyDiscounting>()?;
     m.add_class::<PyConvertedMoney>()?;
     m.add_class::<PyMarketContext>()
 }

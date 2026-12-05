@@ -85,8 +85,7 @@ impl MetricCalculator for HwSigmaVegaCalculator {
         }
         let option: &Swaption = context.instrument_as()?;
         let params = resolve_hw1f_params(
-            Hw1fParamFamily::Swaption,
-            option.get_discount_curve_id().as_str(),
+            Hw1fParamFamily::Swaption(option.get_discount_curve_id().as_str()),
             &option.instrument_pricing_overrides.model_config,
             None,
             "swaption sigma vega",

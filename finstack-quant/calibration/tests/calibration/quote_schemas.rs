@@ -77,9 +77,14 @@ fn cds_quote_id_and_bump_semantics() {
 #[test]
 fn cds_tranche_quote_id() {
     let q = CdsTrancheQuote {
+        fit_tolerance: 1e-3,
+        upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+        settlement_date: time::macros::date!(2025 - 03 - 26),
+        credit_events: Vec::new(),
         id: QuoteId::new("CDX-IG-3-7"),
         index: "CDX.NA.IG".to_string(),
         series: 1,
+        index_version: 1,
         attachment: 0.03,
         detachment: 0.07,
         maturity: d(2029, time::Month::June, 20),
@@ -189,9 +194,14 @@ fn quote_serialization_roundtrip() {
     }
 
     let tranche = CdsTrancheQuote {
+        fit_tolerance: 1e-3,
+        upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+        settlement_date: time::macros::date!(2025 - 03 - 26),
+        credit_events: Vec::new(),
         id: QuoteId::new("CDX-IG-3-7"),
         index: "CDX.NA.IG".to_string(),
         series: 1,
+        index_version: 1,
         attachment: 0.03,
         detachment: 0.07,
         maturity: d(2029, time::Month::June, 20),

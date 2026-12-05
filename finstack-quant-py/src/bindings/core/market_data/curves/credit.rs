@@ -8,7 +8,9 @@ use pyo3::prelude::*;
 
 use super::hazard::PyHazardCurve;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve")]
@@ -197,3 +199,13 @@ py_getters!(PyCreditIndexData("CreditIndexData", module = "finstack_quant.core.m
     index_credit_curve -> PyHazardCurve = PyHazardCurve::from_inner(Arc::clone(s.inner.index_credit_curve()));
     base_correlation_curve -> PyBaseCorrelationCurve = PyBaseCorrelationCurve::from_inner(Arc::clone(s.inner.base_correlation_curve()));
 });
+
+serde_getters!(
+    PyCreditIndexData(
+        "CreditIndexData",
+        module = "finstack_quant.core.market_data._curves.credit"
+    ) | s
+        | {
+            correlation_bindings = &s.inner.correlation_bindings();
+        }
+);

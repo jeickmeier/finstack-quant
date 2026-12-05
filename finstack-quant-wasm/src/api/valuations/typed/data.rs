@@ -859,10 +859,10 @@ index_preset!(
 ///
 /// * `fields` - Tranche terms in the wire shape. Attachment and detachment are
 ///   in percent points, notional is positive Money, and coupon is in basis points.
-///   Omit realized loss to use zero.
+///   Supply index version, dated pool credit events, and the copula selection.
 ///
-/// @param fields - Tranche terms, with attachment and detachment in percent points, a positive Money notional, ISO-8601 maturity, and a finite running coupon in basis points. Omit realized loss to use zero.
-/// @returns The validated `CdsTrancheParams` object, including the realized-loss default.
+/// @param fields - Tranche terms, with attachment and detachment in percent points, a positive Money notional, ISO-8601 maturity, and a finite running coupon in basis points. Supply the index version, dated pool credit events, and copula selection.
+/// @returns The validated `CdsTrancheParams` object, including its credit history and dependence law.
 /// @throws Error - Throws with kind `invalid_type` if the argument cannot be represented as JSON, and kind `validation` for invalid fields or tranche bounds.
 #[wasm_bindgen(js_name = cdsTrancheParams, unchecked_return_type = "generated.valuations.CdsTrancheParams")]
 pub fn cds_tranche_params(
@@ -906,12 +906,12 @@ macro_rules! tranche_preset {
 }
 
 tranche_preset!(
-    /// Equity tranche, 0% to 3% (mirrors Rust `CdsTrancheParams::equity_tranche`).
-    cds_tranche_params_equity_tranche as cdsTrancheParamsEquityTranche => equity_tranche
+    /// Equity tranche, 0% to 3% (mirrors Rust `CdsTrancheParams::gaussian_equity_tranche`).
+    cds_tranche_params_gaussian_equity_tranche as cdsTrancheParamsGaussianEquityTranche => gaussian_equity_tranche
 );
 tranche_preset!(
-    /// Mezzanine tranche, 3% to 7% (mirrors Rust `CdsTrancheParams::mezzanine_tranche`).
-    cds_tranche_params_mezzanine_tranche as cdsTrancheParamsMezzanineTranche => mezzanine_tranche
+    /// Mezzanine tranche, 3% to 7% (mirrors Rust `CdsTrancheParams::gaussian_mezzanine_tranche`).
+    cds_tranche_params_gaussian_mezzanine_tranche as cdsTrancheParamsGaussianMezzanineTranche => gaussian_mezzanine_tranche
 );
 
 // ---------------------------------------------------------------------------

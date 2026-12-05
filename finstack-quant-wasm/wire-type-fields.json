@@ -153,7 +153,14 @@
     "max_volatility",
     "tolerance"
   ],
-  "ArbitrageReport": ["counts_by_type", "coverage", "status", "violations", "vol_surface_id"],
+  "ArbitrageReport": [
+    "calendar_coverage_gaps",
+    "counts_by_type",
+    "coverage",
+    "status",
+    "violations",
+    "vol_surface_id"
+  ],
   "ArbitrageStatus": [],
   "ArbitrageType": [],
   "ArbitrageViolation": ["description", "location", "magnitude", "violation_type"],
@@ -387,14 +394,17 @@
     "base_date",
     "business_day_convention",
     "calendar_id",
+    "copula",
     "currency",
+    "curve_id",
     "date_regime",
     "day_count",
     "detachment_points",
     "discount_curve_id",
     "frequency",
     "index_id",
-    "maturity_years",
+    "index_version",
+    "maturity",
     "notional",
     "series"
   ],
@@ -694,8 +704,8 @@
   "CalibrationResult": ["final_market", "report", "results_meta", "step_reports"],
   "CalibrationResultEnvelope": ["result", "schema"],
   "CalibrationSchema": [],
-  "CalibrationStep": ["id", "kind", "quote_set"],
-  "CalibrationStepInput": ["kind"],
+  "CalibrationStep": ["base_date", "id", "kind", "quote_set"],
+  "CalibrationStepInput": ["base_date", "kind"],
   "CalibrationStepOutputDefaultKind": [],
   "CalibrationValidationReport": ["dependency_graph", "errors"],
   "CallAssumption": ["after_early_amortization_months", "date", "price_pct", "scope"],
@@ -732,6 +742,7 @@
     "forward_curve_id",
     "frequency",
     "id",
+    "index_id",
     "instrument_pricing_overrides",
     "maturity",
     "metric_pricing_overrides",
@@ -750,6 +761,8 @@
     "vol_type"
   ],
   "CapFloorCalibrationConfig": ["fit_tolerance", "fixed_kappa", "frequency", "initial_guess"],
+  "CapFloorHullWhiteKey": ["discount_curve_id", "forward_curve_id", "index_id"],
+  "CapFloorHullWhiteModel": ["base_date", "kappa", "key", "volatility"],
   "CapFloorHullWhiteStepParams": [
     "base_date",
     "currency",
@@ -762,12 +775,14 @@
     "initial_sigma",
     "volatility_mode"
   ],
+  "CapFloorHullWhiteVolatility": [],
   "CapFloorParams": [
     "day_count",
     "discount_curve_id",
     "forward_curve_id",
     "frequency",
     "id",
+    "index_id",
     "maturity",
     "notional",
     "rate_option_type",
@@ -1116,7 +1131,9 @@
     "attributes",
     "business_day_convention",
     "calendar_id",
+    "copula",
     "coupon_bp",
+    "credit_events",
     "credit_index_id",
     "date_regime",
     "day_count",
@@ -1125,11 +1142,11 @@
     "frequency",
     "id",
     "index_name",
+    "index_version",
     "instrument_pricing_overrides",
     "maturity",
     "metric_pricing_overrides",
     "notional",
-    "realized_loss",
     "scenario_pricing_overrides",
     "series",
     "side",
@@ -1139,23 +1156,30 @@
   ],
   "CdsTrancheParams": [
     "attach_pct",
+    "copula",
     "coupon_bp",
+    "credit_events",
     "detach_pct",
     "index_name",
+    "index_version",
     "maturity",
     "notional",
-    "realized_loss",
     "series"
   ],
   "CdsTrancheQuote": [
     "attachment",
     "convention",
     "coupon_bp",
+    "credit_events",
     "detachment",
+    "fit_tolerance",
     "id",
     "index",
+    "index_version",
     "maturity",
     "series",
+    "settlement_date",
+    "upfront_basis",
     "upfront_pct"
   ],
   "CdsUpfrontBasis": [],
@@ -1639,6 +1663,7 @@
   "ConstituentReference": ["kind", "value"],
   "Constraint": [],
   "ContextStats": [
+    "cap_floor_hw1f_model_count",
     "credit_index_count",
     "curve_counts",
     "dividend_schedule_count",
@@ -1647,6 +1672,7 @@
     "inflation_index_count",
     "price_count",
     "series_count",
+    "student_t_fit_count",
     "surface_count",
     "total_curves",
     "vol_cube_count"
@@ -2016,6 +2042,7 @@
   "CreditHierarchySpec": ["levels"],
   "CreditIndexState": [
     "base_correlation_curve_id",
+    "correlation_bindings",
     "id",
     "index_credit_curve_id",
     "issuer_credit_curve_ids",
@@ -2294,7 +2321,7 @@
     "extrapolation",
     "interpolation",
     "method",
-    "pricing_discount_id",
+    "overnight_projection",
     "pricing_forward_id"
   ],
   "DiscountCurveSolveConfig": [
@@ -2858,6 +2885,7 @@
   "FinstackErrorKind": [],
   "FiscalConfig": ["start_day", "start_month"],
   "FitQuality": ["n_obs", "r_squared", "residual_std"],
+  "FittedExpiryExtrapolation": [],
   "FittedSlice": ["expiry", "iterations", "max_relative_quote_error", "parameters"],
   "FittedSliceParameters": [],
   "FixedCouponSpec": [
@@ -4175,6 +4203,7 @@
   "MarketConditions": ["refi_rate"],
   "MarketContextCurve": [],
   "MarketContextState": [
+    "cap_floor_hw1f_models",
     "credit_indices",
     "curves",
     "dividends",
@@ -4182,10 +4211,12 @@
     "fx_delta_vol_surfaces",
     "hierarchy",
     "inflation_indices",
+    "overnight_projections",
     "prices",
     "published_fixings",
     "schema_version",
     "series",
+    "student_t_fits",
     "surfaces",
     "vol_cubes"
   ],
@@ -4739,6 +4770,7 @@
     "spread_compounding"
   ],
   "OvernightIndexConstraintApplication": [],
+  "OvernightProjection": ["index_id", "projection_curve_id"],
   "OvernightSpreadCompounding": [],
   "OverrideParams": ["max", "min", "overrides"],
   "PacCollar": ["lower_speed_multiplier", "upper_speed_multiplier"],
@@ -4753,7 +4785,14 @@
   "PanelTransformResult": ["columns"],
   "PanelTransformSpec": ["entity", "operations", "order", "time_key", "values"],
   "ParameterSpec": ["base_value", "pct_range", "perturbations", "target"],
-  "ParametricCurveParams": ["base_date", "curve_id", "initial_params", "model"],
+  "ParametricCurveParams": [
+    "base_date",
+    "currency",
+    "curve_id",
+    "forward_curve_id",
+    "initial_params",
+    "model"
+  ],
   "PartialCalibrationStepFields": [],
   "PathDataset": ["num_paths_total", "paths", "process_params", "sampling_method"],
   "PathPoint": ["cashflows", "payoff_value", "state", "step", "time"],
@@ -5290,7 +5329,7 @@
     "payment_date"
   ],
   "PrincipalExchange": [],
-  "PriorMarketObject": ["id", "kind"],
+  "PriorMarketObject": ["kind"],
   "PrivateMarketsFund": [
     "attributes",
     "currency",
@@ -5448,11 +5487,14 @@
     "default_payment_frequency",
     "default_payment_lag_days",
     "default_reset_lag_days",
+    "fixing_calendar_id",
     "kind",
     "market_business_day_convention",
     "market_calendar_id",
     "market_settlement_days",
     "ois_compounding",
+    "swap_end_of_month",
+    "swap_stub",
     "tenor"
   ],
   "RateIndexKind": [],
@@ -6291,7 +6333,7 @@
   "StatementValuationCut": ["as_of", "currency", "observed_through"],
   "StepDownSpec": ["step_down_date", "triggers"],
   "StepDownTrigger": [],
-  "StepParams": ["kind"],
+  "StepParams": ["base_date", "kind"],
   "StepUpCouponSpec": [
     "adjust_accrual_dates",
     "business_day_convention",
@@ -6397,12 +6439,29 @@
   "StructuredCreditPricingMode1": ["monte_carlo"],
   "StructuredCreditTranche": ["deal", "id", "tranche_id"],
   "StubKind": [],
-  "StudentTParams": [
-    "base_correlation_curve_id",
+  "StudentTFit": [
+    "attachment",
+    "base_date",
     "correlation",
+    "degrees_of_freedom",
+    "detachment",
+    "discount_curve_id",
+    "id",
+    "index_id",
+    "index_version",
+    "maturity",
+    "quote_id",
+    "series"
+  ],
+  "StudentTParams": [
+    "base_date",
+    "correlation",
+    "date_regime",
     "df_bounds",
     "discount_curve_id",
+    "fit_id",
     "initial_df",
+    "notional",
     "tranche_instrument_id"
   ],
   "SurfaceExtrapolationPolicy": [],
@@ -6411,6 +6470,8 @@
     "base_date",
     "discount_curve_id",
     "dividend_yield_override",
+    "expiry_extrapolation",
+    "slice_vol_tolerance",
     "spot_override",
     "target_expiries",
     "target_strikes",
@@ -6680,7 +6741,16 @@
     "tranche_id",
     "writedown_flows"
   ],
+  "TrancheCopula": ["type"],
+  "TrancheCorrelationBinding": [
+    "copula_fingerprint",
+    "curve_id",
+    "index_version",
+    "maturity",
+    "series"
+  ],
   "TrancheCreditEnhancement": ["credit_enhancement", "tranche_id"],
+  "TrancheCreditEvent": ["date", "exited_issuers", "loss", "recovered"],
   "TrancheDraw": ["amount", "date", "tranche_id"],
   "TrancheLossStatistics": [
     "attachment",
@@ -7085,7 +7155,8 @@
     "extrapolation",
     "fx_spot",
     "interpolation",
-    "method"
+    "method",
+    "rate_anchor_collateral"
   ],
   "XccyConventionId": [],
   "XccyConventions": [

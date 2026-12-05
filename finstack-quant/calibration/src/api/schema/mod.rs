@@ -21,10 +21,10 @@ pub use envelope::{
 };
 pub use steps::{
     DiscountCurveParams, ForwardCurveParams, HazardCurveParams, InflationCurveParams,
-    ParametricCurveParams, StepParams, XccyBasisParams,
+    OvernightProjection, ParametricCurveParams, StepParams, XccyBasisParams,
 };
 pub use surface_steps::{
-    BaseCorrelationParams, CapFloorHullWhiteStepParams, HullWhiteStepParams,
-    HullWhiteVolatilityMode, StudentTParams, SurfaceExtrapolationPolicy, SviSurfaceParams,
-    SwaptionVolConvention, SwaptionVolParams, VolSurfaceParams,
+    BaseCorrelationParams, CapFloorHullWhiteStepParams, FittedExpiryExtrapolation,
+    HullWhiteStepParams, HullWhiteVolatilityMode, StudentTParams, SurfaceExtrapolationPolicy,
+    SviSurfaceParams, SwaptionVolConvention, SwaptionVolParams, VolSurfaceParams,
 };

@@ -225,7 +225,8 @@ fn vol_surface_deserialization_rejects_unknown_model() {
             target_strikes: Vec::new(),
             spot_override: None,
             dividend_yield_override: None,
-            expiry_extrapolation: SurfaceExtrapolationPolicy::Error,
+            expiry_extrapolation:
+                finstack_quant_calibration::api::schema::FittedExpiryExtrapolation::Error,
         }),
     };
 
@@ -308,9 +309,14 @@ fn base_correlation_preflight_rejects_invalid_attachment_detachment() {
         .expect("credit index dependencies");
 
     let tranche_quote = MarketQuote::CdsTranche(CdsTrancheQuote {
+        fit_tolerance: 1e-3,
+        upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+        settlement_date: base_date,
+        credit_events: Vec::new(),
         id: QuoteId::new("CDX-IG-7-3"),
         index: "CDX.NA.IG".to_string(),
         series: 1,
+        index_version: 1,
         attachment: 0.07,
         detachment: 0.03,
         maturity: Date::from_calendar_date(2030, Month::June, 20).expect("maturity"),
@@ -326,9 +332,12 @@ fn base_correlation_preflight_rejects_invalid_attachment_detachment() {
         id: "corr".to_string(),
         quote_set: "tranche".to_string(),
         params: StepParams::BaseCorrelation(BaseCorrelationParams {
+            copula: finstack_quant_models::correlation::CopulaSpec::Gaussian,
             index_id: "CDX.NA.IG".to_string(),
             series: 41,
-            maturity_years: 5.0,
+            index_version: 1,
+            curve_id: "CDX.NA.IG_CORR".into(),
+            maturity: time::macros::date!(2030 - 06 - 20),
             base_date,
             discount_curve_id: "USD-OIS".into(),
             currency: Currency::USD,
@@ -360,9 +369,14 @@ fn base_correlation_preflight_requires_credit_index_data() {
         .expect("insert market curve");
 
     let tranche_quote = MarketQuote::CdsTranche(CdsTrancheQuote {
+        fit_tolerance: 1e-3,
+        upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+        settlement_date: base_date,
+        credit_events: Vec::new(),
         id: QuoteId::new("CDX-IG-0-3"),
         index: "CDX.NA.IG".to_string(),
         series: 1,
+        index_version: 1,
         attachment: 0.0,
         detachment: 0.03,
         maturity: Date::from_calendar_date(2030, Month::June, 20).expect("maturity"),
@@ -378,9 +392,12 @@ fn base_correlation_preflight_requires_credit_index_data() {
         id: "corr".to_string(),
         quote_set: "tranche".to_string(),
         params: StepParams::BaseCorrelation(BaseCorrelationParams {
+            copula: finstack_quant_models::correlation::CopulaSpec::Gaussian,
             index_id: "CDX.NA.IG".to_string(),
             series: 41,
-            maturity_years: 5.0,
+            index_version: 1,
+            curve_id: "CDX.NA.IG_CORR".into(),
+            maturity: time::macros::date!(2030 - 06 - 20),
             base_date,
             discount_curve_id: "USD-OIS".into(),
             currency: Currency::USD,
@@ -444,9 +461,14 @@ fn base_correlation_preflight_rejects_non_monotone_tranche_points() {
         .expect("credit index dependencies");
 
     let tranche_quote = MarketQuote::CdsTranche(CdsTrancheQuote {
+        fit_tolerance: 1e-3,
+        upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+        settlement_date: base_date,
+        credit_events: Vec::new(),
         id: QuoteId::new("CDX-IG-7-3"),
         index: "CDX.NA.IG".to_string(),
         series: 1,
+        index_version: 1,
         attachment: 0.15,
         detachment: 0.10, // invalid: detachment < attachment
         maturity: Date::from_calendar_date(2030, Month::June, 20).expect("maturity"),
@@ -462,9 +484,12 @@ fn base_correlation_preflight_rejects_non_monotone_tranche_points() {
         id: "corr".to_string(),
         quote_set: "tranche".to_string(),
         params: StepParams::BaseCorrelation(BaseCorrelationParams {
+            copula: finstack_quant_models::correlation::CopulaSpec::Gaussian,
             index_id: "CDX.NA.IG".to_string(),
             series: 41,
-            maturity_years: 5.0,
+            index_version: 1,
+            curve_id: "CDX.NA.IG_CORR".into(),
+            maturity: time::macros::date!(2030 - 06 - 20),
             base_date,
             discount_curve_id: "USD-OIS".into(),
             currency: Currency::USD,
@@ -592,7 +617,8 @@ fn vol_surface_requires_quotes_even_when_params_valid() {
             target_strikes: vec![0.9, 1.0, 1.1],
             spot_override: Some(100.0),
             dividend_yield_override: Some(0.0),
-            expiry_extrapolation: SurfaceExtrapolationPolicy::Error,
+            expiry_extrapolation:
+                finstack_quant_calibration::api::schema::FittedExpiryExtrapolation::Error,
         }),
     };
 

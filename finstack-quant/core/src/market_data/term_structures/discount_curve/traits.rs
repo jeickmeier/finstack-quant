@@ -16,6 +16,10 @@ impl Discounting for DiscountCurve {
         self.core.base
     }
 
+    fn knot_times(&self) -> &[f64] {
+        self.knots()
+    }
+
     #[inline]
     fn df(&self, t: f64) -> crate::Result<f64> {
         DiscountCurve::df(self, t)

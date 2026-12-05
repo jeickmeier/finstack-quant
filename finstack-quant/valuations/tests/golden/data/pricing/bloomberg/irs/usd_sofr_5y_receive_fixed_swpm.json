@@ -6,7 +6,7 @@
     "description": "Bloomberg SWPM USD SOFR 5Y receive-fixed swap captured from screens on 2026-04-30.",
     "valuation_date": "2026-05-04",
     "source": "bloomberg-screen",
-    "source_detail": "Bloomberg SWPM, curve 490 USD SOFR, curve date 2026-04-30, valuation date 2026-05-04 . Uses calibrated prior_market with a calibration plan driven by SWPM Curve 490 Market Rates (26 quotes, deposits + OIS swaps) transcribed from the curve screenshot.",
+    "source_detail": "Bloomberg SWPM, curve 490 USD SOFR, curve date 2026-04-30, valuation date 2026-05-04. The curve screen supplies 26 deposit and OIS quotes and uses Smooth Forward interpolation (piecewise quadratic forwards). Both leg screens adjust accrual and payment dates using Modified Following, with a two-business-day payment delay. The floating leg uses the government-securities fixing calendar and a one-day rate cutoff.",
     "captured_by": "jeickmeier",
     "captured_on": "2026-04-30",
     "last_reviewed_by": "jeickmeier",
@@ -91,12 +91,15 @@
             "quote_set": "swpm_490_rates",
             "kind": "discount",
             "curve_id": "USD-SOFR",
+            "overnight_projection": {
+              "index_id": "USD-SOFR",
+              "projection_curve_id": "USD-SOFR"
+            },
             "currency": "USD",
             "base_date": "2026-04-30",
             "method": "bootstrap",
-            "interpolation": "log_linear",
+            "interpolation": "piecewise_quadratic_forward",
             "extrapolation": "extend",
-            "pricing_discount_id": null,
             "pricing_forward_id": null,
             "conventions": {
               "curve_day_count": "act_365f",
@@ -497,7 +500,7 @@
           "stub": "none",
           "reset_lag_days": 0,
           "payment_lag_days": 2,
-          "fixing_calendar_id": "usny",
+          "fixing_calendar_id": "sofr",
           "start": "2026-05-04",
           "end": "2031-05-04",
           "compounding": {
@@ -519,7 +522,7 @@
           }
         },
         "adjust_fixed_accrual_dates": true,
-        "adjust_float_accrual_dates": false
+        "adjust_float_accrual_dates": true
       }
     }
   },

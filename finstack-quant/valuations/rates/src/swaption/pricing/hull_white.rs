@@ -164,8 +164,7 @@ impl SwaptionHullWhitePricer {
 
         // Resolve only complete explicit or pre-calibrated HW1F parameters.
         let hw_params = resolve_hw1f_params(
-            Hw1fParamFamily::Swaption,
-            swaption.get_discount_curve_id().as_str(),
+            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
             &swaption.instrument_pricing_overrides.model_config,
             None,
             &format!("Swaption {}", swaption.id),

@@ -79,6 +79,17 @@
       "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
       "description": "Unique instrument identifier."
     },
+    "index_id": {
+      "anyOf": [
+        {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.\nWhen omitted the projection curve identifier is also the contractual index."
+    },
     "maturity": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
       "description": "Final payment date."

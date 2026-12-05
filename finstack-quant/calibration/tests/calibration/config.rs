@@ -164,7 +164,7 @@ fn validation_config_rejects_non_finite_thresholds() {
         }),
         ("tolerance", |config, value| config.tolerance = value),
         ("max_hazard_rate", |config, value| {
-            config.max_hazard_rate = value
+            config.max_hazard_rate = Some(value)
         }),
         ("min_cpi_growth", |config, value| {
             config.min_cpi_growth = value

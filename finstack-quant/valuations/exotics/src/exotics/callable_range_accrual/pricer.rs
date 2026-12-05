@@ -214,8 +214,20 @@ impl Hw1fNote for CallableRangeAccrual {
         &self.id
     }
 
-    fn hw1f_curve_id(&self) -> &str {
-        self.range_accrual.discount_curve_id.as_str()
+    fn hw1f_model_key(&self) -> finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+        let terms = &self.range_accrual;
+        let forward = terms
+            .forward_curve_id
+            .as_ref()
+            .unwrap_or(&terms.discount_curve_id);
+        finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+            discount_curve_id: terms.discount_curve_id.clone(),
+            forward_curve_id: forward.clone(),
+            index_id: terms
+                .index_id
+                .clone()
+                .unwrap_or_else(|| forward.as_str().into()),
+        }
     }
 
     fn model_config(&self) -> &ModelConfig {
@@ -245,7 +257,8 @@ impl Hw1fNote for CallableRangeAccrual {
             as_of,
         )?;
 
-        let discount_curve = market.get_discount(inst.range_accrual.discount_curve_id.as_ref())?;
+        let discount_curve =
+            market.get_discounting(inst.range_accrual.discount_curve_id.as_ref())?;
         let hw_params = pricer.effective_hw_params(inst, market)?;
         // HW1F bond-reconstruction built from the discount curve; turns the
         // simulated short rate at each observation into the term reference rate.

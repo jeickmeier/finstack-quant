@@ -3,6 +3,12 @@
   "additionalProperties": false,
   "description": "Aggregated arbitrage report for a volatility surface.",
   "properties": {
+    "calendar_coverage_gaps": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "counts_by_type": {
       "additionalProperties": {
         "format": "uint",
@@ -35,6 +41,7 @@
     "violations",
     "status",
     "coverage",
+    "calendar_coverage_gaps",
     "counts_by_type"
   ],
   "title": "ArbitrageReport",

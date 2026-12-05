@@ -227,6 +227,30 @@ fn test_par_spread_full_premium_option_runs() {
     assert!(s1.is_finite() && s2.is_finite());
 }
 
+#[test]
+fn cdsw_full_premium_zero_upfront_coupon_reprices_clean_contract() {
+    let (disc, hazard) = create_test_curves();
+    let as_of = time::macros::date!(2025 - 02 - 17);
+    let mut cds = create_test_cds(
+        "SEASONED",
+        time::macros::date!(2024 - 12 - 20),
+        time::macros::date!(2030 - 12 - 20),
+        100.0,
+        0.4,
+    );
+    cds.valuation_convention = CdsValuationConvention::BloombergCdswCleanFullPremium;
+    let displayed = par_spread(&cds, &disc, &hazard, as_of).expect("display spread");
+    let spread =
+        super::zero_upfront_spread(&cds, &disc, &hazard, as_of).expect("zero upfront coupon");
+    assert!((displayed - spread).abs() > 0.01);
+    cds.premium_leg.coupon_bp = Decimal::try_from(spread).expect("spread");
+    let pv = npv_full(&cds, &disc, &hazard, as_of).expect("clean cashflows");
+    assert!(
+        pv.abs() / cds.notional.amount() < 1e-9,
+        "PV {pv} at {spread} bp"
+    );
+}
+
 // ─── Restructuring clause / doc_clause tests ───────────────────────
 
 #[test]

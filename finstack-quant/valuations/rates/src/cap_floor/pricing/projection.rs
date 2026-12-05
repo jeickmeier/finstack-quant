@@ -4,6 +4,7 @@ use crate::cap_floor::{CapFloor, OvernightSpreadCompounding};
 use finstack_quant_cashflows::builder::SchedulePeriod;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+#[cfg(test)]
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::pricing::overnight::{
     OvernightCouponProjectionInput, OvernightObservationExposure, OvernightProjectionCurve,
@@ -46,7 +47,7 @@ pub(crate) struct OptionedCapletInputs {
 
 fn fixing_series_id(cap_floor: &CapFloor) -> finstack_quant_core::Result<String> {
     let index_id = finstack_quant_core::market_data::fixings::validate_fixing_index_id(
-        cap_floor.forward_curve_id.as_str(),
+        cap_floor.contractual_index(),
     )?;
     Ok(finstack_quant_core::market_data::fixings::fixing_series_id(
         index_id,
@@ -63,6 +64,10 @@ pub(crate) fn resolve_optioned_coupon(
     let spread = cap_floor.spread_rate()?;
 
     if let Some(overnight) = &cap_floor.overnight_coupon {
+        market.validate_projection_index(
+            &cap_floor.forward_curve_id,
+            &cap_floor.contractual_index().into(),
+        )?;
         let forward_curve = match market.get_forward(cap_floor.forward_curve_id.as_ref()) {
             Ok(curve) => Some(curve),
             Err(_) if cap_floor.forward_curve_id == cap_floor.discount_curve_id => None,
@@ -71,7 +76,7 @@ pub(crate) fn resolve_optioned_coupon(
         let discount_projection = if forward_curve.is_none()
             && cap_floor.forward_curve_id == cap_floor.discount_curve_id
         {
-            Some(market.get_discount(cap_floor.discount_curve_id.as_ref())?)
+            Some(market.get_discounting(cap_floor.discount_curve_id.as_ref())?)
         } else {
             None
         };
@@ -106,11 +111,10 @@ pub(crate) fn resolve_optioned_coupon(
             OvernightSpreadCompounding::Include => spread,
         };
         let projection = project_overnight_coupon(OvernightCouponProjectionInput {
-            published_today: market
-                .get_fixing_published(cap_floor.forward_curve_id.as_str(), as_of),
+            published_today: market.get_fixing_published(cap_floor.contractual_index(), as_of),
             curve: projection_curve,
             fixings,
-            fixing_id: cap_floor.forward_curve_id.as_str(),
+            fixing_id: cap_floor.contractual_index(),
             as_of,
             accrual_start: period.accrual_start,
             accrual_end: period.accrual_end,
@@ -166,7 +170,7 @@ pub(in crate::cap_floor) fn term_index_rate(
     market: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<f64> {
-    let index_id = cap_floor.forward_curve_id.as_str();
+    let index_id = cap_floor.contractual_index();
     let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
     let fixing = finstack_quant_cashflows::builder::observed_index_fixing(
         fixing_date,
@@ -178,7 +182,16 @@ pub(in crate::cap_floor) fn term_index_rate(
     if let Some(observed) = fixing {
         Ok(observed)
     } else {
-        let fwd = crate::swap_legs::ResolvedProjectionCurve::Forward(market.get_forward(index_id)?);
+        market.validate_term_projection(&cap_floor.forward_curve_id)?;
+        let fwd = if cap_floor.forward_curve_id == cap_floor.discount_curve_id {
+            crate::swap_legs::ResolvedProjectionCurve::Discount(
+                market.get_discounting(&cap_floor.discount_curve_id)?,
+            )
+        } else {
+            crate::swap_legs::ResolvedProjectionCurve::Forward(
+                market.get_forward(&cap_floor.forward_curve_id)?,
+            )
+        };
         fwd.term_rate(
             index_id,
             fixing_date,
@@ -197,7 +210,7 @@ pub(crate) fn resolve_optioned_caplet_inputs(
 ) -> finstack_quant_core::Result<OptionedCapletInputs> {
     let coupon = resolve_optioned_coupon(cap_floor, period, market, as_of)?;
     let discount_factor = if coupon.payment_date > as_of {
-        let discount = market.get_discount(cap_floor.discount_curve_id.as_ref())?;
+        let discount = market.get_discounting(cap_floor.discount_curve_id.as_ref())?;
         discount
             .as_ref()
             .df_between_dates(as_of, coupon.payment_date)?
@@ -287,6 +300,7 @@ mod tests {
             frequency: None,
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-OIS".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         })
@@ -518,6 +532,8 @@ mod tests {
         };
         let mut caplet = CapFloor::example().expect("cap");
         caplet.rate_option_type = RateOptionType::Caplet;
+        caplet.index_id = Some("USD-SOFR-3M".into());
+        caplet.forward_curve_id = "DESK-USD-PROJ".into();
         caplet.start_date = date!(2024 - 04 - 02);
         caplet.maturity = date!(2024 - 04 - 16);
         let fixing_date = date!(2024 - 03 - 28);
@@ -534,7 +550,7 @@ mod tests {
         .expect("fixings");
         let market = MarketContext::new()
             .insert(
-                ForwardCurve::flat("USD-SOFR-3M", fixing_date, 0.02, DayCount::Act360)
+                ForwardCurve::flat("DESK-USD-PROJ", fixing_date, 0.02, DayCount::Act360)
                     .expect("forward"),
             )
             .expect("insert forward")
@@ -542,16 +558,16 @@ mod tests {
         let before =
             resolve_optioned_coupon(&caplet, &period, &market, fixing_date).expect("unpublished");
         let quoted = market
-            .get_forward("USD-SOFR-3M")
+            .get_forward("DESK-USD-PROJ")
             .expect("curve")
             .rate_between_dates(date!(2024 - 04 - 02), date!(2024 - 07 - 02), 91.0 / 360.0)
             .expect("published three-month tenor");
         assert!((before.forward - quoted).abs() < 1e-12);
         assert_eq!(before.accrual_year_fraction, 14.0 / 360.0);
         let wrong_tenor = market
-            .get_forward("USD-SOFR-3M")
+            .get_forward("DESK-USD-PROJ")
             .expect("curve")
-            .to_builder_with_id("USD-SOFR-3M")
+            .to_builder_with_id("DESK-USD-PROJ")
             .index_tenor(finstack_quant_core::dates::Tenor::semi_annual())
             .build()
             .expect("six-month curve");

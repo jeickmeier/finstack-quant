@@ -4260,7 +4260,7 @@
     {
       "name": "floating",
       "source": "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/structured_credit/clo_mezzanine_base_case.json",
-      "sha256": "d18e3467e2c35f5e0bf0a4f5493200bb4e35fcc1b7f350c9adcc829300f2ef17",
+      "sha256": "4c75425721b118a07698140926bf763ecb3fb47cd544e99f1de733a1f076a16c",
       "asOf": "2026-04-30",
       "trancheId": "SENIOR",
       "marketPricePct": 25,
@@ -4495,7 +4495,7 @@
             "discount_curve_id": "USD-SOFR-DISC",
             "instrument_pricing_overrides": {
               "market_quotes": {
-                "quoted_dirty_price_currency": 10951708.937426267
+                "quoted_dirty_price_currency": 10951719.15311967
               }
             },
             "attributes": {
@@ -4688,14 +4688,14 @@
             },
             "knot_points": [
               [0, 1],
-              [0.26301369863013696, 0.989542969621708],
+              [0.26301369863013696, 0.9895429696217078],
               [0.5150684931506849, 0.979723643194392],
               [1.010958904109589, 0.9602754422737176],
-              [2.0136986301369864, 0.9206919044893407],
-              [3.0136986301369864, 0.8809436849075979],
-              [5.016438356164383, 0.8055724947813959],
-              [7.016438356164383, 0.7335691650140622],
-              [10.021917808219179, 0.6353758621231471]
+              [2.0136986301369864, 0.9206919044893414],
+              [3.0136986301369864, 0.8809427359940116],
+              [5.016438356164383, 0.8055616870181282],
+              [7.016438356164383, 0.7335634789924279],
+              [10.021917808219179, 0.635360275163421]
             ],
             "interp_style": "log_linear",
             "extrapolation": "extend",
@@ -4818,7 +4818,7 @@
                     "max_cpi_growth": 0.5,
                     "max_forward_rate": 0.5,
                     "max_fwd_inflation": 0.5,
-                    "max_hazard_rate": 0.5,
+                    "max_hazard_rate": null,
                     "max_volatility": 5,
                     "min_cpi_growth": -0.1,
                     "min_forward_rate": -0.01,
@@ -4967,14 +4967,14 @@
               [0.049315068493150684, 0.9980033772815557],
               [0.07123287671232877, 0.9971184263817271],
               [0.10684931506849316, 0.9956834060809278],
-              [0.2684931506849315, 0.9892232472075533],
-              [0.5205479452054794, 0.9793155569145361],
-              [1.0164383561643835, 0.9603911448988534],
-              [2.0246575342465754, 0.9208029557821582],
-              [3.0246575342465754, 0.881341923152983],
-              [5.021917808219178, 0.8067213345193819],
-              [7.021917808219178, 0.7350903962559738],
-              [10.027397260273972, 0.6373606760856279]
+              [0.2684931506849315, 0.9892232472075535],
+              [0.5205479452054794, 0.9793155569145368],
+              [1.0164383561643835, 0.9603911448988529],
+              [2.0246575342465754, 0.920802955782158],
+              [3.0246575342465754, 0.8813419231529825],
+              [5.021917808219178, 0.8067129729157793],
+              [7.021917808219178, 0.7350785479352919],
+              [10.027397260273972, 0.6373468565162705]
             ],
             "interp_style": "log_linear",
             "extrapolation": "extend",
@@ -5058,7 +5058,10 @@
                   "interpolation": "log_linear",
                   "kind": "discount",
                   "method": "bootstrap",
-                  "pricing_discount_id": null,
+                  "overnight_projection": {
+                    "index_id": "USD-SOFR-OIS",
+                    "projection_curve_id": "USD-SOFR-DISC"
+                  },
                   "pricing_forward_id": null
                 },
                 "calibration_config": {
@@ -5114,7 +5117,7 @@
                     "max_cpi_growth": 0.5,
                     "max_forward_rate": 0.5,
                     "max_fwd_inflation": 0.5,
-                    "max_hazard_rate": 0.5,
+                    "max_hazard_rate": null,
                     "max_volatility": 5,
                     "min_cpi_growth": -0.1,
                     "min_forward_rate": -0.01,
@@ -5139,8 +5142,10 @@
                 }
               },
               "role": {
-                "discount": {
-                  "projection_curve_id": "USD-SOFR-DISC"
+                "linked_overnight": {
+                  "discount_curve_id": "USD-SOFR-DISC",
+                  "projection_curve_id": "USD-SOFR-DISC",
+                  "index_id": "USD-SOFR-OIS"
                 }
               },
               "quotes": [
@@ -5302,6 +5307,12 @@
             "fx_policy": null
           }
         ],
+        "overnight_projections": {
+          "USD-SOFR-DISC": {
+            "index_id": "USD-SOFR-OIS",
+            "projection_curve_id": "USD-SOFR-DISC"
+          }
+        },
         "fx": null,
         "surfaces": [],
         "prices": {},
@@ -5330,47 +5341,47 @@
           "value": {
             "tranche_id": "SENIOR",
             "currency": "USD",
-            "pv": 13606268.849063061,
-            "clean_price_pct": 31.195402362162156,
-            "dirty_price_pct": 31.64248569549549,
+            "pv": 13606281.817845276,
+            "clean_price_pct": 31.195432522120793,
+            "dirty_price_pct": 31.64251585545412,
             "accrued": 192245.83333333334,
             "factor": 0.9555555555555556,
-            "wal": 2.8715100869116594,
-            "ytm": 0.1422084231284881,
-            "z_spread_bp": 1000.0000000000366,
-            "cs01": -2271.6029655337334,
-            "spread_duration": 2.0741995413800476,
-            "spread_convexity": 6.228776934288211,
-            "effective_duration": 0.18902584717647633,
-            "effective_convexity": 0.6000386348793617,
-            "target_price_pct": 25.022007218820775,
-            "dm_bp": 1000.0000000000366
+            "wal": 2.8714823247717107,
+            "ytm": 0.14220901059893207,
+            "z_spread_bp": 1000.0000000000385,
+            "cs01": -2271.6054278425872,
+            "spread_duration": 2.0741998549109115,
+            "spread_convexity": 6.228776124414625,
+            "effective_duration": 0.18902781371047336,
+            "effective_convexity": 0.6000425257631609,
+            "target_price_pct": 25.022030976247294,
+            "dm_bp": 1000.0000000000385
           }
         },
         "metrics": {
           "value": {
             "tranche_id": "SENIOR",
             "currency": "USD",
-            "pv": 13606268.849063061,
-            "clean_price_pct": 31.195402362162156,
-            "dirty_price_pct": 31.64248569549549,
+            "pv": 13606281.817845276,
+            "clean_price_pct": 31.195432522120793,
+            "dirty_price_pct": 31.64251585545412,
             "accrued": 192245.83333333334,
             "factor": 0.9555555555555556,
-            "wal": 2.8715100869116594,
-            "ytm": 0.14263379327349904,
-            "z_spread_bp": 1004.1678078634161,
-            "cs01": -2268.762316711247,
-            "spread_duration": 2.0733973183091194,
-            "spread_convexity": 6.225490650650714,
-            "effective_duration": 0.18902584717647633,
-            "effective_convexity": 0.6000386348793617,
+            "wal": 2.8714823247717107,
+            "ytm": 0.14263483968961313,
+            "z_spread_bp": 1004.172305425206,
+            "cs01": -2268.7617134731263,
+            "spread_duration": 2.073396767016332,
+            "spread_convexity": 6.225486292887551,
+            "effective_duration": 0.18902781371047336,
+            "effective_convexity": 0.6000425257631609,
             "target_price_pct": 25,
-            "dm_bp": 1004.1678078634161,
+            "dm_bp": 1004.172305425206,
             "metrics": {
               "default01": 0,
-              "dv01": -257.1936496105045,
+              "dv01": -257.19657047558576,
               "prepayment01": 0,
-              "severity01": -14617.481497121029
+              "severity01": -14617.466806331635
             }
           }
         },
@@ -5513,12 +5524,12 @@
           "value": 0
         },
         "discountMargin": {
-          "value": 0.10041678078634161
+          "value": 0.10041723054252061
         },
         "oas": {
           "value": {
-            "oas": 0.1004167826438955,
-            "model_price": 24.999999901976974,
+            "oas": 0.10041723240016119,
+            "model_price": 24.99999990197243,
             "market_price": 25,
             "num_paths": 256,
             "price_std_error": 0
@@ -5553,28 +5564,28 @@
                 [
                   "2026-08-03",
                   {
-                    "amount": "212816.78158783539",
+                    "amount": "212816.78158783581",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-09-01",
                   {
-                    "amount": "209185.94718011114",
+                    "amount": "209185.9471801107",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-10-01",
                   {
-                    "amount": "203659.31852755537",
+                    "amount": "203659.31852755497",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-11-02",
                   {
-                    "amount": "202826.33186044936",
+                    "amount": "202826.33186044894",
                     "currency": "USD"
                   }
                 ],
@@ -5616,231 +5627,231 @@
                 [
                   "2027-05-03",
                   {
-                    "amount": "202780.222561768033",
+                    "amount": "202780.222561767662",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-06-01",
                   {
-                    "amount": "201898.61165403084",
+                    "amount": "201898.611654030455",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-07-01",
                   {
-                    "amount": "196628.251967657065",
+                    "amount": "196628.251967656695",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-08-02",
                   {
-                    "amount": "195381.46893220528",
+                    "amount": "195381.46893220489",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-09-01",
                   {
-                    "amount": "192167.76810150964",
+                    "amount": "192167.768101508895",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-10-01",
                   {
-                    "amount": "168546.58497934739",
+                    "amount": "168546.58497934668",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-11-01",
                   {
-                    "amount": "204434.001757828777",
+                    "amount": "204434.001757828043",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-12-01",
                   {
-                    "amount": "180980.505485250057",
+                    "amount": "180980.505485249352",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-01-03",
                   {
-                    "amount": "179832.941888825516",
+                    "amount": "179832.9418888248",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-02-01",
                   {
-                    "amount": "159525.38210534705",
+                    "amount": "159525.38210534633",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-03-01",
                   {
-                    "amount": "187772.776866467494",
+                    "amount": "187772.776866467164",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-04-03",
                   {
-                    "amount": "171503.60262967521",
+                    "amount": "171503.80422318365",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-05-01",
                   {
-                    "amount": "150963.09984260986",
+                    "amount": "150963.54584377982",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-06-01",
                   {
-                    "amount": "183374.973819699519",
+                    "amount": "183375.649192682004",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-07-03",
                   {
-                    "amount": "162534.421960461382",
+                    "amount": "162535.118479458008",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-08-01",
                   {
-                    "amount": "161535.37064837802",
+                    "amount": "161536.07854620685",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-09-01",
                   {
-                    "amount": "158878.381949927877",
+                    "amount": "158879.078204012693",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-10-02",
                   {
-                    "amount": "139453.060936734795",
+                    "amount": "139453.723648213215",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-11-01",
                   {
-                    "amount": "168885.426316826882",
+                    "amount": "168886.099773401167",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-12-01",
                   {
-                    "amount": "149599.874640577444",
+                    "amount": "149600.515730343844",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-01-02",
                   {
-                    "amount": "134223.82782874074",
+                    "amount": "134224.479313032166",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-02-01",
                   {
-                    "amount": "160686.513590687233",
+                    "amount": "160687.154281672223",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-03-01",
                   {
-                    "amount": "139354.12783891768",
+                    "amount": "139354.697009081945",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-04-02",
                   {
-                    "amount": "127784.23847503405",
+                    "amount": "127785.614117059406",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-05-01",
                   {
-                    "amount": "151623.786719525016",
+                    "amount": "151626.072217731606",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-06-01",
                   {
-                    "amount": "137117.802261334545",
+                    "amount": "137121.014779330435",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-07-02",
                   {
-                    "amount": "133481.68118306601",
+                    "amount": "133484.94661243757",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-08-01",
                   {
-                    "amount": "132667.491795354196",
+                    "amount": "132670.81057111589",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-09-04",
                   {
-                    "amount": "130485.331783357752",
+                    "amount": "130488.595970767332",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-10-01",
                   {
-                    "amount": "114552.19434618495",
+                    "amount": "114555.30127871288",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-11-01",
                   {
-                    "amount": "138677.281330568877",
+                    "amount": "138680.438633811253",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-12-03",
                   {
-                    "amount": "122859.16134526747",
+                    "amount": "122862.166910604366",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2030-01-02",
                   {
-                    "amount": "5811347.08095718294",
+                    "amount": "5811350.13524983249",
                     "currency": "USD"
                   }
                 ],
@@ -5970,7 +5981,7 @@
                   "date": "2026-07-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "193507.79265610434",
+                    "amount": "193507.7926561028",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -5980,13 +5991,13 @@
                   "date": "2026-07-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "20609.36231576871",
+                    "amount": "20609.36231577025",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-20609.36231576871",
+                    "amount": "-20609.36231577025",
                     "currency": "USD"
                   },
                   "principal_date": "2026-07-01"
@@ -5995,7 +6006,7 @@
                   "date": "2026-08-03",
                   "reset_date": null,
                   "amount": {
-                    "amount": "199381.9057485825",
+                    "amount": "199381.90574858082",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6005,13 +6016,13 @@
                   "date": "2026-08-03",
                   "reset_date": null,
                   "amount": {
-                    "amount": "13434.87583925289",
+                    "amount": "13434.87583925499",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-13434.87583925289",
+                    "amount": "-13434.87583925499",
                     "currency": "USD"
                   },
                   "principal_date": "2026-08-03"
@@ -6020,7 +6031,7 @@
                   "date": "2026-09-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "198791.82073360498",
+                    "amount": "198791.82073360335",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6030,13 +6041,13 @@
                   "date": "2026-09-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "10394.12644650616",
+                    "amount": "10394.12644650735",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-10394.12644650616",
+                    "amount": "-10394.12644650735",
                     "currency": "USD"
                   },
                   "principal_date": "2026-09-01"
@@ -6055,13 +6066,13 @@
                   "date": "2026-10-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "10440.52850041467",
+                    "amount": "10440.52850041427",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-10440.52850041467",
+                    "amount": "-10440.52850041427",
                     "currency": "USD"
                   },
                   "principal_date": "2026-10-01"
@@ -6080,13 +6091,13 @@
                   "date": "2026-11-02",
                   "reset_date": null,
                   "amount": {
-                    "amount": "2089.81143365558",
+                    "amount": "2089.81143365516",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-2089.81143365558",
+                    "amount": "-2089.81143365516",
                     "currency": "USD"
                   },
                   "principal_date": "2026-11-02"
@@ -6095,7 +6106,7 @@
                   "date": "2026-12-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "195258.79912646138",
+                    "amount": "195258.79912646132",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6105,13 +6116,13 @@
                   "date": "2026-12-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "2273.52572031457",
+                    "amount": "2273.52572031463",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-2273.52572031457",
+                    "amount": "-2273.52572031463",
                     "currency": "USD"
                   },
                   "principal_date": "2026-12-01"
@@ -6170,7 +6181,7 @@
                   "date": "2027-03-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "177950.9027782194",
+                    "amount": "177950.90277821934",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6180,13 +6191,13 @@
                   "date": "2027-03-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "26625.96001939428",
+                    "amount": "26625.96001939434",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-26625.96001939428",
+                    "amount": "-26625.96001939434",
                     "currency": "USD"
                   },
                   "principal_date": "2027-03-01"
@@ -6195,7 +6206,7 @@
                   "date": "2027-04-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "198575.37093182787",
+                    "amount": "198575.37093182618",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6205,13 +6216,13 @@
                   "date": "2027-04-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "9189.665388662758",
+                    "amount": "9189.665388664448",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-9189.665388662758",
+                    "amount": "-9189.665388664448",
                     "currency": "USD"
                   },
                   "principal_date": "2027-04-01"
@@ -6220,7 +6231,7 @@
                   "date": "2027-05-03",
                   "reset_date": null,
                   "amount": {
-                    "amount": "193894.31274338934",
+                    "amount": "193894.3127433877",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6230,13 +6241,13 @@
                   "date": "2027-05-03",
                   "reset_date": null,
                   "amount": {
-                    "amount": "8885.909818378693",
+                    "amount": "8885.909818379962",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-8885.909818378693",
+                    "amount": "-8885.909818379962",
                     "currency": "USD"
                   },
                   "principal_date": "2027-05-03"
@@ -6245,7 +6256,7 @@
                   "date": "2027-06-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "201898.61165403084",
+                    "amount": "201898.611654030455",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6255,7 +6266,7 @@
                   "date": "2027-07-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "196155.65560940007",
+                    "amount": "196155.65560939547",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6265,13 +6276,13 @@
                   "date": "2027-07-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "472.596358256995",
+                    "amount": "472.596358261225",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-472.596358256995",
+                    "amount": "-472.596358261225",
                     "currency": "USD"
                   },
                   "principal_date": "2027-07-01"
@@ -6280,7 +6291,7 @@
                   "date": "2027-08-02",
                   "reset_date": null,
                   "amount": {
-                    "amount": "195381.46893220528",
+                    "amount": "195381.46893220489",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6290,7 +6301,7 @@
                   "date": "2027-09-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "192167.76810150964",
+                    "amount": "192167.768101508895",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6300,7 +6311,7 @@
                   "date": "2027-10-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "168546.58497934739",
+                    "amount": "168546.58497934668",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6310,7 +6321,7 @@
                   "date": "2027-11-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "204434.001757828777",
+                    "amount": "204434.001757828043",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6320,7 +6331,7 @@
                   "date": "2027-12-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "180980.505485250057",
+                    "amount": "180980.505485249352",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6330,7 +6341,7 @@
                   "date": "2028-01-03",
                   "reset_date": null,
                   "amount": {
-                    "amount": "179832.941888825516",
+                    "amount": "179832.9418888248",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6340,7 +6351,7 @@
                   "date": "2028-02-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "159525.38210534705",
+                    "amount": "159525.38210534633",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6350,7 +6361,7 @@
                   "date": "2028-03-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "187772.776866467494",
+                    "amount": "187772.776866467164",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6360,7 +6371,7 @@
                   "date": "2028-04-03",
                   "reset_date": null,
                   "amount": {
-                    "amount": "171503.60262967521",
+                    "amount": "171503.80422318365",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6370,7 +6381,7 @@
                   "date": "2028-05-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "150963.09984260986",
+                    "amount": "150963.54584377982",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6380,7 +6391,7 @@
                   "date": "2028-06-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "183374.973819699519",
+                    "amount": "183375.649192682004",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6390,7 +6401,7 @@
                   "date": "2028-07-03",
                   "reset_date": null,
                   "amount": {
-                    "amount": "162534.421960461382",
+                    "amount": "162535.118479458008",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6400,7 +6411,7 @@
                   "date": "2028-08-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "161535.37064837802",
+                    "amount": "161536.07854620685",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6410,7 +6421,7 @@
                   "date": "2028-09-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "158878.381949927877",
+                    "amount": "158879.078204012693",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6420,7 +6431,7 @@
                   "date": "2028-10-02",
                   "reset_date": null,
                   "amount": {
-                    "amount": "139453.060936734795",
+                    "amount": "139453.723648213215",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6430,7 +6441,7 @@
                   "date": "2028-11-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "168885.426316826882",
+                    "amount": "168886.099773401167",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6440,7 +6451,7 @@
                   "date": "2028-12-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "149599.874640577444",
+                    "amount": "149600.515730343844",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6450,7 +6461,7 @@
                   "date": "2029-01-02",
                   "reset_date": null,
                   "amount": {
-                    "amount": "134223.82782874074",
+                    "amount": "134224.479313032166",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6460,7 +6471,7 @@
                   "date": "2029-02-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "160686.513590687233",
+                    "amount": "160687.154281672223",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6470,7 +6481,7 @@
                   "date": "2029-03-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "139354.12783891768",
+                    "amount": "139354.697009081945",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6480,7 +6491,7 @@
                   "date": "2029-04-02",
                   "reset_date": null,
                   "amount": {
-                    "amount": "127784.23847503405",
+                    "amount": "127785.614117059406",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6490,7 +6501,7 @@
                   "date": "2029-05-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "151623.786719525016",
+                    "amount": "151626.072217731606",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6500,7 +6511,7 @@
                   "date": "2029-06-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "137117.802261334545",
+                    "amount": "137121.014779330435",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6510,7 +6521,7 @@
                   "date": "2029-07-02",
                   "reset_date": null,
                   "amount": {
-                    "amount": "133481.68118306601",
+                    "amount": "133484.94661243757",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6520,7 +6531,7 @@
                   "date": "2029-08-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "132667.491795354196",
+                    "amount": "132670.81057111589",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6530,7 +6541,7 @@
                   "date": "2029-09-04",
                   "reset_date": null,
                   "amount": {
-                    "amount": "130485.331783357752",
+                    "amount": "130488.595970767332",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6540,7 +6551,7 @@
                   "date": "2029-10-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "114552.19434618495",
+                    "amount": "114555.30127871288",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6550,7 +6561,7 @@
                   "date": "2029-11-01",
                   "reset_date": null,
                   "amount": {
-                    "amount": "138677.281330568877",
+                    "amount": "138680.438633811253",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6560,7 +6571,7 @@
                   "date": "2029-12-03",
                   "reset_date": null,
                   "amount": {
-                    "amount": "122859.16134526747",
+                    "amount": "122862.166910604366",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6570,7 +6581,7 @@
                   "date": "2030-01-02",
                   "reset_date": null,
                   "amount": {
-                    "amount": "1607041.1372841813",
+                    "amount": "1607246.397839341",
                     "currency": "USD"
                   },
                   "kind": "fixed",
@@ -6580,13 +6591,13 @@
                   "date": "2030-01-02",
                   "reset_date": null,
                   "amount": {
-                    "amount": "4204305.94367300164",
+                    "amount": "4204103.73741049149",
                     "currency": "USD"
                   },
                   "kind": "amortization",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-4204305.94367300164",
+                    "amount": "-4204103.73741049149",
                     "currency": "USD"
                   },
                   "principal_date": "2030-01-02"
@@ -6751,7 +6762,7 @@
                   "kind": "defaulted_notional",
                   "accrual_factor": 0,
                   "principal_delta": {
-                    "amount": "-37115131.626964375",
+                    "amount": "-37115333.833226874",
                     "currency": "USD"
                   },
                   "principal_date": "2030-10-02"
@@ -6788,7 +6799,7 @@
                     "amount": "42609138.08996632574",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.054497547145175955,
+                  "coupon_rate": 0.05449754714517551,
                   "day_count": "act_360"
                 },
                 {
@@ -6796,10 +6807,10 @@
                   "end": "2026-08-01",
                   "payment_date": "2026-08-03",
                   "opening_balance": {
-                    "amount": "42588528.72765055703",
+                    "amount": "42588528.72765055549",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05436681767623211,
+                  "coupon_rate": 0.054366817676231666,
                   "day_count": "act_360"
                 },
                 {
@@ -6807,10 +6818,10 @@
                   "end": "2026-09-01",
                   "payment_date": "2026-09-01",
                   "opening_balance": {
-                    "amount": "42575093.85181130414",
+                    "amount": "42575093.8518113005",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05422302025443462,
+                  "coupon_rate": 0.05422302025443418,
                   "day_count": "act_360"
                 },
                 {
@@ -6818,7 +6829,7 @@
                   "end": "2026-10-01",
                   "payment_date": "2026-10-01",
                   "opening_balance": {
-                    "amount": "42564699.72536479798",
+                    "amount": "42564699.72536479315",
                     "currency": "USD"
                   },
                   "coupon_rate": 0.054472966925313296,
@@ -6829,7 +6840,7 @@
                   "end": "2026-11-01",
                   "payment_date": "2026-11-02",
                   "opening_balance": {
-                    "amount": "42554259.19686438331",
+                    "amount": "42554259.19686437888",
                     "currency": "USD"
                   },
                   "coupon_rate": 0.05478026946297414,
@@ -6840,7 +6851,7 @@
                   "end": "2026-12-01",
                   "payment_date": "2026-12-01",
                   "opening_balance": {
-                    "amount": "42552169.38543072773",
+                    "amount": "42552169.38543072372",
                     "currency": "USD"
                   },
                   "coupon_rate": 0.05506430396753833,
@@ -6851,7 +6862,7 @@
                   "end": "2027-01-01",
                   "payment_date": "2027-01-04",
                   "opening_balance": {
-                    "amount": "42549895.85971041316",
+                    "amount": "42549895.85971040909",
                     "currency": "USD"
                   },
                   "coupon_rate": 0.0550786506074799,
@@ -6862,7 +6873,7 @@
                   "end": "2027-02-01",
                   "payment_date": "2027-02-01",
                   "opening_balance": {
-                    "amount": "41555185.36886822786",
+                    "amount": "41555185.36886822379",
                     "currency": "USD"
                   },
                   "coupon_rate": 0.0550808742453443,
@@ -6873,7 +6884,7 @@
                   "end": "2027-03-01",
                   "payment_date": "2027-03-01",
                   "opening_balance": {
-                    "amount": "41537833.41175862412",
+                    "amount": "41537833.41175862005",
                     "currency": "USD"
                   },
                   "coupon_rate": 0.05508087424534355,
@@ -6884,10 +6895,10 @@
                   "end": "2027-04-01",
                   "payment_date": "2027-04-01",
                   "opening_balance": {
-                    "amount": "41511207.45173922984",
+                    "amount": "41511207.45173922571",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05555214379974193,
+                  "coupon_rate": 0.055552143799741466,
                   "day_count": "act_360"
                 },
                 {
@@ -6895,10 +6906,10 @@
                   "end": "2027-05-01",
                   "payment_date": "2027-05-03",
                   "opening_balance": {
-                    "amount": "41502017.786350567082",
+                    "amount": "41502017.786350561262",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.0560630995075594,
+                  "coupon_rate": 0.05606309950755894,
                   "day_count": "act_360"
                 },
                 {
@@ -6906,10 +6917,10 @@
                   "end": "2027-06-01",
                   "payment_date": "2027-06-01",
                   "opening_balance": {
-                    "amount": "41493131.876532188389",
+                    "amount": "41493131.8765321813",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05660770023399512,
+                  "coupon_rate": 0.056607700233994196,
                   "day_count": "act_360"
                 },
                 {
@@ -6917,10 +6928,10 @@
                   "end": "2027-07-01",
                   "payment_date": "2027-07-01",
                   "opening_balance": {
-                    "amount": "41493131.876532188389",
+                    "amount": "41493131.8765321813",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.056624457369994684,
+                  "coupon_rate": 0.05662445736999421,
                   "day_count": "act_360"
                 },
                 {
@@ -6928,10 +6939,10 @@
                   "end": "2027-08-01",
                   "payment_date": "2027-08-02",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.056624457369995204,
+                  "coupon_rate": 0.05662445736999427,
                   "day_count": "act_360"
                 },
                 {
@@ -6939,10 +6950,10 @@
                   "end": "2027-09-01",
                   "payment_date": "2027-09-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.056624457369994476,
+                  "coupon_rate": 0.056624457369994,
                   "day_count": "act_360"
                 },
                 {
@@ -6950,10 +6961,10 @@
                   "end": "2027-10-01",
                   "payment_date": "2027-10-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05662205956685808,
+                  "coupon_rate": 0.05662205956685711,
                   "day_count": "act_360"
                 },
                 {
@@ -6961,10 +6972,10 @@
                   "end": "2027-11-01",
                   "payment_date": "2027-11-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.056629253528348675,
+                  "coupon_rate": 0.056629253528348196,
                   "day_count": "act_360"
                 },
                 {
@@ -6972,10 +6983,10 @@
                   "end": "2027-12-01",
                   "payment_date": "2027-12-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.0566244573699951,
+                  "coupon_rate": 0.056624457369993664,
                   "day_count": "act_360"
                 },
                 {
@@ -6983,10 +6994,10 @@
                   "end": "2028-01-01",
                   "payment_date": "2028-01-03",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05662205956685724,
+                  "coupon_rate": 0.056622059566857216,
                   "day_count": "act_360"
                 },
                 {
@@ -6994,10 +7005,10 @@
                   "end": "2028-02-01",
                   "payment_date": "2028-02-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05662205956685787,
+                  "coupon_rate": 0.0566220595668569,
                   "day_count": "act_360"
                 },
                 {
@@ -7005,10 +7016,10 @@
                   "end": "2028-03-01",
                   "payment_date": "2028-03-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05661966194772552,
+                  "coupon_rate": 0.05661966194772549,
                   "day_count": "act_360"
                 },
                 {
@@ -7016,10 +7027,10 @@
                   "end": "2028-04-01",
                   "payment_date": "2028-04-03",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05727738657058816,
+                  "coupon_rate": 0.05727771340340451,
                   "day_count": "act_360"
                 },
                 {
@@ -7027,10 +7038,10 @@
                   "end": "2028-05-01",
                   "payment_date": "2028-05-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05803653942696386,
+                  "coupon_rate": 0.05803724753141198,
                   "day_count": "act_360"
                 },
                 {
@@ -7038,10 +7049,10 @@
                   "end": "2028-06-01",
                   "payment_date": "2028-06-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05870021274276189,
+                  "coupon_rate": 0.058701251978013465,
                   "day_count": "act_360"
                 },
                 {
@@ -7049,10 +7060,10 @@
                   "end": "2028-07-01",
                   "payment_date": "2028-07-03",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.058770201003755976,
+                  "coupon_rate": 0.058771275288416386,
                   "day_count": "act_360"
                 },
                 {
@@ -7060,10 +7071,10 @@
                   "end": "2028-08-01",
                   "payment_date": "2028-08-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05877020100375637,
+                  "coupon_rate": 0.05877127528841667,
                   "day_count": "act_360"
                 },
                 {
@@ -7071,10 +7082,10 @@
                   "end": "2028-09-01",
                   "payment_date": "2028-09-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05877020100375552,
+                  "coupon_rate": 0.058771275288416594,
                   "day_count": "act_360"
                 },
                 {
@@ -7082,10 +7093,10 @@
                   "end": "2028-10-01",
                   "payment_date": "2028-10-02",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05876755010115631,
+                  "coupon_rate": 0.05876862425593263,
                   "day_count": "act_360"
                 },
                 {
@@ -7093,10 +7104,10 @@
                   "end": "2028-11-01",
                   "payment_date": "2028-11-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05877020100375562,
+                  "coupon_rate": 0.05877127528841645,
                   "day_count": "act_360"
                 },
                 {
@@ -7104,10 +7115,10 @@
                   "end": "2028-12-01",
                   "payment_date": "2028-12-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05877020100375607,
+                  "coupon_rate": 0.05877127528841646,
                   "day_count": "act_360"
                 },
                 {
@@ -7115,10 +7126,10 @@
                   "end": "2029-01-01",
                   "payment_date": "2029-01-02",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.058764899412422196,
+                  "coupon_rate": 0.05876597343732989,
                   "day_count": "act_360"
                 },
                 {
@@ -7126,10 +7137,10 @@
                   "end": "2029-02-01",
                   "payment_date": "2029-02-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.0587648994124222,
+                  "coupon_rate": 0.05876597343733005,
                   "day_count": "act_360"
                 },
                 {
@@ -7137,10 +7148,10 @@
                   "end": "2029-03-01",
                   "payment_date": "2029-03-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05876224893753519,
+                  "coupon_rate": 0.05876332283258968,
                   "day_count": "act_360"
                 },
                 {
@@ -7148,10 +7159,10 @@
                   "end": "2029-04-01",
                   "payment_date": "2029-04-02",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.058930264966975864,
+                  "coupon_rate": 0.058932882536136384,
                   "day_count": "act_360"
                 },
                 {
@@ -7159,10 +7170,10 @@
                   "end": "2029-05-01",
                   "payment_date": "2029-05-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05910850049499154,
+                  "coupon_rate": 0.05911286205550892,
                   "day_count": "act_360"
                 },
                 {
@@ -7170,10 +7181,10 @@
                   "end": "2029-06-01",
                   "payment_date": "2029-06-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05927899816329776,
+                  "coupon_rate": 0.059284978322377876,
                   "day_count": "act_360"
                 },
                 {
@@ -7181,10 +7192,10 @@
                   "end": "2029-07-01",
                   "payment_date": "2029-07-02",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05930429571082689,
+                  "coupon_rate": 0.05931044351490664,
                   "day_count": "act_360"
                 },
                 {
@@ -7192,10 +7203,10 @@
                   "end": "2029-08-01",
                   "payment_date": "2029-08-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05929614976913934,
+                  "coupon_rate": 0.05930229531685976,
                   "day_count": "act_360"
                 },
                 {
@@ -7203,10 +7214,10 @@
                   "end": "2029-09-01",
                   "payment_date": "2029-09-04",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.059296149769139404,
+                  "coupon_rate": 0.0593022953168596,
                   "day_count": "act_360"
                 },
                 {
@@ -7214,10 +7225,10 @@
                   "end": "2029-10-01",
                   "payment_date": "2029-10-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.059293434898603475,
+                  "coupon_rate": 0.059299579694387074,
                   "day_count": "act_360"
                 },
                 {
@@ -7225,10 +7236,10 @@
                   "end": "2029-11-01",
                   "payment_date": "2029-11-01",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05929886486134208,
+                  "coupon_rate": 0.05930501116108954,
                   "day_count": "act_360"
                 },
                 {
@@ -7236,10 +7247,10 @@
                   "end": "2029-12-01",
                   "payment_date": "2029-12-03",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05929614976913984,
+                  "coupon_rate": 0.05930229531685895,
                   "day_count": "act_360"
                 },
                 {
@@ -7247,10 +7258,10 @@
                   "end": "2030-01-01",
                   "payment_date": "2030-01-02",
                   "opening_balance": {
-                    "amount": "41492659.280173931394",
+                    "amount": "41492659.280173920075",
                     "currency": "USD"
                   },
-                  "coupon_rate": 0.05929343489860327,
+                  "coupon_rate": 0.059299579694387,
                   "day_count": "act_360"
                 }
               ],
@@ -7272,21 +7283,21 @@
                 [
                   "2026-07-01",
                   {
-                    "amount": "193507.79265610434",
+                    "amount": "193507.7926561028",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-08-03",
                   {
-                    "amount": "199381.9057485825",
+                    "amount": "199381.90574858082",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-09-01",
                   {
-                    "amount": "198791.82073360498",
+                    "amount": "198791.82073360335",
                     "currency": "USD"
                   }
                 ],
@@ -7307,7 +7318,7 @@
                 [
                   "2026-12-01",
                   {
-                    "amount": "195258.79912646138",
+                    "amount": "195258.79912646132",
                     "currency": "USD"
                   }
                 ],
@@ -7328,245 +7339,245 @@
                 [
                   "2027-03-01",
                   {
-                    "amount": "177950.9027782194",
+                    "amount": "177950.90277821934",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-04-01",
                   {
-                    "amount": "198575.37093182787",
+                    "amount": "198575.37093182618",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-05-03",
                   {
-                    "amount": "193894.31274338934",
+                    "amount": "193894.3127433877",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-06-01",
                   {
-                    "amount": "201898.61165403084",
+                    "amount": "201898.611654030455",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-07-01",
                   {
-                    "amount": "196155.65560940007",
+                    "amount": "196155.65560939547",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-08-02",
                   {
-                    "amount": "195381.46893220528",
+                    "amount": "195381.46893220489",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-09-01",
                   {
-                    "amount": "192167.76810150964",
+                    "amount": "192167.768101508895",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-10-01",
                   {
-                    "amount": "168546.58497934739",
+                    "amount": "168546.58497934668",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-11-01",
                   {
-                    "amount": "204434.001757828777",
+                    "amount": "204434.001757828043",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-12-01",
                   {
-                    "amount": "180980.505485250057",
+                    "amount": "180980.505485249352",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-01-03",
                   {
-                    "amount": "179832.941888825516",
+                    "amount": "179832.9418888248",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-02-01",
                   {
-                    "amount": "159525.38210534705",
+                    "amount": "159525.38210534633",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-03-01",
                   {
-                    "amount": "187772.776866467494",
+                    "amount": "187772.776866467164",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-04-03",
                   {
-                    "amount": "171503.60262967521",
+                    "amount": "171503.80422318365",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-05-01",
                   {
-                    "amount": "150963.09984260986",
+                    "amount": "150963.54584377982",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-06-01",
                   {
-                    "amount": "183374.973819699519",
+                    "amount": "183375.649192682004",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-07-03",
                   {
-                    "amount": "162534.421960461382",
+                    "amount": "162535.118479458008",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-08-01",
                   {
-                    "amount": "161535.37064837802",
+                    "amount": "161536.07854620685",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-09-01",
                   {
-                    "amount": "158878.381949927877",
+                    "amount": "158879.078204012693",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-10-02",
                   {
-                    "amount": "139453.060936734795",
+                    "amount": "139453.723648213215",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-11-01",
                   {
-                    "amount": "168885.426316826882",
+                    "amount": "168886.099773401167",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-12-01",
                   {
-                    "amount": "149599.874640577444",
+                    "amount": "149600.515730343844",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-01-02",
                   {
-                    "amount": "134223.82782874074",
+                    "amount": "134224.479313032166",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-02-01",
                   {
-                    "amount": "160686.513590687233",
+                    "amount": "160687.154281672223",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-03-01",
                   {
-                    "amount": "139354.12783891768",
+                    "amount": "139354.697009081945",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-04-02",
                   {
-                    "amount": "127784.23847503405",
+                    "amount": "127785.614117059406",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-05-01",
                   {
-                    "amount": "151623.786719525016",
+                    "amount": "151626.072217731606",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-06-01",
                   {
-                    "amount": "137117.802261334545",
+                    "amount": "137121.014779330435",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-07-02",
                   {
-                    "amount": "133481.68118306601",
+                    "amount": "133484.94661243757",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-08-01",
                   {
-                    "amount": "132667.491795354196",
+                    "amount": "132670.81057111589",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-09-04",
                   {
-                    "amount": "130485.331783357752",
+                    "amount": "130488.595970767332",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-10-01",
                   {
-                    "amount": "114552.19434618495",
+                    "amount": "114555.30127871288",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-11-01",
                   {
-                    "amount": "138677.281330568877",
+                    "amount": "138680.438633811253",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-12-03",
                   {
-                    "amount": "122859.16134526747",
+                    "amount": "122862.166910604366",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2030-01-02",
                   {
-                    "amount": "1607041.1372841813",
+                    "amount": "1607246.397839341",
                     "currency": "USD"
                   }
                 ]
@@ -7589,42 +7600,42 @@
                 [
                   "2026-07-01",
                   {
-                    "amount": "20609.36231576871",
+                    "amount": "20609.36231577025",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-08-03",
                   {
-                    "amount": "13434.87583925289",
+                    "amount": "13434.87583925499",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-09-01",
                   {
-                    "amount": "10394.12644650616",
+                    "amount": "10394.12644650735",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-10-01",
                   {
-                    "amount": "10440.52850041467",
+                    "amount": "10440.52850041427",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-11-02",
                   {
-                    "amount": "2089.81143365558",
+                    "amount": "2089.81143365516",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2026-12-01",
                   {
-                    "amount": "2273.52572031457",
+                    "amount": "2273.52572031463",
                     "currency": "USD"
                   }
                 ],
@@ -7645,35 +7656,35 @@
                 [
                   "2027-03-01",
                   {
-                    "amount": "26625.96001939428",
+                    "amount": "26625.96001939434",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-04-01",
                   {
-                    "amount": "9189.665388662758",
+                    "amount": "9189.665388664448",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-05-03",
                   {
-                    "amount": "8885.909818378693",
+                    "amount": "8885.909818379962",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-07-01",
                   {
-                    "amount": "472.596358256995",
+                    "amount": "472.596358261225",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2030-01-02",
                   {
-                    "amount": "4204305.94367300164",
+                    "amount": "4204103.73741049149",
                     "currency": "USD"
                   }
                 ],
@@ -7753,210 +7764,210 @@
                 [
                   "2027-06-01",
                   {
-                    "amount": "361.8158518780547",
+                    "amount": "361.8158518751152",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-08-02",
                   {
-                    "amount": "6936.527773117734",
+                    "amount": "6936.527773114736",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-09-01",
                   {
-                    "amount": "17086.756376928533",
+                    "amount": "17086.756376924488",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-10-01",
                   {
-                    "amount": "44323.49017669406",
+                    "amount": "44323.49017668731",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-11-01",
                   {
-                    "amount": "42224.621697235096",
+                    "amount": "42224.62169722727",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2027-12-01",
                   {
-                    "amount": "57035.72592681341",
+                    "amount": "57035.72592680124",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-01-03",
                   {
-                    "amount": "79512.21344306825",
+                    "amount": "79512.21344305668",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-02-01",
                   {
-                    "amount": "122296.2607428038",
+                    "amount": "122296.26074278943",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-03-01",
                   {
-                    "amount": "123772.67807331556",
+                    "amount": "123772.67807330134",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-04-03",
                   {
-                    "amount": "156919.97446697083",
+                    "amount": "156920.9406402353",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-05-01",
                   {
-                    "amount": "200674.19635361602",
+                    "amount": "200676.64478166596",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-06-01",
                   {
-                    "amount": "209734.62704800957",
+                    "amount": "209738.34021373276",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-07-03",
                   {
-                    "amount": "203210.99383968193",
+                    "amount": "203214.70841696384",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-08-01",
                   {
-                    "amount": "209984.69363433938",
+                    "amount": "209988.5320308637",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-09-01",
                   {
-                    "amount": "209984.69363433638",
+                    "amount": "209988.5320308634",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-10-02",
                   {
-                    "amount": "203201.8277564858",
+                    "amount": "203205.54188466477",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-11-01",
                   {
-                    "amount": "209984.69363433673",
+                    "amount": "209988.53203086287",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2028-12-01",
                   {
-                    "amount": "203210.99383968223",
+                    "amount": "203214.7084169641",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-01-02",
                   {
-                    "amount": "209965.7511598699",
+                    "amount": "209969.58862830358",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-02-01",
                   {
-                    "amount": "209965.75115986992",
+                    "amount": "209969.58862830416",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-03-01",
                   {
-                    "amount": "189637.93128792642",
+                    "amount": "189641.39696938396",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-04-02",
                   {
-                    "amount": "210556.59881255025",
+                    "amount": "210565.95133217497",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-05-01",
                   {
-                    "amount": "204380.73930005636",
+                    "amount": "204395.82036209607",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-06-01",
                   {
-                    "amount": "211802.6151973691",
+                    "amount": "211823.9821801405",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-07-02",
                   {
-                    "amount": "205057.74464833504",
+                    "amount": "205079.00204333517",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-08-01",
                   {
-                    "amount": "211863.89752474707",
+                    "amount": "211885.85543765605",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-09-04",
                   {
-                    "amount": "211863.89752474733",
+                    "amount": "211885.8554376555",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-10-01",
                   {
-                    "amount": "205020.19098324404",
+                    "amount": "205041.43797639356",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-11-01",
                   {
-                    "amount": "211873.5984921531",
+                    "amount": "211895.5590920389",
                     "currency": "USD"
                   }
                 ],
                 [
                   "2029-12-03",
                   {
-                    "amount": "205029.57824975697",
+                    "amount": "205050.8278428901",
                     "currency": "USD"
                   }
                 ]
@@ -7965,7 +7976,7 @@
                 [
                   "2030-10-02",
                   {
-                    "amount": "37115131.626964375",
+                    "amount": "37115333.833226874",
                     "currency": "USD"
                   }
                 ]
@@ -7975,11 +7986,11 @@
                 "currency": "USD"
               },
               "total_interest": {
-                "amount": "9096797.688973082392",
+                "amount": "9097036.203621932572",
                 "currency": "USD"
               },
               "total_principal": {
-                "amount": "5884868.373035618693",
+                "amount": "5884666.166773119862",
                 "currency": "USD"
               },
               "total_pik": {
@@ -7987,11 +7998,11 @@
                 "currency": "USD"
               },
               "total_deferred": {
-                "amount": "4787475.0786099388677",
+                "amount": "4787691.4364389668292",
                 "currency": "USD"
               },
               "total_writedown": {
-                "amount": "37115131.626964375",
+                "amount": "37115333.833226874",
                 "currency": "USD"
               }
             },
@@ -8066,21 +8077,22 @@
                     "type": "float64",
                     "values": [
                       572321.53, 221134.7834923826, 214117.15497187304,
-                      212816.7815878354, 209185.94718011114, 203659.31852755538,
-                      202826.33186044937, 197532.32484677594, 1196519.702705216,
+                      212816.7815878358, 209185.9471801107, 203659.31852755498,
+                      202826.33186044893, 197532.32484677594, 1196519.702705216,
                       214451.32968150004, 204576.8627976137, 207765.03632049062,
-                      202780.22256176802, 201898.61165403083,
-                      196628.25196765707, 195381.4689322053, 192167.76810150963,
-                      168546.5849793474, 204434.00175782878, 180980.50548525006,
-                      179832.9418888255, 159525.38210534706, 187772.7768664675,
-                      171503.6026296752, 150963.09984260987, 183374.97381969952,
-                      162534.4219604614, 161535.370648378, 158878.3819499279,
-                      139453.0609367348, 168885.4263168269, 149599.87464057744,
-                      134223.82782874073, 160686.51359068725, 139354.1278389177,
-                      127784.23847503406, 151623.78671952503,
-                      137117.80226133455, 133481.68118306602, 132667.4917953542,
-                      130485.33178335775, 114552.19434618494, 138677.2813305689,
-                      122859.16134526746, 5886347.080957183, 11651.401078816469,
+                      202780.22256176767, 201898.61165403045, 196628.2519676567,
+                      195381.46893220488, 192167.7681015089, 168546.5849793467,
+                      204434.00175782805, 180980.50548524936, 179832.9418888248,
+                      159525.38210534633, 187772.77686646717,
+                      171503.80422318366, 150963.5458437798, 183375.649192682,
+                      162535.118479458, 161536.07854620685, 158879.07820401268,
+                      139453.72364821323, 168886.09977340116,
+                      149600.51573034385, 134224.47931303218,
+                      160687.15428167224, 139354.69700908195, 127785.6141170594,
+                      151626.07221773162, 137121.01477933043,
+                      133484.94661243758, 132670.8105711159, 130488.59597076733,
+                      114555.30127871288, 138680.43863381125,
+                      122862.16691060437, 5886350.135249833, 11651.401078816469,
                       11459.75487239573, 11271.26092793791, 11085.867395966472,
                       10903.523279842702, 10724.178421737935,
                       10547.783488836527, 10374.289959765758, 10203.650111248944
@@ -8092,23 +8104,24 @@
                   "data": {
                     "type": "float64",
                     "values": [
-                      198875, 203719.40345870832, 193507.79265610434,
-                      199381.9057485825, 198791.82073360498, 193218.7900271407,
-                      200736.52042679378, 195258.79912646138,
-                      201809.21186303056, 197099.3725718963, 177950.9027782194,
-                      198575.37093182787, 193894.31274338934,
-                      201898.61165403083, 196155.65560940007, 195381.4689322053,
-                      192167.76810150963, 168546.5849793474, 204434.00175782878,
-                      180980.50548525006, 179832.9418888255, 159525.38210534706,
-                      187772.7768664675, 171503.6026296752, 150963.09984260987,
-                      183374.97381969952, 162534.4219604614, 161535.370648378,
-                      158878.3819499279, 139453.0609367348, 168885.4263168269,
-                      149599.87464057744, 134223.82782874073,
-                      160686.51359068725, 139354.1278389177, 127784.23847503406,
-                      151623.78671952503, 137117.80226133455,
-                      133481.68118306602, 132667.4917953542, 130485.33178335775,
-                      114552.19434618494, 138677.2813305689, 122859.16134526746,
-                      1607041.1372841813, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                      198875, 203719.40345870832, 193507.7926561028,
+                      199381.90574858082, 198791.82073360335, 193218.7900271407,
+                      200736.52042679378, 195258.79912646132,
+                      201809.21186303056, 197099.3725718963, 177950.90277821934,
+                      198575.37093182618, 193894.3127433877, 201898.61165403045,
+                      196155.65560939547, 195381.46893220488, 192167.7681015089,
+                      168546.5849793467, 204434.00175782805, 180980.50548524936,
+                      179832.9418888248, 159525.38210534633, 187772.77686646717,
+                      171503.80422318366, 150963.5458437798, 183375.649192682,
+                      162535.118479458, 161536.07854620685, 158879.07820401268,
+                      139453.72364821323, 168886.09977340116,
+                      149600.51573034385, 134224.47931303218,
+                      160687.15428167224, 139354.69700908195, 127785.6141170594,
+                      151626.07221773162, 137121.01477933043,
+                      133484.94661243758, 132670.8105711159, 130488.59597076733,
+                      114555.30127871288, 138680.43863381125,
+                      122862.16691060437, 1607246.397839341, 0, 0, 0, 0, 0, 0,
+                      0, 0, 0
                     ]
                   }
                 },
@@ -8117,13 +8130,13 @@
                   "data": {
                     "type": "float64",
                     "values": [
-                      373446.53, 17415.38003367426, 20609.36231576871,
-                      13434.87583925289, 10394.12644650616, 10440.52850041467,
-                      2089.81143365558, 2273.52572031457, 994710.4908421853,
-                      17351.95710960374, 26625.96001939428, 9189.665388662757,
-                      8885.909818378694, 0, 472.596358256995, 0, 0, 0, 0, 0, 0,
+                      373446.53, 17415.38003367426, 20609.36231577025,
+                      13434.87583925499, 10394.12644650735, 10440.52850041427,
+                      2089.81143365516, 2273.52572031463, 994710.4908421853,
+                      17351.95710960374, 26625.96001939434, 9189.665388664447,
+                      8885.909818379962, 0, 472.596358261225, 0, 0, 0, 0, 0, 0,
                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                      0, 0, 0, 0, 4279305.943673002, 11651.401078816469,
+                      0, 0, 0, 0, 4279103.737410491, 11651.401078816469,
                       11459.75487239573, 11271.26092793791, 11085.867395966472,
                       10903.523279842702, 10724.178421737935,
                       10547.783488836527, 10374.289959765758, 10203.650111248944
@@ -8146,19 +8159,19 @@
                   "data": {
                     "type": "float64",
                     "values": [
-                      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 361.8158518780547,
-                      0, 6936.527773117734, 17086.756376928533,
-                      44323.49017669406, 42224.621697235096, 57035.72592681341,
-                      79512.21344306825, 122296.2607428038, 123772.67807331556,
-                      156919.97446697083, 200674.19635361602,
-                      209734.62704800957, 203210.99383968193,
-                      209984.69363433938, 209984.69363433638, 203201.8277564858,
-                      209984.69363433673, 203210.99383968223, 209965.7511598699,
-                      209965.75115986992, 189637.93128792642,
-                      210556.59881255025, 204380.73930005636, 211802.6151973691,
-                      205057.74464833504, 211863.89752474707,
-                      211863.89752474733, 205020.19098324404, 211873.5984921531,
-                      205029.57824975697, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 361.8158518751152,
+                      0, 6936.527773114736, 17086.756376924488,
+                      44323.49017668731, 42224.62169722727, 57035.72592680124,
+                      79512.21344305668, 122296.26074278943, 123772.67807330134,
+                      156920.9406402353, 200676.64478166596, 209738.34021373276,
+                      203214.70841696384, 209988.5320308637, 209988.5320308634,
+                      203205.54188466477, 209988.53203086287, 203214.7084169641,
+                      209969.58862830358, 209969.58862830416,
+                      189641.39696938396, 210565.95133217497,
+                      204395.82036209607, 211823.9821801405, 205079.00204333517,
+                      211885.85543765605, 211885.8554376555, 205041.43797639356,
+                      211895.5590920389, 205050.8278428901, 0, 0, 0, 0, 0, 0, 0,
+                      0, 0, 0
                     ]
                   }
                 },
@@ -8170,7 +8183,7 @@
                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                      37115131.626964375
+                      37115333.833226874
                     ]
                   }
                 }

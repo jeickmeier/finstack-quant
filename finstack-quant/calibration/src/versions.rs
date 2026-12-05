@@ -30,11 +30,8 @@ pub const ISDA_STANDARD_MODEL: &str = "ISDA Standard Model v1.8.2";
 /// parameterization, runtime-generated Gauss-Laguerre quadrature).
 pub const STUDENT_T_COPULA: &str = "Student-t Copula Calibration v1.0";
 
-/// SVI volatility surface calibration with Gatheral total-variance
-/// interpolation across expiries. The "v1.1" bump distinguishes this
-/// interpolation from the earlier parameter-space linear interpolation
-/// which admitted calendar-spread arbitrage.
-pub const SVI_SURFACE: &str = "SVI v1.1 (Gatheral total-variance interpolation)";
+/// Raw SVI fitted once per distinct strike and materialized in total variance.
+pub const SVI_SURFACE: &str = "SVI v1.2 (distinct strikes, total-variance interpolation)";
 
 #[cfg(test)]
 mod tests {

@@ -16,6 +16,7 @@ fn quarterly_act360_schedule(maturity: f64) -> CapFloorSchedule {
     let mut schedule = CapFloorSchedule::synthetic(maturity, SwapFrequency::Quarterly);
     for period in &mut schedule.periods {
         period.accrual *= 365.0 / 360.0;
+        period.index_accrual = period.accrual;
     }
     schedule
 }
@@ -85,6 +86,9 @@ fn contractual_fixings_payments_and_stub_accruals_survive_calibration() {
                 start_time: period[0],
                 end_time: period[1],
                 payment_time: period[1] + 3.0 / 365.0,
+                index_start_time: period[0],
+                index_end_time: period[1],
+                index_accrual: (period[1] - period[0]) * 365.0 / 360.0,
                 accrual: (period[1] - period[0]) * 365.0 / 360.0,
             })
             .collect(),
@@ -236,6 +240,9 @@ fn term_caplet_allows_payment_before_unadjusted_accrual_end() {
             start_time: 0.25,
             end_time: 0.5,
             payment_time: 0.5 - 1.0 / 365.0,
+            index_start_time: 0.25,
+            index_end_time: 0.5,
+            index_accrual: 0.25 * 365.0 / 360.0,
             accrual: 0.25 * 365.0 / 360.0,
         }],
     };
