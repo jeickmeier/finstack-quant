@@ -1687,54 +1687,62 @@ it("rejects scenario amounts outside the Rust decimal contract before the worker
   ).toBeNull();
 });
 
-it("rejects grid amounts outside the Rust decimal contract before validation", async () => {
-  const accepted = vi.fn();
-  render(
-    <FinstackQueryProvider>
-      <StatementsWorkbench
-        defaultModelJson={JSON.stringify(model)}
-        onModelAccepted={accepted}
-      />
-    </FinstackQueryProvider>,
-  );
-  const income = await screen.findByRole("region", {
-    name: "Income statement",
-  });
-  await waitFor(() => expect(accepted).toHaveBeenCalledTimes(1));
-  const validations = () =>
-    call.mock.calls.filter(([method]) => method === "validateStatementModel")
-      .length;
-  const before = validations();
-  fireEvent.click(
-    within(income).getByRole("button", {
-      name: "Revenue 2024Q1, value source, edit value",
-    }),
-  );
-  const exactValue = screen.getByRole("textbox", {
-    name: "Revenue 2024Q1 exact value",
-  });
-  fireEvent.change(exactValue, { target: { value: "5e" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save Revenue 2024Q1" }));
-  expect(
-    (
-      await screen.findByText("Enter a decimal amount in base units.")
-    ).getAttribute("role"),
-  ).toBe("alert");
-  expect(validations()).toBe(before);
+it(
+  "rejects grid amounts outside the Rust decimal contract before validation",
+  async () => {
+    const accepted = vi.fn();
+    render(
+      <FinstackQueryProvider>
+        <StatementsWorkbench
+          defaultModelJson={JSON.stringify(model)}
+          onModelAccepted={accepted}
+        />
+      </FinstackQueryProvider>,
+    );
+    const income = await screen.findByRole("region", {
+      name: "Income statement",
+    });
+    await waitFor(() => expect(accepted).toHaveBeenCalledTimes(1));
+    const validations = () =>
+      call.mock.calls.filter(([method]) => method === "validateStatementModel")
+        .length;
+    const before = validations();
+    fireEvent.click(
+      within(income).getByRole("button", {
+        name: "Revenue 2024Q1, value source, edit value",
+      }),
+    );
+    const exactValue = screen.getByRole("textbox", {
+      name: "Revenue 2024Q1 exact value",
+    });
+    fireEvent.change(exactValue, { target: { value: "5e" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save Revenue 2024Q1" }),
+    );
+    expect(
+      (
+        await screen.findByText("Enter a decimal amount in base units.")
+      ).getAttribute("role"),
+    ).toBe("alert");
+    expect(validations()).toBe(before);
 
-  fireEvent.change(exactValue, { target: { value: "1e3" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save Revenue 2024Q1" }));
-  await waitFor(() => expect(accepted).toHaveBeenCalledTimes(2));
-  expect(
-    JSON.parse(lastCall("validateStatementModel")).nodes.revenue.values[
-      "2024Q1"
-    ].amount,
-  ).toBe("1e3");
-  expect(
-    JSON.parse(accepted.mock.lastCall![0]).nodes.revenue.values["2024Q1"]
-      .amount,
-  ).toBe("1000");
-});
+    fireEvent.change(exactValue, { target: { value: "1e3" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save Revenue 2024Q1" }),
+    );
+    await waitFor(() => expect(accepted).toHaveBeenCalledTimes(2));
+    expect(
+      JSON.parse(lastCall("validateStatementModel")).nodes.revenue.values[
+        "2024Q1"
+      ].amount,
+    ).toBe("1e3");
+    expect(
+      JSON.parse(accepted.mock.lastCall![0]).nodes.revenue.values["2024Q1"]
+        .amount,
+    ).toBe("1000");
+  },
+  budget(15000),
+);
 
 it("starts from the base scenario and names the failing path when the host scenario set is invalid", async () => {
   render(

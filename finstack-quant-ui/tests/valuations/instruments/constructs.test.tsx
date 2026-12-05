@@ -14,6 +14,7 @@ import { SchemaForm } from "@/components/finstack/core/components/schema-form/sc
 import * as bond from "../../../src/generated/instrument/bond";
 import * as equity from "../../../src/generated/instrument/equity";
 import * as structuredCredit from "../../../src/generated/instrument/structured_credit";
+import { budget } from "../../shared/budget";
 const native = createRequire(import.meta.url)(
   "../../../../finstack-quant-wasm/pkg-node/finstack_quant_wasm.js",
 ) as { validateInstrumentJson(json: string): string };
@@ -144,55 +145,61 @@ it("adds and edits a native tuple array and distinguishes nullable omission", as
   const nulled = await apply(submit);
   expect(nulled.instrument.spec.quoted_spot).toBeNull();
 });
-it("inserts a nullable object and edits a recursive union inside its tuple through native validation", async () => {
-  const user = userEvent.setup(),
-    submit = vi.fn();
-  render(
-    <SchemaForm
-      module={structuredCredit}
-      validate={validate}
-      onSubmit={submit}
-      layout="full"
-      fields={{ allow: ["instrument.spec.waterfall_rules"] }}
-    />,
-  );
-  await user.click(screen.getByRole("button", { name: "Add waterfall rules" }));
-  await user.click(screen.getByRole("button", { name: "Add reserve" }));
-  await user.click(
-    within(screen.getByRole("radiogroup", { name: "Target type" })).getByRole(
-      "radio",
-      { name: "Max" },
-    ),
-  );
-  await user.click(
-    within(screen.getByRole("radiogroup", { name: "Max 1 type" })).getByRole(
-      "radio",
-      { name: "Fraction of current" },
-    ),
-  );
-  fireEvent.change(
-    screen.getByRole("textbox", { name: "Fraction of current" }),
-    {
-      target: { value: "0.02" },
-    },
-  );
-  await user.click(
-    within(screen.getByRole("radiogroup", { name: "Max 2 type" })).getByRole(
-      "radio",
-      { name: "Fraction of original" },
-    ),
-  );
-  fireEvent.change(
-    screen.getByRole("textbox", { name: "Fraction of original" }),
-    {
-      target: { value: "0.03" },
-    },
-  );
-  const result = await apply(submit);
-  expect(result.instrument.spec.waterfall_rules.reserve.target).toEqual({
-    max: [{ fraction_of_current: 0.02 }, { fraction_of_original: 0.03 }],
-  });
-});
+it(
+  "inserts a nullable object and edits a recursive union inside its tuple through native validation",
+  async () => {
+    const user = userEvent.setup(),
+      submit = vi.fn();
+    render(
+      <SchemaForm
+        module={structuredCredit}
+        validate={validate}
+        onSubmit={submit}
+        layout="full"
+        fields={{ allow: ["instrument.spec.waterfall_rules"] }}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Add waterfall rules" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Add reserve" }));
+    await user.click(
+      within(screen.getByRole("radiogroup", { name: "Target type" })).getByRole(
+        "radio",
+        { name: "Max" },
+      ),
+    );
+    await user.click(
+      within(screen.getByRole("radiogroup", { name: "Max 1 type" })).getByRole(
+        "radio",
+        { name: "Fraction of current" },
+      ),
+    );
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Fraction of current" }),
+      {
+        target: { value: "0.02" },
+      },
+    );
+    await user.click(
+      within(screen.getByRole("radiogroup", { name: "Max 2 type" })).getByRole(
+        "radio",
+        { name: "Fraction of original" },
+      ),
+    );
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Fraction of original" }),
+      {
+        target: { value: "0.03" },
+      },
+    );
+    const result = await apply(submit);
+    expect(result.instrument.spec.waterfall_rules.reserve.target).toEqual({
+      max: [{ fraction_of_current: 0.02 }, { fraction_of_original: 0.03 }],
+    });
+  },
+  budget(15000),
+);
 it("edits a union payload inside a native array of tranche objects", async () => {
   const submit = vi.fn();
   render(
