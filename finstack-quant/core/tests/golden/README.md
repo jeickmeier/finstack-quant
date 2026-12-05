@@ -100,10 +100,11 @@ so a listed date must be a holiday and any other weekday a business day.
 | `nzau` | `NewZealand(Auckland)` |
 | `brbd` | `Brazil(Settlement)` |
 
-Only calendars that agree on every weekday are listed. Every other Finstack
-calendar was checked against its nearest QuantLib 1.43 calendar on 2026-12-05,
-and every QuantLib-only closure and one-off Finstack closure was checked
-against a primary source; Finstack-only closures in the lunar calendars rest on
+Only calendars that agree on every weekday are listed. The twelve calendars in
+the table below were checked against their nearest QuantLib 1.43 calendar on
+2026-12-05; `bse`, `jpx`, `hkhk`, `ficc_gsd` and `weekends_only` have not been
+compared with QuantLib. For the twelve, every QuantLib-only closure and
+one-off Finstack closure was checked against a primary source; Finstack-only closures in the lunar calendars rest on
 the per-date sources in their JSON and on spot checks. Finstack is right
 wherever it was checked, so these calendars stay out. The generator's docstring
 cites the source for each:

@@ -10,9 +10,10 @@ supported period when later, to 2050-12-31 that QuantLib closes. The
 test checks every weekday in that window against Finstack's calendar: a listed
 date must be a holiday and every other weekday a business day.
 
-Only pairs that agree on every weekday in the window are listed. The other
-Finstack calendars were checked against their nearest QuantLib 1.43 calendar on
-2026-12-05. Every date QuantLib closes and Finstack keeps open was checked
+Only pairs that agree on every weekday in the window are listed. The twelve
+Finstack calendars below were checked against their nearest QuantLib 1.43
+calendar on 2026-12-05; ``bse``, ``jpx``, ``hkhk``, ``ficc_gsd`` and
+``weekends_only`` have not been compared with QuantLib. Every date QuantLib closes and Finstack keeps open was checked
 against a primary source, as was every one-off Finstack closure below; for the
 four lunar calendars, Finstack-only closures rest on the per-date sources in
 their JSON (``sse``, ``nse``, and the ``hkex`` and ``sgsi`` exceptions) and on
