@@ -860,6 +860,11 @@ export interface D_67C3F0Fee95F47938Ab4 {
   return_floor?: DE19Dd3057Abfdc658580 | null;
   scenario_pricing_overrides?: ScenarioPricingOverrides;
   /**
+   * Calendar for counting the regular-way secondary-market settlement lag.
+   * When omitted, settlement uses the coupon schedule's calendar.
+   */
+  settlement_calendar_id?: Id3 | null;
+  /**
    * Number of settlement days after trade date (e.g., 2 for T+2).
    */
   settlement_days?: number;

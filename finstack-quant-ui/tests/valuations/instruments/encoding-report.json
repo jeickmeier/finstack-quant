@@ -1661,6 +1661,7 @@
           "#/$defs/FloatingRateSpec/properties/fixing_calendar_id",
           "#/$defs/DayCountContextState/properties/calendar_id",
           "#/$defs/Bond/properties/ex_coupon_calendar_id",
+          "#/$defs/Bond/properties/settlement_calendar_id",
           "#/$defs/RevolvingCredit/properties/calendar_id",
           "#/$defs/TermLoan/properties/calendar_id"
         ],
@@ -2743,6 +2744,10 @@
           },
           {
             "pointer": "#/$defs/Bond/properties/return_floor",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/Bond/properties/settlement_calendar_id",
             "keyword": "anyOf"
           },
           {
@@ -4498,6 +4503,7 @@
           "#/$defs/FloatingRateSpec/properties/fixing_calendar_id",
           "#/$defs/DayCountContextState/properties/calendar_id",
           "#/$defs/Bond/properties/ex_coupon_calendar_id",
+          "#/$defs/Bond/properties/settlement_calendar_id",
           "#/$defs/InflationLinkedBond/properties/calendar_id",
           "#/$defs/TermLoan/properties/calendar_id",
           "#/$defs/RevolvingCredit/properties/calendar_id",
@@ -6005,6 +6011,10 @@
           },
           {
             "pointer": "#/$defs/Bond/properties/return_floor",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/Bond/properties/settlement_calendar_id",
             "keyword": "anyOf"
           },
           {
@@ -7901,7 +7911,8 @@
         "calendar-id": [
           "#/$defs/d_afaff9b4b34177ac633e/properties/fixing_calendar_id",
           "#/$defs/d_2cf3cdafb96f82a3c0c4/properties/calendar_id",
-          "#/$defs/d_67c3f0fee95f47938ab4/properties/ex_coupon_calendar_id"
+          "#/$defs/d_67c3f0fee95f47938ab4/properties/ex_coupon_calendar_id",
+          "#/$defs/d_67c3f0fee95f47938ab4/properties/settlement_calendar_id"
         ],
         "date": ["#/$defs/d_1b2ccb88c9229e7463e8"],
         "day_count": [
@@ -8433,6 +8444,10 @@
           {
             "pointer": "#/$defs/d_67c3f0fee95f47938ab4/properties/return_floor",
             "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_67c3f0fee95f47938ab4/properties/settlement_calendar_id",
+            "keyword": "anyOf"
           }
         ],
         "object-array": [
@@ -8560,7 +8575,8 @@
         "calendar-id": [
           "#/$defs/d_0067baa6b86c47f45a9e/properties/fixing_calendar_id",
           "#/$defs/d_b6e0e2b400c3317cb7fe/properties/calendar_id",
-          "#/$defs/d_0e4f6595f5e014bbb86a/properties/ex_coupon_calendar_id"
+          "#/$defs/d_0e4f6595f5e014bbb86a/properties/ex_coupon_calendar_id",
+          "#/$defs/d_0e4f6595f5e014bbb86a/properties/settlement_calendar_id"
         ],
         "currency": [
           "#/$defs/d_be98333e68c25ab5ae57",
@@ -9283,6 +9299,10 @@
           },
           {
             "pointer": "#/$defs/d_0e4f6595f5e014bbb86a/properties/return_floor",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_0e4f6595f5e014bbb86a/properties/settlement_calendar_id",
             "keyword": "anyOf"
           },
           {
@@ -16623,6 +16643,7 @@
           "#/$defs/FloatingRateSpec/properties/fixing_calendar_id",
           "#/$defs/DayCountContextState/properties/calendar_id",
           "#/$defs/Bond/properties/ex_coupon_calendar_id",
+          "#/$defs/Bond/properties/settlement_calendar_id",
           "#/$defs/InflationLinkedBond/properties/calendar_id",
           "#/$defs/TermLoan/properties/calendar_id",
           "#/$defs/RevolvingCredit/properties/calendar_id",
@@ -18134,6 +18155,10 @@
           },
           {
             "pointer": "#/$defs/Bond/properties/return_floor",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/Bond/properties/settlement_calendar_id",
             "keyword": "anyOf"
           },
           {
@@ -32208,6 +32233,7 @@
           "#/$defs/FloatingRateSpec/properties/fixing_calendar_id",
           "#/$defs/DayCountContextState/properties/calendar_id",
           "#/$defs/Bond/properties/ex_coupon_calendar_id",
+          "#/$defs/Bond/properties/settlement_calendar_id",
           "#/$defs/TermLoan/properties/calendar_id",
           "#/$defs/RevolvingCredit/properties/calendar_id",
           "#/$defs/Repo/properties/calendar_id"
@@ -32997,6 +33023,10 @@
           },
           {
             "pointer": "#/$defs/Bond/properties/return_floor",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/Bond/properties/settlement_calendar_id",
             "keyword": "anyOf"
           },
           {
@@ -37814,6 +37844,7 @@
           "#/$defs/FloatingRateSpec/properties/fixing_calendar_id",
           "#/$defs/DayCountContextState/properties/calendar_id",
           "#/$defs/Bond/properties/ex_coupon_calendar_id",
+          "#/$defs/Bond/properties/settlement_calendar_id",
           "#/$defs/RevolvingCredit/properties/calendar_id",
           "#/$defs/TermLoan/properties/calendar_id"
         ],
@@ -39060,6 +39091,10 @@
           },
           {
             "pointer": "#/$defs/Bond/properties/return_floor",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/Bond/properties/settlement_calendar_id",
             "keyword": "anyOf"
           },
           {
@@ -39525,6 +39560,7 @@
           "#/$defs/FloatingRateSpec/properties/fixing_calendar_id",
           "#/$defs/DayCountContextState/properties/calendar_id",
           "#/$defs/Bond/properties/ex_coupon_calendar_id",
+          "#/$defs/Bond/properties/settlement_calendar_id",
           "#/$defs/RevolvingCredit/properties/calendar_id",
           "#/$defs/TermLoan/properties/calendar_id"
         ],
@@ -40771,6 +40807,10 @@
           },
           {
             "pointer": "#/$defs/Bond/properties/return_floor",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/Bond/properties/settlement_calendar_id",
             "keyword": "anyOf"
           },
           {

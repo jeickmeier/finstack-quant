@@ -409,7 +409,7 @@ export default [
   {
     "path": "#/$defs/d_2f5d441d7c3b7cd29f67/properties/vol_surface_id",
     "source": "https://finstack_quant.dev/schemas/instrument/1/equity/equity_option.schema.json#/$defs/EquityOption/properties/vol_surface_id",
-    "description": "Equity volatility surface ID",
+    "description": "Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date.",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
   },

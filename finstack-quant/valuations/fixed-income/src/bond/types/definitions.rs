@@ -23,6 +23,10 @@ pub struct BondSettlementConvention {
     /// Number of settlement days after trade date (e.g., 2 for T+2).
     #[serde(default)]
     pub settlement_days: u32,
+    /// Calendar for counting the regular-way secondary-market settlement lag.
+    /// When omitted, settlement uses the coupon schedule's calendar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settlement_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Number of ex-coupon days before coupon date.
     #[serde(default)]
     pub ex_coupon_days: u32,
@@ -185,6 +189,7 @@ impl<'de> serde::Deserialize<'de> for Bond {
             accrual_method: finstack_quant_cashflows::accrual::AccrualMethod,
             attributes: Attributes,
             settlement_days: Option<u32>,
+            settlement_calendar_id: Option<finstack_quant_core::types::CalendarId>,
             ex_coupon_days: Option<u32>,
             ex_coupon_calendar_id: Option<String>,
         }
@@ -208,11 +213,13 @@ impl<'de> serde::Deserialize<'de> for Bond {
         };
 
         let settlement_convention = if helper.settlement_days.is_some()
+            || helper.settlement_calendar_id.is_some()
             || helper.ex_coupon_days.is_some()
             || helper.ex_coupon_calendar_id.is_some()
         {
             Some(BondSettlementConvention {
                 settlement_days: helper.settlement_days.unwrap_or(0),
+                settlement_calendar_id: helper.settlement_calendar_id,
                 ex_coupon_days: helper.ex_coupon_days.unwrap_or(0),
                 ex_coupon_calendar_id: helper.ex_coupon_calendar_id.map(Into::into),
             })

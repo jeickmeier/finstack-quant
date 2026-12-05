@@ -63,6 +63,7 @@ fn create_market(as_of: Date) -> MarketContext {
         .expect("discount curve should build");
 
     let vol_surface = VolSurface::builder("SPOT_VOL")
+        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)

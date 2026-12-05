@@ -133,7 +133,8 @@ test('typed quanto theta preserves configured period P&L and the capped horizon'
       'NKY-DIV': { unitless: 0.01 },
       'JPYUSD-SPOT': { unitless: 1 / 140 },
     };
-    const surface = state.surfaces[0];
+    const grid = state.surfaces[0];
+    const surface = { ...grid, expiry_clock: { ...grid.expiry_clock, reference_date: base } };
     state.surfaces = [
       { ...surface, id: 'NKY-VOL', secondary_values: [25000, 35000, 45000] },
       {
@@ -146,10 +147,10 @@ test('typed quanto theta preserves configured period P&L and the capped horizon'
     state.fx.quotes = [['JPY', 'USD', 1 / 140]];
     return state;
   };
-  const price = (instrument, date, metrics = []) =>
+  const price = (instrument, date, state, metrics = []) =>
     valuations.instruments.priceInstrument(
       JSON.stringify(instrument),
-      JSON.stringify(quantoMarket(date)),
+      JSON.stringify(state),
       date,
       'default',
       metrics
@@ -161,20 +162,27 @@ test('typed quanto theta preserves configured period P&L and the capped horizon'
   ]) {
     const configured = structuredClone(envelope);
     configured.instrument.spec.metric_pricing_overrides = { theta_period: period };
-    const generic = price(configured, asOf, ['theta', 'theta_period_days']);
+    // The held experiment uses flat quotes in ACT/365F model years at both cuts.
+    // Direct reference prices use fresh surfaces calibrated on each valuation date.
+    const heldMarket = quantoMarket(asOf);
+    for (const surface of heldMarket.surfaces) delete surface.expiry_clock;
+    const generic = price(configured, asOf, heldMarket, ['theta', 'theta_period_days']);
+    const opening = price(configured, asOf, quantoMarket(asOf));
+    assert.deepEqual(generic.value, opening.value);
     const expected =
-      Number(price(configured, rolledDate).value.amount) - Number(generic.value.amount);
+      Number(price(configured, rolledDate, quantoMarket(rolledDate)).value.amount) -
+      Number(opening.value.amount);
     assert.equal(generic.measures.theta_period_days, expectedDays);
     assert.ok(Math.abs(expected) > 1, 'carry probe must have material period P&L');
     assert.ok(Math.abs(generic.measures.theta - expected) < Math.abs(expected) * 1e-10);
     const typed = valuations.instruments.QuantoOption.fromJson(JSON.stringify(configured));
     try {
       assert.equal(
-        typed.price(JSON.stringify(quantoMarket(asOf)), asOf, null, ['theta']).measures.theta,
+        typed.price(JSON.stringify(heldMarket), asOf, null, ['theta']).measures.theta,
         generic.measures.theta
       );
       assert.equal(
-        valuations.instruments.standardOptionGreeks(configured, quantoMarket(asOf), asOf).theta,
+        valuations.instruments.standardOptionGreeks(configured, heldMarket, asOf).theta,
         generic.measures.theta
       );
     } finally {

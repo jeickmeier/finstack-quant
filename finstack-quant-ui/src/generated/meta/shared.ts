@@ -3230,6 +3230,21 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json#"
   },
   {
+    "path": "#/$defs/Bond/properties/settlement_calendar_id",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/settlement_calendar_id",
+    "description": "Calendar for counting the regular-way secondary-market settlement lag.\nWhen omitted, settlement uses the coupon schedule's calendar."
+  },
+  {
+    "path": "#/$defs/Bond/properties/settlement_calendar_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/settlement_calendar_id/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/Bond/properties/settlement_calendar_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/settlement_calendar_id/anyOf/1"
+  },
+  {
     "path": "#/$defs/Bond/properties/settlement_days",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/settlement_days",
     "default": 0,
@@ -15959,7 +15974,7 @@ export default [
   {
     "path": "#/$defs/EquityOption/properties/vol_surface_id",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityOption/properties/vol_surface_id",
-    "description": "Equity volatility surface ID",
+    "description": "Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date.",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
   },

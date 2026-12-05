@@ -174,7 +174,7 @@ pub struct EquityOption {
     pub discount_curve_id: CurveId,
     /// Equity spot price identifier
     pub spot_id: PriceId,
-    /// Equity volatility surface ID
+    /// Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date.
     pub vol_surface_id: CurveId,
     /// Optional continuous dividend yield identifier.
     ///
@@ -430,7 +430,7 @@ impl EquityOption {
             .build()
     }
 
-    /// Recover decimal annualized volatility using the option's exercise and dividend model.
+    /// Recover decimal volatility annualized on the option's model day count using its exercise and dividend model.
     ///
     /// # Arguments
     ///
@@ -645,19 +645,45 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
         Some(self.expiry)
     }
 
-    /// A roll that reaches expiry observes the held `as_of` spot there: the
-    /// option is exercised when that spot is in the money and settles on
-    /// expiry, the instrument's last payment date.
+    /// Before expiry a Black or 1D PDE roll holds the opening effective volatility.
+    /// A roll that reaches expiry exercises an in-the-money option at the held spot.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Opening market supplying the active quote and held spot.
+    /// * `as_of` - Opening valuation date and calibration date of any Black quote.
+    /// * `rolled_date` - Horizon date at which the prepared copy will be priced.
+    /// * `model` - Model selected for horizon pricing, determining whether to hold an opening Black quote.
     fn theta_observed_state(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
-        _as_of: Date,
+        as_of: Date,
         rolled_date: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.exercise.is_some() || rolled_date < self.expiry {
+        if self.exercise.is_some_and(|state| state.date <= rolled_date) {
             return Ok(None);
+        }
+        if rolled_date < self.expiry {
+            use finstack_quant_valuations_core::pricer::ModelKey;
+            if self
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility
+                .is_some()
+                || !matches!(model, ModelKey::Black76 | ModelKey::PdeCrankNicolson1D)
+            {
+                return Ok(None);
+            }
+            // Freeze the opening quote in model units before shortening the model horizon.
+            let sigma = super::pricing::collect_inputs(self, market, as_of)?.sigma;
+            let mut held = self.clone();
+            held.instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(sigma);
+            return Ok(Some(Box::new(held)));
         }
         let spot =
             finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
@@ -732,7 +758,7 @@ mod tests {
     }
     use date_support::date;
     use discount_forward_curve_support::flat_discount_with_tenor;
-    use volatility_support::flat_vol_surface;
+    use volatility_support::{act365f_clock, flat_vol_surface};
 
     const DISC_ID: &str = "USD-OIS";
     const SPOT_ID: &str = "SPX-SPOT";
@@ -751,7 +777,10 @@ mod tests {
         MarketContext::new()
             .insert(flat_discount_with_tenor(DISC_ID, as_of, rate, 5.0))
             .expect("insert market curve")
-            .insert_surface(flat_vol_surface(VOL_ID, &expiries, &strikes, vol))
+            .insert_surface(
+                flat_vol_surface(VOL_ID, &expiries, &strikes, vol)
+                    .with_expiry_clock(act365f_clock(as_of)),
+            )
             .insert_price(SPOT_ID, MarketScalar::unitless(spot).expect("valid scalar"))
             .insert_price(
                 DIV_ID,
@@ -869,6 +898,7 @@ mod tests {
             q,
             sigma,
             t_vol: t,
+            ..
         } = pricing::collect_inputs(&option, &curves, as_of)
             .expect("Input collection should succeed in test");
         let expected_unit =
@@ -1120,7 +1150,10 @@ mod tests {
         let curves = MarketContext::new()
             .insert(act360_curve)
             .expect("insert market curve")
-            .insert_surface(flat_vol_surface(VOL_ID, &expiries, &strikes, 0.20))
+            .insert_surface(
+                flat_vol_surface(VOL_ID, &expiries, &strikes, 0.20)
+                    .with_expiry_clock(act365f_clock(as_of)),
+            )
             .insert_price(
                 SPOT_ID,
                 MarketScalar::unitless(100.0).expect("valid scalar"),
@@ -1221,7 +1254,10 @@ mod tests {
         let curves = MarketContext::new()
             .insert(flat_discount_with_tenor(DISC_ID, as_of, 0.03, 5.0))
             .expect("insert market curve")
-            .insert_surface(flat_vol_surface(VOL_ID, &expiries, &strikes, 0.25))
+            .insert_surface(
+                flat_vol_surface(VOL_ID, &expiries, &strikes, 0.25)
+                    .with_expiry_clock(act365f_clock(as_of)),
+            )
             .insert_price(
                 SPOT_ID,
                 MarketScalar::unitless(100.0).expect("valid scalar"),
@@ -1260,7 +1296,10 @@ mod tests {
         let curves = MarketContext::new()
             .insert(flat_discount_with_tenor(DISC_ID, as_of, 0.03, 5.0))
             .expect("insert market curve")
-            .insert_surface(flat_vol_surface(VOL_ID, &expiries, &strikes, 0.25))
+            .insert_surface(
+                flat_vol_surface(VOL_ID, &expiries, &strikes, 0.25)
+                    .with_expiry_clock(act365f_clock(as_of)),
+            )
             .insert_price(
                 SPOT_ID,
                 MarketScalar::unitless(100.0).expect("valid scalar"),
@@ -1310,6 +1349,7 @@ mod tests {
             q,
             sigma: _sigma,
             t_vol: _t,
+            ..
         } = pricing::collect_inputs(&option, &curves, as_of)
             .expect("collect_inputs should succeed");
         assert!(
@@ -1347,6 +1387,7 @@ mod tests {
             q,
             sigma: _sigma,
             t_vol: _t,
+            ..
         } = pricing::collect_inputs(&option, &curves, as_of)
             .expect("collect_inputs should succeed");
 
@@ -1381,6 +1422,7 @@ mod tests {
             q,
             sigma: _sigma,
             t_vol: _t,
+            ..
         } = pricing::collect_inputs(&option, &curves, as_of)
             .expect("collect_inputs should succeed");
 
@@ -1417,6 +1459,7 @@ mod tests {
             q,
             sigma: _sigma,
             t_vol: _t,
+            ..
         } = pricing::collect_inputs(&option, &curves, as_of)
             .expect("collect_inputs should succeed");
 
@@ -1485,20 +1528,17 @@ mod tests {
     }
 
     #[test]
-    fn live_american_option_with_zero_model_time_prices_intrinsic() {
+    fn live_american_option_rejects_zero_model_time_before_expiry() {
         let as_of = date(2025, 1, 30);
         let expiry = date(2025, 1, 31);
         let mut option = base_option(expiry);
         option.exercise_style = ExerciseStyle::American;
         option.day_count = finstack_quant_core::dates::DayCount::ThirtyE360;
         let market = build_market_context(as_of, 105.0, 0.22, 0.03, 0.0);
-        let expected = option.option_type.intrinsic(105.0, option.strike) * option.quantity;
         for dividends in [vec![(expiry, 1.0)], vec![]] {
             option.discrete_dividends = dividends;
-            let value = option
-                .value(&market, as_of)
-                .expect("zero model-time option");
-            assert_eq!(value.amount(), expected);
+            let error = option.value(&market, as_of).expect_err("zero model time");
+            assert!(error.to_string().contains("positive model time"), "{error}");
         }
     }
 

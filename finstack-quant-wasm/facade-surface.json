@@ -1195,7 +1195,7 @@
     "constructor": true,
     "statics": [],
     "methods": ["countBusinessDays", "free", "isBusinessDay", "isHoliday", "toString"],
-    "getters": ["metadata"]
+    "getters": ["metadata", "supportedPeriods"]
   },
   "core.adjust": {
     "kind": "function"
@@ -1470,8 +1470,17 @@
     "kind": "class",
     "constructor": true,
     "statics": ["fromJson"],
-    "methods": ["forwardAt", "free", "paramsAt", "toJson"],
-    "getters": ["expiries", "forwards", "gridShape", "id", "interpolationMode", "params", "tenors"]
+    "methods": ["forwardAt", "free", "paramsAt", "toJson", "withExpiryClock"],
+    "getters": [
+      "expiries",
+      "expiryClock",
+      "forwards",
+      "gridShape",
+      "id",
+      "interpolationMode",
+      "params",
+      "tenors"
+    ]
   },
   "core.VolCubeExpirySlice": {
     "kind": "class",

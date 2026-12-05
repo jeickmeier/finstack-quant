@@ -3,9 +3,18 @@
   "name": "Japan Exchange Group (JPX) Holidays",
   "ignore_weekends": false,
   "rules": [
-    { "type": "japan_public_holidays", "name": "National holidays, Sunday substitutes and citizens' holidays" },
-    { "type": "fixed", "name": "New Year Holiday", "month": "january", "day": 2, "observed": "none" },
-    { "type": "fixed", "name": "New Year Holiday", "month": "january", "day": 3, "observed": "none" },
-    { "type": "fixed", "name": "Bank and Exchange Holiday", "month": "december", "day": 31, "observed": "none" }
-  ]
+    {"type": "japan_public_holidays", "name": "National holidays, Sunday substitutes and citizens' holidays"},
+    {"type": "fixed", "name": "New Year Holiday", "month": "january", "day": 2, "observed": "none"},
+    {"type": "fixed", "name": "New Year Holiday", "month": "january", "day": 3, "observed": "none"},
+    {"type": "fixed", "name": "Exchange year-end holiday", "month": "december", "day": 31, "observed": "none"},
+    {"type": "fixed", "name": "Historical Tokyo exchange year-end closure", "month": "december", "day": 29, "observed": "none", "to_year": 1988},
+    {"type": "fixed", "name": "Historical Tokyo exchange year-end closure", "month": "december", "day": 30, "observed": "none", "to_year": 1988}
+  ],
+  "supported_periods": [
+    {"from": "1970-01-01", "through": "2150-12-31"}
+  ],
+  "exceptions": [
+    {"date": "2020-10-01", "status": "closed", "reason": "Full-day cash-equity trading system outage", "source": "https://www.jpx.co.jp/english/news/1030/20201001-05.html"}
+  ],
+  "notes": "Tokyo Stock Exchange cash equities, including its pre-JPX history. Saturday sessions and year-end closures follow JPX’s dated trading rules (https://www.jpx.co.jp/english/equities/trading/domestic/tvdivq0000006blj-att/tradinghours_eg.pdf). Early closes and intraday interruptions count as sessions. The October 1, 2020 arrowhead outage closed the cash market for the entire day. National holidays are from the Cabinet Office, https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv. Dates beyond the gazetted national list are statutory/equinox projections through the end of the equinox tables. Future interruptions are unknowable."
 }

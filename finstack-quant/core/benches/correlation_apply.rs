@@ -80,7 +80,8 @@ fn bench_correlation_apply(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("pivoted_dense", n), &n, |b, _| {
             let z: Vec<f64> = (0..n).map(|i| ((i % 13) as f64 * 0.07) - 0.4).collect();
             let correlation = equicorrelation(n, 0.5);
-            let pivoted = cholesky_correlation(&correlation, n).expect("valid correlation matrix");
+            let pivoted =
+                cholesky_correlation(&correlation, n, 1e-10).expect("valid correlation matrix");
             let matrix = pivoted.factor_matrix();
             assert!((0..n).any(|i| (i + 1..n).any(|j| matrix[i * n + j] != 0.0)));
             for i in 0..n {

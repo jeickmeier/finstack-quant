@@ -10,7 +10,11 @@ use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
 
 instrument_class!(
-    /// Typed wrapper for the Rust `EquityOption` instrument (vanilla option on one equity or index).
+    /// Vanilla option on one equity or index. Surface-backed pricing uses a strike-indexed
+    /// Black volatility surface with an expiry clock anchored on the valuation date.
+    /// European terminal pricing preserves total variance across day counts. Early exercise,
+    /// future cash dividends and rough Bergomi require matching source and model clocks.
+    /// An explicit scalar volatility uses the model day count.
     ///
     /// @example
     /// ```typescript
@@ -173,7 +177,7 @@ setters!(JsEquityOptionBuilder, "EquityOptionBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         spot_id as spotId: "string" => id,
         /// Set the equity volatility surface identifier.
-        /// @param value - Equity volatility surface identifier.
+        /// @param value - Identifier of the strike-indexed Black surface calibrated on the pricing date.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         vol_surface_id as volSurfaceId: "string" => id,
@@ -252,7 +256,7 @@ impl JsEquityOption {
     /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount curve, spot and dividend yield.
     /// @param asOf - ISO-8601 valuation date.
     /// @param targetPrice - Observed option value for the whole position, on the same scale as `price`.
-    /// @returns Annualized lognormal volatility as a decimal (`0.20` = 20%).
+    /// @returns Decimal lognormal volatility annualized on the option model day count (`0.20` = 20%).
     /// @throws Error - Throws with kind `not_found` if required market data is missing, kind `validation` if an input is malformed, and kind `computation` if the root search does not converge.
     #[wasm_bindgen(js_name = impliedVol)]
     pub fn implied_vol(

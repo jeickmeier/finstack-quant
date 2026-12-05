@@ -355,7 +355,7 @@
         },
         "vol_surface_id": {
           "$ref": "#/$defs/d_9c3fc047c6fea21344ad",
-          "description": "Equity volatility surface ID"
+          "description": "Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date."
         }
       },
       "required": [

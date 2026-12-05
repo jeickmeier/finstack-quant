@@ -9,6 +9,7 @@ import pytest
 from finstack_quant.core.dates import Schedule
 from finstack_quant.core.market_data import (
     DiscountCurve,
+    FxMatrix,
     HazardCurve,
     InflationCurve,
     MarketContext,
@@ -50,6 +51,21 @@ def test_fixing_and_yield_inserts_use_canonical_keys_and_copies() -> None:
     assert copy.prices() == {"SPX-DIV": 0.016, "SPX": Money(100, "USD")}
     with pytest.raises(ValueError, match="must not already carry"):
         copy.insert_fixing("FIXING:USD-SOFR", series)
+
+
+def test_market_copy_isolates_global_fx_and_dated_fixings() -> None:
+    fx = FxMatrix(None)
+    fx.set_quotes([("EUR", "USD", 1.10)])
+    fx.set_quote_on("EUR", "USD", "2025-01-02", "cashflow_date", 1.05)
+    market = MarketContext().insert_fx(fx)
+    copy = market.copy()
+    copy.fx_required().set_quotes([("EUR", "USD", 1.21)])
+    fx.set_quote_on("EUR", "USD", "2025-01-02", "cashflow_date", 1.07)
+
+    eur = Money(1_000_000, "EUR")
+    assert market.convert_money(eur, "USD", "2025-01-03", "cashflow_date").amount == Money(1_100_000, "USD")
+    assert copy.convert_money(eur, "USD", "2025-01-03", "cashflow_date").amount == Money(1_210_000, "USD")
+    assert copy.fx_required().rate("EUR", "USD", "2025-01-02", "cashflow_date").rate == 1.05
 
 
 def cpi_curve() -> InflationCurve:

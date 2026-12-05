@@ -18,9 +18,11 @@ class FactorCovarianceMatrix:
     """
     Validated factor covariance matrix with deterministic row-major storage.
 
-    Entries are annualized covariances in the factors' native units. The
-    constructor validates squareness, unique identifiers, symmetry and positive
-    semidefiniteness. Instances compare equal when identifiers and data match.
+    Entries are annualized covariances in the factors' native units.
+    The axes must be unique and the matrix exactly symmetric. A zero-variance
+    factor must have zero covariance with every factor. The positive-variance
+    block must be positive semidefinite when normalized to correlation units.
+    Instances compare equal when identifiers and data match.
 
     Examples
     --------
@@ -51,7 +53,10 @@ class FactorCovarianceMatrix:
         ------
         ValueError
             If ``data`` is not ``n x n``, an identifier repeats, the matrix is
-            asymmetric, or it is not positive semidefinite.
+            asymmetric or nonfinite, a zero-variance factor has a nonzero covariance,
+            or the normalized covariance is indefinite.
+        RuntimeError
+            If normalizing a nonzero covariance to correlation units underflows.
         """
         ...
 

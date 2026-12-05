@@ -1,19 +1,23 @@
 # CORE-CONVENTIONS-004: Holiday materialization, cache equivalence and date-table horizons
 
 - Decision status: **Accepted — complete holiday-engine package, 2026-11-07**.
-- Implementation status: **Partly reconciled 2026-11-08**: items 2–7 and 9 are in place (fallible membership/counting, nominal-year gating with spillovers, derived transform reach, checked arithmetic, invalid-definition and missing-table errors, no partial cache entries, reversed-range rejection); items 10 and 11 are partly in place (recursive unknown-field rejection, explicit `observed`/`ignore_weekends`/`offset`, ID validation, exact CSV row widths); item 8 (coverage metadata) and the remaining admission checks remain, scoped to `dates/calendar/{algo,rule,types,year_cache}.rs`, generated lunar/equinox tables, `core/build.rs` / `core/build/generate_calendars.rs` registry generation, and the controlling Python CSV generation/rendering steps described below. The source ledger remains explicitly Rust-only.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent rule/date/computus-example checks passed; production calendar tests and the astronomical generator were not executed for this review.
+- The 2026-11-08 implementation checkpoint established fallible membership and counts, nominal-year spillovers, checked rule evaluation and input validation. The source audit remained Rust-only.
+- The November review inspected source evidence and date examples. Its validation statements below describe the audited revision.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
-## Choice, scope and rationale
+## Implementation update, 2026-12-04
 
-Built-in calendars materialize full-day closures from compiled rules and exclude Saturday/Sunday from business days. This gives deterministic settlement/accrual dates; it does not model exchange sessions, half-days or weekend working-day reopenings, or automatically incorporate future notices. Calendar data and jurisdiction logic are detailed in [005](005-jurisdiction-calendars.md).
+The 25 market definitions declare inclusive date intervals in `supported_periods`. A calendar can admit isolated dates or several disjoint intervals. A point query or business-day roll fails on the first uncovered date it needs. A count checks every included date in `[start, end)` and checks the start of an empty interval. The `weekends_only` convention covers the full date domain. Joint calendars expose the intersection of their members’ intervals. Rust, Python and WASM expose the exact intervals on the calendar and on single-market metadata. [Market definitions](../../../../finstack-quant/core/data/calendars) · [Calendar API](../../../../finstack-quant/core/src/dates/calendar/business_days.rs)
+
+Maintainers record each exceptional full-day opening or closure with an ISO date, status, reason and source. A dated exception takes precedence over recurring rules and the venue’s ordinary weekend regime, including Tokyo’s historical Saturday sessions. The build rejects duplicate dates, missing provenance and exceptions outside admitted coverage. Point checks, rolls, cached counts and Bus/252 accruals use the same calendar. A partial trading session counts as an open date for the applicable full-day market purpose. [Generator](../../../../finstack-quant/core/build/generate_calendars.rs) · [Date classification](../../../../finstack-quant/core/src/dates/calendar/types.rs) · [Count implementation](../../../../finstack-quant/core/src/dates/calendar/year_cache.rs)
+
+The November decision and observations below retain the original review scope. The dated coverage and session rules above supersede its fixed-weekend restriction and its descriptions of the former Shanghai bridge estimate and input admission.
 
 ## Accepted decision: holiday engine and data boundaries
 
 Accepted on **2026-11-07** after whole-record review. This complete package
 covers rule semantics, materialization, availability, caching and maintained-input
-controls together. Runtime reconciliation and independent qualification remain
+controls together. At the decision date, runtime reconciliation and independent qualification remained
 open. Jurisdiction-specific rule selection, coverage and eligibility remain
 with [005](005-jurisdiction-calendars.md). The observed algorithms and
 maintenance paths are recorded separately below.
@@ -220,19 +224,21 @@ outcomes, not executed production tests or verified jurisdiction calendars.
 
 ## Observed algorithm
 
+The following algorithm, selection, build and limitation sections describe the November source revision.
+
 - Fixed-date rules apply one of five observations: none; weekend to next Monday; Saturday to Friday/Sunday to Monday; Sunday-only to Monday; or add two days to Saturday/Sunday (paired Christmas/Boxing-Day substitution).
 - Nth-weekday rules calculate positive positions from month start or negative positions from month end using weekday modular offsets; candidates outside the requested month are rejected. Weekday-shift rules are inclusive on-or-before/on-or-after, scanning at most seven days.
 - Easter Monday uses the integer Gregorian Meeus/Jones/Butcher-style computus in `easter_monday`; Easter offsets add signed calendar days with checked addition.
-- Exact dates emit only in their year. Spans emit `len` consecutive calendar days from each start plus `offset`; zero length emits none. Span materialization includes prior-year starts when needed. `dates_in_year` evaluates neighboring base years and filters candidates back to the requested year to retain observed cross-year closures.
+- At the audited revision, exact-date rules emitted only in their own year. Spans emit `len` consecutive calendar days from each start plus `offset`; zero length emits none. Span materialization includes prior-year starts when needed. `dates_in_year` evaluates neighboring base years and filters candidates back to the requested year to retain observed cross-year closures.
 - Effective wrappers gate inclusively by requested year at `dates_in_year`, and by base year at inner materialization. The position of a year gate is therefore material for cross-year observations.
-- China bridge rules emit festival alone on Mon/Wed/Fri; preceding Monday plus Tuesday festival; Thursday plus following Friday; or following Monday for a weekend festival. They do not reopen any weekend.
+- The former China bridge rules emitted festival alone on Mon/Wed/Fri; preceding Monday plus Tuesday festival; Thursday plus following Friday; or following Monday for a weekend festival. They left weekends closed.
 - Chinese New Year and seven festival/equinox helpers look up `(month,day)` in generated perfect-hash tables for 1970–2150; absent years return `None`, so that holiday rule contributes no date.
 
-The year cache materializes rule dates into six `u64` holiday bitsets and 367 cumulative business-day counts. Interval counts subtract prefixes for each year over `[start,end)`; `start >= end` gives zero. Cache keys include calendar ID, year, ignore-weekends flag and rule-slice identity/length. Outside 1970–2150 it falls back to daily/rule evaluation; `is_holiday` logs a once-only warning. A successful fallback can omit tabulated holidays.
+The audited cache stored six `u64` holiday bitsets and 367 cumulative business-day counts per year. It subtracted prefixes over `[start,end)` and returned zero for `start >= end`. Its key included calendar ID, year, ignore-weekends flag and rule-slice identity and length. Outside 1970–2150 the former direct evaluation could omit unavailable tabulated holidays after a once-only warning.
 
 ## Selection, conventions and controls
 
-Built-in `Calendar::is_business_day` is always `!Saturday/Sunday && !holiday`. `ignore_weekends` only suppresses weekend labels in `is_holiday`; it never makes weekends business days. The build-generated registry is included from `OUT_DIR`; [calendar JSON definitions](../../../../finstack-quant/core/data/calendars) are the financial inputs. All eight lunar/equinox tables contain one valid date per year over their stated range, as enforced by their generator. No holiday approximation is selected automatically when table lookup returns none.
+The audited calendars treated all Saturdays and Sundays as closed. Their `ignore_weekends` setting affected holiday labels. The build-generated registry is included from `OUT_DIR`; [calendar JSON definitions](../../../../finstack-quant/core/data/calendars) are the financial inputs. All eight lunar/equinox tables contain one valid date per year over their stated range, as enforced by their generator. No holiday approximation is selected automatically when table lookup returns none.
 
 ## Build-time financial selection
 
@@ -250,7 +256,7 @@ Neither Python script copies or queries QuantLib. The festival generator's heade
 
 ## Limitations and alternatives
 
-An algorithmic Easter rule, bounded tabular lunar/equinox dates and published exact-date notices coexist; none establishes universal calendar completeness. The accepted package requires declared coverage, explicit forecast eligibility and fallible queries when required data are unavailable. Cache equivalence cannot improve dataset accuracy. Session-aware calendars, other weekend regimes and maintained weekend-reopening machinery are outside this engine's selected scope. The observed warning/omission paths remain implementation reconciliation work.
+An algorithmic Easter rule, bounded tabular lunar/equinox dates and published exact-date notices coexist; none establishes universal calendar completeness. The accepted package requires declared coverage, explicit forecast eligibility and fallible queries when required data are unavailable. Cache equivalence cannot improve dataset accuracy. The November package excluded intraday sessions, other weekend regimes and maintained weekend openings. The December implementation update records the subsequent full-day changes.
 
 ## Evidence
 

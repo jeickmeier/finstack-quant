@@ -74,7 +74,11 @@ def _build_heston_option(*, product: str, name: str, call: bool, strike: float) 
                 "SPX-DIVYIELD": {"unitless": DIVIDEND_YIELD},
                 "SPX-SPOT": {"price": {"amount": str(SPOT), "currency": "USD"}},
             },
-            surfaces=[constant_vol_surface("SPX-VOL-QL", 0.20, strikes=[2500.0, 5000.0, 10000.0])],
+            surfaces=[
+                constant_vol_surface(
+                    "SPX-VOL-QL", 0.20, strikes=[2500.0, 5000.0, 10000.0], reference_date=VALUATION_DATE
+                )
+            ],
         ),
         "instrument": {
             "schema": "finstack_quant.instrument/1",

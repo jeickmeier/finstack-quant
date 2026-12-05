@@ -744,23 +744,25 @@ pub trait Instrument: CashflowProvider + Send + Sync {
     /// * `as_of` - Valuation date the roll starts from.
     /// * `rolled_date` - Date theta reprices at, after capping at expiry;
     ///   later than `as_of`.
+    /// * `model` - Pricing model used for the roll, identifying any opening market quotes to hold fixed.
     ///
     /// # Returns
     ///
-    /// `Some(copy)` with the observation state implied by the held spot when
-    /// the roll changes it, else `None` to reprice `self` unchanged.
+    /// `Some(copy)` with the observations or model inputs held over the horizon,
+    /// else `None` to reprice `self` unchanged.
     ///
     /// # Errors
     ///
-    /// Returns an error when the spot needed to decide the observed state is
-    /// missing from `market`.
+    /// Returns an error when a required spot or opening volatility quote cannot
+    /// be resolved from `market`.
     fn theta_observed_state(
         &self,
         market: &MarketContext,
         as_of: Date,
         rolled_date: Date,
+        model: ModelKey,
     ) -> finstack_quant_core::Result<Option<Box<dyn Instrument>>> {
-        let _ = (market, as_of, rolled_date);
+        let _ = (market, as_of, rolled_date, model);
         Ok(None)
     }
 

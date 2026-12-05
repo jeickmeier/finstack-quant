@@ -58,7 +58,10 @@ fn create_test_market(base_date: Date) -> MarketContext {
         },
         None,
     )
-    .unwrap();
+    .unwrap()
+    .with_expiry_clock(
+        finstack_quant_valuations_test_support::volatility::act365f_clock(base_date),
+    );
 
     MarketContext::new()
         .insert(disc)

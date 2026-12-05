@@ -54,7 +54,7 @@ use finstack_quant_valuations::instruments::{Instrument, Monitoring, PricingOpti
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations_test_support::date::date;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
-use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
+use finstack_quant_valuations_test_support::volatility::{act365f_clock, flat_vol_surface};
 use std::sync::Arc;
 
 // ---------------------------------------------------------------- helpers
@@ -178,7 +178,10 @@ fn equity_market(as_of: Date) -> MarketContext {
     MarketContext::new()
         .insert(flat_discount_with_tenor("USD-OIS", as_of, EQ_RATE, 5.0))
         .expect("insert market curve")
-        .insert_surface(flat_vol_surface("EQUITY-VOL", &expiries, &strikes, EQ_VOL))
+        .insert_surface(
+            flat_vol_surface("EQUITY-VOL", &expiries, &strikes, EQ_VOL)
+                .with_expiry_clock(act365f_clock(as_of)),
+        )
         .insert_price(
             "EQUITY-SPOT",
             MarketScalar::unitless(EQ_SPOT).expect("valid scalar"),
@@ -322,6 +325,10 @@ fn equity_option_charm_honours_explicit_spot_bump() {
 
     let rolled = as_of + time::Duration::days(1);
     let delta_now = equity_delta_stencil(&opt, &market, as_of, h_s);
+    // Both clocks are ACT/365F, so the frozen model volatility equals the fixture's opening quote.
+    opt.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(EQ_VOL);
     let delta_next = equity_delta_stencil(&opt, &market, rolled, h_s);
     let charm_ref = (delta_next - delta_now) / (1.0 / 365.0);
     assert_rel("charm stencil", charm, charm_ref, 1e-12);

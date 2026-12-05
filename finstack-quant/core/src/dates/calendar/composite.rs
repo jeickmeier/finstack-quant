@@ -7,7 +7,7 @@
 //!
 //! # Performance
 //!
-//! Borrowed slice of trait objects: the holiday checks allocate nothing (only
+//! The composite retains member references and their common coverage. Holiday checks allocate nothing (only
 //! `calendar_id()` builds its joined id) and add no overhead beyond calling
 //! each subcalendar's `is_holiday` method.
 //!
@@ -29,13 +29,14 @@
 //! ```
 
 use super::business_days::joint_members;
-use crate::dates::HolidayCalendar;
+use crate::dates::{CalendarPeriod, HolidayCalendar};
 use time::Date;
 
 /// A lightweight view combining several holiday calendars (union semantics).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct CompositeCalendar<'a> {
-    calendars: &'a [&'a dyn HolidayCalendar],
+    calendars: Vec<&'a dyn HolidayCalendar>,
+    periods: Vec<CalendarPeriod>,
 }
 
 impl core::fmt::Debug for CompositeCalendar<'_> {
@@ -46,32 +47,22 @@ impl core::fmt::Debug for CompositeCalendar<'_> {
     }
 }
 
-fn intersect_supported_years(
-    calendars: &[&dyn HolidayCalendar],
-) -> Option<(Option<i32>, Option<i32>)> {
-    let mut max_from: Option<i32> = None;
-    let mut min_to: Option<i32> = None;
-    for calendar in calendars {
-        if let Some((from, to)) = calendar.supported_years() {
-            max_from = match (max_from, from) {
-                (Some(a), Some(b)) => Some(a.max(b)),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
+/// Intersect sorted inclusive ranges. Missing endpoints extend to the date limit.
+fn intersect_periods(left: &[CalendarPeriod], right: &[CalendarPeriod]) -> Vec<CalendarPeriod> {
+    let mut result = Vec::new();
+    for &(a, b) in left {
+        for &(c, d) in right {
+            let from = a.max(c);
+            let through = match (b, d) {
+                (Some(x), Some(y)) => Some(x.min(y)),
+                _ => b.or(d),
             };
-            min_to = match (min_to, to) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
-            };
+            if from.unwrap_or(Date::MIN) <= through.unwrap_or(Date::MAX) {
+                result.push((from, through));
+            }
         }
     }
-    if max_from.is_some() || min_to.is_some() {
-        Some((max_from, min_to))
-    } else {
-        None
-    }
+    result
 }
 
 impl<'a> CompositeCalendar<'a> {
@@ -88,21 +79,26 @@ impl<'a> CompositeCalendar<'a> {
     /// # Errors
     ///
     /// Returns [`crate::Error::Validation`] when `calendars` is empty or when
-    /// member `supported_years` intervals do not overlap.
-    pub(crate) fn try_new(calendars: &'a [&'a dyn HolidayCalendar]) -> crate::Result<Self> {
+    /// member `supported_periods` intervals do not overlap.
+    pub(crate) fn try_new(calendars: &[&'a dyn HolidayCalendar]) -> crate::Result<Self> {
         if calendars.is_empty() {
             return Err(crate::Error::Validation(
                 "composite calendar requires at least one member calendar".to_string(),
             ));
         }
-        if let Some((Some(from), Some(to))) = intersect_supported_years(calendars)
-            && from > to
-        {
-            return Err(crate::Error::Validation(format!(
-                "composite calendar members have disjoint supported years ({from} > {to})"
-            )));
+        let mut periods = vec![(None, None)];
+        for calendar in calendars {
+            periods = intersect_periods(&periods, calendar.supported_periods());
+            if periods.is_empty() {
+                return Err(crate::Error::Validation(
+                    "composite calendar members have disjoint coverage periods".into(),
+                ));
+            }
         }
-        Ok(Self { calendars })
+        Ok(Self {
+            calendars: calendars.to_vec(),
+            periods,
+        })
     }
 }
 
@@ -110,7 +106,7 @@ impl HolidayCalendar for CompositeCalendar<'_> {
     fn is_holiday(&self, date: Date) -> crate::Result<bool> {
         // Every member is evaluated so a member failure is never hidden by an earlier hit.
         let mut holiday = false;
-        for calendar in self.calendars {
+        for calendar in &self.calendars {
             let member = calendar.is_holiday(date)?;
             holiday |= member;
         }
@@ -121,15 +117,15 @@ impl HolidayCalendar for CompositeCalendar<'_> {
     /// so each member's own `is_business_day` (weekends included) is respected.
     fn is_business_day(&self, date: Date) -> crate::Result<bool> {
         let mut business = true;
-        for calendar in self.calendars {
+        for calendar in &self.calendars {
             let member = calendar.is_business_day(date)?;
             business &= member;
         }
         Ok(business)
     }
 
-    fn supported_years(&self) -> Option<(Option<i32>, Option<i32>)> {
-        intersect_supported_years(self.calendars)
+    fn supported_periods(&self) -> &[CalendarPeriod] {
+        &self.periods
     }
 
     fn calendar_id(&self) -> Option<String> {
@@ -271,33 +267,52 @@ mod tests {
     }
 
     #[test]
-    fn composite_intersects_supported_years_and_rejects_disjoint_members() {
-        use crate::dates::calendar::rule::Rule;
+    fn composite_intersects_exact_periods_and_rejects_disjoint_members() {
         use crate::dates::calendar::types::Calendar;
-        use crate::dates::calendar::{BSE, SGSI};
+        use time::macros::date;
 
-        let sgsi_nyse_cals: [&dyn HolidayCalendar; 2] = [&SGSI, &NYSE];
-        let sgsi_nyse = CompositeCalendar::try_new(&sgsi_nyse_cals).expect("overlapping coverage");
-        assert_eq!(sgsi_nyse.supported_years(), Some((Some(2024), Some(2027))));
-        assert!(sgsi_nyse.metadata().is_none());
-
-        let sgsi_bse_cals: [&dyn HolidayCalendar; 2] = [&SGSI, &BSE];
-        let sgsi_bse = CompositeCalendar::try_new(&sgsi_bse_cals).expect("overlapping coverage");
-        assert_eq!(sgsi_bse.supported_years(), Some((Some(2024), Some(2026))));
-
-        static EMPTY_RULES: [Rule; 0] = [];
-        let old_cal = Calendar::new(
-            "old",
-            "Old",
+        let history = Calendar::new(
+            "history",
+            "History",
             false,
-            &EMPTY_RULES,
-            Some((None, Some(2023))),
+            &[],
+            &[
+                (None, Some(date!(2024 - 02 - 01))),
+                (Some(date!(2024 - 03 - 01)), None),
+            ],
             &[],
         );
-        let calendars: [&dyn HolidayCalendar; 2] = [&old_cal, &SGSI];
-        assert!(
-            CompositeCalendar::try_new(&calendars).is_err(),
-            "disjoint coverage bounds must be rejected"
+        let contract = Calendar::new(
+            "contract",
+            "Contract",
+            false,
+            &[],
+            &[(Some(date!(2024 - 01 - 15)), Some(date!(2024 - 03 - 15)))],
+            &[],
         );
+        let gap = Calendar::new(
+            "gap",
+            "Gap",
+            false,
+            &[],
+            &[(Some(date!(2024 - 02 - 02)), Some(date!(2024 - 02 - 29)))],
+            &[],
+        );
+        let members: [&dyn HolidayCalendar; 2] = [&history, &contract];
+        let joint = CompositeCalendar::try_new(&members).unwrap();
+        assert_eq!(
+            joint.supported_periods(),
+            &[
+                (Some(date!(2024 - 01 - 15)), Some(date!(2024 - 02 - 01))),
+                (Some(date!(2024 - 03 - 01)), Some(date!(2024 - 03 - 15)))
+            ]
+        );
+        assert!(joint.metadata().is_none());
+        assert!(
+            joint
+                .count_business_days(date!(2024 - 02 - 01), date!(2024 - 03 - 03))
+                .is_err()
+        );
+        assert!(CompositeCalendar::try_new(&[&history, &gap]).is_err());
     }
 }

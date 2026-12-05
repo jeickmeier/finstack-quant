@@ -12,6 +12,7 @@ use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::VolatilityClock;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
@@ -323,7 +324,11 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
         vol_opts.clone(),
         None,
     )
-    .unwrap();
+    .unwrap()
+    .with_expiry_clock(
+        VolatilityClock::new(base, DayCount::Act365F, Default::default())
+            .expect("valid equity volatility clock"),
+    );
 
     let swaption_vol = VolSurface::from_grid(
         "SWAPTION-VOL",

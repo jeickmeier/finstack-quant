@@ -98,6 +98,11 @@
             1.0,
             2.0
           ],
+          "expiry_clock": {
+            "context": {},
+            "day_count": "act_365f",
+            "reference_date": "2026-04-30"
+          },
           "id": "SPX-VOL-QL",
           "interpolation_mode": "vol",
           "quote_type": "black_lognormal",

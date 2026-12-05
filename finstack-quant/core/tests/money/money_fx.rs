@@ -350,6 +350,8 @@ fn providers_without_revisions_do_not_cache_observations() {
     assert!(matrix.with_bumped_rate(query, 0.01).is_err());
     provider.0.store(120, Ordering::Relaxed);
     assert_eq!(matrix.rate(query).expect("updated live rate").rate, 1.2);
+    let context = finstack_quant_core::market_data::context::MarketContext::new().insert_fx(matrix);
+    assert!(context.copy().is_err());
 }
 
 #[test]
@@ -514,6 +516,8 @@ fn unversioned_provider_snapshot_quotes_are_rejected() {
     }
     let matrix = FxMatrix::new(Arc::new(UnversionedSnapshot), None);
     assert!(matrix.get_serializable_state().is_err());
+    let market = finstack_quant_core::market_data::context::MarketContext::new().insert_fx(matrix);
+    assert!(market.copy().is_err());
 }
 
 impl FxProvider for ReciprocalFx {
@@ -2396,7 +2400,9 @@ fn fx_cold_and_warm_lookups_agree_bit_exactly() {
 mod fx_pinned_precedence {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxQuery, SimpleFxProvider};
+    use finstack_quant_core::money::fx::{
+        FxConversionPolicy, FxMatrix, FxProvider, FxQuery, SimpleFxProvider,
+    };
     use std::sync::Arc;
     use time::macros::date;
 
@@ -2453,6 +2459,36 @@ mod fx_pinned_precedence {
             cross.rate
         );
         assert!(cross.triangulated);
+    }
+
+    #[test]
+    fn market_copy_freezes_external_provider_and_isolates_matrix_updates() {
+        let provider = Arc::new(SimpleFxProvider::new());
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])
+            .expect("provider quote");
+        let original = MarketContext::new().insert_fx(FxMatrix::new(
+            Arc::clone(&provider) as Arc<dyn FxProvider>,
+            None,
+        ));
+        let copy = original.copy().expect("independent market");
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.2)])
+            .expect("live update");
+        let query = FxQuery::new(
+            Currency::EUR,
+            Currency::USD,
+            date!(2025 - 01 - 02),
+            FxConversionPolicy::CashflowDate,
+        );
+        let copied_fx = copy.fx_required().expect("copied FX");
+        assert_eq!(copied_fx.rate(query).expect("frozen quote").rate, 1.1);
+        copied_fx
+            .set_quote_on(query.from, query.to, query.on, query.policy, 1.3)
+            .expect("copy fixing");
+        let live_fx = original.fx_required().expect("original FX");
+        assert_eq!(live_fx.rate(query).expect("live quote").rate, 1.2);
+        assert_eq!(copied_fx.rate(query).expect("copy quote").rate, 1.3);
     }
 
     #[test]
@@ -2821,7 +2857,8 @@ mod fx_state_and_shock_rules {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::money::fx::{
-        FxConfig, FxConversionPolicy, FxMatrix, FxMatrixState, FxQuery, SimpleFxProvider,
+        FxConfig, FxConversionPolicy, FxMatrix, FxMatrixState, FxProvider, FxQuery,
+        SimpleFxProvider,
     };
     use std::sync::Arc;
     use time::macros::date;
@@ -2953,6 +2990,35 @@ mod fx_state_and_shock_rules {
             )
             .expect("second shock");
         assert_shocked(&once, &twice, Currency::GBP, Currency::EUR, 1.1);
+    }
+
+    #[test]
+    fn zero_cross_shock_keeps_the_frozen_route_for_later_leg_shocks() {
+        let provider = Arc::new(SimpleFxProvider::new());
+        provider
+            .set_quotes(&[
+                (Currency::EUR, Currency::USD, 1.10),
+                (Currency::USD, Currency::JPY, 150.0),
+            ])
+            .expect("valid pivot legs");
+        let market = FxMatrix::new(
+            Arc::clone(&provider) as Arc<dyn FxProvider>,
+            Some(Currency::USD),
+        );
+        let cross = FxQuery::new(Currency::EUR, Currency::JPY, D1, POLICIES[0]);
+        let leg = FxQuery::new(Currency::EUR, Currency::USD, D1, POLICIES[0]);
+        let frozen = market.with_bumped_rate(cross, 0.0).expect("identity shock");
+        provider
+            .set_quotes(&[(Currency::USD, Currency::JPY, 160.0)])
+            .expect("live provider update");
+
+        let unchanged = frozen.rate(cross).expect("frozen cross");
+        assert!(unchanged.triangulated);
+        assert!((unchanged.rate - 165.0).abs() < 1e-12);
+        let bumped = frozen.with_bumped_rate(leg, 0.10).expect("EUR leg shock");
+        let repriced = bumped.rate(cross).expect("repriced cross");
+        assert!(repriced.triangulated);
+        assert!((repriced.rate - 181.5).abs() < 1e-12);
     }
 
     #[test]
