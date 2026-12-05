@@ -709,3 +709,21 @@ fn amount_nearest_even() {
         .expect("f64 nearest");
     assert_eq!(huge.amount().to_bits(), expected.to_bits());
 }
+
+#[test]
+fn trailing_zeros_do_not_change_exact_large_sums_or_differences() {
+    let usd = |s| Money::from_decimal_str(s, Currency::USD).expect("representable amount");
+    let big = usd("1e28");
+    for one in [usd("1"), usd("1.0"), usd("1.00")] {
+        assert_eq!(
+            big.checked_add(one).expect("exact sum"),
+            usd("10000000000000000000000000001")
+        );
+        assert_eq!(
+            big.checked_sub(one).expect("exact difference"),
+            usd("9999999999999999999999999999")
+        );
+    }
+    assert!(big.checked_add(usd("1.01")).is_err());
+    assert!(big.checked_sub(usd("1.01")).is_err());
+}

@@ -66,8 +66,9 @@ impl MetricCalculator for DirectHazardParallelHazard01 {
         };
         let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
         let hazard = context.curves.get_hazard(hazard_id.as_str())?;
+        // The parallel shock also reaches expired parameters on the retained source.
         let min_lambda = hazard
-            .iter_knots()
+            .iter_source_knots()
             .map(|(_, lambda)| lambda)
             .fold(f64::INFINITY, f64::min);
         let hazard01 =

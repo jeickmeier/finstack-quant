@@ -3,9 +3,13 @@
   "name": "Japan (Tokyo) Holiday Calendar",
   "ignore_weekends": false,
   "rules": [
-    { "type": "japan_public_holidays", "name": "National holidays, Sunday substitutes and citizens' holidays" },
-    { "type": "fixed", "name": "New Year Holiday", "month": "january", "day": 2, "observed": "none" },
-    { "type": "fixed", "name": "New Year Holiday", "month": "january", "day": 3, "observed": "none" },
-    { "type": "fixed", "name": "Bank and Exchange Holiday", "month": "december", "day": 31, "observed": "none" }
-  ]
+    {"type": "japan_public_holidays", "name": "National holidays, Sunday substitutes and citizens' holidays"},
+    {"type": "fixed", "name": "New Year Holiday", "month": "january", "day": 2, "observed": "none"},
+    {"type": "fixed", "name": "New Year Holiday", "month": "january", "day": 3, "observed": "none"},
+    {"type": "fixed", "name": "Bank year-end holiday", "month": "december", "day": 31, "observed": "none", "from_year": 1993}
+  ],
+  "supported_periods": [
+    {"from": "1970-01-01", "through": "2150-12-31"}
+  ],
+  "notes": "Tokyo banking-date calendar. Saturday banking, partial Saturday closures from August 1983 and August 1986, and the five-day week from February 1989 follow the Japanese Bankers Association history (https://crd.ndl.go.jp/reference/entry/index.php?id=1000046492&page=ref_view). December 31 became a bank holiday in 1993 (BOJ chronology, https://www.imes.boj.or.jp/jp/historical/kinyushi/nenpyo1993_1996.pdf). National and substitute days follow the Cabinet Office list, https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv, and current BOJ rules https://www.boj.or.jp/en/about/outline/holi.htm. Dates beyond the gazetted national list are statutory/equinox projections through the end of the equinox tables."
 }

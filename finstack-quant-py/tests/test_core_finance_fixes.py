@@ -116,6 +116,26 @@ def test_monotone_convex_flat_first_strip_stays_flat() -> None:
         assert curve.df(t) == pytest.approx(expected, abs=1e-14)
 
 
+def test_calendar_history_and_exact_coverage() -> None:
+    nyse = HolidayCalendar("nyse")
+    assert nyse.is_holiday("2001-09-11")
+    assert not nyse.is_business_day("2018-12-05")
+    assert nyse.count_business_days("2001-09-10", "2001-09-18") == 2
+    assert add_business_days("2001-09-10", 1, nyse) == date(2001, 9, 17)
+
+    bse = HolidayCalendar("bse")
+    assert bse.metadata is not None
+    assert bse.metadata.supported_periods == bse.supported_periods
+    assert bse.supported_periods[0] == ("2005-07-27", "2005-07-29")
+    with pytest.raises(ValueError, match="2005-07-30"):
+        bse.count_business_days("2005-07-29", "2008-11-27")
+
+    joint = HolidayCalendar("nyse+sse")
+    assert joint.supported_periods[0][0] == "1990-12-19"
+    with pytest.raises(ValueError, match="1990-12-18"):
+        joint.is_business_day("1990-12-18")
+
+
 @pytest.mark.parametrize("code", ["hkex", "hkhk"])
 def test_hong_kong_holidays_and_easter_settlement(code: str) -> None:
     calendar = HolidayCalendar(code)

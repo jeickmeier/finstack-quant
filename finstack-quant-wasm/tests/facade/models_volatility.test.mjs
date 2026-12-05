@@ -84,6 +84,65 @@ test('models.volatility evaluates core data artifacts', () => {
   cube.free();
 });
 
+test('dated SABR cube reproduces QuantLib swaption PV and risk through a market round trip', () => {
+  const { core, valuations } = facade;
+  const golden = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/swaption/usd_black_1y1y_payer_swaption_quantlib.json',
+        import.meta.url
+      )
+    )
+  );
+  const asOf = golden.metadata.valuation_date;
+  const swaption = new valuations.instruments.ParsedInstrument(JSON.stringify(golden.instrument));
+  const metrics = ['delta', 'gamma', 'vega', 'dv01'];
+  const price = (market) => swaption.price(market, asOf, golden.model, metrics);
+  const referenceMarket = core.MarketContext.fromJson(JSON.stringify(golden.market.data));
+  const reference = price(referenceMarket);
+
+  // At beta=1 and nu=0, SABR gives the fixture's flat 20% Black volatility.
+  const { id } = golden.market.data.surfaces.pop();
+  const node = core.sabrParameterDataNew(0.2, 1, 0, 0);
+  const cube = new core.VolCube(id, [0.5, 2], [0.5, 2], Array(4).fill(node), Array(4).fill(0.04));
+  const clock = new core.VolatilityClock(core.createDate(2026, 4, 30), 'act_365f');
+  const dated = cube.withExpiryClock(clock);
+  const market = core.MarketContext.fromJson(JSON.stringify(golden.market.data));
+  market.insert(cube);
+  assert.throws(() => price(market), /expiry_clock/);
+  market.insert(dated);
+  const restored = core.MarketContext.fromJson(market.toJson());
+  try {
+    assert.equal(cube.expiryClock, undefined);
+    for (const context of [market, restored]) {
+      const storedCube = context.getVolCube(id);
+      const storedClock = storedCube.expiryClock;
+      assert.equal(storedClock.toJson(), clock.toJson());
+      storedClock.free();
+      storedCube.free();
+      const { value, measures } = price(context);
+      for (const [name, actual] of Object.entries({
+        npv: Number(value.amount),
+        vega: measures.vega,
+        dv01: measures.dv01,
+      })) {
+        assert.ok(Math.abs(actual - golden.expected[name]) <= golden.tolerances[name].abs, name);
+      }
+      for (const name of ['delta', 'gamma']) {
+        assert.ok(Math.abs(measures[name] / reference.measures[name] - 1) < 1e-12, name);
+      }
+    }
+  } finally {
+    restored.free();
+    market.free();
+    dated.free();
+    clock.free();
+    cube.free();
+    referenceMarket.free();
+    swaption.free();
+  }
+});
+
 test('cube queries take the output convention and reject shifted lognormal', () => {
   const { volatility } = facade.models;
   const cube = new facade.core.VolCube(

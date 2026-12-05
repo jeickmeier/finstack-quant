@@ -61,7 +61,7 @@ export interface D_29B848Ae6D2C610B175E {
       }
     | {
         type: "nullable_float64";
-        values: (number | null)[];
+        values: (D_5B5465B41B06Bb451742 | null)[];
       }
     | {
         type: "u_int32";

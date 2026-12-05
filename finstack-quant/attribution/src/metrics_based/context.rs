@@ -2,8 +2,8 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::diff::{
-    FxQuoteDiffParams, ProportionalDiffScale, measure_fx_quote_diff,
-    measure_scalar_proportional_diff,
+    FxQuoteDiffParams, HazardDiffQuery, HazardDiffScale, ProportionalDiffScale,
+    measure_fx_quote_diff, measure_hazard_intensity_diff, measure_scalar_proportional_diff,
 };
 use finstack_quant_core::money::fx::FxConversionPolicy;
 use finstack_quant_core::types::CurveId;
@@ -16,7 +16,7 @@ use std::sync::Arc;
 use super::shifts::{
     CreditKeyRateBucket, RateCurveFamily, average_over, extract_credit_keyrates,
     extract_hazard_intensity_keyrates, extract_keyrate_per_curve, measure_credit_curve_shift_bp,
-    measure_hazard_intensity_shift_bp, measure_per_tenor_rate_shift, measure_rate_curve_shift_bp,
+    measure_parallel_hazard_shift_bp, measure_per_tenor_rate_shift, measure_rate_curve_shift_bp,
     measure_scalar_native_amount_diff,
 };
 
@@ -25,8 +25,9 @@ pub(super) struct MarketShifts {
     pub(super) rate_curves_measured: usize,
     pub(super) avg_credit_shift_bp: Option<f64>,
     pub(super) credit_curves_measured: usize,
-    pub(super) avg_hazard_shift_bp: Option<f64>,
-    pub(super) hazard_curves_measured: usize,
+    /// Elected parallel sensitivity and its verified common intensity move in bp.
+    pub(super) parallel_hazard: Option<(f64, f64)>,
+    pub(super) unmeasured_hazard_moved: bool,
     pub(super) avg_vol_shift_abs: Option<f64>,
     pub(super) vol_shift_error: Option<String>,
     pub(super) fx_shift_pct: Option<f64>,
@@ -178,13 +179,37 @@ impl<'a> MetricsContext<'a> {
             || val_t0.measures.contains_key(
                 finstack_quant_valuations::metrics::MetricId::CrossGammaCreditVol.as_str(),
             );
-        let require_hazard_intensity = val_t0
-            .measures
-            .contains_key(finstack_quant_valuations::metrics::MetricId::Hazard01.as_str());
         let (avg_credit_shift_bp, credit_curves_measured) =
             average_credit(&market_deps, market_t0, market_t1, require_par_spread)?;
-        let (avg_hazard_shift_bp, hazard_curves_measured) =
-            average_hazard_intensity(&market_deps, market_t0, market_t1, require_hazard_intensity)?;
+        let direct_credit = credit_keyrates.is_empty()
+            && !val_t0
+                .measures
+                .contains_key(finstack_quant_valuations::metrics::MetricId::Cs01.as_str())
+            && hazard_keyrates.is_empty();
+        let parallel_hazard = if direct_credit
+            && let Some(&sensitivity) = val_t0
+                .measures
+                .get(finstack_quant_valuations::metrics::MetricId::Hazard01.as_str())
+        {
+            let shift = measure_parallel_hazard_shift_bp(
+                &market_deps.curves.credit_curves,
+                market_t0,
+                market_t1,
+            )?;
+            Some((sensitivity, shift))
+        } else {
+            None
+        };
+        let unmeasured_hazard_moved = direct_credit
+            && parallel_hazard.is_none()
+            && market_deps.curves.credit_curves.iter().any(|id| {
+                market_t0.get_hazard(id.as_str()).is_ok_and(|opening| {
+                    let knots: Vec<_> = opening.iter_source_knots().map(|(t, _)| t).collect();
+                    let query = HazardDiffQuery::new(id.as_str(), &knots, HazardDiffScale::Decimal);
+                    measure_hazard_intensity_diff(&query, market_t0, market_t1)
+                        .is_ok_and(|moves| moves.rows().iter().any(|row| row.diff != 0.0))
+                })
+            });
         let (avg_vol_shift_abs, vol_shift_error) = match volatility_shift(
             instrument.as_ref(),
             &market_deps,
@@ -233,8 +258,8 @@ impl<'a> MetricsContext<'a> {
                 rate_curves_measured,
                 avg_credit_shift_bp,
                 credit_curves_measured,
-                avg_hazard_shift_bp,
-                hazard_curves_measured,
+                parallel_hazard,
+                unmeasured_hazard_moved,
                 avg_vol_shift_abs,
                 vol_shift_error,
                 fx_shift_pct,
@@ -260,32 +285,6 @@ fn average_credit(
         }
         if let Some(shift) = crate::pnl_support::measured_unless_missing(
             measure_credit_curve_shift_bp(id.as_str(), t0, t1),
-        )? {
-            shifts.push(shift);
-        }
-    }
-    Ok(average_over(shifts, Some))
-}
-
-fn average_hazard_intensity(
-    deps: &MarketDependencies,
-    t0: &MarketContext,
-    t1: &MarketContext,
-    require_hazard_intensity: bool,
-) -> finstack_quant_core::Result<(Option<f64>, usize)> {
-    let mut shifts = Vec::with_capacity(deps.curves.credit_curves.len());
-    for id in &deps.curves.credit_curves {
-        if t0.get_hazard(id.as_str()).is_err() && t0.get_discount(id.as_str()).is_ok() {
-            continue;
-        }
-        if !require_hazard_intensity
-            && let (Ok(h0), Ok(h1)) = (t0.get_hazard(id.as_str()), t1.get_hazard(id.as_str()))
-            && (h0.source_base_date() != h1.source_base_date() || h0.day_count() != h1.day_count())
-        {
-            continue;
-        }
-        if let Some(shift) = crate::pnl_support::measured_unless_missing(
-            measure_hazard_intensity_shift_bp(id.as_str(), t0, t1),
         )? {
             shifts.push(shift);
         }

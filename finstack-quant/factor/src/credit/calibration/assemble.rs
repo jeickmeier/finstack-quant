@@ -4,7 +4,8 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::math::linalg::{
-    NearestCorrelationOpts, nearest_correlation, unflatten_square, validate_correlation_matrix,
+    NearestCorrelationOpts, nearest_correlation, symmetric_eigen, unflatten_square,
+    validate_correlation_matrix, validate_covariance_matrix,
 };
 use finstack_quant_core::types::IssuerId;
 
@@ -101,17 +102,35 @@ fn repaired_sample_cov_and_corr(
 ) -> Result<(FactorCorrelationMatrix, Vec<f64>)> {
     let n = factor_id_order.len();
     let rho_flat = sample_correlation_flat(factor_id_order, factor_returns)?;
-    let rho_repaired = if validate_correlation_matrix(&rho_flat, n).is_ok() {
+    let mut rho_repaired = if validate_correlation_matrix(&rho_flat, n).is_ok() {
         rho_flat
     } else {
         nearest_correlation(&rho_flat, n, NearestCorrelationOpts::default())
             .map_err(|e| validation_err(format!("{label}: nearest_correlation failed: {e}")))?
     };
+    let mut data = d_rho_d(stds, &rho_repaired, n);
+    if validate_covariance_matrix(&data, n).is_err() {
+        // Projection, marginal rescaling and rounding can leave a negative
+        // direction at the PSD boundary. Shift this estimator's correlation
+        // by its eigenvalue deficit plus the eigensolver roundoff scale, then
+        // restore the unit diagonal before forming the covariance again.
+        let (eigenvalues, _) = symmetric_eigen(&rho_repaired, n)?;
+        let min = eigenvalues.iter().copied().fold(0.0, f64::min);
+        let max = eigenvalues.iter().copied().fold(0.0, f64::max);
+        let scale = 1.0 + (n as f64 * f64::EPSILON * max - min);
+        for i in 0..n {
+            for j in 0..i {
+                rho_repaired[i * n + j] /= scale;
+                rho_repaired[j * n + i] = rho_repaired[i * n + j];
+            }
+        }
+        data = d_rho_d(stds, &rho_repaired, n);
+        validate_covariance_matrix(&data, n)?;
+    }
     let corr_data =
         unflatten_square(&rho_repaired, n).map_err(|e| validation_err(e.to_string()))?;
     let corr = FactorCorrelationMatrix::new(factor_id_order.to_vec(), corr_data)
         .map_err(|e| validation_err(format!("{label}: repaired correlation is not valid: {e}")))?;
-    let mut data = d_rho_d(stds, &rho_repaired, n);
     if let Some(alpha) = ridge_alpha {
         for i in 0..n {
             data[i * n + i] += alpha;

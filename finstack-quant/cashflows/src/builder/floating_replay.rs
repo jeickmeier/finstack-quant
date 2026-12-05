@@ -6,6 +6,7 @@
 //! two dates.  Overnight coupons reuse the canonical incremental observation
 //! accumulator.
 
+use finstack_quant_core::cashflow::CashFlowAccrual;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::{Error, Result};
 
@@ -120,6 +121,7 @@ pub enum FloatingRateObservation {
 #[derive(Debug, Clone)]
 pub struct CompiledFloatingCoupon {
     period: FloatingCouponPeriod,
+    multi_period_accrual: Option<CashFlowAccrual>,
     economics: FloatingCouponEconomics,
     observation: FloatingRateObservation,
 }
@@ -194,11 +196,48 @@ impl CompiledFloatingCoupon {
     /// ACT/365L instead validates the stored factor's implied actual-day
     /// denominator as 365 or 366, preserving a larger coupon's convention
     /// when this descriptor represents only one balance segment.
+    /// An ICMA period crossing a nominal boundary requires
+    /// [`Self::compile_with_nominal_dates`].
     pub fn compile(
+        period: FloatingCouponPeriod,
+        economics: FloatingCouponEconomics,
+        observation: FloatingRateObservation,
+    ) -> Result<Self> {
+        Self::compile_with_nominal_dates(period, economics, observation, Vec::new())
+    }
+
+    /// Compile a floating coupon with the ICMA grid retained by its source cashflow.
+    ///
+    /// # Arguments
+    ///
+    /// * `period` - Accrual dates, payment date, contractual day count and full accrual factor.
+    /// * `economics` - Cash and PIK shares and index rate adjustments.
+    /// * `observation` - Term fixing or overnight observation rule.
+    /// * `nominal_dates` - Consecutive nominal coupon boundaries for a multi-period ICMA
+    ///   accrual. An empty list uses the reference in `period.day_count_context`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the validation errors from [`Self::compile`] and rejects an explicit
+    /// grid incompatible with the accrual's dates, frequency, or convention.
+    pub fn compile_with_nominal_dates(
         period: FloatingCouponPeriod,
         mut economics: FloatingCouponEconomics,
         observation: FloatingRateObservation,
+        nominal_dates: Vec<Date>,
     ) -> Result<Self> {
+        let multi_period_accrual = if nominal_dates.is_empty() {
+            None
+        } else {
+            Some(CashFlowAccrual::from_nominal_dates(
+                period.accrual_start,
+                period.accrual_end,
+                period.day_count,
+                None,
+                period.day_count_context.try_into()?,
+                nominal_dates,
+            )?)
+        };
         if period.accrual_end <= period.accrual_start {
             return Err(Error::Validation(format!(
                 "floating coupon accrual end {} must follow start {}",
@@ -220,7 +259,9 @@ impl CompiledFloatingCoupon {
             )));
         }
         economics.rate_params.validate()?;
-        let contractual_accrual = if period.day_count == DayCount::Act365L {
+        let contractual_accrual = if let Some(accrual) = &multi_period_accrual {
+            accrual.year_fraction()?
+        } else if period.day_count == DayCount::Act365L {
             let actual_days = (period.accrual_end - period.accrual_start).whole_days() as f64;
             let denominator = actual_days / period.accrual_factor;
             if (denominator - 365.0).abs() > 1e-9 && (denominator - 366.0).abs() > 1e-9 {
@@ -229,14 +270,6 @@ impl CompiledFloatingCoupon {
                 )));
             }
             period.accrual_factor
-        } else if period.day_count == DayCount::ActActIsma {
-            crate::builder::date_generation::icma_sliced_year_fraction(
-                period.accrual_start,
-                period.accrual_end,
-                period.day_count_context,
-                None,
-                None,
-            )?
         } else {
             period.day_count.year_fraction(
                 period.accrual_start,
@@ -295,6 +328,7 @@ impl CompiledFloatingCoupon {
         }
         Ok(Self {
             period,
+            multi_period_accrual,
             economics,
             observation,
         })
@@ -556,7 +590,11 @@ impl CompiledFloatingCoupon {
         context.end_is_termination_date = context
             .end_is_termination_date
             .map(|terminal| terminal && elapsed_end == self.period.accrual_end);
-        let elapsed = if self.period.day_count == DayCount::Act365L {
+        let elapsed = if let Some(accrual) = &self.multi_period_accrual {
+            accrual
+                .subperiod(self.period.accrual_start, elapsed_end)?
+                .year_fraction()?
+        } else if self.period.day_count == DayCount::Act365L {
             // ACT/365L chooses its 365/366 denominator from the full coupon
             // period, including a future leap day or the contractual end year.
             // Truncating the period at a reporting date must not change it.
@@ -1105,6 +1143,55 @@ mod tests {
                     .abs()
                     < 1e-7
             );
+        }
+    }
+
+    #[test]
+    fn long_stub_replay_uses_each_explicit_nominal_denominator() {
+        let start = date!(2025 - 01 - 15);
+        let mid = date!(2025 - 07 - 15);
+        let end = date!(2025 - 10 - 15);
+        let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
+            FloatingCouponPeriod {
+                accrual_start: start,
+                accrual_end: end,
+                payment_date: end,
+                day_count: DayCount::ActActIsma,
+                day_count_context: DayCountContext {
+                    frequency: Some(finstack_quant_core::dates::Tenor::semi_annual()),
+                    ..Default::default()
+                },
+                accrual_factor: 0.75,
+            },
+            FloatingCouponEconomics {
+                cash_fraction: 1.0,
+                pik_fraction: 0.0,
+                rate_params: Default::default(),
+            },
+            FloatingRateObservation::Term { reset_date: start },
+            vec![start, mid, date!(2026 - 01 - 15)],
+        )
+        .expect("explicit ICMA grid");
+        let mut incomplete = coupon.period();
+        incomplete.day_count_context.coupon_period = Some((start, mid));
+        assert!(
+            CompiledFloatingCoupon::compile(
+                incomplete,
+                coupon.economics().clone(),
+                coupon.observation().clone()
+            )
+            .is_err()
+        );
+        let mut state = FloatingCouponReplayState::default();
+        coupon.observe_term(&mut state, 0.1).expect("rate");
+        coupon
+            .capture_notional(&mut state, 1_000.)
+            .expect("notional");
+        for (date, fraction) in [(mid, 0.5), (date!(2025 - 09 - 15), 0.5 + 62. / 368.)] {
+            let accrued = coupon
+                .accrued_amount(&state, date)
+                .expect("partial accrual");
+            assert!((accrued - fraction * 100.).abs() < 1e-12);
         }
     }
 

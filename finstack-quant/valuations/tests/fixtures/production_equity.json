@@ -53,6 +53,11 @@
     "surfaces": [
       {
         "id": "VOL",
+        "expiry_clock": {
+          "reference_date": "2025-01-01",
+          "day_count": "act_365f",
+          "context": {}
+        },
         "expiries": [
           0.5,
           1.0,

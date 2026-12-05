@@ -23,6 +23,7 @@ pub use codec::{
 pub use counts_wire::{count, counts, signed_count};
 pub use date_wire::DateWire;
 pub use decimal_wire::{DecimalWire, decimal, optional_decimal};
+pub(crate) use non_finite::nullable_non_finite_f64_seq;
 pub use non_finite::{
     FiniteOrNanWire, NanSentinel, NonFiniteF64Wire, NonFiniteFields, NonFiniteSentinel,
     non_finite_f64, non_finite_f64_seq,

@@ -79,7 +79,7 @@ def build_european_equity_option() -> dict[str, Any]:
                 "SPX-DIVYIELD": {"unitless": dividend_yield},
                 "SPX-SPOT": {"price": {"amount": str(spot), "currency": "USD"}},
             },
-            surfaces=[constant_vol_surface("SPX-VOL-QL", volatility)],
+            surfaces=[constant_vol_surface("SPX-VOL-QL", volatility, reference_date=VALUATION_DATE)],
         ),
         "instrument": {
             "schema": "finstack_quant.instrument/1",

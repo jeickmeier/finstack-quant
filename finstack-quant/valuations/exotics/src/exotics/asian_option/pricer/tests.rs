@@ -1483,7 +1483,12 @@ fn spot_price_in_another_currency_is_rejected() {
     );
     mismatch(
         arithmetic
-            .theta_observed_state(&eur_spot, as_of, date(2025, 4, 3))
+            .theta_observed_state(
+                &eur_spot,
+                as_of,
+                date(2025, 4, 3),
+                arithmetic.default_model(),
+            )
             .err()
             .expect("theta spot"),
     );

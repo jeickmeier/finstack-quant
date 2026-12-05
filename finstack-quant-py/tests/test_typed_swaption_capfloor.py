@@ -9,17 +9,53 @@ import json
 import pytest
 
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.dates import DayCount, Tenor, VolatilityClock
+from finstack_quant.core.market_data import MarketContext, SabrParameterData, VolCube
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     CapFloor,
     Swaption,
     TermLoan,
+    price_instrument,
 )
+from tests.golden.conftest import fixture_path
 from tests.tests_typed_helpers import build_capfloor as _cap, build_swaption as _payer_swaption, swaption_legs as _legs
 
 
 class TestSwaptionTyped:
+    def test_dated_sabr_cube_matches_quantlib_after_market_roundtrip(self) -> None:
+        golden = json.loads(
+            fixture_path("pricing/quantlib/swaption/usd_black_1y1y_payer_swaption_quantlib.json").read_text()
+        )
+        state = golden["market"]["data"]
+        as_of = datetime.date.fromisoformat(golden["metadata"]["valuation_date"])
+        swaption = Swaption.from_json(json.dumps(golden["instrument"]))
+        metrics = ["delta", "gamma", "vega", "dv01"]
+        reference = price_instrument(
+            swaption, MarketContext.from_json(json.dumps(state)), as_of, golden["model"], metrics
+        )
+
+        # At beta=1 and nu=0, SABR gives the fixture's flat 20% Black volatility.
+        surface = state["surfaces"].pop()
+        node = SabrParameterData(0.2, 1.0, 0.0, 0.0)
+        cube = VolCube(surface["id"], [0.5, 2.0], [0.5, 2.0], [node] * 4, [0.04] * 4)
+        clock = VolatilityClock(as_of, DayCount.ACT_365F)
+        dated = cube.with_expiry_clock(clock)
+        assert cube.expiry_clock is None
+        market = MarketContext.from_json(json.dumps(state)).insert(cube)
+        with pytest.raises(ValueError, match="expiry_clock"):
+            price_instrument(swaption, market, as_of, golden["model"], metrics)
+        market.insert(dated)
+        for context in [market, MarketContext.from_json(market.to_json())]:
+            stored_clock = context.get_vol_cube(cube.id).expiry_clock
+            assert stored_clock is not None
+            assert stored_clock.to_json() == clock.to_json()
+            result = price_instrument(swaption, context, as_of, golden["model"], metrics)
+            for name, actual in [("npv", float(result.price)), ("vega", result["vega"]), ("dv01", result["dv01"])]:
+                assert actual == pytest.approx(golden["expected"][name], abs=golden["tolerances"][name]["abs"])
+            assert result["delta"] == pytest.approx(reference["delta"], rel=1e-12)
+            assert result["gamma"] == pytest.approx(reference["gamma"], rel=1e-12)
+
     def test_builder_and_tagged_json(self) -> None:
         payload = json.loads(_payer_swaption().to_json())
         assert payload["instrument"]["type"] == "swaption"

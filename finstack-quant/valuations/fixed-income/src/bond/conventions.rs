@@ -119,11 +119,15 @@ impl BondConvention {
         }
     }
 
-    /// Calendar identifier for this market.
+    /// Calendar for contractual coupon and principal payments.
+    ///
+    /// U.S. Treasury and USD Fed book-entry agency debt use New York banking
+    /// days. Treasury payment dates follow [31 CFR 356.30](https://www.ecfr.gov/current/title-31/subtitle-B/chapter-II/subchapter-A/part-356/subpart-D/section-356.30).
     pub fn calendar_id(&self) -> Option<&'static str> {
         match self {
-            BondConvention::UsTreasury | BondConvention::UsAgency => Some("sifma"),
-            BondConvention::UsCorporate => Some("usny"),
+            BondConvention::UsTreasury | BondConvention::UsAgency | BondConvention::UsCorporate => {
+                Some("usny")
+            }
             BondConvention::EurCorporate
             | BondConvention::GermanBund
             | BondConvention::FrenchOat => Some("target2"),
@@ -226,8 +230,8 @@ mod tests {
 
     #[test]
     fn bond_convention_calendar_ids() {
-        assert_eq!(BondConvention::UsTreasury.calendar_id(), Some("sifma"));
-        assert_eq!(BondConvention::UsAgency.calendar_id(), Some("sifma"));
+        assert_eq!(BondConvention::UsTreasury.calendar_id(), Some("usny"));
+        assert_eq!(BondConvention::UsAgency.calendar_id(), Some("usny"));
         assert_eq!(BondConvention::UsCorporate.calendar_id(), Some("usny"));
         assert_eq!(BondConvention::EurCorporate.calendar_id(), Some("target2"));
         assert_eq!(BondConvention::GermanBund.calendar_id(), Some("target2"));

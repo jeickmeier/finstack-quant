@@ -16,36 +16,57 @@ struct CalendarDef {
     name: String,
     ignore_weekends: bool,
     #[serde(default)]
-    supported_years: Option<SupportedYearsDef>,
+    supported_periods: Option<Vec<PeriodDef>>,
     notes: Option<String>,
     comment: Option<String>,
     /// Pinned primary sources for the dated data (record CORE-CONVENTIONS-005).
     #[serde(default)]
     sources: Vec<SourceDef>,
     rules: Vec<RuleDef>,
-    /// Dated exceptions to the Saturday/Sunday closure rule.
+    /// Source-backed full-day openings and closures that supersede the rules.
     #[serde(default)]
-    open_dates: Vec<OpenDateDef>,
+    exceptions: Vec<ExceptionDef>,
 }
 
-/// A documented exceptional trading date, emitted as a checked date constant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "String")]
+struct IsoDate(time::Date);
+
+impl TryFrom<String> for IsoDate {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let format = time::macros::format_description!("[year]-[month]-[day]");
+        if value.len() != 10 {
+            return Err(format!("expected YYYY-MM-DD, found {value:?}"));
+        }
+        time::Date::parse(&value, format)
+            .map(Self)
+            .map_err(|err| format!("invalid calendar date {value:?}: {err}"))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct OpenDateDef {
-    year: i32,
-    month: u8,
-    day: u8,
-    notice: String,
+struct ExceptionDef {
+    date: IsoDate,
+    status: Status,
+    reason: String,
+    source: String,
 }
 
-/// Optional inclusive `(from_year, to_year)` calendar coverage bounds.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Open,
+    Closed,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SupportedYearsDef {
-    #[serde(default)]
-    from_year: Option<i32>,
-    #[serde(default)]
-    to_year: Option<i32>,
+struct PeriodDef {
+    from: Option<IsoDate>,
+    through: Option<IsoDate>,
 }
 
 /// One pinned primary source: where it is, which edition, when it was
@@ -63,13 +84,6 @@ struct SourceDef {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum RuleDef {
-    ExactDate {
-        #[serde(default)]
-        name: Option<String>,
-        year: i32,
-        month: MonthName,
-        day: u8,
-    },
     Fixed {
         #[serde(default)]
         name: Option<String>,
@@ -108,6 +122,10 @@ enum RuleDef {
         month: MonthName,
         day: u8,
         dir: DirectionName,
+        #[serde(default)]
+        from_year: Option<i32>,
+        #[serde(default)]
+        to_year: Option<i32>,
     },
     Span {
         #[serde(default)]
@@ -121,18 +139,6 @@ enum RuleDef {
         to_year: Option<i32>,
     },
     ChineseNewYear {},
-    QingMing {},
-    DragonBoat {},
-    MidAutumn {},
-    ChinaBridge {
-        #[serde(default)]
-        name: Option<String>,
-        festival: Box<RuleDef>,
-        #[serde(default)]
-        from_year: Option<i32>,
-        #[serde(default)]
-        to_year: Option<i32>,
-    },
     HongKongPublicHolidays {
         #[serde(default)]
         name: Option<String>,
@@ -260,7 +266,7 @@ impl<'de> Deserialize<'de> for ObservedName {
 }
 
 impl MonthName {
-    fn max_days(self, leap_year: bool) -> u8 {
+    fn max_days(self) -> u8 {
         match self {
             Self::January
             | Self::March
@@ -270,13 +276,7 @@ impl MonthName {
             | Self::October
             | Self::December => 31,
             Self::April | Self::June | Self::September | Self::November => 30,
-            Self::February => {
-                if leap_year {
-                    29
-                } else {
-                    28
-                }
-            }
+            Self::February => 29,
         }
     }
 
@@ -355,32 +355,19 @@ impl RuleDef {
     /// Human-readable rule name, emitted as a comment in the generated code.
     fn name(&self) -> Option<&str> {
         match self {
-            RuleDef::ExactDate { name, .. }
-            | RuleDef::Fixed { name, .. }
+            RuleDef::Fixed { name, .. }
             | RuleDef::EasterOffset { name, .. }
             | RuleDef::NthWeekday { name, .. }
             | RuleDef::WeekdayShift { name, .. }
             | RuleDef::Span { name, .. }
-            | RuleDef::ChinaBridge { name, .. }
             | RuleDef::HongKongPublicHolidays { name }
             | RuleDef::JapanPublicHolidays { name } => name.as_deref(),
-            RuleDef::ChineseNewYear {}
-            | RuleDef::QingMing {}
-            | RuleDef::DragonBoat {}
-            | RuleDef::MidAutumn {} => None,
+            RuleDef::ChineseNewYear {} => None,
         }
     }
 
     fn to_rust_code(&self) -> String {
         match self {
-            RuleDef::ExactDate {
-                year, month, day, ..
-            } => format!(
-                "Rule::ExactDate {{ year: {}, month: {}, day: {} }}",
-                year,
-                month.to_rust_code(),
-                day
-            ),
             RuleDef::Fixed {
                 month,
                 day,
@@ -428,15 +415,18 @@ impl RuleDef {
                 month,
                 day,
                 dir,
+                from_year,
+                to_year,
                 ..
             } => {
-                format!(
+                let inner = format!(
                     "Rule::WeekdayShift {{ weekday: {}, month: {}, day: {}, dir: {} }}",
                     weekday.to_rust_code(),
                     month.to_rust_code(),
                     day,
                     dir.to_rust_code()
-                )
+                );
+                wrap_effective(inner, *from_year, *to_year)
             }
             RuleDef::Span {
                 start,
@@ -455,29 +445,10 @@ impl RuleDef {
                 wrap_effective(inner, *from_year, *to_year)
             }
             RuleDef::ChineseNewYear {} => "Rule::ChineseNewYear".to_string(),
-            RuleDef::QingMing {} => "Rule::QingMing".to_string(),
-            RuleDef::DragonBoat {} => "Rule::DragonBoat".to_string(),
-            RuleDef::MidAutumn {} => "Rule::MidAutumn".to_string(),
-            RuleDef::ChinaBridge {
-                festival,
-                from_year,
-                to_year,
-                ..
-            } => {
-                let inner = format!(
-                    "Rule::ChinaBridge {{ festival: &({}) }}",
-                    festival.to_rust_code()
-                );
-                wrap_effective(inner, *from_year, *to_year)
-            }
             RuleDef::HongKongPublicHolidays { .. } => "Rule::HongKongPublicHolidays".to_string(),
             RuleDef::JapanPublicHolidays { .. } => "Rule::JapanPublicHolidays".to_string(),
         }
     }
-}
-
-fn is_gregorian_leap_year(year: i32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
 }
 
 fn validate_year_bounds(
@@ -498,17 +469,6 @@ fn validate_year_bounds(
 
 fn validate_rule(rule: &RuleDef, context: &str) -> io::Result<()> {
     match rule {
-        RuleDef::ExactDate {
-            year, month, day, ..
-        } => {
-            let max_day = month.max_days(is_gregorian_leap_year(*year));
-            if !(1..=max_day).contains(day) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{context}: invalid exact_date {year}-{month:?}-{day}"),
-                ));
-            }
-        }
         RuleDef::Fixed {
             month,
             day,
@@ -516,7 +476,7 @@ fn validate_rule(rule: &RuleDef, context: &str) -> io::Result<()> {
             to_year,
             ..
         } => {
-            let max_day = month.max_days(true);
+            let max_day = month.max_days();
             if !(1..=max_day).contains(day) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -546,8 +506,15 @@ fn validate_rule(rule: &RuleDef, context: &str) -> io::Result<()> {
             }
             validate_year_bounds(*from_year, *to_year, context)?;
         }
-        RuleDef::WeekdayShift { month, day, .. } => {
-            let max_day = month.max_days(true);
+        RuleDef::WeekdayShift {
+            month,
+            day,
+            from_year,
+            to_year,
+            ..
+        } => {
+            validate_year_bounds(*from_year, *to_year, context)?;
+            let max_day = month.max_days();
             if !(1..=max_day).contains(day) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -571,31 +538,7 @@ fn validate_rule(rule: &RuleDef, context: &str) -> io::Result<()> {
             validate_year_bounds(*from_year, *to_year, context)?;
             validate_rule(start, context)?;
         }
-        RuleDef::ChinaBridge {
-            festival,
-            from_year,
-            to_year,
-            ..
-        } => {
-            validate_year_bounds(*from_year, *to_year, context)?;
-            if matches!(
-                festival.as_ref(),
-                RuleDef::Span { .. }
-                    | RuleDef::ChinaBridge { .. }
-                    | RuleDef::HongKongPublicHolidays { .. }
-                    | RuleDef::JapanPublicHolidays { .. }
-            ) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{context}: china_bridge festival must be a single-occurrence rule"),
-                ));
-            }
-            validate_rule(festival, context)?;
-        }
         RuleDef::ChineseNewYear {}
-        | RuleDef::QingMing {}
-        | RuleDef::DragonBoat {}
-        | RuleDef::MidAutumn {}
         | RuleDef::HongKongPublicHolidays { .. }
         | RuleDef::JapanPublicHolidays { .. } => {}
     }
@@ -610,31 +553,56 @@ fn validate_calendar_def(cal: &CalendarDef, path: &Path) -> io::Result<()> {
             format!("{context}: calendar name cannot be empty"),
         ));
     }
-    if let Some(sy) = cal.supported_years {
-        if sy.from_year.is_none() && sy.to_year.is_none() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{context}: supported_years must specify from_year and/or to_year"),
-            ));
-        }
-        validate_year_bounds(
-            sy.from_year,
-            sy.to_year,
-            &format!("{context}.supported_years"),
-        )?;
+    let invalid =
+        |message: &str| io::Error::new(io::ErrorKind::InvalidData, format!("{context}: {message}"));
+    if cal.id != "weekends_only" && cal.supported_periods.is_none() {
+        return Err(invalid("market calendars must declare supported_periods"));
     }
-    for date in &cal.open_dates {
-        if date.notice.trim().is_empty()
-            || cal.supported_years.is_some_and(|years| {
-                years.from_year.is_some_and(|year| date.year < year)
-                    || years.to_year.is_some_and(|year| date.year > year)
-            })
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{context}: exceptional opening requires a notice and supported year"),
-            ));
+    if let Some(periods) = &cal.supported_periods {
+        for period in periods {
+            if cal.id != "weekends_only" && period.from.is_none() {
+                return Err(invalid("market coverage requires an exact starting date"));
+            }
+            if let (Some(from), Some(through)) = (period.from, period.through)
+                && through < from
+            {
+                return Err(invalid("inverted calendar coverage interval"));
+            }
         }
+        for pair in periods.windows(2) {
+            if !matches!((pair[0].through, pair[1].from), (Some(end), Some(start)) if start > end) {
+                return Err(invalid("coverage intervals must be sorted and disjoint"));
+            }
+        }
+    }
+    for exception in &cal.exceptions {
+        if exception.source.trim().is_empty() || exception.reason.trim().is_empty() {
+            return Err(invalid(&format!(
+                "exception {} needs a reason and source",
+                exception.date.0
+            )));
+        }
+        if cal.supported_periods.as_ref().is_some_and(|periods| {
+            !periods.iter().any(|p| {
+                p.from.is_none_or(|from| exception.date >= from)
+                    && p.through.is_none_or(|through| exception.date <= through)
+            })
+        }) {
+            return Err(invalid(&format!(
+                "exception {} is outside supported coverage",
+                exception.date.0
+            )));
+        }
+    }
+    if let Some(pair) = cal
+        .exceptions
+        .windows(2)
+        .find(|pair| pair[0].date >= pair[1].date)
+    {
+        return Err(invalid(&format!(
+            "exception dates must be strictly increasing; {} follows {}",
+            pair[1].date.0, pair[0].date.0
+        )));
     }
     for (idx, rule) in cal.rules.iter().enumerate() {
         validate_rule(rule, &format!("{context}.rules[{idx}]"))?;
@@ -642,12 +610,7 @@ fn validate_calendar_def(cal: &CalendarDef, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn generate() -> io::Result<()> {
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
-    let calendar_dir = Path::new(&manifest_dir).join("data").join("calendars");
-    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set");
-    let out_path = Path::new(&out_dir).join("calendars.rs");
-
+pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
     // Collect all calendar definitions
     let mut calendars = BTreeMap::new();
     let mut calendar_sources: BTreeMap<String, PathBuf> = BTreeMap::new();
@@ -746,31 +709,33 @@ pub(crate) fn generate() -> io::Result<()> {
         } else {
             "pub(crate)"
         };
-        let supported_years_code = match cal.supported_years {
-            Some(sy) => format!("Some(({:?}, {:?}))", sy.from_year, sy.to_year),
+        let date_token = |date: Option<IsoDate>| match date {
+            Some(date) => format!("Some(time::macros::date!({}))", date.0),
             None => "None".to_string(),
         };
-        let open_dates_code = cal
-            .open_dates
+        let periods = match &cal.supported_periods {
+            Some(periods) => periods
+                .iter()
+                .map(|p| format!("({}, {})", date_token(p.from), date_token(p.through)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            None => "(None, None)".to_string(),
+        };
+        let exceptions = cal
+            .exceptions
             .iter()
-            .map(|date| {
+            .map(|exception| {
                 format!(
-                    "time::macros::date!({}-{:02}-{:02})",
-                    date.year, date.month, date.day
+                    "(time::macros::date!({}), {})",
+                    exception.date.0,
+                    matches!(exception.status, Status::Open)
                 )
             })
             .collect::<Vec<_>>()
             .join(", ");
         output.push_str(&format!(
-            "{} static {}: Calendar = Calendar::new(\n    \"{}\",\n    \"{}\",\n    {},\n    {}_RULES,\n    {},\n    &[{}],\n);\n\n",
-            visibility,
-            const_name,
-            id,
-            cal.name,
-            cal.ignore_weekends,
-            const_name,
-            supported_years_code,
-            open_dates_code
+            "{visibility} static {const_name}: Calendar = Calendar::new(\n    {id:?},\n    {name:?},\n    {ignore_weekends},\n    {const_name}_RULES,\n    &[{periods}],\n    &[{exceptions}],\n);\n\n",
+            name = cal.name, ignore_weekends = cal.ignore_weekends,
         ));
     }
 

@@ -200,6 +200,22 @@ impl MarketContext {
         Self::default()
     }
 
+    /// Copy the context for independent market updates. Immutable market data
+    /// stays shared until modified. An attached FX matrix is rebuilt from a
+    /// coherent snapshot of its configuration, provider quotes and matrix quotes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the FX provider cannot supply a coherent quote snapshot.
+    pub fn copy(&self) -> crate::Result<Self> {
+        let mut copy = self.clone();
+        if let Some(fx) = &self.fx {
+            let state = fx.get_serializable_state()?;
+            copy.fx = Some(Arc::new(FxMatrix::from_state(&state)?));
+        }
+        Ok(copy)
+    }
+
     /// Borrow the FX matrix if present.
     #[inline]
     pub fn fx(&self) -> Option<&Arc<FxMatrix>> {

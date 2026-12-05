@@ -2650,7 +2650,7 @@ export type TableColumnData =
     }
   | {
       type: "nullable_float64";
-      values: (number | null)[];
+      values: (NonFiniteF64Wire | null)[];
     }
   | {
       type: "u_int32";
@@ -3141,6 +3141,11 @@ export interface Bond {
    * Scenario-only pricing adjustments.
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
+  /**
+   * Calendar for counting the regular-way secondary-market settlement lag.
+   * When omitted, settlement uses the coupon schedule's calendar.
+   */
+  settlement_calendar_id?: Id | null;
   /**
    * Number of settlement days after trade date (e.g., 2 for T+2).
    */

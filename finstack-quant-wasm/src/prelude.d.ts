@@ -572,16 +572,22 @@ export type CurrencyPairInput =
   string | readonly [Currency | string, Currency | string] | generated.core.CurrencyPair;
 
 /**
- * Native table columns retain numeric NaN/infinity in non-null float64 storage.
+ * Native float64 columns retain numeric NaN/infinity. A missing nullable cell is null.
  * Canonical JSON wire columns remain available under generated.core.TableColumnData.
  */
 export type TableColumnData =
-  | Exclude<generated.core.TableColumnData, { type: 'float64' }>
+  | Exclude<generated.core.TableColumnData, { type: 'float64' | 'nullable_float64' }>
   | {
       /** Non-null floating-point storage; unavailable results remain numeric NaN. */
       type: 'float64';
       /** Native numeric values, including permitted NaN and signed infinities. */
       values: number[];
+    }
+  | {
+      /** Nullable floating-point storage with distinct present and missing cells. */
+      type: 'nullable_float64';
+      /** Native numeric values, including NaN and signed infinities, or null for a missing cell. */
+      values: (number | null)[];
     };
 
 /** A native typed table column, preserving literal string values and metadata. */
@@ -1025,9 +1031,9 @@ export interface CalendarMetadata {
    */
   ignore_weekends: boolean;
   /**
-   * Optional inclusive `[from_year, to_year]` bounds of declared calendar coverage.
+   * Sorted inclusive date intervals in YYYY-MM-DD form. Null marks an unbounded endpoint.
    */
-  supported_years: [number | null, number | null] | null;
+  supported_periods: Array<[string | null, string | null]>;
 }
 
 /**

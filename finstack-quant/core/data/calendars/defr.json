@@ -19,5 +19,12 @@
     { "type": "fixed", "name": "Erster Weihnachtstag (Christmas Day)", "month": "december", "day": 25, "observed": "none" },
     { "type": "fixed", "name": "Zweiter Weihnachtstag (St. Stephen's Day)", "month": "december", "day": 26, "observed": "none" },
     { "type": "fixed", "name": "Silvester (New Year's Eve, Bundesbank non-business day)", "month": "december", "day": 31, "observed": "none" }
-  ]
+  ],
+  "exceptions": [
+    { "date": "2017-10-31", "status": "closed", "reason": "Reformation quincentenary, nationwide public holiday", "source": "https://www.bundesbank.de/resource/blob/832910/8c03beb2b30f8f26d8a72286b437916e/mL/lkw-maut-fahrleistungsindex-data.pdf" }
+  ],
+  "supported_periods": [
+    { "from": "2000-01-01" }
+  ],
+  "notes": "Frankfurt/Hesse weekday bank centre. Checked the post-1994 Hesse statutory holiday regime, the 2017 Reformation holiday statute, Bundesbank year-end closures and annual bank-centre tables. Cross-checked the full ordinary and exceptional dates from 2000 against the OpenGamma Frankfurt calendar. Pre-2000 calendars remain unqualified, including the reunification and former Day of Repentance regimes. After the published tables the model projects the current rules. https://starweb.hessen.de/cache/GVBL/2013/00025.pdf and https://www.bundesbank.de/resource/blob/812344/1f3b70dc62e907a2d22756c1ccf8d4be/mL/feiertage-in-deutschland-2-data.pdf"
 }

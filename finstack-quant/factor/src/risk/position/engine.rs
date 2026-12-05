@@ -334,7 +334,7 @@ fn validate_decomposition_inputs(
     // which are valid risk inputs: Euler allocation only requires
     // `σ_p = √(wᵀΣw) ≥ 0`.
     if n > 0 {
-        crate::covariance::validate_covariance(covariance, n)?;
+        finstack_quant_core::math::linalg::validate_covariance_matrix(covariance, n)?;
     }
 
     Ok(())

@@ -267,6 +267,7 @@ pub(crate) fn attribute_pnl_waterfall(
         current_instrument: instrument_t0,
         source_market: market_t0,
         current_market: market_t0.clone(),
+        holds_opening_vol: true,
         current_val: val_t0,
         market_t1,
         as_of_t0,
@@ -364,6 +365,7 @@ struct WaterfallContext<'a> {
     factor_use: InstrumentFactorUse,
     source_market: &'a MarketContext,
     current_market: MarketContext,
+    holds_opening_vol: bool,
     current_val: Money,
     market_t1: &'a MarketContext,
     as_of_t0: Date,
@@ -404,7 +406,11 @@ impl<'a> WaterfallContext<'a> {
                 self.market_t1,
                 self.recalibration_provider.as_ref(),
             )?;
-            let new_val = self.current_instrument.value(&new_market, self.as_of_t1)?;
+            let new_val = self.value_at_horizon(
+                self.current_instrument.as_ref(),
+                &new_market,
+                self.holds_opening_vol,
+            )?;
             self.num_repricings += 1;
             let step_pnl =
                 compute_pnl(prev_val, new_val, base_currency, &new_market, self.as_of_t1)?;
@@ -446,7 +452,9 @@ impl<'a> WaterfallContext<'a> {
             None => None,
         };
         let market = new_market.as_ref().unwrap_or(&self.current_market);
-        let new_val = self.current_instrument.value(market, self.as_of_t1)?;
+        let holds_opening_vol = self.holds_opening_vol && *factor != AttributionFactor::Volatility;
+        let new_val =
+            self.value_at_horizon(self.current_instrument.as_ref(), market, holds_opening_vol)?;
         self.num_repricings += 1;
 
         let factor_pnl = if matches!(factor, AttributionFactor::Fx) {
@@ -463,6 +471,7 @@ impl<'a> WaterfallContext<'a> {
             compute_pnl(prev_val, new_val, base_currency, market, self.as_of_t1)?
         };
 
+        self.holds_opening_vol = holds_opening_vol;
         if let Some(new_market) = new_market {
             self.current_market = new_market;
         }
@@ -476,10 +485,11 @@ impl<'a> WaterfallContext<'a> {
         base_currency: Currency,
         factor: &AttributionFactor,
     ) -> Result<Money> {
-        match self
-            .target_instrument
-            .value(&self.current_market, self.as_of_t1)
-        {
+        match self.value_at_horizon(
+            self.target_instrument.as_ref(),
+            &self.current_market,
+            self.holds_opening_vol,
+        ) {
             Ok(new_val) => {
                 self.num_repricings += 1;
                 let factor_pnl = compute_pnl(
@@ -506,6 +516,21 @@ impl<'a> WaterfallContext<'a> {
                 Ok(Money::from((0_i64, base_currency)))
             }
         }
+    }
+
+    fn value_at_horizon(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        holds_opening_vol: bool,
+    ) -> Result<Money> {
+        crate::pnl_support::horizon_value(
+            instrument,
+            market,
+            holds_opening_vol.then_some(self.source_market),
+            self.as_of_t0,
+            self.as_of_t1,
+        )
     }
 
     /// The running market with one family advanced to its T₁ state.
@@ -604,6 +629,7 @@ mod tests {
             factor_use: InstrumentFactorUse::of(instrument.as_ref()),
             source_market: &market,
             current_market: market.clone(),
+            holds_opening_vol: true,
             current_val: Money::new(1.0e9, Currency::USD).expect("valid money fixture"),
             market_t1: &market,
             as_of_t0: date!(2025 - 01 - 15),
@@ -648,6 +674,7 @@ mod tests {
             factor_use: InstrumentFactorUse::of(instrument.as_ref()),
             source_market: &market,
             current_market: market.clone(),
+            holds_opening_vol: true,
             current_val: Money::from((100_i64, Currency::USD)),
             market_t1: &market,
             as_of_t0: date!(2025 - 01 - 15),

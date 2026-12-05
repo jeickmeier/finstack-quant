@@ -1,19 +1,21 @@
 # CORE-CONVENTIONS-005: Jurisdiction-specific substitutions and maintained holiday selections
 
 - Decision status: **Accepted — complete jurisdiction-calendar package, 2026-11-07**.
-- Implementation status: **Partly reconciled 2026-11-08**: the generic `cme` and `cnbe` IDs are retired and commodity forwards take their contract's settlement calendar (rejecting `nerc` for settlement). On 2026-11-13 (status H1) `defr` became the Frankfurt/Hesse bank-centre calendar (TARGET days plus Ascension, Whit Monday, Corpus Christi, October 3 and Bundesbank December 24/31) and `auce` gained the dated NSW Anzac additions 2026-04-27 and 2027-04-26, each pinned to its source (URL, edition, retrieval date, SHA-256) in the calendar JSON `sources` list; the remaining calendar corrections, annual-notice data and metadata purposes are pending, scoped to `dates/calendar/jurisdictions.rs` and all 28 audited `core/data/calendars/*.json` definitions.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent date-example checks passed; production calendar tests, data generators and fixture refreshes were not executed for this review.
+- November implementation checkpoint, updated 2026-11-13: the generic `cme` and `cnbe` IDs are retired and commodity forwards take their contract's settlement calendar (rejecting `nerc` for settlement). On 2026-11-13 (status H1) `defr` became the Frankfurt/Hesse bank-centre calendar (TARGET days plus Ascension, Whit Monday, Corpus Christi, October 3 and Bundesbank December 24/31) and `auce` gained the dated NSW Anzac additions 2026-04-27 and 2027-04-26, each pinned to its source (URL, edition, retrieval date, SHA-256) in the calendar JSON `sources` list; at this checkpoint the remaining calendar corrections, annual-notice data and metadata purposes were pending, scoped to `dates/calendar/jurisdictions.rs` and all 28 audited `core/data/calendars/*.json` definitions.
+- November validation checkpoint. The reviewers inspected the available evidence. Documentation and independent date-example checks passed; production calendar tests, data generators and fixture refreshes were not executed for this review.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
-## Choice, scope and rationale
+## Implementation update, 2026-12-04
 
-The implementation distinguishes banking, fixing, accrual and exchange calendars by ID. Rule selections are contractual data, not interchangeable labels. The complete inspected rule parameters, including year gates, are reproduced in [the calendar selection appendix](calendar-selections.md); its source links resolve to all 28 data files. Those definitions are an observed snapshot, not a claim that every year is externally verified.
+Each registered market has a maintained definition recording its purpose, source notes, exact coverage intervals and any dated exceptions. A source covering an individual closure and its reopening can qualify only those dates. For example, the Shanghai calendar admits its inaugural session on 1990-12-19 and reports gaps before later notice-backed periods. The market notes distinguish published schedules from projections of recurring rules. Consult the named venue for trading, settlement, banking or fixing eligibility. [Current calendar definitions](../../../../finstack-quant/core/data/calendars) · [Shanghai definition](../../../../finstack-quant/core/data/calendars/sse.json) · [Engine coverage semantics](004-holiday-engine.md#implementation-update-2026-12-04)
+
+The accepted purposes and the 28-definition selection appendix below preserve the November review. Their observed date ranges and examples describe that revision. [Historical selection appendix](calendar-selections.md)
 
 ## Accepted decision: jurisdiction calendar purposes and coverage
 
 Accepted on **2026-11-07** after whole-record review. This complete package adopts purpose, legal-rule
 selection, coverage/forecast eligibility and required corrections together.
-Runtime reconciliation and independent qualification remain open. Apply
+At the decision date, runtime reconciliation and independent qualification remained open. The decision applied
 [004's accepted engine/data boundary](004-holiday-engine.md#accepted-decision-holiday-engine-and-data-boundaries)
 without reopening its rule, weekend, error, caching or input-admission choices.
 The 28 audited JSON files and their old parameters remain source evidence;
@@ -231,6 +233,8 @@ they are not claims that production tests were executed in this review.
 
 ## Observed algorithm: Hong Kong
 
+The observed algorithms, selections and limits in the next sections refer to the November source revision.
+
 `hkhk` and `hkex` use the same jurisdiction function. Start with January 1 and December 25/26, Sunday-shifted; three Chinese New Year days; Qing Ming, Dragon Boat, Chung Yeung; Good Friday, Easter Saturday and Easter Monday; and the day after Mid-Autumn. A Sunday within the Chinese New Year block substitutes the day before New Year for 1983–2012, otherwise day four. The day after Mid-Autumn falling Sunday uses festival day in 1983–2011, otherwise Monday.
 
 Add May 1/Buddha's Birthday from 1999, July 1/October 1 from 1997. Historical branches include April 21/July 1/first August Monday through 1982, second June Saturday plus following Monday through 1997 (third Saturday in 1984), last August Monday through 1996 plus preceding Saturday from 1983, August third Monday/October 2 in 1997–98, July 2 in 1997, and dated 1981/1986/2015 closures. Sunday-shift every resulting date, sort, deduplicate, and for each duplicate collision append the next date not Sunday and not already a holiday. Saturdays are not skipped by that collision algorithm, though the business-day predicate separately excludes them.
@@ -247,7 +251,7 @@ The appendix records every selected rule. Material distinctions include `usny` S
 
 ## Observed limitations, failure and fallback
 
-Calendar definitions explicitly limit moving Indian exchange festivals to 2024–2026, Singapore moving holidays to 2024–2027, and Matariki dates to 2022–2052. China Spring Festival/Labour Day dated spans cover 2004–2026; outside that range named estimates are used, and single-day bridge rules approximate historical arrangements. There is no runtime completeness error inside those uncovered windows. All calendars use a full-day model. Hong Kong/JP historical algorithms extend beyond independently stored fixture years. Upcoming exceptional holidays require data maintenance.
+At the audited revision, the Indian exchange definitions included moving festivals for 2024–2026, Singapore for 2024–2027, and Matariki for 2022–2052. The Shanghai definition used dated Spring Festival and Labour Day spans for 2004–2026. It used estimates outside those years and bridge rules for other festivals. Queries could return a result inside an uncovered window. The Hong Kong and Japanese calculations extended beyond the independent fixture years. The current definitions and failure behavior are recorded in the [December implementation update](#implementation-update-2026-12-04).
 
 ## Alternatives and tradeoffs
 

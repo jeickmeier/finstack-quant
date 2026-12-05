@@ -4,8 +4,8 @@ use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{label_enum, py_getters, typed_or_label};
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, CalendarMetadata, HolidayCalendar, adjust, available_calendars,
-    calendar_by_id_strict, canonical_calendar_id,
+    BusinessDayConvention, CalendarMetadata, CalendarPeriod, HolidayCalendar, adjust,
+    available_calendars, calendar_by_id_strict, canonical_calendar_id,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
@@ -106,11 +106,23 @@ impl PyCalendarMetadata {
     }
 }
 
+fn iso_periods(periods: &[CalendarPeriod]) -> Vec<(Option<String>, Option<String>)> {
+    periods
+        .iter()
+        .map(|&(from, through)| {
+            (
+                from.map(|date| date.to_string()),
+                through.map(|date| date.to_string()),
+            )
+        })
+        .collect()
+}
+
 py_getters!(PyCalendarMetadata("CalendarMetadata", module = "finstack_quant.core.dates._calendar") |s| {
     id -> &'static str = s.inner.id;
     name -> &'static str = s.inner.name;
     ignore_weekends -> bool = s.inner.ignore_weekends;
-    supported_years -> Option<(Option<i32>, Option<i32>)> = s.inner.supported_years;
+    supported_periods -> Vec<(Option<String>, Option<String>)> = iso_periods(s.inner.supported_periods);
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar")]
@@ -211,6 +223,7 @@ impl PyHolidayCalendar {
 
 py_getters!(PyHolidayCalendar("HolidayCalendar", module = "finstack_quant.core.dates._calendar") |s| {
     metadata -> Option<PyCalendarMetadata> = s.cal.metadata().map(PyCalendarMetadata::from_inner);
+    supported_periods -> Vec<(Option<String>, Option<String>)> = iso_periods(s.cal.supported_periods());
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "adjust")]

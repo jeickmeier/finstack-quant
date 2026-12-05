@@ -15,5 +15,9 @@
     { "type": "nth_weekday", "name": "Civic Holiday", "n": 1, "weekday": "monday", "month": "august" },
     { "type": "nth_weekday", "name": "Labour Day", "n": 1, "weekday": "monday", "month": "september" },
     { "type": "nth_weekday", "name": "Thanksgiving", "n": 2, "weekday": "monday", "month": "october" }
-  ]
+  ],
+  "supported_periods": [
+    { "from": "1970-01-01" }
+  ],
+  "notes": "Toronto weekday banking-centre convention from 1970. Matched the OpenGamma Strata CATO historical rules, including the local Civic Holiday, and checked Ontario’s 2008 introduction of Family Day and the 2021 federal introduction of September 30. The Bank of Canada lists regional dates and statutory substitutes. September 12, 2001 and September 19, 2022 remained banking days. Beyond the published 2027 banking schedule, dates project current rules. https://www.nbc.ca/contact-us/bank-holiday-calendar.html and https://github.com/OpenGamma/Strata/blob/main/modules/basics/src/main/java/com/opengamma/strata/basics/date/GlobalHolidayCalendars.java and https://www.bankofcanada.ca/press/upcoming-events/bank-of-canada-holiday-schedule/ and https://www.bankofcanada.ca/2022/09/observance-federal-day-mourning/"
 }

@@ -1530,7 +1530,7 @@ export interface StatementsApi {
   creditAssessment(
     request: CreditAssessmentRequest,
   ): Promise<Envelope<CreditAssessment>>;
-  /** statements.statementResultToTableWide: one row per period, one column per node; a node with no value holds NaN. */
+  /** statements.statementResultToTableWide: one row per period, one column per node; a node with no value has a null cell. */
   statementResultToTableWide(
     resultJson: string,
   ): Promise<Envelope<TableEnvelope>>;

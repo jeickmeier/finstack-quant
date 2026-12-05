@@ -1,9 +1,9 @@
 //! Process-wide lazy year holiday bitset and business-day prefix sums.
 //!
 //! Built-in calendars evaluate a linear rule list per date. Materializing each
-//! year once into a 366-bit holiday mask plus an inclusive business-day prefix
-//! makes `is_holiday` O(1) and Bus/252 counting O(years) inside the cache
-//! range [`BASE_YEAR`, `END_YEAR`].
+//! year once gives constant-time raw holiday lookup for covered dates inside
+//! [`BASE_YEAR`, `END_YEAR`]. The inclusive business-day prefix incorporates
+//! dated exceptions and allows a count to combine at most one slice per year.
 
 use std::sync::{OnceLock, RwLock};
 use time::{Date, Duration};
@@ -34,7 +34,8 @@ struct YearKey {
     /// Static rule slice identity (`as_ptr` / `len`), not a raw pointer (Send+Sync).
     rules_addr: usize,
     rules_len: usize,
-    open_dates: &'static [Date],
+    exceptions_addr: usize,
+    exceptions_len: usize,
 }
 
 fn cache() -> &'static RwLock<FxHashMap<YearKey, YearBits>> {
@@ -94,7 +95,10 @@ fn materialize(cal: &Calendar, year: i32) -> crate::Result<YearBits> {
         };
         last_ordinal = ordinal;
         let is_hol = holiday_bit_set(&holiday, ordinal);
-        if !cal.is_closed_weekend(date) && !is_hol {
+        if cal
+            .exception(date)
+            .unwrap_or_else(|| !cal.is_closed_weekend(date) && !is_hol)
+        {
             bd = bd.saturating_add(1);
         }
         bd_prefix[usize::from(ordinal)] = bd;
@@ -115,7 +119,8 @@ fn year_bits(cal: &Calendar, year: i32) -> crate::Result<YearBits> {
         ignore_weekends: cal.ignore_weekends,
         rules_addr: cal.rules.as_ptr() as usize,
         rules_len: cal.rules.len(),
-        open_dates: cal.open_dates,
+        exceptions_addr: cal.exceptions.as_ptr() as usize,
+        exceptions_len: cal.exceptions.len(),
     };
     if let Some(bits) = recover_lock(cache().read()).get(&key).copied() {
         return Ok(bits);
@@ -154,12 +159,12 @@ pub(super) fn count_business_days_cached(
     end: Date,
 ) -> crate::Result<i32> {
     reject_reversed(start, end)?;
-    cal.check_supported_year(start.year())?;
     if start == end {
+        cal.check_coverage(start, start)?;
         return Ok(0);
     }
     let last = end - Duration::days(1);
-    cal.check_supported_year(last.year())?;
+    cal.check_coverage(start, last)?;
     if start.year() < BASE_YEAR || last.year() > END_YEAR {
         return count_business_days_by_scan(cal, start, end);
     }
@@ -168,7 +173,11 @@ pub(super) fn count_business_days_cached(
     let mut year = start.year();
     let last_year = last.year();
     while year <= last_year {
-        let bits = year_bits(cal, year)?;
+        let Ok(bits) = year_bits(cal, year) else {
+            // A published session or a routine weekend has a definite state
+            // even if a different date prevents building this whole year.
+            return count_business_days_by_scan(cal, start, end);
+        };
         let from = if year == start.year() {
             start.ordinal()
         } else {
@@ -188,10 +197,10 @@ pub(super) fn count_business_days_cached(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dates::HolidayCalendar;
     use crate::dates::calendar::rule::Rule;
     use crate::dates::calendar::types::Calendar;
-    use crate::dates::calendar::{BSE, NYSE, SSE, TARGET2};
-    use crate::dates::{DateExt, HolidayCalendar};
+    use crate::dates::calendar::{BSE, NYSE, SSE, TARGET2, WEEKENDS_ONLY};
     use time::Month;
 
     fn date(year: i32, month: Month, day: u8) -> Date {
@@ -239,7 +248,7 @@ mod tests {
     #[test]
     fn year_bits_match_rule_scan_for_high_rule_calendars() {
         for (cal, years) in [
-            (&SSE, [2024, 2025, 2028]),
+            (&SSE, [2024, 2025, 2026]),
             (&BSE, [2024, 2025, 2026]),
             (&NYSE, [2024, 2025, 2028]),
             (&TARGET2, [2024, 2025, 2028]),
@@ -258,7 +267,8 @@ mod tests {
                         d
                     );
                     let expected_public_holiday =
-                        rule_holiday && !(cal.ignore_weekends && d.is_weekend());
+                        cal.exception(d).map_or(rule_holiday, |open| !open)
+                            && !(cal.ignore_weekends && cal.is_closed_weekend(d));
                     assert_eq!(
                         cal.is_holiday(d).expect("calendar lookup"),
                         expected_public_holiday,
@@ -268,7 +278,8 @@ mod tests {
                     );
                     assert_eq!(
                         cal.is_business_day(d).expect("calendar lookup"),
-                        !cal.is_closed_weekend(d) && !rule_holiday,
+                        cal.exception(d)
+                            .unwrap_or(!cal.is_closed_weekend(d) && !rule_holiday),
                         "{} {} business-day bit must match weekend + rule scan",
                         cal.id,
                         d
@@ -304,16 +315,42 @@ mod tests {
                 date(2025, Month::January, 7),
                 date(2025, Month::January, 6),
             ),
-            (
-                "out of range",
-                date(1969, Month::December, 20),
-                date(1970, Month::January, 10),
-            ),
         ];
 
+        assert_cached_count_matches_default_scan(
+            "crosses cache boundary",
+            &WEEKENDS_ONLY,
+            date(1969, Month::December, 20),
+            date(1970, Month::January, 10),
+        );
         for (name, start, end) in cases {
             assert_cached_count_matches_default_scan(name, &NYSE, start, end);
         }
+    }
+
+    #[test]
+    fn count_known_sessions_when_a_full_year_cannot_be_materialized() {
+        use time::macros::date;
+
+        static INVALID: [Rule; 1] = [Rule::fixed(Month::April, 31)];
+        let cal = Calendar::new(
+            "sample",
+            "Sample",
+            false,
+            &INVALID,
+            &[(None, None)],
+            &[(date!(2025 - 01 - 03), true)],
+        );
+        assert!(cal.is_business_day(date!(2025 - 01 - 03)).unwrap());
+        assert_eq!(
+            cal.count_business_days(date!(2025 - 01 - 03), date!(2025 - 01 - 06))
+                .unwrap(),
+            1
+        );
+        assert!(
+            cal.count_business_days(date!(2025 - 01 - 03), date!(2025 - 01 - 07))
+                .is_err()
+        );
     }
 
     #[test]
@@ -321,8 +358,22 @@ mod tests {
         static RULES_JAN1: [Rule; 1] = [Rule::fixed(Month::January, 1)];
         static RULES_JULY4: [Rule; 1] = [Rule::fixed(Month::July, 4)];
 
-        let cal_jan1 = Calendar::new("dup_id", "Jan 1 only", false, &RULES_JAN1, None, &[]);
-        let cal_july4 = Calendar::new("dup_id", "July 4 only", false, &RULES_JULY4, None, &[]);
+        let cal_jan1 = Calendar::new(
+            "dup_id",
+            "Jan 1 only",
+            false,
+            &RULES_JAN1,
+            &[(None, None)],
+            &[],
+        );
+        let cal_july4 = Calendar::new(
+            "dup_id",
+            "July 4 only",
+            false,
+            &RULES_JULY4,
+            &[(None, None)],
+            &[],
+        );
 
         let jan1 = date(2025, Month::January, 1);
         let july4 = date(2025, Month::July, 4);

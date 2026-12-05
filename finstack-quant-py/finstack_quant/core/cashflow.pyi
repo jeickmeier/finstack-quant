@@ -330,8 +330,9 @@ class CashFlowAccrual:
             If a supplied date cannot be parsed, ``start`` is not before
             ``end``, ``projected_index_rate`` is not finite, or ``context``
             fails ``day_count`` validation (missing ``BUS_252`` calendar,
-            missing or non-overlapping ``ACT/ACT ICMA`` coupon period, or
-            out-of-bounds ``ACT/365L`` period).
+            incomplete nominal boundaries for an ``ACT/ACT ICMA`` slice
+            extending beyond its reference period, or out-of-bounds
+            ``ACT/365L`` period).
         """
         ...
 

@@ -4288,14 +4288,6 @@ class TableColumnDataNullableString(TypedDict):
     type: Literal["nullable_string"]
     values: list[str | None]
 
-class TableColumnDataNullableFloat64(TypedDict):
-    """
-    Nullable floating-point column.
-    """
-
-    type: Literal["nullable_float64"]
-    values: list[float | None]
-
 class TableColumnDataUInt32(TypedDict):
     """
     Non-null unsigned 32-bit integer column.
@@ -7928,6 +7920,14 @@ class TableColumnDataFloat64(TypedDict):
     type: Literal["float64"]
     values: list[NonFiniteF64Wire]
 
+class TableColumnDataNullableFloat64(TypedDict):
+    """
+    Nullable floating-point column.
+    """
+
+    type: Literal["nullable_float64"]
+    values: list[NonFiniteF64Wire | None]
+
 TableColumnData: TypeAlias = (
     TableColumnDataString
     | TableColumnDataNullableString
@@ -10978,6 +10978,11 @@ class BondDict(TypedDict):
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
     Scenario-only pricing adjustments.
+    """
+    settlement_calendar_id: NotRequired[Id | None]
+    """
+    Calendar for counting the regular-way secondary-market settlement lag.
+    When omitted, settlement uses the coupon schedule's calendar.
     """
     settlement_days: NotRequired[int]
     """

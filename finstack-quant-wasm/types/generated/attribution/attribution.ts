@@ -7151,6 +7151,11 @@ export interface Bond {
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
   /**
+   * Calendar for counting the regular-way secondary-market settlement lag.
+   * When omitted, settlement uses the coupon schedule's calendar.
+   */
+  settlement_calendar_id?: Id | null;
+  /**
    * Number of settlement days after trade date (e.g., 2 for T+2).
    */
   settlement_days?: number;
@@ -14098,7 +14103,7 @@ export interface EquityOption {
    */
   underlying_ticker: string;
   /**
-   * Equity volatility surface ID
+   * Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date.
    */
   vol_surface_id: Id;
 }

@@ -120,6 +120,7 @@ import math
 
 from _shared.analyst_book import build_market
 
+from finstack_quant.core.dates import VolatilityClock
 from finstack_quant.core.market_data import FxDeltaVolSurface, VolSurface
 from finstack_quant.models import bs_cos_price, bs_greeks, bs_greeks_many, bs_implied_vol, bs_price
 from finstack_quant.valuations.instruments import EquityOption, price_instrument
@@ -142,6 +143,7 @@ market.insert(
         secondary_axis="strike",
         quote_type="black_lognormal",
         interpolation_mode="vol",
+        expiry_clock=VolatilityClock(AS_OF, "act_365f"),
     )
 )
 

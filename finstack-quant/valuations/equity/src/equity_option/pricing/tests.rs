@@ -36,6 +36,7 @@ pub(super) fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64
         .build()
         .expect("curve");
     let surface = VolSurface::builder("SPX-VOL")
+        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
         .expiries(&[0.25, 0.5, 1.0, 2.0])
         .secondary_values(&[80.0, 100.0, 120.0, 150.0])
         .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
@@ -431,6 +432,7 @@ fn test_american_call_tree_path_prices_above_european() {
         q,
         sigma,
         t_vol: t,
+        ..
     } = collect_inputs(&european, &curves, as_of).expect("inputs");
     let mut params = finstack_quant_models::types::OptionMarketParams {
         spot,
@@ -550,4 +552,171 @@ fn post_expiry_value_and_greeks_are_zero_without_market_data() {
     assert_eq!(greeks.delta, 0.0);
     assert_eq!(greeks.gamma, 0.0);
     assert_eq!(greeks.vega, 0.0);
+}
+
+/// The July 4 holiday leaves one NYSE business day in the four-day interval.
+fn holiday_surface(near_vol: f64) -> VolSurface {
+    use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurfaceAxis,
+    };
+    let context = DayCountContextState::new(Some("nyse".into()), None, None, None, None).unwrap();
+    let clock = VolatilityClock::new(date(2025, 7, 3), DayCount::Bus252, context).unwrap();
+    VolSurface::builder("SPX-VOL")
+        .expiry_clock(clock)
+        .expiries(&[1.0 / 252.0, 4.0 / 365.0])
+        .secondary_values(&[100.0])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[near_vol])
+        .row(&[0.40])
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn holiday_clock_prices_source_expiry_and_reports_quote_vega() {
+    let as_of = date(2025, 7, 3);
+    let mut call = option(date(2025, 7, 7), OptionType::Call, ExerciseStyle::European);
+    call.quantity = 1.0;
+    let curves = market(as_of, 100.0, 0.20, 0.0, 0.0);
+    let pv = |sigma| {
+        call.value_raw(
+            &curves.clone().insert_surface(holiday_surface(sigma)),
+            as_of,
+        )
+        .unwrap()
+    };
+    // Black ATM call with total standard deviation 0.20 / sqrt(252).
+    assert!((pv(0.20) - 0.502616705).abs() < 1e-6);
+    let h = 0.0001;
+    let quote_vega = (pv(0.20 + h) - pv(0.20 - h)) * 0.01 / (2.0 * h);
+    let native_vega = compute_greeks(&call, &curves.insert_surface(holiday_surface(0.20)), as_of)
+        .unwrap()
+        .vega;
+    assert!(
+        (native_vega - quote_vega).abs() < 1e-7,
+        "{native_vega} vs {quote_vega}"
+    );
+}
+
+#[test]
+fn horizon_holds_opening_quote_while_direct_valuation_requires_current_calibration() {
+    let as_of = date(2025, 7, 3);
+    let tomorrow = date(2025, 7, 4);
+    let call = option(date(2025, 7, 7), OptionType::Call, ExerciseStyle::European);
+    let curves = market(as_of, 100.0, 0.20, 0.0, 0.0).insert_surface(holiday_surface(0.20));
+    let error = call
+        .value(&curves, tomorrow)
+        .expect_err("stale calibration");
+    assert!(error.to_string().contains("anchored"), "{error}");
+    let held = call
+        .theta_observed_state(&curves, as_of, tomorrow, call.default_model())
+        .unwrap()
+        .unwrap();
+    let mut frozen_model = call.clone();
+    frozen_model
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.20 * ((1.0 / 252.0_f64) / (4.0 / 365.0)).sqrt());
+    assert!(
+        (held.value_raw(&curves, tomorrow).unwrap()
+            - frozen_model.value_raw(&curves, tomorrow).unwrap())
+        .abs()
+            < 1e-8
+    );
+    use finstack_quant_valuations_core::metrics::MetricId;
+    let metrics = [MetricId::Theta, MetricId::Charm, MetricId::Color];
+    let price_metrics = |trade: &EquityOption| {
+        crate::EQUITY
+            .pricers()
+            .price_with_metrics(
+                trade,
+                ModelKey::Black76,
+                &curves,
+                as_of,
+                &metrics,
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .unwrap()
+            .measures
+    };
+    let from_surface = price_metrics(&call);
+    let from_scalar = price_metrics(&frozen_model);
+    for metric in metrics {
+        assert!(
+            (from_surface[&metric] - from_scalar[&metric]).abs() < 1e-7,
+            "{metric}"
+        );
+    }
+    // A selected parameterized model does not need the auxiliary Black surface.
+    assert!(
+        call.theta_observed_state(
+            &MarketContext::new(),
+            as_of,
+            tomorrow,
+            ModelKey::HestonFourier
+        )
+        .unwrap()
+        .is_none()
+    );
+}
+
+#[test]
+fn equity_surface_requires_dated_calibration_positive_source_time_and_pathwise_clock() {
+    use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
+    let as_of = date(2025, 7, 3);
+    let expiry = date(2025, 7, 7);
+    let curves = market(as_of, 100.0, 0.20, 0.0, 0.0);
+    let mut call = option(expiry, OptionType::Call, ExerciseStyle::European);
+    let unclocked =
+        curves
+            .clone()
+            .insert_surface(flat_vol_surface("SPX-VOL", &[1.0], &[100.0], 0.20));
+    let error = call.value(&unclocked, as_of).expect_err("missing clock");
+    assert!(error.to_string().contains("expiry_clock"), "{error}");
+    call.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.0);
+    assert_eq!(call.value_raw(&unclocked, as_of).unwrap(), 0.0);
+    let mut american = call.clone();
+    american.exercise_style = ExerciseStyle::American;
+    assert!(american.value_raw(&unclocked, as_of).unwrap().abs() < 1e-10);
+    call.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = None;
+    let curves = curves.insert_surface(holiday_surface(0.20));
+    // A Friday holiday to a Sunday expiry has zero business time.
+    let friday = date(2025, 7, 4);
+    let source = holiday_surface(0.20);
+    let clock = source.expiry_clock().unwrap();
+    let zero_clock = finstack_quant_core::dates::VolatilityClock::new(
+        friday,
+        clock.get_day_count(),
+        clock.get_context().clone(),
+    )
+    .unwrap();
+    let sunday = option(date(2025, 7, 6), OptionType::Call, ExerciseStyle::European);
+    let error = sunday
+        .value(
+            &curves
+                .clone()
+                .insert_surface(source.with_expiry_clock(zero_clock)),
+            friday,
+        )
+        .expect_err("future expiry with zero business time");
+    assert!(error.to_string().contains("invalid time"), "{error}");
+    for style in [ExerciseStyle::American, ExerciseStyle::Bermudan] {
+        let early = option(expiry, OptionType::Call, style);
+        let error = early
+            .value(&curves, as_of)
+            .expect_err("intermediate exercise clock");
+        assert!(error.to_string().contains("matching"), "{error}");
+    }
+    call.discrete_dividends = vec![(date(2025, 7, 5), 1.0)];
+    let error = call
+        .value(&curves, as_of)
+        .expect_err("dividend before expiry");
+    assert!(error.to_string().contains("matching"), "{error}");
 }

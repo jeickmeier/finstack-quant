@@ -13,12 +13,11 @@ const layouts = (["wide", "long"] as const).map((value) => ({
   label: labelFor(value),
 }));
 /**
- * One RFC 4180 field. Rust holds a cell with no value as NaN, which a worker
- * delivers as NaN and JSON stores as null: both are an empty field. Anything
- * else is its plain `String` form, with no rounding.
+ * Write a missing cell as an empty CSV field. A present value retains its
+ * supplied representation, including a nonfinite number or its wire sentinel.
  */
 function csvField(cell: unknown): string {
-  if (cell == null || Number.isNaN(cell)) return "";
+  if (cell == null) return "";
   const text = String(cell);
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }

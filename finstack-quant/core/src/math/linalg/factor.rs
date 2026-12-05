@@ -1,9 +1,9 @@
 //! Correlation factor representation and correlation Cholesky factorization.
 
+use crate::math::interp::exact_f64_eq;
+
 use super::cholesky::lower_triangular_mul;
-use super::errors::{
-    CholeskyError, PIVOT_TOLERANCE_RELATIVE, check_square_finite, check_symmetric,
-};
+use super::errors::{CholeskyError, check_square_finite, check_symmetric};
 
 /// Cholesky factor for a correlation or covariance matrix, computed with complete
 /// diagonal pivoting for numerical robustness.
@@ -15,14 +15,10 @@ use super::errors::{
 ///
 /// # Near-singular and semidefinite matrices
 ///
-/// Factorisation stops when the largest remaining diagonal element drops below
-/// `PIVOT_TOLERANCE_RELATIVE * max_diagonal`. Rows/columns beyond that point are
-/// treated as numerically zero, so rank-deficient correlation matrices (e.g. when
-/// one asset is a perfect linear combination of others) are handled gracefully rather
-/// than rejected outright.
-///
-/// If a diagonal becomes *negative* beyond floating-point noise the matrix is not
-/// positive-semidefinite and [`cholesky_correlation`] returns an error.
+/// [`cholesky_correlation`] can truncate a residual block when its entries are
+/// within the caller's relative cutoff. With zero cutoff all positive pivots
+/// are attempted. If further elimination amplifies roundoff into a negative
+/// residual, a previously verified roundoff-sized block can represent a null space.
 ///
 /// # References
 ///
@@ -35,9 +31,8 @@ use super::errors::{
 pub struct CorrelationFactor {
     /// Factor matrix in original variable order (n×n, row-major).
     ///
-    /// After pivoted Cholesky and unpermutation, this matrix satisfies
-    /// `factor * factor^T = correlation` in original variable order, but it is
-    /// not guaranteed to remain lower triangular.
+    /// Its product with its transpose reconstructs the input in original variable
+    /// order to the accuracy of the chosen cutoff and floating-point arithmetic.
     pub(super) factor: Vec<f64>,
     /// Matrix dimension.
     pub(super) n: usize,
@@ -55,9 +50,8 @@ pub struct CorrelationFactor {
 impl CorrelationFactor {
     /// Factor matrix in original variable order (n×n, row-major).
     ///
-    /// The returned matrix satisfies `factor * factor^T = correlation` in
-    /// original variable order. When pivoting occurs it may contain non-zero
-    /// entries above the diagonal.
+    /// Its product with its transpose gives the covariance represented by the
+    /// retained directions. Pivoting can place nonzero entries above the diagonal.
     #[must_use]
     pub fn factor_matrix(&self) -> &[f64] {
         &self.factor
@@ -164,6 +158,100 @@ pub(super) fn is_exactly_lower_triangular(factor: &[f64], n: usize) -> bool {
     })
 }
 
+/// Validate a financial covariance matrix in the units of its individual axes.
+///
+/// Checks finite entries, exact symmetry, nonnegative variances and zero covariance
+/// for deterministic axes. The positive-variance block is tested on a unit-diagonal
+/// basis with zero pivot cutoff. A null space can have a roundoff-sized
+/// residual after elimination. The input is never altered or repaired.
+///
+/// # Arguments
+///
+/// * `matrix` - Covariances in row-major order, with common observation periods
+///   and each entry in the product of its axes' units.
+/// * `n` - Number of variables. An empty matrix is valid for zero variables.
+///
+/// # Errors
+///
+/// Returns a validation error for malformed, nonfinite, asymmetric or
+/// numerically indefinite covariance, and a computation error when a nonzero
+/// covariance cannot be represented on the unit-diagonal basis.
+pub fn validate_covariance_matrix(matrix: &[f64], n: usize) -> crate::Result<()> {
+    check_square_finite(matrix, n)?;
+    let mut sd = Vec::with_capacity(n);
+    for i in 0..n {
+        let variance = matrix[i * n + i];
+        if variance < 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "Covariance matrix has negative variance {variance} at ({i}, {i})"
+            )));
+        }
+        sd.push(variance.sqrt());
+    }
+
+    // Deterministic rows and columns stay zero and do not contribute a pivot.
+    let mut correlation = vec![0.0; matrix.len()];
+    for i in 0..n {
+        if sd[i] > 0.0 {
+            correlation[i * n + i] = 1.0;
+        }
+        for j in 0..i {
+            let value = matrix[i * n + j];
+            if !exact_f64_eq(value, matrix[j * n + i]) {
+                return Err(crate::Error::Validation(format!(
+                    "Covariance matrix must be symmetric at ({i}, {j})"
+                )));
+            }
+            if value == 0.0 {
+                continue;
+            }
+            if sd[i] == 0.0 || sd[j] == 0.0 {
+                return Err(crate::Error::Validation(format!(
+                    "Covariance matrix has nonzero covariance on a zero-variance axis at ({i}, {j})"
+                )));
+            }
+            // The product preserves perfect correlations produced as sigma_i * sigma_j.
+            // Staged division avoids losing scale for subnormal or overflowing products.
+            let scale = sd[i] * sd[j];
+            let mut rho = if exact_f64_eq(matrix[i * n + i], matrix[j * n + j]) {
+                value / matrix[i * n + i]
+            } else if scale.is_normal() {
+                value / scale
+            } else {
+                (value / sd[i].min(sd[j])) / sd[i].max(sd[j])
+            };
+            if !(-1.0..=1.0).contains(&rho) {
+                // Rounding the two square roots can put an exactly valid pair
+                // outside [-1, 1]. Check Cauchy–Schwarz in the input units.
+                use crate::math::stats::exact::{rational, rational_sqrt};
+                let covariance = rational(value)?;
+                let squared = &covariance * &covariance;
+                let variance_product = rational(matrix[i * n + i])? * rational(matrix[j * n + j])?;
+                if squared > variance_product {
+                    return Err(crate::Error::Validation(format!(
+                        "Covariance matrix is not positive semi-definite: correlation {rho} at ({i}, {j})"
+                    )));
+                }
+                rho = rational_sqrt(&(squared / variance_product))?.copysign(value);
+            }
+            if rho == 0.0 {
+                return Err(crate::Error::Internal(format!(
+                    "Nonzero covariance at ({i}, {j}) underflowed during normalization"
+                )));
+            }
+            correlation[i * n + j] = rho;
+            correlation[j * n + i] = rho;
+        }
+    }
+    cholesky_correlation(&correlation, n, 0.0)
+        .map(|_| ())
+        .map_err(|error| {
+            crate::Error::Validation(format!(
+                "Covariance matrix is not positive semi-definite: {error}"
+            ))
+        })
+}
+
 /// Compute the Cholesky factorisation of a correlation or covariance matrix using
 /// complete diagonal pivoting for numerical robustness.
 ///
@@ -175,11 +263,12 @@ pub(super) fn is_exactly_lower_triangular(factor: &[f64], n: usize) -> bool {
 ///
 /// At each step the largest remaining diagonal element is selected as the pivot
 /// (Higham's Algorithm 10.2). If it is below
-/// `PIVOT_TOLERANCE_RELATIVE * max_diagonal` factorisation stops only when the
-/// entire remaining block is numerically zero (semidefinite truncation). A
-/// materially negative residual diagonal or a nonzero residual coupling makes
-/// the matrix indefinite and returns an error. The tolerance scales with the
-/// matrix, including covariance matrices whose variances are smaller than one.
+/// `pivot_tolerance * max_diagonal` factorisation stops only when the
+/// entire remaining block is numerically zero. Residual entries are compared
+/// with the larger of the caller's cutoff and a roundoff bound in each pair's
+/// covariance units. A roundoff-sized residual is retained when its positive
+/// pivots can be factored. If further elimination fails, the last prefix that
+/// represents the input within this entrywise bound can be returned.
 ///
 /// The permutation is inverted before storage so the returned factor is in the
 /// **original variable ordering** of the input matrix.
@@ -187,18 +276,22 @@ pub(super) fn is_exactly_lower_triangular(factor: &[f64], n: usize) -> bool {
 /// # Arguments
 ///
 /// * `matrix` — Symmetric positive-semidefinite matrix (n×n, row-major)
-/// * `n` — Matrix dimension
+/// * `n` — Matrix dimension.
+/// * `pivot_tolerance` — Relative truncation threshold in `[0, 1)` against the
+///   largest absolute diagonal. Zero attempts every positive computed pivot.
+///   A positive tolerance can discard small positive or negative directions.
 ///
 /// # Returns
 ///
-/// [`CorrelationFactor`] holding the factor in the original variable order. It
-/// satisfies `L Lᵀ = matrix` but is generally not lower triangular once pivoting
-/// reorders variables; apply it with [`CorrelationFactor::apply`], not
-/// [`apply_lower_triangular`](super::apply_lower_triangular).
+/// [`CorrelationFactor`] in original variable order. The product `L Lᵀ`
+/// reconstructs the input up to floating-point roundoff and any discarded
+/// residual block. Apply the factor with [`CorrelationFactor::apply`], which
+/// supports the dense ordering produced by pivoting.
 ///
 /// # Errors
 ///
 /// - [`CholeskyError::DimensionMismatch`] if `matrix.len() != n * n`
+/// - [`CholeskyError::InvalidPivotTolerance`] if the cutoff is outside `[0, 1)` or nonfinite
 /// - [`CholeskyError::NonFiniteInput`] if any entry is NaN or infinite
 /// - [`CholeskyError::NotSymmetric`] if the matrix violates symmetry beyond relative tolerance
 /// - [`CholeskyError::NotPositiveDefinite`] if a diagonal or pivot is significantly negative
@@ -210,16 +303,34 @@ pub(super) fn is_exactly_lower_triangular(factor: &[f64], n: usize) -> bool {
 ///
 /// // Well-conditioned 2×2
 /// let corr = vec![1.0, 0.5, 0.5, 1.0];
-/// let f = cholesky_correlation(&corr, 2).unwrap();
+/// let f = cholesky_correlation(&corr, 2, 0.0).unwrap();
 /// assert_eq!(f.factor_matrix().len(), 4);
 ///
 /// // Near-singular (rho ≈ 1): pivoted Cholesky handles it gracefully
 /// let near_singular = vec![1.0, 0.9999999, 0.9999999, 1.0];
-/// assert!(cholesky_correlation(&near_singular, 2).is_ok());
+/// assert!(cholesky_correlation(&near_singular, 2, 0.0).is_ok());
 /// ```
 pub fn cholesky_correlation(
     matrix: &[f64],
     n: usize,
+    pivot_tolerance: f64,
+) -> std::result::Result<CorrelationFactor, CholeskyError> {
+    if !(0.0..1.0).contains(&pivot_tolerance) {
+        return Err(CholeskyError::InvalidPivotTolerance {
+            value: pivot_tolerance,
+        });
+    }
+    factor_with_tolerances(matrix, n, pivot_tolerance, pivot_tolerance)
+}
+
+// The checked correlation path can continue factoring a residual block after
+// it satisfies its admission tolerance. A smaller pivot tolerance retains more
+// positive risk directions in its returned factor.
+pub(super) fn factor_with_tolerances(
+    matrix: &[f64],
+    n: usize,
+    pivot_tolerance: f64,
+    admission_tolerance: f64,
 ) -> std::result::Result<CorrelationFactor, CholeskyError> {
     // Reject non-finite inputs up front: NaN otherwise propagates through the
     // pivot selection (`total_cmp` orders NaN above all numbers) and would be
@@ -234,11 +345,12 @@ pub fn cholesky_correlation(
     let max_diag = (0..n)
         .map(|i| matrix[i * n + i].abs())
         .fold(0.0_f64, f64::max);
-    let tol = PIVOT_TOLERANCE_RELATIVE * max_diag;
+    let pivot_cutoff = pivot_tolerance * max_diag;
+    let admission_cutoff = admission_tolerance * max_diag;
 
     for row in 0..n {
         let diag = matrix[row * n + row];
-        if diag < -tol {
+        if diag < -admission_cutoff {
             return Err(CholeskyError::NotPositiveDefinite { diag, row });
         }
     }
@@ -253,55 +365,47 @@ pub fn cholesky_correlation(
     let mut l_piv = vec![0.0_f64; n * n];
 
     let mut effective_rank = 0usize;
+    let mut admissible_rank = None;
 
     for step in 0..n {
         // Complete diagonal pivoting: find largest remaining diagonal, breaking
-        // equal-pivot ties toward the smallest index so identity/equicorrelation
+        // equal-pivot ties toward the smallest original index so identity/equicorrelation
         // inputs preserve index order `[0..n]`.
         let pivot_idx = (step..n)
             .max_by(|&ai, &bi| {
                 a[ai * n + ai]
                     .total_cmp(&a[bi * n + bi])
-                    .then_with(|| bi.cmp(&ai))
+                    .then_with(|| perm[bi].cmp(&perm[ai]))
             })
             .unwrap_or(step);
 
         let pivot_val = a[pivot_idx * n + pivot_idx];
 
-        // Significantly negative pivot → matrix is indefinite.
-        if pivot_val < -tol {
-            return Err(CholeskyError::NotPositiveDefinite {
-                diag: pivot_val,
-                row: perm[pivot_idx],
-            });
-        }
-
-        // A zero largest diagonal does not establish that the residual block
-        // is PSD: e.g. [[0, 1], [1, 0]] has eigenvalues -1 and +1.
-        if pivot_val <= tol {
-            for row in step..n {
-                let diagonal = a[row * n + row];
-                if diagonal < -tol {
-                    return Err(CholeskyError::NotPositiveDefinite {
-                        diag: diagonal,
-                        row: perm[row],
-                    });
-                }
-                for col in step..row {
-                    let coupling = a[row * n + col];
-                    if coupling.abs() > tol {
-                        // Rayleigh quotient for the signed two-variable
-                        // direction opposing this residual coupling.
-                        let negative_direction =
-                            0.5 * diagonal + 0.5 * a[col * n + col] - coupling.abs();
-                        return Err(CholeskyError::NotPositiveDefinite {
-                            diag: negative_direction,
-                            row: perm[row],
-                        });
+        let cutoff = if admissible_rank.is_some() {
+            pivot_cutoff
+        } else {
+            admission_cutoff
+        };
+        // The Cholesky backward-error scale for entry (i,j) after the Schur
+        // updates is O(step * eps) * sqrt(Aii) * sqrt(Ajj) by Cauchy-Schwarz.
+        // Before any elimination the residual is exact.
+        let roundoff = 2.0 * step as f64 * f64::EPSILON;
+        let original = perm[pivot_idx];
+        if pivot_val <= cutoff.max(roundoff * matrix[original * n + original].abs()) {
+            match check_residual_block(matrix, &a, &perm, step, cutoff, roundoff) {
+                Ok(()) if pivot_val <= pivot_cutoff => break,
+                Ok(()) => admissible_rank = Some(step),
+                Err(error) if pivot_val <= cutoff => {
+                    // A tiny positive pivot can amplify rounding. Restore only
+                    // a prefix whose entire residual already met the bound.
+                    if let Some(rank) = admissible_rank {
+                        effective_rank = rank;
+                        break;
                     }
+                    return Err(error);
                 }
+                Err(_) => {} // Positive pivot and a material residual: continue.
             }
-            break;
         }
 
         effective_rank += 1;
@@ -362,6 +466,46 @@ pub fn cholesky_correlation(
     // inputs preserve index order at step 0, whereas larger later pivots place
     // non-zero entries above the diagonal.
     CorrelationFactor::from_parts(l_orig, n)
+}
+
+// A nonpositive largest diagonal cannot establish PSD on its own: a coupled
+// zero-diagonal block has a negative direction.
+fn check_residual_block(
+    input: &[f64],
+    residual: &[f64],
+    perm: &[usize],
+    step: usize,
+    cutoff: f64,
+    roundoff: f64,
+) -> std::result::Result<(), CholeskyError> {
+    let n = perm.len();
+    let input_variance = |k: usize| input[perm[k] * n + perm[k]].abs();
+    for row in step..n {
+        let diagonal = residual[row * n + row];
+        let row_variance = input_variance(row);
+        if !diagonal.is_finite() || diagonal.abs() > cutoff.max(roundoff * row_variance) {
+            return Err(CholeskyError::NotPositiveDefinite {
+                diag: diagonal,
+                row: perm[row],
+            });
+        }
+        let row_sd = row_variance.sqrt();
+        for col in step..row {
+            let coupling = residual[row * n + col];
+            let scale = row_sd * input_variance(col).sqrt();
+            if !coupling.is_finite() || coupling.abs() > cutoff.max(roundoff * scale) {
+                // Rayleigh quotient for the signed two-variable direction
+                // opposing the residual coupling.
+                let negative_direction =
+                    0.5 * diagonal + 0.5 * residual[col * n + col] - coupling.abs();
+                return Err(CholeskyError::NotPositiveDefinite {
+                    diag: negative_direction,
+                    row: perm[row],
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 // ─── Symmetric eigendecomposition (shared helper) ──────────────────────────────

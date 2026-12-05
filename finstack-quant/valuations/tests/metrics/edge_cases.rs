@@ -28,6 +28,7 @@ use finstack_quant_valuations::metrics::{MetricContext, MetricId};
 use finstack_quant_valuations::pricer::STANDARD;
 use finstack_quant_valuations_test_support::builders::simple_option_market;
 use finstack_quant_valuations_test_support::tolerances;
+use finstack_quant_valuations_test_support::volatility::act365f_clock;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -735,6 +736,7 @@ fn test_very_low_interest_rate_greeks() {
         .unwrap();
 
     let vol_surface = VolSurface::builder("SPOT_VOL")
+        .expiry_clock(act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
@@ -816,6 +818,7 @@ fn test_vol_smile_greeks() {
 
     // Create vol surface with equity skew: lower strikes have higher vol
     let vol_surface = VolSurface::builder("SMILE_VOL")
+        .expiry_clock(act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)

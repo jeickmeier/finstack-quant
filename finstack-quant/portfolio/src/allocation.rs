@@ -432,38 +432,13 @@ fn flatten_and_validate_covariance(covariance: &[Vec<f64>], n: usize) -> Result<
             "allocation covariance must have {n} rows"
         )));
     }
-    let mut flat = Vec::with_capacity(n * n);
-    for row in covariance {
-        if row.len() != n {
-            return Err(Error::invalid_input(format!(
-                "allocation covariance must be {n}x{n}"
-            )));
-        }
-        for value in row {
-            if !value.is_finite() {
-                return Err(Error::invalid_input(
-                    "allocation covariance entries must be finite",
-                ));
-            }
-            flat.push(*value);
-        }
+    if covariance.iter().any(|row| row.len() != n) {
+        return Err(Error::invalid_input(format!(
+            "allocation covariance must be {n}x{n}"
+        )));
     }
-    for row in 0..n {
-        for col in 0..n {
-            let left = flat[row * n + col];
-            let right = flat[col * n + row];
-            if (left - right).abs() > 1e-10 {
-                return Err(Error::invalid_input(
-                    "allocation covariance must be symmetric",
-                ));
-            }
-        }
-    }
-    finstack_quant_core::math::linalg::cholesky_correlation(&flat, n).map_err(|err| {
-        Error::invalid_input(format!(
-            "allocation covariance must be positive semidefinite: {err}"
-        ))
-    })?;
+    let flat: Vec<f64> = covariance.iter().flatten().copied().collect();
+    finstack_quant_core::math::linalg::validate_covariance_matrix(&flat, n)?;
     Ok(flat)
 }
 

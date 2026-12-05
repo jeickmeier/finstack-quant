@@ -81,6 +81,33 @@ it("keeps native column order, labels headers and aligns only numeric columns", 
   ]);
 });
 
+it("displays present nullable nonfinite values distinctly from missing cells", () => {
+  const envelope: TableEnvelopeWire = {
+    row_count: 7,
+    columns: [
+      {
+        name: "risk",
+        data: {
+          type: "nullable_float64",
+          values: ["nan", "inf", "-inf", NaN, Infinity, -Infinity, null],
+        },
+      },
+    ],
+  };
+  render(
+    <TableEnvelope envelope={envelope} caption="Risk" missingCell="Missing" />,
+  );
+  expect(bodyRows().map(cellTexts)).toEqual([
+    ["nan"],
+    ["inf"],
+    ["-inf"],
+    ["NaN"],
+    ["Infinity"],
+    ["-Infinity"],
+    ["Missing"],
+  ]);
+});
+
 it("shows the supplied empty state for an envelope with no rows", () => {
   render(
     <TableEnvelope

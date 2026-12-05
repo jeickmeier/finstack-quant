@@ -265,9 +265,25 @@ pub(crate) fn extract_hazard_intensity_keyrates(
     let per_curve = extract_keyrate_per_curve(measures, curve_ids, "bucketed_hazard01")?;
     let mut result = FxHashMap::default();
     for (curve_id, coordinates) in per_curve {
-        let tenors: Vec<f64> = coordinates.iter().map(|(tenor, _)| *tenor).collect();
+        let opening = market_t0.get_hazard(curve_id.as_str())?;
+        let closing = market_t1.get_hazard(curve_id.as_str())?;
+        if !coordinates
+            .iter()
+            .map(|&(tenor, _)| tenor)
+            .eq(opening.knots().iter().copied())
+        {
+            return Err(Error::Validation(format!(
+                "bucketed_hazard01 for '{curve_id}' must cover every exact opening intensity parameter"
+            )));
+        }
+        let source_knots = matched_hazard_source_knots(&opening, &closing)?;
+        let live_source_knots = &source_knots[source_knots.len() - opening.len()..];
         let diff = measure_hazard_intensity_diff(
-            &HazardDiffQuery::new(curve_id.as_str(), &tenors, HazardDiffScale::IntensityBp),
+            &HazardDiffQuery::new(
+                curve_id.as_str(),
+                live_source_knots,
+                HazardDiffScale::IntensityBp,
+            ),
             market_t0,
             market_t1,
         )?;
@@ -286,29 +302,118 @@ pub(crate) fn extract_hazard_intensity_keyrates(
     Ok(result)
 }
 
-/// Measure aggregate native hazard intensity shift (intensity bp) strictly over [`MarketContext::get_hazard`].
+/// Match parameter identities before measuring either bucket or parallel risk.
+fn matched_hazard_source_knots(opening: &HazardCurve, closing: &HazardCurve) -> Result<Vec<f64>> {
+    let knots: Vec<_> = opening.iter_source_knots().map(|(t, _)| t).collect();
+    if !knots
+        .iter()
+        .copied()
+        .eq(closing.iter_source_knots().map(|(t, _)| t))
+    {
+        return Err(Error::Validation(format!(
+            "Hazard01 for '{}' requires matching original intensity parameter grids",
+            opening.id()
+        )));
+    }
+    Ok(knots)
+}
+
+/// Measure one additive intensity shift across all declared source parameters.
 ///
 /// # Arguments
-///
-/// * `curve_id` - Hazard curve identifier in both snapshots.
-/// * `market_t0` - Earlier market snapshot.
-/// * `market_t1` - Later market snapshot.
-pub(crate) fn measure_hazard_intensity_shift_bp(
-    curve_id: &str,
+/// * `curve_ids` - Complete credit source scope of the parallel Hazard01 metric.
+/// * `market_t0` - Opening market snapshot supplying the intensity parameters.
+/// * `market_t1` - Closing market snapshot on the same grids and source clocks.
+pub(super) fn measure_parallel_hazard_shift_bp(
+    curve_ids: &[CurveId],
     market_t0: &MarketContext,
     market_t1: &MarketContext,
 ) -> Result<f64> {
-    let h0 = market_t0.get_hazard(curve_id)?;
-    let times: Vec<f64> = h0.knots().to_vec();
-    let diff = measure_hazard_intensity_diff(
-        &HazardDiffQuery::new(curve_id, &times, HazardDiffScale::IntensityBp),
-        market_t0,
-        market_t1,
-    )?;
-    let shifts: Vec<f64> = diff.into_rows().into_iter().map(|row| row.diff).collect();
-    stats::mean(&shifts)?.ok_or_else(|| {
-        Error::Validation("hazard intensity shift produced an empty mean".to_string())
-    })
+    let mut levels = Vec::new();
+    for id in curve_ids {
+        let opening = market_t0.get_hazard(id.as_str())?;
+        let closing = market_t1.get_hazard(id.as_str())?;
+        let times = matched_hazard_source_knots(&opening, &closing)?;
+        let diffs = measure_hazard_intensity_diff(
+            &HazardDiffQuery::new(id.as_str(), &times, HazardDiffScale::Decimal),
+            market_t0,
+            market_t1,
+        )?;
+        for (((_, open), (_, close)), row) in opening
+            .iter_source_knots()
+            .zip(closing.iter_source_knots())
+            .zip(diffs.rows())
+        {
+            levels.push((open, close, row.diff));
+        }
+    }
+    let &(first_open, first_close, first_shift) = levels.first().ok_or_else(|| {
+        Error::Validation("Hazard01 requires at least one declared intensity parameter".into())
+    })?;
+    // FastTwoSum recovers the residual of close - open. Its larger-magnitude
+    // operand goes first. Equal rounded shifts alone can hide distinct closes
+    // when a large opening intensity drops to almost zero.
+    let residual = |open: f64, close: f64, shift: f64| {
+        if open > close {
+            close - (open + shift)
+        } else {
+            (close - shift) - open
+        }
+    };
+    let first_residual = residual(first_open, first_close, first_shift);
+    let shift = if levels.iter().all(|&(open, close, delta)| {
+        exact_f64_eq(delta, first_shift)
+            && exact_f64_eq(residual(open, close, delta), first_residual)
+    }) {
+        first_shift
+    } else {
+        // A common shock can round to different observed differences at different
+        // levels. Verify one amplitude by replaying binary64 addition at every
+        // parameter. Include each outer neighbor of the rounded subtractions.
+        let mut low = levels
+            .iter()
+            .map(|&(_, _, d)| d)
+            .fold(first_shift, f64::min)
+            .next_down()
+            .max(-f64::MAX);
+        let mut high = levels
+            .iter()
+            .map(|&(_, _, d)| d)
+            .fold(first_shift, f64::max)
+            .next_up()
+            .min(f64::MAX);
+        let mut common = None;
+        while low <= high {
+            let candidate = low.midpoint(high);
+            let below = levels.iter().any(|&(a, b, _)| a + candidate < b);
+            let above = levels.iter().any(|&(a, b, _)| a + candidate > b);
+            if !below && !above {
+                common = Some(candidate);
+                break;
+            }
+            if below && above {
+                break;
+            }
+            if below {
+                low = candidate.next_up();
+            } else {
+                high = candidate.next_down();
+            }
+        }
+        common.ok_or_else(|| {
+            Error::Validation(
+                "Hazard01 requires one parallel intensity move across all parameters and curves"
+                    .into(),
+            )
+        })?
+    };
+    let bp = shift * 10_000.0;
+    if !bp.is_finite() {
+        return Err(Error::Validation(
+            "parallel Hazard01 movement exceeds the basis-point range".into(),
+        ));
+    }
+    Ok(bp)
 }
 
 /// Measure the per-tenor discount-curve zero-rate shift (in basis points) at

@@ -3,6 +3,9 @@
 //! These tests validate that build-time generated calendars are exposed through the
 //! public `finstack_quant_core::dates` API (without relying on internal bitset helpers).
 
+#[path = "../../build/generate_calendars.rs"]
+mod generate_calendars;
+
 use super::common::{by_id, make_date};
 use finstack_quant_core::dates::calendar_by_id_strict;
 
@@ -112,53 +115,41 @@ fn holiday_rules_respect_effective_year() {
 }
 
 #[test]
-fn sifma_cme_respect_effective_year_for_new_holidays() {
-    // SIFMA (U.S. bond market): Juneteenth from 2022, MLK from 1998, and
-    // Columbus Day (2nd Monday October, federal form) from 1971.
-    assert!(
-        !by_id("sifma")
-            .is_holiday(make_date(2021, 6, 18))
-            .expect("calendar lookup"),
-        "SIFMA Juneteenth must be absent before 2022"
-    );
-    assert!(
-        by_id("sifma")
-            .is_holiday(make_date(2022, 6, 20))
-            .expect("calendar lookup"),
-        "SIFMA Juneteenth observed 2022-06-20"
-    );
-    assert!(
-        !by_id("sifma")
-            .is_holiday(make_date(1997, 1, 20))
-            .expect("calendar lookup"),
-        "SIFMA MLK Day must be absent before 1998"
-    );
-    assert!(
-        by_id("sifma")
-            .is_holiday(make_date(1998, 1, 19))
-            .expect("calendar lookup"),
-        "SIFMA MLK Day present from 1998"
-    );
-    assert!(
-        !by_id("sifma")
-            .is_holiday(make_date(1970, 10, 12))
-            .expect("calendar lookup"),
-        "SIFMA Columbus Day must be absent before 1971"
-    );
-    assert!(
-        by_id("sifma")
-            .is_holiday(make_date(1971, 10, 11))
-            .expect("calendar lookup"),
-        "SIFMA Columbus Day present from 1971"
-    );
-
-    // Sanity: an un-gated holiday is present historically on both calendars.
-    assert!(
-        by_id("sifma")
-            .is_holiday(make_date(1990, 7, 4))
-            .expect("calendar lookup"),
-        "Independence Day is always a SIFMA holiday"
-    );
+fn domestic_market_calendars_apply_venue_dates_and_coverage() {
+    for (id, date, open) in [
+        ("sifma", make_date(1997, 1, 20), false),
+        ("sifma", make_date(1999, 4, 2), true),
+        ("sifma", make_date(2012, 10, 29), true),
+        ("sifma", make_date(2012, 10, 30), false),
+        ("sifma", make_date(2027, 3, 26), false),
+        ("sofr", make_date(2018, 4, 2), true),
+        ("sofr", make_date(2018, 12, 5), false),
+        ("sofr", make_date(2025, 1, 9), true),
+        ("usny", make_date(1977, 7, 14), false),
+        ("usny", make_date(1978, 5, 29), true),
+        ("usny", make_date(1978, 5, 30), false),
+        ("tsx", make_date(2001, 9, 11), true),
+        ("tsx", make_date(2001, 9, 12), false),
+        ("tsx", make_date(2001, 9, 13), true),
+        ("cato", make_date(2001, 9, 12), true),
+    ] {
+        assert_eq!(
+            by_id(id).is_business_day(date).expect("covered"),
+            open,
+            "{id} {date}"
+        );
+    }
+    for (id, date) in [
+        ("sifma", make_date(1995, 12, 31)),
+        ("sifma", make_date(2028, 1, 1)),
+        ("sofr", make_date(2018, 3, 30)),
+        ("usny", make_date(1970, 12, 31)),
+        ("tsx", make_date(1989, 12, 29)),
+        ("nerc", make_date(2010, 12, 31)),
+        ("brbd", make_date(2000, 12, 29)),
+    ] {
+        assert!(by_id(id).is_business_day(date).is_err(), "{id} {date}");
+    }
 }
 
 #[test]
@@ -183,4 +174,58 @@ fn audit_calendar_session_rolls() {
             "{id} following {from}"
         );
     }
+}
+
+#[test]
+fn calendar_generator_requires_unambiguous_sourced_exceptions_and_exact_coverage() {
+    use serde_json::json;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let source = fixture.path().join("market.json");
+    let output = fixture.path().join("generated.rs");
+    let row = json!({ "date": "2024-01-02", "status": "open", "reason": "Market notice", "source": "Venue archive" });
+    let period = json!({ "from": "2024-01-01", "through": "2024-01-31" });
+    let definition = json!({
+        "id": "market", "name": "Market", "ignore_weekends": false, "rules": [],
+        "supported_periods": [period], "exceptions": [row]
+    });
+    let generate = |patch: serde_json::Value| {
+        let mut market = definition.clone();
+        for (key, value) in patch.as_object().unwrap() {
+            market[key] = value.clone();
+        }
+        std::fs::write(&source, market.to_string()).unwrap();
+        generate_calendars::generate(fixture.path(), &output)
+    };
+    generate(json!({})).unwrap();
+    generate(json!({"supported_periods": [], "exceptions": []})).unwrap();
+    for patch in [
+        json!({"rules": [{"type": "exact_date", "year": 2024, "month": "january", "day": 2}]}),
+        json!({"supported_periods": null}),
+        json!({"supported_periods": [{"through": "2024-02-01"}]}),
+        json!({"supported_periods": [{"from": "2024-01-31", "through": "2024-01-01"}]}),
+        json!({"supported_periods": [period, period]}),
+        json!({"supported_periods": []}),
+        json!({"exceptions": [row, row]}),
+    ] {
+        assert!(generate(patch.clone()).is_err(), "{patch}");
+    }
+    for (key, value) in [
+        ("date", "2024-02-30"),
+        ("date", "+2024-01-02"),
+        ("date", "2024-02-01"),
+        ("source", " "),
+        ("reason", ""),
+        ("status", "half_day"),
+    ] {
+        let mut invalid = row.clone();
+        invalid[key] = json!(value);
+        assert!(
+            generate(json!({"exceptions": [invalid]})).is_err(),
+            "{key}: {value}"
+        );
+    }
+    let mut opposite = row.clone();
+    opposite["status"] = json!("closed");
+    assert!(generate(json!({"exceptions": [row, opposite]})).is_err());
 }

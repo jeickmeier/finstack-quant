@@ -19684,7 +19684,7 @@ class EquityOptionDict(TypedDict):
     """
     vol_surface_id: Id
     """
-    Equity volatility surface ID
+    Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date.
     """
 
 class EquityTotalReturnFutureDict(TypedDict):
@@ -23452,6 +23452,11 @@ class BondDict(TypedDict):
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
     Scenario-only pricing adjustments.
+    """
+    settlement_calendar_id: NotRequired[Id | None]
+    """
+    Calendar for counting the regular-way secondary-market settlement lag.
+    When omitted, settlement uses the coupon schedule's calendar.
     """
     settlement_days: NotRequired[int]
     """

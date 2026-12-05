@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 
+use crate::bindings::core::dates::daycount::PyVolatilityClock;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
@@ -141,6 +142,16 @@ impl PyVolCube {
         })
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.with_expiry_clock")]
+    fn with_expiry_clock(&self, clock: &PyVolatilityClock) -> Self {
+        Self::from_inner(Arc::new(
+            self.inner
+                .as_ref()
+                .clone()
+                .with_expiry_clock(clock.inner.clone()),
+        ))
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.params_at")]
     #[pyo3(text_signature = "($self, exp_idx, tenor_idx)")]
     fn params_at(&self, exp_idx: usize, tenor_idx: usize) -> PyResult<PySabrParameterData> {
@@ -164,6 +175,7 @@ serde_repr!(PyVolCube, "VolCube", arc);
 py_getters!(PyVolCube("VolCube", module = "finstack_quant.core.market_data._curves.vol_cube") |s| {
     id -> &str = s.inner.id().as_str();
     expiries -> Vec<f64> = s.inner.expiries().to_vec();
+    expiry_clock -> Option<PyVolatilityClock> = s.inner.expiry_clock().cloned().map(PyVolatilityClock::from_inner);
     tenors -> Vec<f64> = s.inner.tenors().to_vec();
     params -> Vec<PySabrParameterData> = s
         .inner

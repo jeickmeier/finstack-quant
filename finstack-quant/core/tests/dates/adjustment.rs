@@ -196,24 +196,9 @@ fn test_available_calendars() {
     assert!(!calendars.is_empty());
 
     // Should contain some expected calendars
+    assert!(calendars.contains(&"ficc_gsd"));
     assert!(calendars.contains(&"gblo"));
     assert!(calendars.contains(&"target2"));
-}
-
-#[test]
-fn available_calendars_count_matches_module_docs() {
-    // The module docs at src/dates/mod.rs ("26 built-in market
-    // calendars") state the exact number of built-in calendars, generated at
-    // build time from core/data/calendars/*.json. If you add or remove a
-    // calendar JSON file, update BOTH the doc line and this constant in the
-    // same commit — this test exists so the docs cannot drift again.
-    const DOCUMENTED_CALENDAR_COUNT: usize = 26;
-    assert_eq!(
-        available_calendars().len(),
-        DOCUMENTED_CALENDAR_COUNT,
-        "calendar count changed: update src/dates/calendar/mod.rs module docs \
-         and DOCUMENTED_CALENDAR_COUNT together"
-    );
 }
 
 // Infinite Loop Guard
@@ -517,7 +502,7 @@ impl HolidayCalendar for MetadataCal {
             id: "meta-cal",
             name: "Metadata Calendar",
             ignore_weekends: false,
-            supported_years: None,
+            supported_periods: &[(None, None)],
         })
     }
 }

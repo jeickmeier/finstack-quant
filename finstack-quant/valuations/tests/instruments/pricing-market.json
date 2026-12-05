@@ -521,6 +521,11 @@
     },
     {
       "id": "EQUITY-VOL",
+      "expiry_clock": {
+        "reference_date": "2023-12-28",
+        "day_count": "act_365f",
+        "context": {}
+      },
       "expiries": [0.01, 1, 40],
       "secondary_values": [450, 4500, 9000],
       "secondary_axis": "strike",

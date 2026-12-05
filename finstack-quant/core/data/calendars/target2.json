@@ -4,10 +4,18 @@
   "ignore_weekends": false,
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "none" },
-    { "type": "easter_offset", "name": "Good Friday", "days": -3 },
-    { "type": "easter_offset", "name": "Easter Monday", "days": 0 },
-    { "type": "fixed", "name": "Labour Day", "month": "may", "day": 1, "observed": "none" },
+    { "type": "easter_offset", "name": "Good Friday", "days": -3, "from_year": 2000 },
+    { "type": "easter_offset", "name": "Easter Monday", "days": 0, "from_year": 2000 },
+    { "type": "fixed", "name": "Labour Day", "month": "may", "day": 1, "observed": "none", "from_year": 2000 },
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "none" },
-    { "type": "fixed", "name": "St. Stephen's Day", "month": "december", "day": 26, "observed": "none" }
-  ]
+    { "type": "fixed", "name": "St. Stephen's Day", "month": "december", "day": 26, "observed": "none", "from_year": 2000 }
+  ],
+  "exceptions": [
+    { "date": "1999-12-31", "status": "closed", "reason": "Year 2000 transition", "source": "https://www.ecb.europa.eu/press/pr/date/1999/html/pr990331.en.html" },
+    { "date": "2001-12-31", "status": "closed", "reason": "Changeover to euro cash", "source": "https://www.ecb.europa.eu/press/pr/date/2000/html/pr000525_2.en.html" }
+  ],
+  "supported_periods": [
+    { "from": "1999-01-04" }
+  ],
+  "notes": "Euro cash settlement through TARGET, TARGET2 and T2. Starts on the first TARGET operating date. The ECB published the complete 1999 calendar and its year-end amendment, set the 2000 and 2001 schedules, and adopted the recurring six-day rule from 2002 until further notice. Future dates project that ECB rule. https://www.ecb.europa.eu/pub/pdf/other/targetar2000en.pdf"
 }

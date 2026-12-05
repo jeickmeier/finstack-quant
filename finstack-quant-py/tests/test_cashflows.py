@@ -454,21 +454,28 @@ def test_typed_accrual_reference_metadata_roundtrips() -> None:
     from finstack_quant.core.dates import DayCount, DayCountContext
     from finstack_quant.core.money import Money
 
+    start = datetime.date(2025, 1, 15)
+    end = datetime.date(2025, 10, 15)
+    july = datetime.date(2025, 7, 15)
+    next_january = datetime.date(2026, 1, 15)
+    with pytest.raises(ValueError, match="nominal boundaries"):
+        CashFlowAccrual(start, end, DayCount.ACT_ACT_ISMA, DayCountContext(coupon_period=(start, july), frequency="6M"))
+
     metadata = CashFlowAccrual(
-        "2025-01-15",
-        "2025-10-15",
+        start,
+        end,
         DayCount.ACT_ACT_ISMA,
-        DayCountContext(
-            coupon_period=("2025-01-15", "2025-07-15"),
-            frequency="6M",
-            end_is_termination_date=True,
-        ),
+        DayCountContext(frequency="6M", end_is_termination_date=True),
+        nominal_dates=[start, july, next_january],
     )
-    flow = CashFlow("2025-10-15", Money(75_000, "USD"), CFKind.STUB, 0.0).with_accrual(metadata)
-    restored = CashFlow.from_json(flow.to_json()).accrual
-    assert restored is not None
-    assert restored.context.coupon_period == (datetime.date(2025, 1, 15), datetime.date(2025, 7, 15))
-    assert restored.context.end_is_termination_date is True
+    factor = 0.5 + 0.5 * (end - july).days / (next_january - july).days
+    flow = CashFlow(end, Money(75_000, "USD"), CFKind.STUB, factor).with_accrual(metadata)
+    restored = CashFlow.from_json(flow.to_json())
+    assert restored.accrual_factor == pytest.approx(0.75)
+    assert restored.accrual is not None
+    assert restored.accrual.nominal_dates == [start, july, next_january]
+    assert restored.accrual.context.coupon_period is None
+    assert restored.accrual.context.end_is_termination_date is True
 
 
 def test_build_cashflow_schedule_accepts_as_of_cutoff() -> None:
