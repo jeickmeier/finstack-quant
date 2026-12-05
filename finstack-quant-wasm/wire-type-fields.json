@@ -6925,6 +6925,7 @@
     "displacements",
     "expiries",
     "expiry_clock",
+    "flat",
     "id",
     "interpolation_mode",
     "quote_type",

@@ -102,7 +102,7 @@ Garman–Kohlhagen treats foreign currency like an asset paying the foreign rate
 
 <BuildIt>
 
-<FixtureBuild fixture="options" sources="_shared/analyst_book.py · _shared/instrument_fixtures.py">
+<FixtureBuild fixture="options" sources="_shared/analyst_book.py">
 
 This lesson extends the rates-stage market of lesson 2.3 with the index level, its dividend yield, the SPX surface and the EUR/USD smile. The first block adds those four inputs and builds the SPX call in view, so the contract multiplier and market identifiers are inputs to the public pricer rather than values hidden inside a helper. `build_market("options")` and `instruments("options")` in `_shared/analyst_book.py` return the same market and call for later lessons, and a check in the lab notebook keeps them equal.
 
@@ -177,25 +177,19 @@ print({
 
 ### Build the book's call
 
-`EquityOption.builder()` names each market input the call reads: the discount curve, the spot price, the dividend yield and the surface.
+`EquityOption.european` derives three of the market inputs the call reads from the ticker and the currency: the spot price `SPX-SPOT`, the surface `SPX-VOL` and the discount curve `USD-OIS`. It leaves the dividend yield at zero, so the dividend-yield id is set on the option's builder.
 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="option-contract" role="build" */}
 ```python exec id=option-contract role=build
 # The book's option: 100 units of a cash-settled European call struck at the index level.
+# `european` derives three market ids from the ticker and the currency: the spot `SPX-SPOT`,
+# the surface `SPX-VOL` and the discount curve `USD-OIS`. It leaves the dividend yield at zero,
+# so the dividend-yield id and the book's tags are set on its builder.
 option = (
     EquityOption
-    .builder()
-    .id("SPX-CALL")
-    .underlying_ticker("SPX")
-    .strike(5200.0)
-    .option_type("call")
-    .expiry(date(2025, 12, 19))
-    .quantity(100.0)
-    .currency("USD")
-    .discount_curve_id("USD-OIS")
-    .spot_id("SPX-SPOT")
+    .european("SPX-CALL", "SPX", 5200.0, date(2025, 12, 19), 100.0, "USD", "call")
+    .to_builder()
     .div_yield_id("SPX-DIV")
-    .vol_surface_id("SPX-VOL")
     .attributes({"tags": ["equity-option"], "meta": {"sector": "equity"}})
     .build()
 )
@@ -240,35 +234,49 @@ def bsm(spot_level: float, time_to_expiry: float) -> dict:
 
 
 analytical = bs_price(bsm(spot, expiry))
+print({
+    "native_price_per_contract": priced.price,
+    "closed_form_per_share": analytical,
+    "implied_vol_from_closed_form": bs_implied_vol(spot, strike, r, q, expiry, analytical, True),
+    "cos_price_per_share": bs_cos_price(bsm(spot, expiry), n_terms=256),
+})
 
-# A short call hedged with delta shares and a financing account, rebalanced daily.
-spots = [5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0]
-g = bs_greeks(bsm(spots[0], expiry))
-delta = g.delta
-cash = analytical - delta * spots[0]
-wealth, rows = 0.0, []
 
-for day in range(1, len(spots)):
-    dt, previous_spot = 1 / 365.0, spots[day - 1]
-    financing = cash * math.expm1(r * dt)
-    dividends = delta * previous_spot * math.expm1(q * dt)
-    cash += financing + dividends
+def hedge_ledger(spots: list[float], time_to_expiry: float) -> list[tuple]:
+    """Daily ledger of one short call hedged with delta shares and a financing account.
 
-    time_left = expiry - day / 365.0
-    value = bs_price(bsm(spots[day], time_left))
-    before_rebalance = cash + delta * spots[day] - value
-    ds = spots[day] - previous_spot
-    approximate_pnl = financing + dividends - 0.5 * g.gamma * ds**2 - g.theta
-
-    g = bs_greeks(bsm(spots[day], time_left))
-    cash -= (g.delta - delta) * spots[day]
+    A row holds the day, the exact P&L, its gamma, theta and carry approximation, and cash.
+    """
+    g = bs_greeks(bsm(spots[0], time_to_expiry))
     delta = g.delta
-    after_rebalance = cash + delta * spots[day] - value
+    cash = bs_price(bsm(spots[0], time_to_expiry)) - delta * spots[0]
+    wealth, rows = 0.0, []
 
-    rows.append((day, before_rebalance - wealth, approximate_pnl, cash))
-    wealth = after_rebalance
+    for day in range(1, len(spots)):
+        dt, previous_spot = 1 / 365.0, spots[day - 1]
+        financing = cash * math.expm1(r * dt)
+        dividends = delta * previous_spot * math.expm1(q * dt)
+        cash += financing + dividends
 
-print(rows)
+        time_left = time_to_expiry - day / 365.0
+        value = bs_price(bsm(spots[day], time_left))
+        before_rebalance = cash + delta * spots[day] - value
+        ds = spots[day] - previous_spot
+        approximate_pnl = financing + dividends - 0.5 * g.gamma * ds**2 - g.theta
+
+        g = bs_greeks(bsm(spots[day], time_left))
+        cash -= (g.delta - delta) * spots[day]
+        delta = g.delta
+        after_rebalance = cash + delta * spots[day] - value
+
+        rows.append((day, before_rebalance - wealth, approximate_pnl, cash))
+        wealth = after_rebalance
+
+    return rows
+
+
+# The premium received finances delta shares; the hedge is rebalanced daily for five days.
+print(hedge_ledger([5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0], expiry))
 ```
 {/* /notebook-block */}
 
@@ -313,6 +321,7 @@ print({
     "vega_per_vol_point": g.vega,
     "theta_per_day": g.theta,
     "rho_per_rate_point": g.rho_r,
+    "rho_by_central_difference": rho_fd,
 })
 ```
 {/* /notebook-block */}
@@ -454,35 +463,10 @@ The exercise takes the contract, the rate and the Black–Scholes–Merton input
 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="exercise-financed-delta-hedge" role="exercise" */}
 ```python exec id=exercise-financed-delta-hedge role=exercise
-# The contract, the rate and the `bsm` inputs come from the blocks above.
-expiry = (option.expiry - AS_OF).days / 365.0
-analytical = bs_price(bsm(spot, expiry))
-
+# The ledger function, the contract, the rate and the `bsm` inputs come from the proof block.
+# Each call starts a ledger of its own from zero wealth.
 spots = [5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0]
-g = bs_greeks(bsm(spots[0], expiry))
-delta = g.delta
-cash = analytical - delta * spots[0]
-wealth, rows = 0.0, []
-
-for day in range(1, len(spots)):
-    dt, previous_spot = 1 / 365.0, spots[day - 1]
-    financing = cash * math.expm1(r * dt)
-    dividends = delta * previous_spot * math.expm1(q * dt)
-    cash += financing + dividends
-
-    time_left = expiry - day / 365.0
-    value = bs_price(bsm(spots[day], time_left))
-    before_rebalance = cash + delta * spots[day] - value
-    ds = spots[day] - previous_spot
-    approximate_pnl = financing + dividends - 0.5 * g.gamma * ds**2 - g.theta
-
-    g = bs_greeks(bsm(spots[day], time_left))
-    cash -= (g.delta - delta) * spots[day]
-    delta = g.delta
-    after_rebalance = cash + delta * spots[day] - value
-
-    rows.append((day, before_rebalance - wealth, approximate_pnl, cash))
-    wealth = after_rebalance
+rows = hedge_ledger(spots, (option.expiry - AS_OF).days / 365.0)
 
 print(rows)
 ```
@@ -494,7 +478,7 @@ print(rows)
 
 <Exercise id="exercise-fx-option-gk" title="B. Price a EURUSD call" question={"Build a native EURUSD call, resolve its smile volatility at the actual forward, and reconcile USD premium to Garman\u2013Kohlhagen."}>
 
-EUR is the base/notional currency and USD is the quote/premium currency. The native price scales the per-EUR option value by EUR 1m. Foreign discounting supplies the continuous carry yield. The explicit implied-volatility override pins the resolved smile point, so a coordinate lookup does not silently change the comparison.
+EUR is the base/notional currency and USD is the quote/premium currency. The native price scales the per-EUR option value by EUR 1m. Foreign discounting supplies the continuous carry yield. The explicit implied-volatility override carries the smile point resolved at the forward. Priced off the surface itself the dated option is refused with `ValueError`, because `EURUSD-VOL` was built without an expiry clock.
 
 {/* notebook-block notebook="02_pricing/instruments/fx_instruments.ipynb" cell="exercise-fx-option-gk" role="exercise" */}
 ```python exec id=exercise-fx-option-gk role=exercise
@@ -511,16 +495,19 @@ from finstack_quant.valuations.instruments import FxOption, price_instrument
 AS_OF = date(2025, 1, 15)
 market = build_market("options")
 
-# Continuously compounded USD and EUR rates to expiry, then the forward and its smile volatility.
+# Continuously compounded USD and EUR zero rates to expiry and the market's EUR/USD quote,
+# then the forward and its smile volatility.
 expiry = date(2025, 12, 15)
 t = (expiry - AS_OF).days / 365
-rd = -math.log(market.get_discount("USD-OIS").df_between_dates(AS_OF, expiry)) / t
-rf = -math.log(market.get_discount("EUR-OIS").df_between_dates(AS_OF, expiry)) / t
-spot = 1.08
+rd = market.get_discount("USD-OIS").zero_rate(t, "continuous")
+rf = market.get_discount("EUR-OIS").zero_rate(t, "continuous")
+spot = market.fx.rate("EUR", "USD", AS_OF, "cashflow_date").rate
 strike = 1.12
 forward = spot * math.exp((rd - rf) * t)
 vol = get_fx_delta_vol(market.get_fx_delta_vol_surface("EURUSD-VOL"), t, strike, forward)
 
+# The option carries that volatility as a quote. `EURUSD-VOL` was built without an expiry
+# clock, so pricing a dated option off the surface itself raises `ValueError`.
 option = (
     FxOption
     .builder()

@@ -20,7 +20,7 @@ from finstack_quant.cashflows import schema as cashflows_schema
 from finstack_quant.core import schema as core_schema
 from finstack_quant.margin import schema as margin_schema
 from finstack_quant.models.factor import schema as factor_model_schema
-from finstack_quant.portfolio import schema as portfolio_schema
+from finstack_quant.portfolio import Portfolio, schema as portfolio_schema
 from finstack_quant.scenarios import schema as scenarios_schema
 from finstack_quant.statements import schema as statements_schema
 from finstack_quant.valuations import schema as valuations_schema
@@ -107,6 +107,37 @@ def test_validate_resolves_cross_document_references() -> None:
 
     example = json.loads(valuations_schema.get("bond.schema.json"))["examples"][0]
     assert json.loads(valuations_schema.validate("bond.schema.json", json.dumps(example))) == []
+
+
+def test_portfolio_spec_schema_checks_what_the_loader_reads() -> None:
+    # The spec is a root artifact, so a portfolio document can be checked
+    # without loading it; it used to be only a definition of another schema.
+    name = "portfolio_spec.schema.json"
+    example = json.loads(portfolio_schema.get(name))["examples"][0]
+    text = json.dumps(example)
+
+    assert json.loads(portfolio_schema.validate(name, text)) == []
+    book = Portfolio.from_json(text)
+    assert json.loads(portfolio_schema.validate(name, book.to_json())) == []
+
+    # One pass lists every mistake with its place; the loader stops at the first.
+    wrong = json.loads(text)
+    wrong["valuation_date"] = wrong["as_of"]
+    del wrong["base_currency"]
+    wrong["positions"][0]["unit"] = "contracts"
+    wrong["positions"][0]["instrument_spec"]["spec"]["day_count"] = "ACT/360"
+    failures = json.loads(portfolio_schema.validate(name, json.dumps(wrong)))
+
+    assert {failure["pointer"] for failure in failures} == {
+        "",
+        "/positions/0/unit",
+        "/positions/0/instrument_spec/spec/day_count",
+    }
+    root_messages = " ".join(failure["message"] for failure in failures if failure["pointer"] == "")
+    assert "valuation_date" in root_messages
+    assert "base_currency" in root_messages
+    with pytest.raises(ValueError, match="invalid Portfolio JSON"):
+        Portfolio.from_json(json.dumps(wrong))
 
 
 def test_validate_rejects_a_non_json_payload() -> None:

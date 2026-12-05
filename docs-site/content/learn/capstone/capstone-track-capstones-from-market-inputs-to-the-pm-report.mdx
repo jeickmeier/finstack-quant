@@ -9,7 +9,7 @@ api:
 - finstack_quant.portfolio.value_portfolio
 - finstack_quant.portfolio.brinson_linked
 - finstack_quant.portfolio.replay_portfolio
-- finstack_quant.margin.SimmCalculator
+- finstack_quant.valuations.calculate_simm
 - finstack_quant.margin.ScheduleImCalculator
 - finstack_quant.margin.VmCalculator
 - finstack_quant.valuations.instruments.price_instrument
@@ -52,13 +52,13 @@ Volatility submissions must identify delivery-bond/CTD and basis risk, variance 
 
 ### PM recommendation in each reference
 
-The credit tear sheet proposes a conditional 25% reduction of the USD 15 million-face BBB holding: USD 3.75 million face. At the stated model marks and before costs, the sale proceeds held as USD cash preserve starting wealth and reduce the composed-stress loss by about USD 2.77 million. The volatility tear sheet proposes reducing the long Treasury future from ten to five contracts while delivery-basket basis is reviewed; the stated stress loss falls by about USD 51,158. These are sized responses to the displayed scenarios, not estimates of expected return or claims that the model marks are executable. Both references set additional borrower-loan exposure to zero pending the four-quarter DSCR remediation, without treating existing revolver commitments as cancellable. The reports state the monitoring triggers and retained risks beside each recommendation.
+The credit tear sheet proposes a conditional 25% reduction of the USD 15 million-face BBB holding: USD 3.75 million face. At the stated model marks and before costs, the sale proceeds held as USD cash preserve starting wealth and reduce the composed-stress loss by about USD 2.48 million. The volatility tear sheet proposes reducing the long Treasury future from ten to five contracts while delivery-basket basis is reviewed; the stated stress loss falls by about USD 51,171. These are sized responses to the displayed scenarios, not estimates of expected return or claims that the model marks are executable. Both references set additional borrower-loan exposure to zero pending the four-quarter DSCR remediation, without treating existing revolver commitments as cancellable. The reports state the monitoring triggers and retained risks beside each recommendation.
 
 ### Scope of the executable references
 
 The references use synthetic shared inputs and actual native valuations. They independently reprice each native position and separately value credit BBB. The composed stress changes USD discount calibration quotes while holding the SOFR projection basis fixed; its IRS result is not a parallel bump to every rate curve. Stress recalibrates relevant credit quotes with the shocked discount environment; PV-only aggregation avoids accidentally asking for a quote-space risk replay under inconsistent fixed-hazard inputs. The combined market shock is an explicit scenario, not a forecast probability. Tail risk separately reprices the actual holdings under 504 seeded synthetic one-day shocks across eight stated factors, including BBB under a disclosed collateral-default mapping. Native VaR/ES are checked against explicit sample quantile/tail calculations. Factor loadings are fitted to those repriced returns; covariance contributions plus nonlinear residual variance reconcile to total variance. Bootstrap intervals describe finite-sample uncertainty under this scenario model, not uncertainty about whether the model is correct. The factors omit tenor shape, issuer/subcurve basis, smile, correlation and liquidity shocks; this is not a complete regulatory risk model.
 
-Margin covers the actual common USD payer IRS as an eligible bilateral OTC example. Its remaining maturity comes from the contract's 15 April 2028 end date. Schedule IM and sensitivity-based SIMM are both computed, and the reused one-factor SIMM arithmetic check is retained. The native IR input representation nets tenors and does not implement separate subcurve basis aggregation. The result is therefore a supported IR illustration, not a complete all-risk-class or basis-complete SIMM submission. It excludes credit, equity, variance and commodity positions from the margin set. Exchange initial margin remains a qualitative external methodology in V1.
+Margin covers the actual common USD payer IRS as an eligible bilateral OTC example. Its remaining maturity comes from the contract's 15 April 2028 end date. Schedule IM and sensitivity-based SIMM are both computed. The SIMM figure is the library's estimate from the swap itself, which the result flags as an approximation. The native IR input representation nets tenors and does not implement separate subcurve basis aggregation. The result is therefore a supported IR illustration, not a complete all-risk-class or basis-complete SIMM submission. It excludes credit, equity, variance and commodity positions from the margin set. Exchange initial margin remains a qualitative external methodology in V1.
 
 The regulatory-CSA VM example has zero threshold/independent amount and USD 500,000 MTA. Both actual IRS exposures are below that threshold for transfer, so no collateral moves. Zero VM delivery is checked against those terms; it is not zero exposure or zero risk. IM, VM, SA-CCR capital and funding cost are different quantities, and this reference does not infer capital from its partial IM amount.
 
@@ -74,7 +74,7 @@ The reference performance window has four weekly valuation dates from 15 January
 
 ### Executable reference submissions
 
-The code below is materialized from the two reference notebooks. Each variant constructs its own markets and positions. The snapshot preserves its results before the next variant runs; the acceptance exercises can then test either reference from a fresh displayed build baseline. The small margin-source loader names and validates its three source cells explicitly, and that notebook dependency is fingerprinted by the lab build.
+The code below is materialized from the two reference notebooks. Each variant constructs its own markets and positions. The snapshot preserves its results before the next variant runs, and the eight gate blocks after it each add one row to that variant's acceptance table. The acceptance exercises then require all eight gates of either reference from a fresh displayed build baseline. The small margin-source loader names and validates its three source cells explicitly, and that notebook dependency is fingerprinted by the lab build.
 
 <details>
 <summary>Credit reference — all eight stages and exported tear sheet</summary>
@@ -92,7 +92,7 @@ from _shared.analyst_history import history_market, history_quotes
 import numpy as np
 import pandas as pd
 
-from finstack_quant.calibration import CalibrationEnvelope, calibrate
+from finstack_quant.calibration import calibrate
 from finstack_quant.cashflows.builder import DefaultModelSpec, RecoveryModelSpec
 from finstack_quant.core.dates import VolatilityClock
 from finstack_quant.core.market_data import FxMatrix, HazardCurve, VolSurface
@@ -127,9 +127,13 @@ from _shared.analyst_book import (
 market = tracks.build_market("credit", core_stage="common")
 book = tracks.build_book("credit", core_stage="common")
 
-# The same contracts in wire form, keyed by position id, for the independent checks below.
-contracts = {**common_instruments("common"), **tracks.credit_extension()}
+# The book's contracts, keyed by position id, for the independent checks below. The first
+# eight positions are the common book's.
+contracts = {position.position_id: position.instrument for position in book.positions}
 common_ids = set(common_instruments("common"))
+
+# The book's own table names the type of each position.
+instrument_types = book.positions_table().to_pandas().set_index("position_id").instrument_type
 
 # The CLO of lesson C3. Its BBB note is held as one position beside the native book.
 holding = tracks.clo_bbb_holding()
@@ -146,10 +150,10 @@ def note_position(deal):
 bbb_position = Position(holding_id, bbb_note, holding["quantity"])
 held_book = book.with_position(bbb_position)
 
-# The calibration quotes of lessons 2.5 and 2.8 arrive in wire form; the typed envelope takes
-# the quote bumps of the stress stages.
-base_quotes = CalibrationEnvelope.from_json(json.dumps(common_calibration_envelope("base")))
-index_quotes = CalibrationEnvelope.from_json(json.dumps(tracks.credit_calibration_envelope()))
+# The calibration quotes that lessons 2.5 and 2.8 build. Each envelope takes the quote bumps
+# of the stress stages.
+base_quotes = common_calibration_envelope("base")
+index_quotes = tracks.credit_calibration_envelope()
 
 
 def bump_quotes(quotes, rate_bp, credit_bp):
@@ -223,20 +227,20 @@ print({"independent_individual_plus_BBB": direct_total, "native_portfolio_plus_B
 from finstack_quant.models.volatility import get_surface_vol
 
 # Independent closed-form calculation for the actual common European equity call.
-equity = contracts["SPX-CALL"]["instrument"]["spec"]
-tau = (date.fromisoformat(equity["expiry"]) - AS_OF).days / 365
-spot = float(market.get_price(equity["spot_id"]))
-q = float(market.get_price(equity["div_yield_id"]))
-K = float(equity["strike"])
-sigma = get_surface_vol(market.get_surface(equity["vol_surface_id"]), tau, K)
-discount = market.get_discount(equity["discount_curve_id"]).df(tau)
+equity = contracts["SPX-CALL"]
+tau = (equity.expiry - AS_OF).days / 365
+spot = float(market.get_price(equity.spot_id))
+q = float(market.get_price(equity.div_yield_id))
+K = equity.strike
+sigma = get_surface_vol(market.get_surface(equity.vol_surface_id), tau, K)
+discount = market.get_discount(equity.discount_curve_id).df(tau)
 r = -math.log(discount) / tau
 
 d1 = (math.log(spot / K) + (r - q + 0.5 * sigma * sigma) * tau) / (sigma * math.sqrt(tau))
 d2 = d1 - sigma * math.sqrt(tau)
 N1 = 0.5 * (1 + math.erf(d1 / math.sqrt(2)))
 N2 = 0.5 * (1 + math.erf(d2 / math.sqrt(2)))
-analytical_call = (spot * math.exp(-q * tau) * N1 - K * discount * N2) * float(equity["quantity"])
+analytical_call = (spot * math.exp(-q * tau) * N1 - K * discount * N2) * equity.quantity
 native_call = base.position_values["SPX-CALL"].value_native.amount
 analytical_price_error = analytical_call - native_call
 
@@ -386,18 +390,13 @@ print({
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-scenario-var-es" role="build" */}
 ```python exec id=credit-scenario-var-es role=build
-from finstack_quant.analytics import Performance
-from finstack_quant.core.math.stats import expected_shortfall
+from finstack_quant.core.math.stats import expected_shortfall, quantile
 
-# The time-series API needs dates: these business days only label the 504 scenarios.
-daily_risk = Performance.from_returns(
-    pd.DataFrame({"held_book": scenario_returns}, index=pd.bdate_range("2023-02-08", periods=504)),
-    frequency="daily",
-    initial_date=date(2023, 2, 7),
-)
+# Both measures read the 504 scenario returns as they are: the 5% quantile, and the mean of the
+# returns in the tail below it.
 confidence = 0.95
-q = daily_risk.value_at_risk(confidence)["held_book"]
-tail = daily_risk.expected_shortfall(confidence)["held_book"]
+q = quantile(scenario_returns, 1 - confidence)
+tail = expected_shortfall(scenario_returns, confidence)
 manual_q = float(np.quantile(scenario_returns, 1 - confidence, method="linear"))
 
 # Resample the scenarios 500 times for a finite-sample interval around both measures.
@@ -439,7 +438,6 @@ print(tail_risk_table.to_string(index=False))
 from finstack_quant.core.math.stats import ols
 
 # Regress the scenario returns on the eight factors, then split their variance by factor.
-fit = daily_risk.multi_factor_greeks(0, factor_panel.T.tolist(), risk_free_rate=0.0)
 factor_fit = ols(factor_panel, scenario_returns)
 slopes = np.asarray(factor_fit.coefficients)
 
@@ -452,8 +450,8 @@ total_variance = scenario_returns.var(ddof=1)
 
 factor_risk_table = pd.DataFrame({
     "factor": factor_names,
-    "return_loading_per_factor_unit": fit.betas,
-    "USD_loading_per_factor_unit": np.array(fit.betas) * combined_base,
+    "return_loading_per_factor_unit": slopes,
+    "USD_loading_per_factor_unit": slopes * combined_base,
     "daily_return_variance_contribution": contributions,
 })
 factor_risk_table.loc[len(factor_risk_table)] = {
@@ -465,11 +463,11 @@ factor_risk_table.loc[len(factor_risk_table)] = {
 
 print(factor_risk_table.to_string(index=False))
 print({
-    "factor_R_squared": fit.r_squared,
+    "factor_R_squared": factor_fit.r_squared,
     "variance_reconciliation_error": contributions.sum() + residual_variance - total_variance,
 })
 print(
-    "These are 504 invented one-day market shocks with no time roll, flows or carry; date labels only satisfy the time-series API. Full native repricing preserves option nonlinearity and reprices credit BBB once per scenario. The selected parallel/co-moving factors omit tenor shape, subcurve and issuer basis, volatility smile changes, correlation jumps, liquidity and default jumps. VaR/ES describe this scenario model, not a complete regulatory or empirically calibrated risk estimate. ES follows the same fractional empirical lower-tail convention in the estimate and bootstrap; loss signs are displayed as positive USD. The 500-resample percentile intervals diagnose finite-sample uncertainty under this empirical scenario distribution, not model uncertainty or a guaranteed coverage bound. Factor coefficients are fitted conditional loadings, not exact instrument Greeks; small irrelevant-factor estimates and negative covariance contributions can occur."
+    "These are 504 invented one-day market shocks with no time roll, flows or carry. Full native repricing preserves option nonlinearity and reprices credit BBB once per scenario. The selected parallel/co-moving factors omit tenor shape, subcurve and issuer basis, volatility smile changes, correlation jumps, liquidity and default jumps. VaR/ES describe this scenario model, not a complete regulatory or empirically calibrated risk estimate. ES follows the same fractional empirical lower-tail convention in the estimate and bootstrap; loss signs are displayed as positive USD. The 500-resample percentile intervals diagnose finite-sample uncertainty under this empirical scenario distribution, not model uncertainty or a guaranteed coverage bound. Factor coefficients are fitted conditional loadings, not exact instrument Greeks; small irrelevant-factor estimates and negative covariance contributions can occur."
 )
 ```
 {/* /notebook-block */}
@@ -615,9 +613,10 @@ print(
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-track-diagnostics" role="build" */}
 ```python exec id=credit-track-diagnostics role=build
-from finstack_quant.models.correlation import CorrelatedBernoulli
-from finstack_quant.valuations.instruments import instrument_cashflows, tranche_breakeven_cdr
+from finstack_quant.valuations.instruments import tranche_breakeven_cdr
 
+# All three notes in the base case and under the composed stress, then the annual
+# collateral default rate at which the BBB note first loses principal.
 waterfall_rows = []
 for label, payload, m in [("base", base_deal, market), ("joint_stress", stressed_deal, stress)]:
     for tranche in ["AAA", "BBB", "EQUITY"]:
@@ -633,6 +632,14 @@ print({
     "BBB_first_loss_CDR_base": first_loss_base,
     "BBB_first_loss_CDR_lower_recovery": first_loss_stress,
 })
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-track-diagnostics" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-one-period-trace" role="build" */}
+```python exec id=credit-one-period-trace role=build
+from finstack_quant.valuations.instruments import instrument_cashflows
 
 # One-period stressed trace has immediate recovery so every distribution shares one known date.
 trace = (
@@ -663,15 +670,26 @@ print(pd.DataFrame(trace_rows).to_string(index=False))
 print(
     "Trace contains remaining post-as-of cash only; exported defaulted-notional rows are loss records, not investor cash receipts, and zero-PV as-of records are excluded from the remaining-value reconciliation."
 )
+```
+{/* /notebook-block */}
 
-rev = contracts["ANALYST-REVOLVER"]["instrument"]["spec"]
-commitment = float(rev["commitment"]["amount"])
-drawn = float(rev["drawn"]["amount"])
+<ExecutedOutput lesson="capstone" block="credit-one-period-trace" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-revolver-draws" role="build" */}
+```python exec id=credit-revolver-draws role=build
+from finstack_quant.models.correlation import CorrelatedBernoulli
+
+# The undrawn part of the revolver is drawn with probability 25% and the borrower defaults
+# with probability 10%. Correlating the two events leaves the expected draw where it is
+# and raises the draw given default.
+rev = contracts["ANALYST-REVOLVER"]
+commitment = rev.commitment.amount
+drawn = rev.drawn.amount
 util0 = drawn / commitment
 
 draw_rows = []
 for rho in [0.0, 0.30]:
-    joint = CorrelatedBernoulli(0.25, 0.10, rho)
+    joint = CorrelatedBernoulli(p1=0.25, p2=0.10, correlation=rho)
     expected = commitment * (util0 + (1 - util0) * 0.25)
     conditional = commitment * (util0 + (1 - util0) * joint.joint_p11 / 0.10)
     draw_rows.append({
@@ -683,7 +701,13 @@ for rho in [0.0, 0.30]:
 expected_draw_table = pd.DataFrame(draw_rows)
 
 print(expected_draw_table.to_string(index=False))
+```
+{/* /notebook-block */}
 
+<ExecutedOutput lesson="capstone" block="credit-revolver-draws" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-convertible-regimes" role="build" */}
+```python exec id=credit-convertible-regimes role=build
 # The convertible at three share prices, each on a copy of the market.
 convert_rows = []
 for stock in [50.0, 100.0, 150.0]:
@@ -701,16 +725,16 @@ print(convert_regimes.to_string(index=False))
 ```
 {/* /notebook-block */}
 
-<ExecutedOutput lesson="capstone" block="credit-track-diagnostics" />
+<ExecutedOutput lesson="capstone" block="credit-convertible-regimes" />
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-margin-vm-schedule" role="build" */}
 ```python exec id=credit-margin-vm-schedule role=build
 from finstack_quant.margin import CsaSpec, ScheduleImCalculator, VmCalculator
 
-irs = contracts["USD-PAYER-IRS"]["instrument"]["spec"]
+irs = contracts["USD-PAYER-IRS"]
 irs_quantity = next(p.quantity for p in book.positions if p.position_id == "USD-PAYER-IRS")
-irs_notional = float(irs["notional"]["amount"]) * irs_quantity
-irs_end = date.fromisoformat(irs["fixed_leg"]["end"])
+irs_notional = irs.notional.amount * irs_quantity
+irs_end = irs.fixed_leg.end
 irs_remaining_years = (irs_end - AS_OF).days / 365
 
 im_schedule = ScheduleImCalculator.from_registry_id("bcbs_iosco")
@@ -738,32 +762,17 @@ print(margin_table)
 
 <ExecutedOutput lesson="capstone" block="credit-margin-vm-schedule" />
 
-{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-margin-simm-source-reuse" role="build" */}
-```python exec id=credit-margin-simm-source-reuse role=build
-import _shared
-import nbformat
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-margin-simm" role="build" */}
+```python exec id=credit-margin-simm role=build
+from finstack_quant.valuations import calculate_simm
 
-source_path = (
-    Path(_shared.__file__).parent.parent / "07_advanced_quant/margin_collateral_and_xva.ipynb"
-)
-source = nbformat.read(source_path, as_version=4)
-source_ids = ["margin-proof-1", "margin-proof-2", "margin-proof-3"]
-selected = [
-    cell
-    for cell in source.cells
-    if cell.cell_type == "code" and cell.metadata.get("analyst_program", {}).get("id") in source_ids
-]
+# SIMM on the same netting set, the one swap at its position quantity of 1. `calculate_simm`
+# estimates the swap's interest-rate sensitivity at each SIMM tenor and applies the v2.6 weights.
+simm = calculate_simm([irs], market, AS_OF, version="v2_6")
+simm_im = simm.amount.amount
 
-margin_proof = {"__name__": "__capstone_margin_proof__"}
-for cell in selected:
-    exec(
-        compile(
-            cell.source, str(source_path) + ":" + cell.metadata["analyst_program"]["id"], "exec"
-        ),
-        margin_proof,
-    )
-simm_im = margin_proof["simm_result"].amount.amount
-
+# The result describes itself: method, margin period and the flag that marks it an approximation.
+print(simm.to_pandas().to_string(index=False))
 print(
     pd.Series({
         "native_IRS_SIMM_v2_6_USD": simm_im,
@@ -773,7 +782,7 @@ print(
 ```
 {/* /notebook-block */}
 
-<ExecutedOutput lesson="capstone" block="credit-margin-simm-source-reuse" />
+<ExecutedOutput lesson="capstone" block="credit-margin-simm" />
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-borrower-credit-proof" role="build" */}
 ```python exec id=credit-borrower-credit-proof role=build
@@ -808,13 +817,13 @@ reports = covenant_engine.evaluate(
     },
     "2025-12-31",
 )
-credit_table = (
+q4_tests = (
     reports_table(reports)
     .to_pandas()[["covenant", "actual_value", "threshold", "headroom", "passed"]]
     .rename(columns={"actual_value": "actual"})
 )
 
-print(credit_table)
+print(q4_tests)
 ```
 {/* /notebook-block */}
 
@@ -959,8 +968,8 @@ def dated_market(day):
     dated.insert_fx(fx)
 
     dated_index_quotes = (
-        CalibrationEnvelope
-        .from_json(json.dumps(tracks.credit_calibration_envelope(day)))
+        tracks
+        .credit_calibration_envelope(day)
         .bump_quotes_bp("usd_rate_quotes", quotes["rate_shift"] * 1e4)
         .bump_quotes_bp("issuer_a_cds_quotes", quotes["credit_shift_bp"])
     )
@@ -1123,9 +1132,7 @@ credit_reference = {
     "track": TRACK,
     "as_of": AS_OF,
     "position_ids": list(book.position_ids),
-    "instrument_types": {
-        iid: contract["instrument"]["type"] for iid, contract in contracts.items()
-    },
+    "instrument_types": instrument_types.to_dict(),
     "positions": positions.copy(deep=True),
     "native_value": base.total_value,
     "BBB_value": bbb_pv,
@@ -1150,34 +1157,384 @@ credit_reference = {
     "active_return": active,
     "linked_return": linked.portfolio_return_compounded,
     "report_html": report_html,
+    "waterfall": waterfall_table.copy(deep=True),
+    "first_loss_CDR": first_loss_base,
+    "expected_draw": expected_draw_table.copy(deep=True),
+    "convert_regimes": convert_regimes.copy(deep=True),
+    "tail_risk": tail_risk_table.copy(deep=True),
+    "factor_risk": factor_risk_table.copy(deep=True),
+    "factor_variance_error": float(contributions.sum() + residual_variance - total_variance),
+    "historical_stress": historical_stress_table.copy(deep=True),
+    "historical_stress_total": historical_stress_total,
+    "PM_recommendation": pm_recommendation,
 }
+
 print({
     "reference": "credit",
     "stages": 8,
     "native_positions": len(book.position_ids),
     "separate_BBB_USD": bbb_pv,
 })
-
-credit_reference.update({
-    "waterfall": waterfall_table.copy(deep=True),
-    "first_loss_CDR": first_loss_base,
-    "expected_draw": expected_draw_table.copy(deep=True),
-    "convert_regimes": convert_regimes.copy(deep=True),
-})
-
-credit_reference.update({
-    "tail_risk": tail_risk_table.copy(deep=True),
-    "factor_risk": factor_risk_table.copy(deep=True),
-    "factor_variance_error": float(contributions.sum() + residual_variance - total_variance),
-    "historical_stress": historical_stress_table.copy(deep=True),
-    "historical_stress_total": historical_stress_total,
-})
-
-credit_reference["PM_recommendation"] = pm_recommendation
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="capstone" block="credit-reference-snapshot" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-1-identity" role="build" */}
+```python exec id=credit-gate-1-identity role=build
+# Eight acceptance gates on the reference kept above. Each gate adds one row to the
+# acceptance table.
+ref = credit_reference
+credit_checks = []
+
+
+def add_check(stage, actual, expected, residual, tolerance, unit, passed):
+    """Add one visible numerical reconciliation to the acceptance table."""
+    credit_checks.append({
+        "stage": stage,
+        "actual": actual,
+        "expected": expected,
+        "residual": residual,
+        "tolerance": tolerance,
+        "unit": unit,
+        "passed": bool(passed),
+    })
+
+
+# Gate 1: market and identity.
+ids = ref["position_ids"]
+unique_ids = len(ids) == len(set(ids))
+has_term_loan = "BORROWER-TL" in ids
+whole_clo_positions = sum(kind == "structured_credit" for kind in ref["instrument_types"].values())
+identity_failures = sum((not unique_ids, not has_term_loan, whole_clo_positions != 0))
+identity_passed = identity_failures == 0
+
+add_check(
+    "1 market and identity",
+    {
+        "positions": len(ids),
+        "unique_positions": len(set(ids)),
+        "term_loan_present": has_term_loan,
+        "whole_CLO_positions": whole_clo_positions,
+    },
+    {"all_IDs_unique": True, "term_loan_present": True, "whole_CLO_positions": 0},
+    identity_failures,
+    0,
+    "failed conditions",
+    identity_passed,
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-gate-1-identity" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-2-pricing" role="build" */}
+```python exec id=credit-gate-2-pricing role=build
+# Gate 2: pricing and ownership.
+pricing_residuals = {
+    "position_sum": float(ref["positions"].usd_value.sum() - ref["total_value"]),
+    "direct_sum": float(ref["direct_total"] - ref["total_value"]),
+    "analytical_option": float(ref["analytical_error"]),
+    "native_plus_BBB": float(ref["native_value"] + ref["BBB_value"] - ref["total_value"]),
+}
+max_pricing_residual = max(abs(value) for value in pricing_residuals.values())
+sleeve_matches_track = ref["BBB_value"] > 0
+pricing_passed = max_pricing_residual < 0.01 and sleeve_matches_track
+
+add_check(
+    "2 pricing and ownership",
+    {
+        "max_abs_reconciliation": max_pricing_residual,
+        "BBB_value": float(ref["BBB_value"]),
+        "sleeve_matches_track": sleeve_matches_track,
+    },
+    {"max_abs_reconciliation": "< 0.01", "sleeve_matches_track": True},
+    pricing_residuals,
+    {"each_reconciliation": 0.01, "sleeve_condition": 0},
+    "USD; boolean",
+    pricing_passed,
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-gate-2-pricing" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-3-risk" role="build" */}
+```python exec id=credit-gate-3-risk role=build
+# Gate 3: sensitivities, full-repricing VaR/ES and factor variance.
+risk_values_finite = bool(np.isfinite(ref["risk"].value).all())
+risk_position_count = int(ref["risk"].position.nunique())
+scenario_count = int(ref["tail_risk"].scenario_count.iloc[0])
+tail_observations = int(ref["tail_risk"].tail_observations.iloc[0])
+var_loss = float(ref["tail_risk"].VaR_loss_USD.iloc[0])
+es_loss = float(ref["tail_risk"].ES_loss_USD.iloc[0])
+factor_rows = len(ref["factor_risk"])
+factor_variance_residual = abs(float(ref["factor_variance_error"]))
+
+risk_conditions = (
+    risk_values_finite,
+    risk_position_count >= len(ids),
+    scenario_count == 504,
+    tail_observations >= 25,
+    es_loss >= var_loss > 0,
+    factor_rows == 9,
+)
+risk_failures = sum(not ok for ok in risk_conditions)
+risk_passed = risk_failures == 0 and factor_variance_residual < 1e-12
+
+add_check(
+    "3 sensitivities, full-repricing VaR/ES and factor variance",
+    {
+        "finite_risk_values": risk_values_finite,
+        "risk_positions": risk_position_count,
+        "scenarios": scenario_count,
+        "tail_observations": tail_observations,
+        "VaR_loss": var_loss,
+        "ES_loss": es_loss,
+        "factor_rows": factor_rows,
+    },
+    {
+        "risk_positions": f">= {len(ids)}",
+        "scenarios": 504,
+        "tail_observations": ">= 25",
+        "ES_loss": ">= VaR_loss > 0",
+        "factor_rows": 9,
+    },
+    {"factor_variance": factor_variance_residual, "failed_conditions": risk_failures},
+    {"factor_variance": 1e-12, "failed_conditions": 0},
+    "USD^2; counts",
+    risk_passed,
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-gate-3-risk" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-4-stress" role="build" */}
+```python exec id=credit-gate-4-stress role=build
+# Gate 4: composed stress and historical-pattern replay.
+composed_stress_residual = abs(
+    float(ref["scenario"].pnl_usd.sum() - (ref["stress_total"] - ref["total_value"]))
+)
+historical_stress_residual = abs(
+    float(
+        ref["historical_stress"].PnL_USD.sum()
+        - (ref["historical_stress_total"] - ref["total_value"])
+    )
+)
+clo_bbb_rows = int((ref["scenario"].position == "CLO-BBB").sum())
+clo_row_expected = 1
+clo_row_matches = clo_bbb_rows == 1
+stress_passed = (
+    composed_stress_residual < 0.01 and historical_stress_residual < 0.01 and clo_row_matches
+)
+
+add_check(
+    "4 composed stress and historical-pattern replay",
+    {
+        "composed_residual": composed_stress_residual,
+        "historical_residual": historical_stress_residual,
+        "CLO_BBB_rows": clo_bbb_rows,
+    },
+    {"each_residual": "< 0.01", "CLO_BBB_rows": clo_row_expected},
+    {
+        "composed": composed_stress_residual,
+        "historical": historical_stress_residual,
+        "CLO_row_mismatch": int(not clo_row_matches),
+    },
+    {"each_reconciliation": 0.01, "CLO_row_mismatch": 0},
+    "USD; count",
+    stress_passed,
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-gate-4-stress" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-5-margin" role="build" */}
+```python exec id=credit-gate-5-margin role=build
+# Gate 5: eligible OTC margin and below-MTA VM.
+max_irs_exposure = float(ref["margin"].IRS_exposure_usd.abs().max())
+max_vm_cashflow = float(ref["margin"][["VM_post_usd", "VM_collect_usd"]].abs().to_numpy().max())
+margin_conditions = (
+    ref["SIMM"] > 0,
+    ref["schedule_IM"] > 0,
+    max_irs_exposure < 500_000,
+    max_vm_cashflow == 0,
+)
+margin_failures = sum(not ok for ok in margin_conditions)
+margin_passed = margin_failures == 0
+
+add_check(
+    "5 eligible OTC margin and below-MTA VM",
+    {
+        "SIMM": float(ref["SIMM"]),
+        "schedule_IM": float(ref["schedule_IM"]),
+        "max_IRS_exposure": max_irs_exposure,
+        "max_VM_cashflow": max_vm_cashflow,
+    },
+    {
+        "SIMM": "> 0",
+        "schedule_IM": "> 0",
+        "max_IRS_exposure": "< 500000",
+        "max_VM_cashflow": 0,
+    },
+    margin_failures,
+    0,
+    "USD; failed conditions",
+    margin_passed,
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-gate-5-margin" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-6-borrower" role="build" */}
+```python exec id=credit-gate-6-borrower role=build
+# Gate 6: quarterly covenants and amortizing physical ECL.
+borrower_balance_residual = abs(float(ref["borrower_balance_error"]))
+ecl_residual = abs(float(ref["physical_ECL"] - ref["manual_ECL"]))
+borrower_rows = len(ref["borrower"])
+borrower_values_finite = bool(
+    np.isfinite(ref["borrower"][["actual", "threshold", "headroom"]]).all().all()
+)
+borrower_conditions = (
+    borrower_balance_residual < 0.01,
+    borrower_rows == 16,
+    borrower_values_finite,
+    ecl_residual < 1e-8,
+    ref["physical_ECL"] > 0,
+)
+borrower_failures = sum(not ok for ok in borrower_conditions)
+borrower_passed = borrower_failures == 0
+
+add_check(
+    "6 quarterly covenants and amortizing physical ECL",
+    {
+        "balance_residual": borrower_balance_residual,
+        "covenant_rows": borrower_rows,
+        "finite_covenant_values": borrower_values_finite,
+        "physical_ECL": float(ref["physical_ECL"]),
+        "manual_ECL": float(ref["manual_ECL"]),
+    },
+    {
+        "balance_residual": "< 0.01",
+        "covenant_rows": 16,
+        "finite_covenant_values": True,
+        "ECL_residual": "< 1e-8",
+        "physical_ECL": "> 0",
+    },
+    {"balance_sheet": borrower_balance_residual, "ECL": ecl_residual},
+    {"balance_sheet": 0.01, "ECL": 1e-8},
+    "USD",
+    borrower_passed,
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-gate-6-borrower" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-7-attribution" role="build" */}
+```python exec id=credit-gate-7-attribution role=build
+# Gate 7: dated valuation and three-period attribution.
+nav_check = ref["NAV"]
+nav_reconciliation = float(
+    (nav_check.native_pv_usd + nav_check.BBB_pv_usd - nav_check.combined_nav_usd).abs().max()
+)
+linked_effects_residual = abs(float(ref["linked_effects"] - ref["active_return"]))
+linked_return_reference = (
+    nav_check.iloc[-1].combined_nav_usd / nav_check.iloc[0].combined_nav_usd - 1
+)
+linked_return_residual = abs(float(ref["linked_return"] - linked_return_reference))
+attribution_passed = (
+    len(nav_check) == 4
+    and nav_reconciliation < 0.01
+    and linked_effects_residual < 1e-12
+    and linked_return_residual < 1e-12
+)
+
+add_check(
+    "7 dated valuation and three-period attribution",
+    {
+        "NAV_rows": len(nav_check),
+        "max_NAV_residual": nav_reconciliation,
+        "linked_effects_residual": linked_effects_residual,
+        "linked_return_residual": linked_return_residual,
+    },
+    {
+        "NAV_rows": 4,
+        "max_NAV_residual": "< 0.01",
+        "linked_residuals": "< 1e-12",
+    },
+    {
+        "NAV": nav_reconciliation,
+        "linked_effects": linked_effects_residual,
+        "linked_return": linked_return_residual,
+    },
+    {"NAV": 0.01, "linked_effects": 1e-12, "linked_return": 1e-12},
+    "USD; decimal return",
+    attribution_passed,
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-gate-7-attribution" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-8-report" role="build" */}
+```python exec id=credit-gate-8-report role=build
+# Gate 8: reproducible report and credit artifacts.
+report_contains_recommendation = "PM recommendation" in ref["report_html"] and bool(
+    ref["PM_recommendation"]
+)
+report_is_html = "<html" in ref["report_html"].lower()
+report_contains_total = f"{ref['total_value']:,.2f}" in ref["report_html"]
+waterfall_rows = len(ref["waterfall"])
+first_loss_cdr = float(ref["first_loss_CDR"])
+conditional_draw_increases = bool(
+    ref["expected_draw"].drawn_given_default.iloc[1]
+    > ref["expected_draw"].drawn_given_default.iloc[0]
+)
+convertible_regimes = len(ref["convert_regimes"])
+
+report_conditions = (
+    report_contains_recommendation,
+    report_is_html,
+    report_contains_total,
+    waterfall_rows == 6,
+    first_loss_cdr > 0,
+    conditional_draw_increases,
+    convertible_regimes == 3,
+)
+report_failures = sum(not ok for ok in report_conditions)
+report_passed = report_failures == 0
+
+add_check(
+    "8 reproducible report and credit artifacts",
+    {
+        "recommendation_present": report_contains_recommendation,
+        "HTML_present": report_is_html,
+        "reported_total_present": report_contains_total,
+        "waterfall_rows": waterfall_rows,
+        "first_loss_CDR": first_loss_cdr,
+        "conditional_draw_increases": conditional_draw_increases,
+        "convertible_regimes": convertible_regimes,
+    },
+    {
+        "report_checks": True,
+        "waterfall_rows": 6,
+        "first_loss_CDR": "> 0",
+        "conditional_draw_increases": True,
+        "convertible_regimes": 3,
+    },
+    report_failures,
+    0,
+    "failed conditions",
+    report_passed,
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-gate-8-report" />
 
 </details>
 
@@ -1197,9 +1554,9 @@ from _shared.analyst_history import history_market, history_quotes
 import numpy as np
 import pandas as pd
 
-from finstack_quant.calibration import CalibrationEnvelope, calibrate
+from finstack_quant.calibration import calibrate
 from finstack_quant.core.dates import VolatilityClock
-from finstack_quant.core.market_data import DiscountCurve, FxMatrix, PriceCurve, VolSurface
+from finstack_quant.core.market_data import DiscountCurve, FxMatrix, VolSurface
 from finstack_quant.portfolio import (
     ReplayConfig,
     aggregate_metrics,
@@ -1226,13 +1583,17 @@ from _shared.analyst_book import (
 market = tracks.build_market("vol", core_stage="common")
 book = tracks.build_book("vol", core_stage="common")
 
-# The same contracts in wire form, keyed by position id, for the independent checks below.
-contracts = {**common_instruments("common"), **tracks.vol_extension()}
+# The book's contracts, keyed by position id, for the independent checks below. The first
+# eight positions are the common book's.
+contracts = {position.position_id: position.instrument for position in book.positions}
 common_ids = set(common_instruments("common"))
 
-# The calibration quotes of lesson 2.5 arrive in wire form; the typed envelope takes the
-# quote bumps of the stress stages.
-base_quotes = CalibrationEnvelope.from_json(json.dumps(common_calibration_envelope("base")))
+# The book's own table names the type of each position.
+instrument_types = book.positions_table().to_pandas().set_index("position_id").instrument_type
+
+# The calibration quotes that lesson 2.5 builds. The envelope takes the quote bumps of the
+# stress stages.
+base_quotes = common_calibration_envelope("base")
 
 
 def bump_quotes(quotes, rate_bp, credit_bp):
@@ -1299,20 +1660,20 @@ print({"independent_individual_total": direct_total, "native_portfolio_total": c
 from finstack_quant.models.volatility import get_surface_vol
 
 # Independent closed-form calculation for the actual common European equity call.
-equity = contracts["SPX-CALL"]["instrument"]["spec"]
-tau = (date.fromisoformat(equity["expiry"]) - AS_OF).days / 365
-spot = float(market.get_price(equity["spot_id"]))
-q = float(market.get_price(equity["div_yield_id"]))
-K = float(equity["strike"])
-sigma = get_surface_vol(market.get_surface(equity["vol_surface_id"]), tau, K)
-discount = market.get_discount(equity["discount_curve_id"]).df(tau)
+equity = contracts["SPX-CALL"]
+tau = (equity.expiry - AS_OF).days / 365
+spot = float(market.get_price(equity.spot_id))
+q = float(market.get_price(equity.div_yield_id))
+K = equity.strike
+sigma = get_surface_vol(market.get_surface(equity.vol_surface_id), tau, K)
+discount = market.get_discount(equity.discount_curve_id).df(tau)
 r = -math.log(discount) / tau
 
 d1 = (math.log(spot / K) + (r - q + 0.5 * sigma * sigma) * tau) / (sigma * math.sqrt(tau))
 d2 = d1 - sigma * math.sqrt(tau)
 N1 = 0.5 * (1 + math.erf(d1 / math.sqrt(2)))
 N2 = 0.5 * (1 + math.erf(d2 / math.sqrt(2)))
-analytical_call = (spot * math.exp(-q * tau) * N1 - K * discount * N2) * float(equity["quantity"])
+analytical_call = (spot * math.exp(-q * tau) * N1 - K * discount * N2) * equity.quantity
 native_call = base.position_values["SPX-CALL"].value_native.amount
 analytical_price_error = analytical_call - native_call
 
@@ -1438,18 +1799,13 @@ print({
 
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-scenario-var-es" role="build" */}
 ```python exec id=vol-scenario-var-es role=build
-from finstack_quant.analytics import Performance
-from finstack_quant.core.math.stats import expected_shortfall
+from finstack_quant.core.math.stats import expected_shortfall, quantile
 
-# The time-series API needs dates: these business days only label the 504 scenarios.
-daily_risk = Performance.from_returns(
-    pd.DataFrame({"held_book": scenario_returns}, index=pd.bdate_range("2023-02-08", periods=504)),
-    frequency="daily",
-    initial_date=date(2023, 2, 7),
-)
+# Both measures read the 504 scenario returns as they are: the 5% quantile, and the mean of the
+# returns in the tail below it.
 confidence = 0.95
-q = daily_risk.value_at_risk(confidence)["held_book"]
-tail = daily_risk.expected_shortfall(confidence)["held_book"]
+q = quantile(scenario_returns, 1 - confidence)
+tail = expected_shortfall(scenario_returns, confidence)
 manual_q = float(np.quantile(scenario_returns, 1 - confidence, method="linear"))
 
 # Resample the scenarios 500 times for a finite-sample interval around both measures.
@@ -1491,7 +1847,6 @@ print(tail_risk_table.to_string(index=False))
 from finstack_quant.core.math.stats import ols
 
 # Regress the scenario returns on the eight factors, then split their variance by factor.
-fit = daily_risk.multi_factor_greeks(0, factor_panel.T.tolist(), risk_free_rate=0.0)
 factor_fit = ols(factor_panel, scenario_returns)
 slopes = np.asarray(factor_fit.coefficients)
 
@@ -1504,8 +1859,8 @@ total_variance = scenario_returns.var(ddof=1)
 
 factor_risk_table = pd.DataFrame({
     "factor": factor_names,
-    "return_loading_per_factor_unit": fit.betas,
-    "USD_loading_per_factor_unit": np.array(fit.betas) * combined_base,
+    "return_loading_per_factor_unit": slopes,
+    "USD_loading_per_factor_unit": slopes * combined_base,
     "daily_return_variance_contribution": contributions,
 })
 factor_risk_table.loc[len(factor_risk_table)] = {
@@ -1517,11 +1872,11 @@ factor_risk_table.loc[len(factor_risk_table)] = {
 
 print(factor_risk_table.to_string(index=False))
 print({
-    "factor_R_squared": fit.r_squared,
+    "factor_R_squared": factor_fit.r_squared,
     "variance_reconciliation_error": contributions.sum() + residual_variance - total_variance,
 })
 print(
-    "These are 504 invented one-day market shocks with no time roll, flows or carry; date labels only satisfy the time-series API. Full native repricing preserves option and commodity nonlinearity. The selected parallel/co-moving factors omit tenor shape, subcurve and issuer basis, volatility smile changes, correlation jumps, liquidity and default jumps. VaR/ES describe this scenario model, not a complete regulatory or empirically calibrated risk estimate. ES follows the same fractional empirical lower-tail convention in the estimate and bootstrap; loss signs are displayed as positive USD. The 500-resample percentile intervals diagnose finite-sample uncertainty under this empirical scenario distribution, not model uncertainty or a guaranteed coverage bound. Factor coefficients are fitted conditional loadings, not exact instrument Greeks; small irrelevant-factor estimates and negative covariance contributions can occur."
+    "These are 504 invented one-day market shocks with no time roll, flows or carry. Full native repricing preserves option and commodity nonlinearity. The selected parallel/co-moving factors omit tenor shape, subcurve and issuer basis, volatility smile changes, correlation jumps, liquidity and default jumps. VaR/ES describe this scenario model, not a complete regulatory or empirically calibrated risk estimate. ES follows the same fractional empirical lower-tail convention in the estimate and bootstrap; loss signs are displayed as positive USD. The 500-resample percentile intervals diagnose finite-sample uncertainty under this empirical scenario distribution, not model uncertainty or a guaranteed coverage bound. Factor coefficients are fitted conditional loadings, not exact instrument Greeks; small irrelevant-factor estimates and negative covariance contributions can occur."
 )
 ```
 {/* /notebook-block */}
@@ -1552,16 +1907,7 @@ stress.insert(
 )
 
 # The Treasury curve behind the bond future, flat at 5.5% where the base curve is flat at 4%.
-stress.insert(
-    DiscountCurve(
-        "USD-TREASURY",
-        AS_OF,
-        [(t, math.exp(-0.055 * t)) for t in [0.0, 1.0, 5.0, 10.0, 20.0]],
-        interp="log_linear",
-        extrapolation="extend",
-        day_count="act_365f",
-    )
-)
+stress.insert(DiscountCurve.flat("USD-TREASURY", AS_OF, 0.055, "act_365f"))
 
 # The variance swap's index level and a flat 30% surface on its strike grid.
 stress.insert_price("SPX", 4160.0, "USD")
@@ -1578,31 +1924,12 @@ stress.insert(
     )
 )
 
-# Both energy forwards at 90% of their base levels, each with a flat volatility surface.
-for ticker, levels, sigma in [
-    ("WTI", [75.0, 74.0, 72.0, 70.0], 0.35),
-    ("BRENT", [78.0, 77.0, 75.0, 73.0], 0.33),
-]:
+# Both energy forward curves 10% below the base market's, each with a flat volatility surface.
+for ticker, sigma in [("WTI", 0.35), ("BRENT", 0.33)]:
+    stress.insert(market.get_price_curve(f"{ticker}-FORWARD").bump_parallel_pct(-10.0))
     stress.insert(
-        PriceCurve(
-            id=f"{ticker}-FORWARD",
-            base_date=AS_OF,
-            knots=list(zip([0.0, 0.5, 1.0, 2.0], [0.9 * x for x in levels])),
-            kind="price",
-            day_count="act_365f",
-            interp="linear",
-            extrapolation="flat",
-        )
-    )
-    stress.insert(
-        VolSurface(
-            f"{ticker}-VOL",
-            [0.25, 0.5, 1.0, 2.0],
-            [20.0, 75.0, 150.0],
-            [[sigma] * 3] * 4,
-            secondary_axis="strike",
-            quote_type="black_lognormal",
-            interpolation_mode="vol",
+        VolSurface.flat(
+            f"{ticker}-VOL", sigma, secondary_axis="strike", quote_type="black_lognormal"
         )
     )
 
@@ -1646,20 +1973,10 @@ replay_market.insert(replay_calibrated.get_hazard("ACME-HZD"))
 replay_market.insert_price("SPX-SPOT", 5200 * equity_ratio, "USD")
 
 fx = FxMatrix(None)
-
 fx.set_quotes([("EUR", "USD", 1.08 * fx_ratio)])
 replay_market.insert_fx(fx)
 replay_market.insert_price("SPX", 5200 * equity_ratio, "USD")
-replay_market.insert(
-    DiscountCurve(
-        "USD-TREASURY",
-        AS_OF,
-        [(t, math.exp(-(0.04 + rate_change) * t)) for t in [0.0, 1.0, 5.0, 10.0, 20.0]],
-        interp="log_linear",
-        extrapolation="extend",
-        day_count="act_365f",
-    )
-)
+replay_market.insert(DiscountCurve.flat("USD-TREASURY", AS_OF, 0.04 + rate_change, "act_365f"))
 
 replay_native = value_portfolio(book, replay_market, metrics=[])
 historical_stress_table = (
@@ -1704,7 +2021,8 @@ print(
 from finstack_quant.models import bs_price_many
 
 variance = contracts["SPX-VARIANCE"]
-strike_grid = np.array([5200 * math.exp(-3 + i * 0.05) for i in range(121)])
+# The strike grid built for the stress market.
+strike_grid = np.array(strikes)
 width = np.empty(121)
 width[0] = (strike_grid[1] - strike_grid[0]) / 2
 width[-1] = (strike_grid[-1] - strike_grid[-2]) / 2
@@ -1754,24 +2072,13 @@ for label, m, s, vol in [("base", market, 5200.0, 0.20), ("joint_stress", stress
 # Fixed finite strikes introduce a quantified quadrature residual when the forward moves across the grid.
 
 replication_table = pd.DataFrame(replica_rows)
-replication_pnl = (
-    replication_table.iloc[1][
-        [
-            "fixed_option_inventory_PV",
-            "forward_cash_correction",
-            "replication_PV",
-            "native_variance_PV",
-        ]
-    ]
-    - replication_table.iloc[0][
-        [
-            "fixed_option_inventory_PV",
-            "forward_cash_correction",
-            "replication_PV",
-            "native_variance_PV",
-        ]
-    ]
-)
+pv_parts = [
+    "fixed_option_inventory_PV",
+    "forward_cash_correction",
+    "replication_PV",
+    "native_variance_PV",
+]
+replication_pnl = replication_table.iloc[1][pv_parts] - replication_table.iloc[0][pv_parts]
 
 print(replication_table.to_string(index=False))
 print(replication_pnl)
@@ -1786,12 +2093,17 @@ print(
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-ctd-basis" role="build" */}
 ```python exec id=vol-ctd-basis role=build
 future_inputs = tracks.futures_inputs()
+quote = future_inputs["UST-FUTURE"].terms.entry_price
+
 delivery_rows = []
 for label, m in [("base", market), ("joint_stress", stress)]:
     for deliverable in ["UST-DELIVERABLE-A", "UST-DELIVERABLE-B"]:
-        proxy = deepcopy(future_inputs["UST-FUTURE"])
-        proxy["instrument"]["spec"].update(
-            ctd_bond_id=deliverable, ctd_bond=future_inputs[deliverable]["instrument"]["spec"]
+        proxy = (
+            future_inputs["UST-FUTURE"]
+            .to_builder()
+            .ctd_bond_id(deliverable)
+            .ctd_bond(future_inputs[deliverable])
+            .build()
         )
         out = price_instrument(
             proxy,
@@ -1800,7 +2112,6 @@ for label, m in [("base", market), ("joint_stress", stress)]:
             model="bond_future_clean_price_proxy",
             metrics=["futures_price", "conversion_factor", "dv01"],
         )
-        quote = proxy["instrument"]["spec"]["terms"]["entry_price"]
         delivery_rows.append({
             "case": label,
             "deliverable": deliverable,
@@ -1827,10 +2138,10 @@ print(
 ```python exec id=vol-margin-vm-schedule role=build
 from finstack_quant.margin import CsaSpec, ScheduleImCalculator, VmCalculator
 
-irs = contracts["USD-PAYER-IRS"]["instrument"]["spec"]
+irs = contracts["USD-PAYER-IRS"]
 irs_quantity = next(p.quantity for p in book.positions if p.position_id == "USD-PAYER-IRS")
-irs_notional = float(irs["notional"]["amount"]) * irs_quantity
-irs_end = date.fromisoformat(irs["fixed_leg"]["end"])
+irs_notional = irs.notional.amount * irs_quantity
+irs_end = irs.fixed_leg.end
 irs_remaining_years = (irs_end - AS_OF).days / 365
 
 im_schedule = ScheduleImCalculator.from_registry_id("bcbs_iosco")
@@ -1858,32 +2169,17 @@ print(margin_table)
 
 <ExecutedOutput lesson="capstone" block="vol-margin-vm-schedule" />
 
-{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-margin-simm-source-reuse" role="build" */}
-```python exec id=vol-margin-simm-source-reuse role=build
-import _shared
-import nbformat
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-margin-simm" role="build" */}
+```python exec id=vol-margin-simm role=build
+from finstack_quant.valuations import calculate_simm
 
-source_path = (
-    Path(_shared.__file__).parent.parent / "07_advanced_quant/margin_collateral_and_xva.ipynb"
-)
-source = nbformat.read(source_path, as_version=4)
-source_ids = ["margin-proof-1", "margin-proof-2", "margin-proof-3"]
-selected = [
-    cell
-    for cell in source.cells
-    if cell.cell_type == "code" and cell.metadata.get("analyst_program", {}).get("id") in source_ids
-]
+# SIMM on the same netting set, the one swap at its position quantity of 1. `calculate_simm`
+# estimates the swap's interest-rate sensitivity at each SIMM tenor and applies the v2.6 weights.
+simm = calculate_simm([irs], market, AS_OF, version="v2_6")
+simm_im = simm.amount.amount
 
-margin_proof = {"__name__": "__capstone_margin_proof__"}
-for cell in selected:
-    exec(
-        compile(
-            cell.source, str(source_path) + ":" + cell.metadata["analyst_program"]["id"], "exec"
-        ),
-        margin_proof,
-    )
-simm_im = margin_proof["simm_result"].amount.amount
-
+# The result describes itself: method, margin period and the flag that marks it an approximation.
+print(simm.to_pandas().to_string(index=False))
 print(
     pd.Series({
         "native_IRS_SIMM_v2_6_USD": simm_im,
@@ -1893,7 +2189,7 @@ print(
 ```
 {/* /notebook-block */}
 
-<ExecutedOutput lesson="capstone" block="vol-margin-simm-source-reuse" />
+<ExecutedOutput lesson="capstone" block="vol-margin-simm" />
 
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-borrower-credit-proof" role="build" */}
 ```python exec id=vol-borrower-credit-proof role=build
@@ -1928,13 +2224,13 @@ reports = covenant_engine.evaluate(
     },
     "2025-12-31",
 )
-credit_table = (
+q4_tests = (
     reports_table(reports)
     .to_pandas()[["covenant", "actual_value", "threshold", "headroom", "passed"]]
     .rename(columns={"actual_value": "actual"})
 )
 
-print(credit_table)
+print(q4_tests)
 ```
 {/* /notebook-block */}
 
@@ -2090,19 +2386,7 @@ def dated_market(day):
     ]
     dated.insert_series(ScalarTimeSeries("SPX-CLOSE", closes, "step", "error"))
 
-    dated.insert(
-        DiscountCurve(
-            "USD-TREASURY",
-            day,
-            [
-                (t, math.exp(-(0.04 + quotes["rate_shift"]) * t))
-                for t in [0.0, 1.0, 5.0, 10.0, 20.0]
-            ],
-            interp="log_linear",
-            extrapolation="extend",
-            day_count="act_365f",
-        )
-    )
+    dated.insert(DiscountCurve.flat("USD-TREASURY", day, 0.04 + quotes["rate_shift"], "act_365f"))
     return dated
 
 
@@ -2160,14 +2444,13 @@ observed = [
 ]
 full = price_instrument(variance, end_market, end_date, metrics=["variance_expected"])
 
-forward_only = deepcopy(variance)
-forward_only["instrument"]["spec"]["start_date"] = end_date.isoformat()
+forward_only = variance.to_builder().start_date(end_date).build()
 forward_result = price_instrument(forward_only, end_market, end_date, metrics=["variance_expected"])
 initial = price_instrument(variance, market, AS_OF, metrics=["variance_expected"])
 
 # This daily-close contract annualizes at 252 and blends by return-sample count.
 # Calendar year fractions are used only to discount to settlement.
-maturity = date.fromisoformat(variance["instrument"]["spec"]["maturity"])
+maturity = variance.maturity
 contract_closes = [
     AS_OF + timedelta(days=i)
     for i in range((maturity - AS_OF).days + 1)
@@ -2245,7 +2528,7 @@ from finstack_quant.reporting.theme import INSTITUTIONAL
 # A conditional PM decision for this synthetic case; no trade is executed.
 trim_fraction = 0.50
 trim_row = scenario.loc[scenario.position == "UST-FUTURE"].iloc[0]
-held_contracts = float(contracts["UST-FUTURE"]["instrument"]["spec"]["terms"]["contracts"])
+held_contracts = contracts["UST-FUTURE"].terms.contracts
 trim_contracts = held_contracts * trim_fraction
 trim_base = (
     float(positions.loc[positions.position == "UST-FUTURE", "usd_value"].iloc[0]) * trim_fraction
@@ -2317,9 +2600,7 @@ vol_reference = {
     "track": TRACK,
     "as_of": AS_OF,
     "position_ids": list(book.position_ids),
-    "instrument_types": {
-        iid: contract["instrument"]["type"] for iid, contract in contracts.items()
-    },
+    "instrument_types": instrument_types.to_dict(),
     "positions": positions.copy(deep=True),
     "native_value": base.total_value,
     "BBB_value": 0.0,
@@ -2344,54 +2625,39 @@ vol_reference = {
     "active_return": active,
     "linked_return": linked.portfolio_return_compounded,
     "report_html": report_html,
+    "replication": replication_table.copy(deep=True),
+    "variance_attribution": variance_attribution.copy(deep=True),
+    "delivery": delivery_table.copy(deep=True),
+    "tail_risk": tail_risk_table.copy(deep=True),
+    "factor_risk": factor_risk_table.copy(deep=True),
+    "factor_variance_error": float(contributions.sum() + residual_variance - total_variance),
+    "historical_stress": historical_stress_table.copy(deep=True),
+    "historical_stress_total": historical_stress_total,
+    "PM_recommendation": pm_recommendation,
 }
+
 print({
     "reference": "vol",
     "stages": 8,
     "native_positions": len(book.position_ids),
     "separate_BBB_USD": 0.0,
 })
-
-vol_reference.update({
-    "replication": replication_table.copy(deep=True),
-    "variance_attribution": variance_attribution.copy(deep=True),
-    "delivery": delivery_table.copy(deep=True),
-})
-
-vol_reference.update({
-    "tail_risk": tail_risk_table.copy(deep=True),
-    "factor_risk": factor_risk_table.copy(deep=True),
-    "factor_variance_error": float(contributions.sum() + residual_variance - total_variance),
-    "historical_stress": historical_stress_table.copy(deep=True),
-    "historical_stress_total": historical_stress_total,
-})
-
-vol_reference["PM_recommendation"] = pm_recommendation
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="capstone" block="vol-reference-snapshot" />
 
-</details>
-
-</BuildIt>
-
-<LabCard notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" title="Credit capstone reference" description="Run the independent eight-stage reference, reconciliations and HTML tear sheet export." />
-
-<Exercise id="capstone-credit" title="Accept the credit reference" question="Run the eight acceptance gates from a fresh baseline. Explain each scoped limitation before using this reference to assess a submission.">
-
-Each row corresponds to one required stage. Passing these checks establishes the stated numeric identities; it does not automate the PM judgment, market-data suitability or underwriting assessment. The rubric above remains part of the grading.
-
-{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-acceptance" role="exercise" */}
-```python exec id=credit-acceptance role=exercise
-# Eight explicit acceptance gates for this independently constructed reference.
-r = credit_reference
-checks = []
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-1-identity" role="build" */}
+```python exec id=vol-gate-1-identity role=build
+# Eight acceptance gates on the reference kept above. Each gate adds one row to the
+# acceptance table.
+ref = vol_reference
+vol_checks = []
 
 
 def add_check(stage, actual, expected, residual, tolerance, unit, passed):
     """Add one visible numerical reconciliation to the acceptance table."""
-    checks.append({
+    vol_checks.append({
         "stage": stage,
         "actual": actual,
         "expected": expected,
@@ -2402,12 +2668,14 @@ def add_check(stage, actual, expected, residual, tolerance, unit, passed):
     })
 
 
-ids = r["position_ids"]
+# Gate 1: market and identity.
+ids = ref["position_ids"]
 unique_ids = len(ids) == len(set(ids))
 has_term_loan = "BORROWER-TL" in ids
-whole_clo_positions = sum(kind == "structured_credit" for kind in r["instrument_types"].values())
+whole_clo_positions = sum(kind == "structured_credit" for kind in ref["instrument_types"].values())
 identity_failures = sum((not unique_ids, not has_term_loan, whole_clo_positions != 0))
 identity_passed = identity_failures == 0
+
 add_check(
     "1 market and identity",
     {
@@ -2422,327 +2690,29 @@ add_check(
     "failed conditions",
     identity_passed,
 )
-
-pricing_residuals = {
-    "position_sum": float(r["positions"].usd_value.sum() - r["total_value"]),
-    "direct_sum": float(r["direct_total"] - r["total_value"]),
-    "analytical_option": float(r["analytical_error"]),
-    "native_plus_BBB": float(r["native_value"] + r["BBB_value"] - r["total_value"]),
-}
-max_pricing_residual = max(abs(value) for value in pricing_residuals.values())
-sleeve_matches_track = (r["BBB_value"] > 0) == (r["track"] == "credit")
-pricing_passed = max_pricing_residual < 0.01 and sleeve_matches_track
-add_check(
-    "2 pricing and ownership",
-    {
-        "max_abs_reconciliation": max_pricing_residual,
-        "BBB_value": float(r["BBB_value"]),
-        "sleeve_matches_track": sleeve_matches_track,
-    },
-    {"max_abs_reconciliation": "< 0.01", "sleeve_matches_track": True},
-    pricing_residuals,
-    {"each_reconciliation": 0.01, "sleeve_condition": 0},
-    "USD; boolean",
-    pricing_passed,
-)
-
-risk_values_finite = bool(np.isfinite(r["risk"].value).all())
-risk_position_count = int(r["risk"].position.nunique())
-scenario_count = int(r["tail_risk"].scenario_count.iloc[0])
-tail_observations = int(r["tail_risk"].tail_observations.iloc[0])
-var_loss = float(r["tail_risk"].VaR_loss_USD.iloc[0])
-
-es_loss = float(r["tail_risk"].ES_loss_USD.iloc[0])
-factor_rows = len(r["factor_risk"])
-factor_variance_residual = abs(float(r["factor_variance_error"]))
-risk_conditions = (
-    risk_values_finite,
-    risk_position_count >= len(ids),
-    scenario_count == 504,
-    tail_observations >= 25,
-    es_loss >= var_loss > 0,
-    factor_rows == 9,
-)
-
-risk_failures = sum(not ok for ok in risk_conditions)
-risk_passed = risk_failures == 0 and factor_variance_residual < 1e-12
-add_check(
-    "3 sensitivities, full-repricing VaR/ES and factor variance",
-    {
-        "finite_risk_values": risk_values_finite,
-        "risk_positions": risk_position_count,
-        "scenarios": scenario_count,
-        "tail_observations": tail_observations,
-        "VaR_loss": var_loss,
-        "ES_loss": es_loss,
-        "factor_rows": factor_rows,
-    },
-    {
-        "risk_positions": f">= {len(ids)}",
-        "scenarios": 504,
-        "tail_observations": ">= 25",
-        "ES_loss": ">= VaR_loss > 0",
-        "factor_rows": 9,
-    },
-    {"factor_variance": factor_variance_residual, "failed_conditions": risk_failures},
-    {"factor_variance": 1e-12, "failed_conditions": 0},
-    "USD^2; counts",
-    risk_passed,
-)
-
-composed_stress_residual = abs(
-    float(r["scenario"].pnl_usd.sum() - (r["stress_total"] - r["total_value"]))
-)
-historical_stress_residual = abs(
-    float(r["historical_stress"].PnL_USD.sum() - (r["historical_stress_total"] - r["total_value"]))
-)
-clo_bbb_rows = int((r["scenario"].position == "CLO-BBB").sum())
-clo_row_expected = 1 if r["track"] == "credit" else 0
-clo_row_matches = r["track"] != "credit" or clo_bbb_rows == 1
-stress_passed = (
-    composed_stress_residual < 0.01 and historical_stress_residual < 0.01 and clo_row_matches
-)
-add_check(
-    "4 composed stress and historical-pattern replay",
-    {
-        "composed_residual": composed_stress_residual,
-        "historical_residual": historical_stress_residual,
-        "CLO_BBB_rows": clo_bbb_rows,
-    },
-    {"each_residual": "< 0.01", "CLO_BBB_rows": clo_row_expected},
-    {
-        "composed": composed_stress_residual,
-        "historical": historical_stress_residual,
-        "CLO_row_mismatch": int(not clo_row_matches),
-    },
-    {"each_reconciliation": 0.01, "CLO_row_mismatch": 0},
-    "USD; count",
-    stress_passed,
-)
-
-max_irs_exposure = float(r["margin"].IRS_exposure_usd.abs().max())
-max_vm_cashflow = float(r["margin"][["VM_post_usd", "VM_collect_usd"]].abs().to_numpy().max())
-margin_conditions = (
-    r["SIMM"] > 0,
-    r["schedule_IM"] > 0,
-    max_irs_exposure < 500_000,
-    max_vm_cashflow == 0,
-)
-margin_failures = sum(not ok for ok in margin_conditions)
-margin_passed = margin_failures == 0
-add_check(
-    "5 eligible OTC margin and below-MTA VM",
-    {
-        "SIMM": float(r["SIMM"]),
-        "schedule_IM": float(r["schedule_IM"]),
-        "max_IRS_exposure": max_irs_exposure,
-        "max_VM_cashflow": max_vm_cashflow,
-    },
-    {
-        "SIMM": "> 0",
-        "schedule_IM": "> 0",
-        "max_IRS_exposure": "< 500000",
-        "max_VM_cashflow": 0,
-    },
-    margin_failures,
-    0,
-    "USD; failed conditions",
-    margin_passed,
-)
-
-borrower_balance_residual = abs(float(r["borrower_balance_error"]))
-ecl_residual = abs(float(r["physical_ECL"] - r["manual_ECL"]))
-borrower_rows = len(r["borrower"])
-borrower_values_finite = bool(
-    np.isfinite(r["borrower"][["actual", "threshold", "headroom"]]).all().all()
-)
-borrower_conditions = (
-    borrower_balance_residual < 0.01,
-    borrower_rows == 16,
-    borrower_values_finite,
-    ecl_residual < 1e-8,
-    r["physical_ECL"] > 0,
-)
-
-borrower_failures = sum(not ok for ok in borrower_conditions)
-borrower_passed = borrower_failures == 0
-add_check(
-    "6 quarterly covenants and amortizing physical ECL",
-    {
-        "balance_residual": borrower_balance_residual,
-        "covenant_rows": borrower_rows,
-        "finite_covenant_values": borrower_values_finite,
-        "physical_ECL": float(r["physical_ECL"]),
-        "manual_ECL": float(r["manual_ECL"]),
-    },
-    {
-        "balance_residual": "< 0.01",
-        "covenant_rows": 16,
-        "finite_covenant_values": True,
-        "ECL_residual": "< 1e-8",
-        "physical_ECL": "> 0",
-    },
-    {"balance_sheet": borrower_balance_residual, "ECL": ecl_residual},
-    {"balance_sheet": 0.01, "ECL": 1e-8},
-    "USD",
-    borrower_passed,
-)
-
-nav_check = r["NAV"]
-nav_reconciliation = float(
-    (nav_check.native_pv_usd + nav_check.BBB_pv_usd - nav_check.combined_nav_usd).abs().max()
-)
-linked_effects_residual = abs(float(r["linked_effects"] - r["active_return"]))
-linked_return_reference = (
-    nav_check.iloc[-1].combined_nav_usd / nav_check.iloc[0].combined_nav_usd - 1
-)
-linked_return_residual = abs(float(r["linked_return"] - linked_return_reference))
-attribution_passed = (
-    len(nav_check) == 4
-    and nav_reconciliation < 0.01
-    and linked_effects_residual < 1e-12
-    and linked_return_residual < 1e-12
-)
-add_check(
-    "7 dated valuation and three-period attribution",
-    {
-        "NAV_rows": len(nav_check),
-        "max_NAV_residual": nav_reconciliation,
-        "linked_effects_residual": linked_effects_residual,
-        "linked_return_residual": linked_return_residual,
-    },
-    {
-        "NAV_rows": 4,
-        "max_NAV_residual": "< 0.01",
-        "linked_residuals": "< 1e-12",
-    },
-    {
-        "NAV": nav_reconciliation,
-        "linked_effects": linked_effects_residual,
-        "linked_return": linked_return_residual,
-    },
-    {"NAV": 0.01, "linked_effects": 1e-12, "linked_return": 1e-12},
-    "USD; decimal return",
-    attribution_passed,
-)
-
-report_contains_recommendation = "PM recommendation" in r["report_html"] and bool(
-    r["PM_recommendation"]
-)
-report_is_html = "<html" in r["report_html"].lower()
-report_contains_total = f"{r['total_value']:,.2f}" in r["report_html"]
-waterfall_rows = len(r["waterfall"])
-first_loss_cdr = float(r["first_loss_CDR"])
-conditional_draw_increases = bool(
-    r["expected_draw"].drawn_given_default.iloc[1] > r["expected_draw"].drawn_given_default.iloc[0]
-)
-convertible_regimes = len(r["convert_regimes"])
-report_conditions = (
-    report_contains_recommendation,
-    report_is_html,
-    report_contains_total,
-    waterfall_rows == 6,
-    first_loss_cdr > 0,
-    conditional_draw_increases,
-    convertible_regimes == 3,
-)
-
-report_failures = sum(not ok for ok in report_conditions)
-report_passed = report_failures == 0
-add_check(
-    "8 reproducible report and credit artifacts",
-    {
-        "recommendation_present": report_contains_recommendation,
-        "HTML_present": report_is_html,
-        "reported_total_present": report_contains_total,
-        "waterfall_rows": waterfall_rows,
-        "first_loss_CDR": first_loss_cdr,
-        "conditional_draw_increases": conditional_draw_increases,
-        "convertible_regimes": convertible_regimes,
-    },
-    {
-        "report_checks": True,
-        "waterfall_rows": 6,
-        "first_loss_CDR": "> 0",
-        "conditional_draw_increases": True,
-        "convertible_regimes": 3,
-    },
-    report_failures,
-    0,
-    "failed conditions",
-    report_passed,
-)
-
-acceptance_table = pd.DataFrame(checks)
-print(acceptance_table.to_string(index=False))
 ```
 {/* /notebook-block */}
 
-<ExecutedOutput lesson="capstone" block="credit-acceptance" />
+<ExecutedOutput lesson="capstone" block="vol-gate-1-identity" />
 
-</Exercise>
-
-<LabCard notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" title="Vol capstone reference" description="Run the independent eight-stage reference, reconciliations and HTML tear sheet export." />
-
-<Exercise id="capstone-vol" title="Accept the vol reference" question="Run the eight acceptance gates from a fresh baseline. Explain each scoped limitation before using this reference to assess a submission.">
-
-Each row corresponds to one required stage. Passing these checks establishes the stated numeric identities; it does not automate the PM judgment, market-data suitability or underwriting assessment. The rubric above remains part of the grading.
-
-{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-acceptance" role="exercise" */}
-```python exec id=vol-acceptance role=exercise
-# Eight explicit acceptance gates for this independently constructed reference.
-r = vol_reference
-checks = []
-
-
-def add_check(stage, actual, expected, residual, tolerance, unit, passed):
-    """Add one visible numerical reconciliation to the acceptance table."""
-    checks.append({
-        "stage": stage,
-        "actual": actual,
-        "expected": expected,
-        "residual": residual,
-        "tolerance": tolerance,
-        "unit": unit,
-        "passed": bool(passed),
-    })
-
-
-ids = r["position_ids"]
-unique_ids = len(ids) == len(set(ids))
-has_term_loan = "BORROWER-TL" in ids
-whole_clo_positions = sum(kind == "structured_credit" for kind in r["instrument_types"].values())
-identity_failures = sum((not unique_ids, not has_term_loan, whole_clo_positions != 0))
-identity_passed = identity_failures == 0
-add_check(
-    "1 market and identity",
-    {
-        "positions": len(ids),
-        "unique_positions": len(set(ids)),
-        "term_loan_present": has_term_loan,
-        "whole_CLO_positions": whole_clo_positions,
-    },
-    {"all_IDs_unique": True, "term_loan_present": True, "whole_CLO_positions": 0},
-    identity_failures,
-    0,
-    "failed conditions",
-    identity_passed,
-)
-
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-2-pricing" role="build" */}
+```python exec id=vol-gate-2-pricing role=build
+# Gate 2: pricing and ownership.
 pricing_residuals = {
-    "position_sum": float(r["positions"].usd_value.sum() - r["total_value"]),
-    "direct_sum": float(r["direct_total"] - r["total_value"]),
-    "analytical_option": float(r["analytical_error"]),
-    "native_plus_BBB": float(r["native_value"] + r["BBB_value"] - r["total_value"]),
+    "position_sum": float(ref["positions"].usd_value.sum() - ref["total_value"]),
+    "direct_sum": float(ref["direct_total"] - ref["total_value"]),
+    "analytical_option": float(ref["analytical_error"]),
+    "native_plus_BBB": float(ref["native_value"] + ref["BBB_value"] - ref["total_value"]),
 }
 max_pricing_residual = max(abs(value) for value in pricing_residuals.values())
-credit_sleeve_absent = r["BBB_value"] == 0
+credit_sleeve_absent = ref["BBB_value"] == 0
 pricing_passed = max_pricing_residual < 0.01 and credit_sleeve_absent
+
 add_check(
     "2 pricing and ownership",
     {
         "max_abs_reconciliation": max_pricing_residual,
-        "BBB_value": float(r["BBB_value"]),
+        "BBB_value": float(ref["BBB_value"]),
         "credit_sleeve_absent": credit_sleeve_absent,
     },
     {"max_abs_reconciliation": "< 0.01", "credit_sleeve_absent": True},
@@ -2751,16 +2721,23 @@ add_check(
     "USD; boolean",
     pricing_passed,
 )
+```
+{/* /notebook-block */}
 
-risk_values_finite = bool(np.isfinite(r["risk"].value).all())
-risk_position_count = int(r["risk"].position.nunique())
-scenario_count = int(r["tail_risk"].scenario_count.iloc[0])
-tail_observations = int(r["tail_risk"].tail_observations.iloc[0])
-var_loss = float(r["tail_risk"].VaR_loss_USD.iloc[0])
+<ExecutedOutput lesson="capstone" block="vol-gate-2-pricing" />
 
-es_loss = float(r["tail_risk"].ES_loss_USD.iloc[0])
-factor_rows = len(r["factor_risk"])
-factor_variance_residual = abs(float(r["factor_variance_error"]))
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-3-risk" role="build" */}
+```python exec id=vol-gate-3-risk role=build
+# Gate 3: sensitivities, full-repricing VaR/ES and factor variance.
+risk_values_finite = bool(np.isfinite(ref["risk"].value).all())
+risk_position_count = int(ref["risk"].position.nunique())
+scenario_count = int(ref["tail_risk"].scenario_count.iloc[0])
+tail_observations = int(ref["tail_risk"].tail_observations.iloc[0])
+var_loss = float(ref["tail_risk"].VaR_loss_USD.iloc[0])
+es_loss = float(ref["tail_risk"].ES_loss_USD.iloc[0])
+factor_rows = len(ref["factor_risk"])
+factor_variance_residual = abs(float(ref["factor_variance_error"]))
+
 risk_failures = sum((
     not risk_values_finite,
     risk_position_count < len(ids),
@@ -2769,8 +2746,8 @@ risk_failures = sum((
     not (es_loss >= var_loss > 0),
     factor_rows != 9,
 ))
-
 risk_passed = risk_failures == 0 and factor_variance_residual < 1e-12
+
 add_check(
     "3 sensitivities, full-repricing VaR/ES and factor variance",
     {
@@ -2794,19 +2771,30 @@ add_check(
     "USD^2; counts",
     risk_passed,
 )
+```
+{/* /notebook-block */}
 
+<ExecutedOutput lesson="capstone" block="vol-gate-3-risk" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-4-stress" role="build" */}
+```python exec id=vol-gate-4-stress role=build
+# Gate 4: composed stress and historical-pattern replay.
 composed_stress_residual = abs(
-    float(r["scenario"].pnl_usd.sum() - (r["stress_total"] - r["total_value"]))
+    float(ref["scenario"].pnl_usd.sum() - (ref["stress_total"] - ref["total_value"]))
 )
 historical_stress_residual = abs(
-    float(r["historical_stress"].PnL_USD.sum() - (r["historical_stress_total"] - r["total_value"]))
+    float(
+        ref["historical_stress"].PnL_USD.sum()
+        - (ref["historical_stress_total"] - ref["total_value"])
+    )
 )
-clo_bbb_rows = int((r["scenario"].position == "CLO-BBB").sum())
+clo_bbb_rows = int((ref["scenario"].position == "CLO-BBB").sum())
 clo_row_expected = 0
 clo_row_matches = clo_bbb_rows == 0
 stress_passed = (
     composed_stress_residual < 0.01 and historical_stress_residual < 0.01 and clo_row_matches
 )
+
 add_check(
     "4 composed stress and historical-pattern replay",
     {
@@ -2824,21 +2812,29 @@ add_check(
     "USD; count",
     stress_passed,
 )
+```
+{/* /notebook-block */}
 
-max_irs_exposure = float(r["margin"].IRS_exposure_usd.abs().max())
-max_vm_cashflow = float(r["margin"][["VM_post_usd", "VM_collect_usd"]].abs().to_numpy().max())
+<ExecutedOutput lesson="capstone" block="vol-gate-4-stress" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-5-margin" role="build" */}
+```python exec id=vol-gate-5-margin role=build
+# Gate 5: eligible OTC margin and below-MTA VM.
+max_irs_exposure = float(ref["margin"].IRS_exposure_usd.abs().max())
+max_vm_cashflow = float(ref["margin"][["VM_post_usd", "VM_collect_usd"]].abs().to_numpy().max())
 margin_failures = sum((
-    not (r["SIMM"] > 0),
-    not (r["schedule_IM"] > 0),
+    not (ref["SIMM"] > 0),
+    not (ref["schedule_IM"] > 0),
     not (max_irs_exposure < 500_000),
     not (max_vm_cashflow == 0),
 ))
 margin_passed = margin_failures == 0
+
 add_check(
     "5 eligible OTC margin and below-MTA VM",
     {
-        "SIMM": float(r["SIMM"]),
-        "schedule_IM": float(r["schedule_IM"]),
+        "SIMM": float(ref["SIMM"]),
+        "schedule_IM": float(ref["schedule_IM"]),
         "max_IRS_exposure": max_irs_exposure,
         "max_VM_cashflow": max_vm_cashflow,
     },
@@ -2853,29 +2849,37 @@ add_check(
     "USD; failed conditions",
     margin_passed,
 )
+```
+{/* /notebook-block */}
 
-borrower_balance_residual = abs(float(r["borrower_balance_error"]))
-ecl_residual = abs(float(r["physical_ECL"] - r["manual_ECL"]))
-borrower_rows = len(r["borrower"])
+<ExecutedOutput lesson="capstone" block="vol-gate-5-margin" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-6-borrower" role="build" */}
+```python exec id=vol-gate-6-borrower role=build
+# Gate 6: quarterly covenants and amortizing physical ECL.
+borrower_balance_residual = abs(float(ref["borrower_balance_error"]))
+ecl_residual = abs(float(ref["physical_ECL"] - ref["manual_ECL"]))
+borrower_rows = len(ref["borrower"])
 borrower_values_finite = bool(
-    np.isfinite(r["borrower"][["actual", "threshold", "headroom"]]).all().all()
+    np.isfinite(ref["borrower"][["actual", "threshold", "headroom"]]).all().all()
 )
 borrower_failures = sum((
     not (borrower_balance_residual < 0.01),
     borrower_rows != 16,
     not borrower_values_finite,
     not (ecl_residual < 1e-8),
-    not (r["physical_ECL"] > 0),
+    not (ref["physical_ECL"] > 0),
 ))
 borrower_passed = borrower_failures == 0
+
 add_check(
     "6 quarterly covenants and amortizing physical ECL",
     {
         "balance_residual": borrower_balance_residual,
         "covenant_rows": borrower_rows,
         "finite_covenant_values": borrower_values_finite,
-        "physical_ECL": float(r["physical_ECL"]),
-        "manual_ECL": float(r["manual_ECL"]),
+        "physical_ECL": float(ref["physical_ECL"]),
+        "manual_ECL": float(ref["manual_ECL"]),
     },
     {
         "balance_residual": "< 0.01",
@@ -2889,22 +2893,30 @@ add_check(
     "USD",
     borrower_passed,
 )
+```
+{/* /notebook-block */}
 
-nav_check = r["NAV"]
+<ExecutedOutput lesson="capstone" block="vol-gate-6-borrower" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-7-attribution" role="build" */}
+```python exec id=vol-gate-7-attribution role=build
+# Gate 7: dated valuation and three-period attribution.
+nav_check = ref["NAV"]
 nav_reconciliation = float(
     (nav_check.native_pv_usd + nav_check.BBB_pv_usd - nav_check.combined_nav_usd).abs().max()
 )
-linked_effects_residual = abs(float(r["linked_effects"] - r["active_return"]))
+linked_effects_residual = abs(float(ref["linked_effects"] - ref["active_return"]))
 linked_return_reference = (
     nav_check.iloc[-1].combined_nav_usd / nav_check.iloc[0].combined_nav_usd - 1
 )
-linked_return_residual = abs(float(r["linked_return"] - linked_return_reference))
+linked_return_residual = abs(float(ref["linked_return"] - linked_return_reference))
 attribution_passed = (
     len(nav_check) == 4
     and nav_reconciliation < 0.01
     and linked_effects_residual < 1e-12
     and linked_return_residual < 1e-12
 )
+
 add_check(
     "7 dated valuation and three-period attribution",
     {
@@ -2927,16 +2939,24 @@ add_check(
     "USD; decimal return",
     attribution_passed,
 )
+```
+{/* /notebook-block */}
 
-report_contains_recommendation = "PM recommendation" in r["report_html"] and bool(
-    r["PM_recommendation"]
+<ExecutedOutput lesson="capstone" block="vol-gate-7-attribution" />
+
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-8-report" role="build" */}
+```python exec id=vol-gate-8-report role=build
+# Gate 8: reproducible report and volatility artifacts.
+report_contains_recommendation = "PM recommendation" in ref["report_html"] and bool(
+    ref["PM_recommendation"]
 )
-report_is_html = "<html" in r["report_html"].lower()
-report_contains_total = f"{r['total_value']:,.2f}" in r["report_html"]
-replication_rows = len(r["replication"])
-finite_strike_residual = float(r["replication"].finite_strike_residual.abs().max())
-variance_attribution_rows = len(r["variance_attribution"])
-delivery_rows = len(r["delivery"])
+report_is_html = "<html" in ref["report_html"].lower()
+report_contains_total = f"{ref['total_value']:,.2f}" in ref["report_html"]
+replication_rows = len(ref["replication"])
+finite_strike_residual = float(ref["replication"].finite_strike_residual.abs().max())
+variance_attribution_rows = len(ref["variance_attribution"])
+delivery_rows = len(ref["delivery"])
+
 report_failures = sum((
     not report_contains_recommendation,
     not report_is_html,
@@ -2946,8 +2966,8 @@ report_failures = sum((
     variance_attribution_rows != 3,
     delivery_rows != 4,
 ))
-
 report_passed = report_failures == 0
+
 add_check(
     "8 reproducible report and volatility artifacts",
     {
@@ -2971,8 +2991,45 @@ add_check(
     "USD; counts",
     report_passed,
 )
+```
+{/* /notebook-block */}
 
-acceptance_table = pd.DataFrame(checks)
+<ExecutedOutput lesson="capstone" block="vol-gate-8-report" />
+
+</details>
+
+</BuildIt>
+
+<LabCard notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" title="Credit capstone reference" description="Run the independent eight-stage reference, reconciliations and HTML tear sheet export." />
+
+<Exercise id="capstone-credit" title="Accept the credit reference" question="Run the eight acceptance gates from a fresh baseline. Explain each scoped limitation before using this reference to assess a submission.">
+
+Each row corresponds to one required stage. Passing these checks establishes the stated numeric identities; it does not automate the PM judgment, market-data suitability or underwriting assessment. The rubric above remains part of the grading.
+
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-acceptance" role="exercise" */}
+```python exec id=credit-acceptance role=exercise
+# One row per acceptance gate, in stage order.
+
+acceptance_table = pd.DataFrame(credit_checks)
+print(acceptance_table.to_string(index=False))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="capstone" block="credit-acceptance" />
+
+</Exercise>
+
+<LabCard notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" title="Vol capstone reference" description="Run the independent eight-stage reference, reconciliations and HTML tear sheet export." />
+
+<Exercise id="capstone-vol" title="Accept the vol reference" question="Run the eight acceptance gates from a fresh baseline. Explain each scoped limitation before using this reference to assess a submission.">
+
+Each row corresponds to one required stage. Passing these checks establishes the stated numeric identities; it does not automate the PM judgment, market-data suitability or underwriting assessment. The rubric above remains part of the grading.
+
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-acceptance" role="exercise" */}
+```python exec id=vol-acceptance role=exercise
+# One row per acceptance gate, in stage order.
+
+acceptance_table = pd.DataFrame(vol_checks)
 print(acceptance_table.to_string(index=False))
 ```
 {/* /notebook-block */}

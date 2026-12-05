@@ -116,6 +116,7 @@ taylor["taylor_pnl_usd"] = signed_dv01 * bp + 0.5 * curvature_per_bp2 * bp**2
 taylor["residual_usd"] = taylor.full_pnl_usd - taylor.taylor_pnl_usd
 
 print(taylor.reset_index().to_string(index=False))
+print("Base market unchanged by every scenario:", market.to_json() == unchanged)
 ```
 {/* /notebook-block */}
 
@@ -129,16 +130,14 @@ The composite changes OIS calibration quotes by 100bp and CDS quotes by 50bp, re
 
 {/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="quote-space-composite" role="build" */}
 ```python exec id=quote-space-composite role=build
-import json
-
 from _shared.analyst_book import calibration_envelope
 
-from finstack_quant.calibration import CalibrationEnvelope, calibrate
+from finstack_quant.calibration import calibrate
 from finstack_quant.scenarios import build_from_template, list_builtin_template_metadata
 
 # Quote-space stress rebuilds discount and hazard curves together. It is not an exact
-# parallel zero shift. The base-stage quotes of lesson 2.5 arrive in wire form.
-quotes = CalibrationEnvelope.from_json(json.dumps(calibration_envelope("base")))
+# parallel zero shift. The quotes are the base-stage ones that lesson 2.5 builds.
+quotes = calibration_envelope("base")
 quote_shocks_bp = {"usd_rate_quotes": 100.0, "issuer_a_cds_quotes": 50.0}
 
 shocked_quotes = quotes

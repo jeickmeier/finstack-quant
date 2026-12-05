@@ -125,7 +125,7 @@ def realized_note(payoff, first_fixing, final_fixing):
     )
 
 
-print("terminal | capital floor/cap | 50% upside | knock-in principal")
+print("terminal | capital floor/cap | 50% upside | knock-in principal | the three payoff formulas")
 for terminal in (50.0, 70.0, 90.0, 100.0, 125.0, 160.0):
     ratio = terminal / 100.0
     contracts = [
@@ -139,13 +139,17 @@ for terminal in (50.0, 70.0, 90.0, 100.0, 125.0, 160.0):
         ),
         ({"knock_in_put": {"strike_ratio": 1.0}}, ratio if ratio <= 0.7 else 1.0),
     ]
-    values = []
+    values, formulas = [], []
     for payoff, expected in contracts:
         value = price_instrument(
             realized_note(payoff, 100.0, terminal), note_market, dt.date(2026, 1, 1)
         ).price
         values.append(value)
-    print(f"{terminal:8.0f} | {values[0]:17.2f} | {values[1]:10.2f} | {values[2]:18.2f}")
+        formulas.append(1000 * expected)
+    print(
+        f"{terminal:8.0f} | {values[0]:17.2f} | {values[1]:10.2f} | {values[2]:18.2f} | "
+        + ", ".join(f"{formula:.2f}" for formula in formulas)
+    )
 knock_in_payoff = {"knock_in_put": {"strike_ratio": 1.0}}
 recovered = price_instrument(
     realized_note(knock_in_payoff, 50.0, 100.0), note_market, dt.date(2026, 1, 1)
@@ -160,66 +164,37 @@ The four coupon rules are arithmetic, not complete callable-note valuation engin
 
 {/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="structured-rate-coupon-arithmetic" role="build" */}
 ```python exec id=structured-rate-coupon-arithmetic role=build
-def tarn_coupon_profile(
-    fixed_rate, coupon_floor, floating_fixings, target_coupon, day_count_fraction
-):
-    """Inverse-floater coupons that stop once the cumulative target is reached."""
-    coupons, cumulative, paid, redemption_index = [], [], 0.0, None
-    for index, fixing in enumerate(floating_fixings):
-        coupon = max(fixed_rate - fixing, coupon_floor) * day_count_fraction
-        if redemption_index is not None:
-            coupon = 0.0
-        elif paid + coupon >= target_coupon - 1e-12:
-            coupon, redemption_index = target_coupon - paid, index
-        paid += coupon
-        coupons.append(coupon)
-        cumulative.append(paid)
-    redeemed_early = redemption_index is not None and redemption_index + 1 < len(floating_fixings)
-    return {
-        "coupons_paid": coupons,
-        "cumulative": cumulative,
-        "redemption_index": redemption_index,
-        "redeemed_early": redeemed_early,
-    }
-
-
-def snowball_coupon_profile(initial_coupon, fixed_rate, floating_fixings, coupon_floor, coupon_cap):
-    """Each coupon carries the previous one: c_i = clamp(c_{i-1} + fixed - L_i)."""
-    coupons, previous = [], initial_coupon
-    for fixing in floating_fixings:
-        previous = max(previous + fixed_rate - fixing, coupon_floor)
-        if coupon_cap is not None:
-            previous = min(previous, coupon_cap)
-        coupons.append(previous)
-    return coupons
-
-
-def inverse_floater_coupon_profile(fixed_rate, floating_fixings, coupon_floor, coupon_cap, gearing):
-    """c_i = clamp(fixed - gearing * L_i)."""
-    coupons = [max(fixed_rate - gearing * fixing, coupon_floor) for fixing in floating_fixings]
-    return coupons if coupon_cap is None else [min(c, coupon_cap) for c in coupons]
-
-
-def callable_range_accrual_accrued(lower, upper, observations, coupon_rate, day_count_fraction):
-    """Uncalled period coupon: rate x accrual x fraction of observations inside [lower, upper]."""
-    in_range = sum(1 for obs in observations if lower <= obs <= upper)
-    return coupon_rate * day_count_fraction * in_range / len(observations)
-
-
-coupon_tarn = tarn_coupon_profile(0.05, 0.0, [0.02, 0.03, 0.04], 0.025, 0.5)
+# TARN: each half-year pays max(5% - fixing, 0) x 0.5 until 2.5% of notional has been paid. The
+# payment that reaches the target is cut to what remains, and the note redeems.
+target, paid, tarn_coupons, redeemed_in = 0.025, 0.0, [], None
+for period, fixing in enumerate([0.02, 0.03, 0.04]):
+    coupon = 0.0 if redeemed_in is not None else max(0.05 - fixing, 0.0) * 0.5
+    if redeemed_in is None and paid + coupon >= target - 1e-12:
+        coupon, redeemed_in = target - paid, period
+    paid += coupon
+    tarn_coupons.append(coupon)
 
 # First payment is (5%-2%)*0.5=1.5%; only 1% remains of the 2.5% target.
 
-coupon_snowball = snowball_coupon_profile(0.03, 0.04, [0.02, 0.03, 0.05], 0, 0.10)
+# Snowball: each coupon is the one before plus 4% minus the fixing, held between 0 and 10%.
+snowball_coupons, previous = [], 0.03
+for fixing in [0.02, 0.03, 0.05]:
+    previous = min(max(previous + 0.04 - fixing, 0), 0.10)
+    snowball_coupons.append(previous)
 
-coupon_inverse = inverse_floater_coupon_profile(0.08, [0.02, 0.03, 0.05], 0, 0.10, 1.5)
+# Inverse floater: 8% minus 1.5 times the fixing, held between 0 and 10%.
+inverse_coupons = [min(max(0.08 - 1.5 * fixing, 0), 0.10) for fixing in [0.02, 0.03, 0.05]]
 
-coupon_range = callable_range_accrual_accrued(0.01, 0.03, [0.005, 0.02, 0.03, 0.04], 0.08, 0.25)
+# Range accrual, uncalled period: 8% a year for a quarter, times the share of observations
+# inside the 1% to 3% range. Both ends of the range count.
+observations = [0.005, 0.02, 0.03, 0.04]
+in_range = sum(0.01 <= observation <= 0.03 for observation in observations)
+range_coupon = 0.08 * 0.25 * in_range / len(observations)
 
-print("TARN payments and target:", coupon_tarn)
-print("Snowball coupons:", coupon_snowball)
-print("Inverse floater coupons:", coupon_inverse)
-print(f"Uncalled range-accrual coupon: {coupon_range:.2%} of notional")
+print("TARN payments:", tarn_coupons, "| redeemed with payment", redeemed_in + 1)
+print("Snowball coupons:", snowball_coupons)
+print("Inverse floater coupons:", inverse_coupons)
+print(f"Uncalled range-accrual coupon: {range_coupon:.2%} of notional")
 ```
 {/* /notebook-block */}
 
@@ -406,7 +381,12 @@ flow_df = lesson28_market.get_discount("USD-OIS").df((FIRST_PAYMENT - AS_OF).day
 waterfall_rows = []
 for tranche, receipt in receipts.items():
     native = tranche_metrics(lesson28_deal, tranche, lesson28_market, AS_OF)
-    waterfall_rows.append({"tranche": tranche, "receipt_usd": receipt, "native_pv_usd": native.pv})
+    waterfall_rows.append({
+        "tranche": tranche,
+        "receipt_usd": receipt,
+        "receipt_discounted_usd": receipt * flow_df,
+        "native_pv_usd": native.pv,
+    })
 
 print(pd.DataFrame(waterfall_rows).to_string(index=False))
 ```
@@ -437,7 +417,7 @@ from finstack_quant.models.correlation import (
 )
 
 # A descriptor of a factor process. The loss simulation below does not take it as an engine.
-latent = LatentSingleFactor(0.15, 0.5)
+latent = LatentSingleFactor(volatility=0.15, mean_reversion=0.5)
 print("Latent factor descriptor:", latent)
 
 pool_notional = 100_000_000.0
@@ -452,7 +432,10 @@ for rho in (0.1, 0.5):
         for i in range(125)
     ]
     result = simulate_portfolio_loss(
-        exposures, PortfolioLossConfig(16384, 17, 0.99, CopulaSpec.gaussian())
+        exposures,
+        PortfolioLossConfig(
+            num_paths=16384, seed=17, confidence=0.99, copula=CopulaSpec.gaussian()
+        ),
     )
     losses = np.asarray(result.losses)
     loss_samples[rho] = losses / pool_notional
@@ -517,40 +500,28 @@ Higher correlation produces more near-clean outcomes and more severe common-loss
 
 ### 4. Reprice a supported synthetic-tranche quote
 
-The CDX 0–3% protection claim is a synthetic contract, distinct from the cash pool above. Build it with `CdsTranche.builder()`: the buyer pays a 500 bp running coupon on USD 1 million of tranche notional and receives the index losses between 0% and 3%. The contract names its discount curve and its index data by identifier; it holds no curve.
+The CDX 0–3% protection claim is a synthetic contract, distinct from the cash pool above. Build it with `CdsTranche.standard` from the `CdsTrancheParams.equity_tranche` preset, which sets the 0% to 3% layer and the standard premium terms: the buyer pays a 500 bp running coupon on USD 1 million of tranche notional and receives the index losses between 0% and 3%. The contract names its discount curve and its index data by identifier; it holds no curve.
 
 {/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="cdx-equity-tranche" role="build" */}
 ```python exec id=cdx-equity-tranche role=build
 from datetime import date
 
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import CdsTranche
+from finstack_quant.valuations.instruments import CdsTranche, CdsTrancheParams
 
 AS_OF = date(2025, 1, 15)
 
 # Protection bought on the first 3% of losses of a 125-name index: USD 1m of tranche notional
-# and a 500 bp running coupon, paid quarterly on ACT/360, five years from the December 2024 roll.
-equity_tranche = (
-    CdsTranche
-    .builder()
-    .id("CDX-0-3")
-    .index_name("CDX.NA.IG")
-    .series(43)
-    .attach_pct(0.0)
-    .detach_pct(3.0)
-    .notional(Money(1_000_000, "USD"))
-    .side("pay")
-    .coupon_bp(500.0)
-    .start_date("2024-12-20")
-    .maturity("2029-12-20")
-    .frequency("3M")
-    .day_count("act_360")
-    .business_day_convention("following")
-    .calendar_id("nyse")
-    .date_regime("standard")
-    .discount_curve_id("USD-OIS")
-    .credit_index_id("CDX-INDEX-DATA")
-    .build()
+# and a 500 bp running coupon to 20 December 2029. `equity_tranche` sets the 0% to 3% layer and
+# the standard terms: quarterly ACT/360 premiums on the standard CDS payment dates.
+equity_tranche = CdsTranche.standard(
+    "CDX-0-3",
+    CdsTrancheParams.equity_tranche(
+        "CDX.NA.IG", 43, Money(1_000_000, "USD"), date(2029, 12, 20), 500.0
+    ),
+    "USD-OIS",
+    "CDX-INDEX-DATA",
+    "pay",
 )
 
 print({
@@ -731,8 +702,7 @@ long_deal = clo_deal(
 mezzanine = tranche_metrics(long_deal, "BBB", lesson28_market, AS_OF)
 breakeven = tranche_breakeven_cdr(long_deal, "BBB", lesson28_market, AS_OF)
 grid = {"cprs": [0.0], "cdrs": [0.0, 0.01, 0.02, 0.05], "severities": [0.6], "recovery_lag": 6}
-scenario_table = tranche_scenario_table(long_deal, "BBB", lesson28_market, AS_OF, grid)
-scenario_rows = scenario_table.cells
+scenarios = tranche_scenario_table(long_deal, "BBB", lesson28_market, AS_OF, grid).to_pandas()
 
 oas = tranche_oas(long_deal, "BBB", lesson28_market, AS_OF, mezzanine.clean_price_pct)
 
@@ -744,8 +714,8 @@ except ValueError as error:
     discount_margin_error = str(error)
 
 print("Fixed-coupon discount-margin rejection:", discount_margin_error)
-print("Native tranche metrics:", mezzanine.to_json())
-print(pd.DataFrame(scenario_rows).to_string(index=False))
+print(mezzanine.to_pandas().T.to_string(header=False))
+print(scenarios.to_string(index=False))
 print(f"First-writedown CDR: {breakeven:.4%}; model-price OAS: {oas.oas * 10_000:.6f} bp")
 ```
 {/* /notebook-block */}

@@ -21,8 +21,8 @@ export default [
             },
             "num_constituents": 125,
             "premium_leg": {
-              "business_day_convention": "modified_following",
-              "calendar_id": "nyse",
+              "business_day_convention": "following",
+              "calendar_id": "usny",
               "coupon_bp": "60",
               "date_regime": "standard",
               "day_count": "act_360",

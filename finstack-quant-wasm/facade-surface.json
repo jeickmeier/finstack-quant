@@ -1456,7 +1456,7 @@
   "core.VolSurface": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson"],
+    "statics": ["flat", "fromJson"],
     "methods": ["free", "toJson"],
     "getters": [
       "displacements",
@@ -1465,6 +1465,7 @@
       "gridShape",
       "id",
       "interpolationMode",
+      "isFlat",
       "quoteType",
       "secondaryAxis",
       "secondaryValues",
@@ -3560,6 +3561,7 @@
       "attributes",
       "bookId",
       "entityId",
+      "instrument",
       "instrumentId",
       "positionId",
       "quantity",
@@ -5906,7 +5908,7 @@
   "valuations.instruments.CreditDefaultSwap": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromConvention", "fromJson"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",

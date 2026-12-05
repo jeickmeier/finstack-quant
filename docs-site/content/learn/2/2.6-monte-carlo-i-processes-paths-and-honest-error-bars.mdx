@@ -268,7 +268,8 @@ signatures = [
     for e in estimates
 ]
 
-print("Serial = parallel = seeded replay:", signatures[0])
+for label, signature in zip(("serial", "parallel", "serial again"), signatures, strict=True):
+    print(f"{label:>12}: {signature}")
 ```
 {/* /notebook-block */}
 

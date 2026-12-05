@@ -661,3 +661,98 @@ fn total_variance_preserves_exact_knots_and_scales_extreme_vols() {
     assert!(get_surface_vol_clamped(&knots, 0.0, 100.0).is_nan());
     assert!(get_surface_vol_clamped(&knots, -0.1, 100.0).is_nan());
 }
+
+#[test]
+fn flat_surface_answers_every_checked_lookup_with_its_level() {
+    use finstack_quant_models::volatility::{
+        VolSource, get_surface_vol, get_surface_vol_clamped, measure_vol_surface_shift,
+    };
+    use std::sync::Arc;
+
+    let flat = VolSurface::flat(
+        "FLAT",
+        0.25,
+        VolSurfaceAxis::Strike,
+        VolQuoteType::BlackLognormal,
+    )
+    .unwrap();
+    // Far from the stored node on both axes, and on it.
+    for (expiry, strike) in [
+        (1.0, 1.0),
+        (1.0 / 365.0, 0.0025),
+        (0.75, 100.0),
+        (30.0, 25_000.0),
+        (2.0, -5.0),
+    ] {
+        assert_eq!(get_surface_vol(&flat, expiry, strike).unwrap(), 0.25);
+        assert_eq!(get_surface_vol_clamped(&flat, expiry, strike), 0.25);
+    }
+    let source = VolSource::Surface(Arc::new(flat.clone()));
+    assert_eq!(source.get_vol(7.0, 3.0, 4_200.0).unwrap(), 0.25);
+    assert_eq!(source.get_vol_clamped(7.0, 3.0, 4_200.0).unwrap(), 0.25);
+    assert_eq!(source.get_fx_vol(0.1, 1.31, 1.29).unwrap(), 0.25);
+
+    // The level is still refused where no surface has a volatility.
+    for (expiry, strike) in [
+        (0.0, 100.0),
+        (-1.0, 100.0),
+        (f64::NAN, 100.0),
+        (1.0, f64::NAN),
+        (f64::INFINITY, 100.0),
+    ] {
+        assert!(get_surface_vol(&flat, expiry, strike).is_err());
+        // The clamped lookup has no answer there either, as on a grid.
+        assert!(get_surface_vol_clamped(&flat, expiry, strike).is_nan());
+    }
+
+    // A whole-level shock moves every lookup; the surface stays flat.
+    let bumped = flat
+        .apply_bucket_bump(None, None, BumpSpec::multiplier(1.2))
+        .unwrap();
+    assert!((get_surface_vol(&bumped, 4.0, 60.0).unwrap() - 0.30).abs() < 1e-15);
+    assert!(bumped.is_flat());
+    let opening =
+        finstack_quant_core::market_data::context::MarketContext::new().insert_surface(flat);
+    let closing =
+        finstack_quant_core::market_data::context::MarketContext::new().insert_surface(bumped);
+    let shift = measure_vol_surface_shift("FLAT", &opening, &closing, 0.4, 0.3, 77.0).unwrap();
+    assert!((shift - 0.05).abs() < 1e-15);
+
+    // A normal flat surface on a tenor axis reads by tenor, in normal units.
+    let normal = VolSource::Surface(Arc::new(
+        VolSurface::flat("NORMAL", 0.008, VolSurfaceAxis::Tenor, VolQuoteType::Normal).unwrap(),
+    ));
+    assert_eq!(normal.get_normal_vol(0.5, 12.0, 0.03).unwrap(), 0.008);
+    assert!(normal.get_vol(0.5, 12.0, 0.03).is_err());
+}
+
+#[test]
+fn one_node_grid_without_the_mark_is_still_refused_off_its_node() {
+    use finstack_quant_models::volatility::{get_surface_vol, get_surface_vol_clamped};
+
+    // The same node a flat surface stores, as an observed one-quote grid.
+    let observed =
+        VolSurface::from_grid("QUOTE", &[1.0], &[1.0], &[0.25], black_vol_opts(), None).unwrap();
+    assert!(!observed.is_flat());
+    assert_eq!(get_surface_vol(&observed, 1.0, 1.0).unwrap(), 0.25);
+    for (expiry, strike) in [(0.75, 1.0), (1.0, 100.0), (2.0, 0.5)] {
+        assert!(get_surface_vol(&observed, expiry, strike).is_err());
+        assert_eq!(get_surface_vol_clamped(&observed, expiry, strike), 0.25);
+    }
+
+    // The mark does not survive being dropped from the stored form.
+    let flat = VolSurface::flat(
+        "QUOTE",
+        0.25,
+        VolSurfaceAxis::Strike,
+        VolQuoteType::BlackLognormal,
+    )
+    .unwrap();
+    let mut raw = serde_json::to_value(&flat).unwrap();
+    raw.as_object_mut().unwrap().remove("flat");
+    let unmarked: VolSurface = serde_json::from_value(raw).unwrap();
+    assert!(get_surface_vol(&unmarked, 0.75, 100.0).is_err());
+    let restored: VolSurface =
+        serde_json::from_value(serde_json::to_value(&flat).unwrap()).unwrap();
+    assert_eq!(get_surface_vol(&restored, 0.75, 100.0).unwrap(), 0.25);
+}

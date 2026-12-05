@@ -292,6 +292,19 @@ test('credit instruments match Python', () => {
   close(Number(result.value.amount), credit.cds_price, LOOSE, 'cds price');
   close(result.measures.par_spread, credit.cds_par_spread, LOOSE, 'par spread');
 
+  const conventionCds = instruments.CreditDefaultSwap.fromConvention('isda_eu', 100, {
+    include_valuation_date_cashflows: false,
+    id: 'CDS-EU-5Y',
+    notional: { amount: '10000000', currency: 'EUR' },
+    side: 'receive',
+    start: '2024-03-20',
+    end: '2029-06-20',
+    recovery_rate: 0.4,
+    discount_curve_id: 'EUR-OIS',
+    credit_curve_id: 'CORP-HAZARD',
+  });
+  assert.equal(conventionCds.toJson(), credit.cds_from_convention);
+
   const index = instruments.CdsIndex.fromPreset(instruments.cdsIndexParamsCdxNaIg(42, 1, 100), {
     include_valuation_date_cashflows: false,
     id: 'CDX-IG-42',

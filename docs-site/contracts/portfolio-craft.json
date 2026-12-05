@@ -3,12 +3,18 @@
     "lesson_id": "3.1",
     "notebook": "03_analytics/performance_analytics.ipynb",
     "cell_ids": [
+      "dated-market",
       "dated-native-performance",
       "performance-measures",
       "exercise-same-sharpe",
       "exercise-flow-before-rally"
     ],
     "source_cells": [
+      {
+        "notebook": "03_analytics/performance_analytics.ipynb",
+        "id": "dated-market",
+        "role": "build"
+      },
       {
         "notebook": "03_analytics/performance_analytics.ipynb",
         "id": "dated-native-performance",
@@ -31,7 +37,10 @@
       }
     ],
     "imports": [
-      "_shared.analyst_history.HISTORY_DATES",
+      "_shared.analyst_book.build_market",
+      "_shared.analyst_book.calibration_envelope",
+      "finstack_quant.calibration.calibrate",
+      "finstack_quant.core.market_data.FxMatrix",
       "_shared.analyst_history.history_events",
       "_shared.analyst_history.history_market",
       "_shared.analyst_history.history_quotes",
@@ -155,7 +164,6 @@
     ],
     "imports": [
       "_shared.analyst_history.risk_panel",
-      "_shared.instrument_fixtures.fixed_bond",
       "finstack_quant.analytics.Performance",
       "finstack_quant.attribution.attribute_pnl_envelope",
       "finstack_quant.core.dates.Schedule",
@@ -236,9 +244,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.RISK_METRICS",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.expected_metrics",
@@ -297,10 +302,7 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.instruments",
-      "_shared.analyst_history.HISTORY_DATES",
       "_shared.analyst_history.history_market",
       "_shared.analyst_history.history_quotes",
       "finstack_quant.attribution.attribute_pnl",
@@ -382,8 +384,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.calibration_envelope",
@@ -489,9 +489,7 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.calibration_envelope",
       "_shared.analyst_book.instruments",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.dates.next_semiannual_cds_maturity",
@@ -582,9 +580,6 @@
       }
     ],
     "imports": [
-      "_shared.borrower_model.PERIODS",
-      "_shared.borrower_model.borrower_builder",
-      "_shared.borrower_model.borrower_data",
       "_shared.borrower_model.borrower_model",
       "_shared.borrower_model.borrower_vintage",
       "finstack_quant.statements.Evaluator",
@@ -684,7 +679,6 @@
       }
     ],
     "imports": [
-      "_shared.borrower_model.PERIODS",
       "_shared.borrower_model.borrower_model",
       "_shared.borrower_model.borrower_vintage",
       "finstack_quant.core.money.Money",
@@ -842,11 +836,9 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.RISK_METRICS",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
-      "_shared.borrower_model.PERIODS",
       "_shared.borrower_model.borrower_data",
       "_shared.borrower_model.borrower_model",
       "finstack_quant.covenants.Covenant",
@@ -865,6 +857,7 @@
       "finstack_quant.statements.ModelBuilder",
       "finstack_quant.statements_analytics.Exposure",
       "finstack_quant.statements_analytics.QualitativeFlags",
+      "finstack_quant.statements_analytics.Stage",
       "finstack_quant.statements_analytics.StagingConfig",
       "finstack_quant.statements_analytics.classify_stage",
       "finstack_quant.statements_analytics.compute_ecl",
@@ -961,8 +954,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "_shared.analyst_liquidity.liquidity_panel",
@@ -1002,7 +993,8 @@
     "cell_ids": [
       "common-book-holdings",
       "native-pm-report",
-      "report-source-replay",
+      "report-performance-source",
+      "report-attribution-source",
       "report-date-acquisition",
       "performance-report-primitives",
       "attribution-and-proxy-risk",
@@ -1025,7 +1017,12 @@
       },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
-        "id": "report-source-replay",
+        "id": "report-performance-source",
+        "role": "build"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "report-attribution-source",
         "role": "build"
       },
       {
@@ -1070,20 +1067,28 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.RISK_METRICS",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.expected_metrics",
-      "_shared.analyst_history.HISTORY_DATES",
+      "_shared.analyst_book.instruments",
+      "_shared.analyst_history.history_events",
       "_shared.analyst_history.history_market",
+      "_shared.analyst_history.history_quotes",
       "_shared.analyst_history.history_spec",
+      "_shared.analyst_history.performance_history",
       "_shared.analyst_liquidity.liquidity_panel",
       "_shared.analyst_liquidity.position_factor_panel",
+      "finstack_quant.analytics.Performance",
+      "finstack_quant.attribution.AttributionInputs",
+      "finstack_quant.attribution.attribute_pnl",
+      "finstack_quant.attribution.default_waterfall_order",
       "finstack_quant.models.factor.risk.position_risk_report",
       "finstack_quant.portfolio.Portfolio",
+      "finstack_quant.portfolio.aggregate_full_cashflows",
       "finstack_quant.portfolio.aggregate_metrics",
+      "finstack_quant.portfolio.attribute_portfolio_pnl",
+      "finstack_quant.portfolio.twrr_linked",
+      "finstack_quant.portfolio.twrr_modified_dietz",
       "finstack_quant.portfolio.value_portfolio",
       "finstack_quant.reporting.attribution_tearsheet",
       "finstack_quant.reporting.charts.line_chart",

@@ -11,6 +11,12 @@
     "build_workflows": [
       {
         "notebook": "03_analytics/performance_analytics.ipynb",
+        "cell_id": "dated-market",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "03_analytics/performance_analytics.ipynb",
         "cell_id": "dated-native-performance",
         "role": "build",
         "status": "proven"
@@ -500,7 +506,13 @@
       },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
-        "cell_id": "report-source-replay",
+        "cell_id": "report-performance-source",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "report-attribution-source",
         "role": "build",
         "status": "proven"
       },

@@ -378,7 +378,11 @@ mod tests {
             })
             .expect("USD CR14");
         assert_eq!(usd_cr14.family, CdsConvention::IsdaNa);
-        assert_eq!(usd_cr14.calendar_id, "nyse");
+        assert_eq!(usd_cr14.calendar_id, "usny");
+        assert_eq!(
+            usd_cr14.business_day_convention,
+            finstack_quant_core::dates::BusinessDayConvention::Following
+        );
         assert_eq!(usd_cr14.settlement_days, 3);
         assert_eq!(usd_cr14.stub, StubKind::ShortFront);
 
@@ -417,6 +421,6 @@ mod tests {
             })
             .expect("BRL CR14 falls back to ANY NA");
         assert_eq!(brl_cr14.family, CdsConvention::IsdaNa);
-        assert_eq!(brl_cr14.calendar_id, "nyse");
+        assert_eq!(brl_cr14.calendar_id, "usny");
     }
 }

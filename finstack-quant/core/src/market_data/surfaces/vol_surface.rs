@@ -20,6 +20,15 @@
 //! interpolate volatility or total variance. Core validates and preserves the
 //! metadata but does not execute the interpolation.
 //!
+//! # Flat Surfaces
+//!
+//! [`VolSurface::flat`] builds a surface that quotes one volatility at every
+//! expiry and every strike or tenor. It stores that level at a single node and
+//! carries a mark ([`VolSurface::is_flat`]) that tells model evaluation to
+//! return the level at any coordinate. A surface without the mark is an
+//! observed grid: its nodes bound what a checked lookup will answer, however
+//! few they are.
+//!
 //! # Examples
 //! ```rust
 //! use finstack_quant_core::market_data::surfaces::{
@@ -155,6 +164,11 @@ pub enum VolInterpolationMode {
     TotalVariance,
 }
 
+/// Expiry in years of the single node a flat surface stores.
+const FLAT_NODE_EXPIRY: f64 = 1.0;
+/// Secondary coordinate of the single node a flat surface stores.
+const FLAT_NODE_SECONDARY: f64 = 1.0;
+
 /// Volatility surface defined on an expiry × secondary-coordinate grid.
 ///
 /// Internally stores annual volatilities in row-major order as a boxed slice.
@@ -171,6 +185,8 @@ pub struct VolSurface {
     interpolation_mode: VolInterpolationMode,
     displacements: Option<Box<[f64]>>,
     expiry_clock: Option<VolatilityClock>,
+    /// The single stored node is the level at every expiry and secondary coordinate.
+    flat: bool,
     /// Row-major storage: vols[expiry_idx * n_secondary + secondary_idx]
     vols: Box<[f64]>,
 }
@@ -198,6 +214,11 @@ struct VolSurfaceWire {
     /// Optional calibration clock mapping calendar dates to source expiry year fractions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expiry_clock: Option<VolatilityClock>,
+    /// Marks a flat surface: its one stored node (expiry 1, secondary
+    /// coordinate 1) is the volatility at every expiry and every strike or
+    /// tenor. Written only when true; a surface without it is an observed grid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flat: bool,
     /// Volatility values in row-major order.
     pub vols_row_major: Vec<f64>,
 }
@@ -213,6 +234,7 @@ impl From<VolSurface> for VolSurfaceWire {
             interpolation_mode: surface.interpolation_mode,
             displacements: surface.displacements.map(Vec::from),
             expiry_clock: surface.expiry_clock,
+            flat: surface.flat,
             vols_row_major: surface.vols.into_vec(),
         }
     }
@@ -234,6 +256,17 @@ impl TryFrom<VolSurfaceWire> for VolSurface {
             },
             state.displacements.as_deref(),
         )?;
+        if state.flat {
+            if !surface.has_flat_form() {
+                return Err(Error::Validation(format!(
+                    "flat volatility surface '{}' must store exactly one node at expiry \
+                     {FLAT_NODE_EXPIRY} and secondary coordinate {FLAT_NODE_SECONDARY}, with vol \
+                     interpolation and no displacements",
+                    state.id
+                )));
+            }
+            surface.flat = true;
+        }
         if let Some(clock) = state.expiry_clock {
             surface = surface.with_expiry_clock(clock);
         }
@@ -242,6 +275,107 @@ impl TryFrom<VolSurfaceWire> for VolSurface {
 }
 
 impl VolSurface {
+    /// Build a surface that quotes one volatility at every expiry and every
+    /// strike or tenor.
+    ///
+    /// The level is stored at a single node (expiry `1.0`, secondary coordinate
+    /// `1.0`) and the surface is marked flat ([`Self::is_flat`]). The node's
+    /// coordinates carry no market meaning. Model evaluation in
+    /// `finstack-quant-models` returns the level of a flat surface at any finite
+    /// coordinate with a positive expiry, where it refuses a coordinate outside
+    /// the nodes of an observed grid.
+    ///
+    /// Views that list nodes ([`Self::grid_points`], `to_table`, bucketed vega)
+    /// show the one node, which stands for the whole surface. Bucketed vega
+    /// therefore reports the whole vega in one bucket, keyed by that node
+    /// (`1y`, `1`); the key says nothing about where the option's vega sits.
+    /// Analytics that need a strike grid (variance-swap replication,
+    /// local-volatility extraction) refuse a flat surface as they refuse any
+    /// one-node grid.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Nonblank market-data identifier stored on the surface and used for context lookup.
+    /// * `vol` - Annualized volatility in the units of `quote_type`: a decimal
+    ///   Black volatility (`0.20` is 20%) or a normal volatility in underlying
+    ///   units per square-root year. Finite and non-negative.
+    /// * `secondary_axis` - Whether pricers read the surface by absolute strike
+    ///   or by underlying tenor in years. A pricer that requires the other axis
+    ///   refuses the surface.
+    /// * `quote_type` - Quote convention of `vol`: `BlackLognormal` or `Normal`.
+    ///   `ShiftedBlackLognormal` is refused, because a displacement belongs to
+    ///   an expiry row of a grid; build a shifted surface with [`Self::from_grid`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a blank `id`, a non-finite or negative
+    /// `vol`, or a shifted Black `quote_type`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
+    ///
+    /// let surface = VolSurface::flat(
+    ///     "EQ-VOL",
+    ///     0.20,
+    ///     VolSurfaceAxis::Strike,
+    ///     VolQuoteType::BlackLognormal,
+    /// )
+    /// .expect("a finite non-negative level is valid");
+    /// assert!(surface.is_flat());
+    /// assert_eq!(surface.vols(), &[0.20]);
+    /// ```
+    pub fn flat(
+        id: impl AsRef<str>,
+        vol: f64,
+        secondary_axis: VolSurfaceAxis,
+        quote_type: VolQuoteType,
+    ) -> crate::Result<Self> {
+        if quote_type == VolQuoteType::ShiftedBlackLognormal {
+            return Err(Error::Validation(
+                "a flat volatility surface cannot carry a displacement; build a shifted Black \
+                 grid with VolSurface::from_grid"
+                    .to_owned(),
+            ));
+        }
+        let mut surface = Self::from_grid(
+            id,
+            &[FLAT_NODE_EXPIRY],
+            &[FLAT_NODE_SECONDARY],
+            &[vol],
+            VolGridOpts {
+                secondary_axis,
+                quote_type,
+                interpolation_mode: VolInterpolationMode::Vol,
+            },
+            None,
+        )?;
+        surface.flat = true;
+        Ok(surface)
+    }
+
+    /// Whether the surface quotes one level at every expiry and secondary coordinate.
+    ///
+    /// True only for a surface built by [`Self::flat`] or restored from its
+    /// serialized form. An observed grid is never flat by shape: a one-node
+    /// grid without the mark answers a checked lookup only at its own node.
+    #[must_use]
+    pub const fn is_flat(&self) -> bool {
+        self.flat
+    }
+
+    /// Whether the stored grid is exactly the one node [`Self::flat`] writes.
+    fn has_flat_form(&self) -> bool {
+        matches!(
+            (&*self.expiries, &*self.secondary_values),
+            ([expiry], [secondary])
+                if expiry.total_cmp(&FLAT_NODE_EXPIRY).is_eq()
+                    && secondary.total_cmp(&FLAT_NODE_SECONDARY).is_eq()
+        ) && self.interpolation_mode == VolInterpolationMode::Vol
+            && self.displacements.is_none()
+    }
+
     /// Start building a new observed volatility surface.
     ///
     /// # Arguments
@@ -392,6 +526,11 @@ impl VolSurface {
     /// grid coordinate exactly (no nearest-node mapping or clamping). Returns the
     /// original volatility quote.
     ///
+    /// The one node of a flat surface ([`Self::flat`]) is its level, so a shift
+    /// there moves the volatility at every expiry and secondary coordinate.
+    /// Pass coordinates read from the surface itself; a coordinate taken from
+    /// other data names a point a flat surface does not have.
+    ///
     /// # Arguments
     ///
     /// * `expiry` - Exact stored expiry coordinate in years.
@@ -534,6 +673,11 @@ impl VolSurface {
     /// coordinate in a `Some(...)` slice must be finite, unique, and equal to an
     /// exact stored grid coordinate without tolerances or clamping.
     ///
+    /// A flat surface ([`Self::flat`]) has one level and no buckets: it takes
+    /// only the unfiltered shock (`None`, `None`), which moves the level and
+    /// keeps the surface flat. Any `Some(...)` filter is refused, so a bucket
+    /// request cannot move the whole surface by matching its one node.
+    ///
     /// # Arguments
     ///
     /// * `expiries_filter` - Optional exact expiry coordinates in years; `None` selects all expiries.
@@ -544,8 +688,9 @@ impl VolSurface {
     ///
     /// Returns an error when `spec` uses key-rate bumps, `RateBp`/`Percent` units,
     /// negative scale factors, non-finite inputs, duplicate or unmatched filter
-    /// coordinates, negative shocked quotes, non-finite results, or positive-quote
-    /// underflow to zero under a strictly positive multiplier.
+    /// coordinates, any filter on a flat surface, negative shocked quotes,
+    /// non-finite results, or positive-quote underflow to zero under a strictly
+    /// positive multiplier.
     pub fn apply_bucket_bump(
         &self,
         expiries_filter: Option<&[f64]>,
@@ -553,6 +698,13 @@ impl VolSurface {
         spec: BumpSpec,
     ) -> crate::Result<Self> {
         let shock = resolve_native_surface_shock(spec)?;
+        if self.flat && (expiries_filter.is_some() || secondary_filter.is_some()) {
+            return Err(Error::Validation(format!(
+                "flat volatility surface '{}' has one level and no expiry or secondary buckets; \
+                 apply an unfiltered shock",
+                self.id
+            )));
+        }
         let exp_mask =
             resolve_exact_axis_mask(&self.expiries, expiries_filter, "expiry", &self.id)?;
         let sec_mask = resolve_exact_axis_mask(
@@ -822,6 +974,7 @@ impl VolSurface {
             interpolation_mode: opts.interpolation_mode,
             displacements: displacements.map(Into::into),
             expiry_clock: None,
+            flat: false,
             vols: vols_row_major.to_vec().into_boxed_slice(),
         })
     }
@@ -1243,5 +1396,164 @@ mod displacement_tests {
         let json = serde_json::to_value(&surface).unwrap();
         let roundtrip: VolSurface = serde_json::from_value(json).unwrap();
         assert_eq!(roundtrip.expiry_clock(), Some(&clock));
+    }
+
+    #[test]
+    fn flat_surface_is_one_marked_node_for_every_axis_and_unshifted_quote() {
+        for axis in [VolSurfaceAxis::Strike, VolSurfaceAxis::Tenor] {
+            for quote_type in [VolQuoteType::BlackLognormal, VolQuoteType::Normal] {
+                let surface = VolSurface::flat("FLAT", 0.2, axis, quote_type).unwrap();
+                assert!(surface.is_flat());
+                assert_eq!(surface.grid_shape(), (1, 1));
+                assert_eq!(surface.vols(), &[0.2]);
+                assert_eq!(surface.secondary_axis(), axis);
+                assert_eq!(surface.quote_type(), quote_type);
+                assert_eq!(surface.interpolation_mode(), VolInterpolationMode::Vol);
+                assert!(surface.displacements().is_none());
+            }
+        }
+        assert!(
+            VolSurface::flat("FLAT", 0.0, VolSurfaceAxis::Strike, VolQuoteType::Normal).is_ok()
+        );
+
+        let black = |id: &str, vol: f64| {
+            VolSurface::flat(
+                id,
+                vol,
+                VolSurfaceAxis::Strike,
+                VolQuoteType::BlackLognormal,
+            )
+        };
+        assert!(black(" ", 0.2).is_err());
+        for bad_vol in [-0.01, f64::NAN, f64::INFINITY] {
+            assert!(black("FLAT", bad_vol).is_err());
+        }
+        let shifted = VolSurface::flat(
+            "FLAT",
+            0.2,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::ShiftedBlackLognormal,
+        )
+        .expect_err("a flat surface has no expiry row to carry a displacement");
+        assert!(shifted.to_string().contains("displacement"), "{shifted}");
+    }
+
+    #[test]
+    fn only_the_mark_makes_a_surface_flat_and_it_has_one_wire_form() {
+        let flat = VolSurface::flat(
+            "FLAT",
+            0.2,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::BlackLognormal,
+        )
+        .unwrap();
+        let raw = serde_json::to_value(&flat).unwrap();
+        assert_eq!(raw["flat"], serde_json::json!(true));
+        assert_eq!(raw["expiries"], serde_json::json!([1.0]));
+        assert_eq!(raw["secondary_values"], serde_json::json!([1.0]));
+        assert_eq!(raw["vols_row_major"], serde_json::json!([0.2]));
+        let restored: VolSurface = serde_json::from_value(raw.clone()).unwrap();
+        assert!(restored.is_flat());
+        assert_eq!(serde_json::to_value(&restored).unwrap(), raw);
+
+        // The same node without the mark is an observed one-quote grid.
+        let observed =
+            VolSurface::from_grid("FLAT", &[1.0], &[1.0], &[0.2], black_vol_opts(), None).unwrap();
+        assert!(!observed.is_flat());
+        let observed_raw = serde_json::to_value(&observed).unwrap();
+        assert!(observed_raw.get("flat").is_none());
+        let mut unmarked = raw.clone();
+        unmarked["flat"] = serde_json::json!(false);
+        let unmarked: VolSurface = serde_json::from_value(unmarked).unwrap();
+        assert!(!unmarked.is_flat());
+        assert_eq!(serde_json::to_value(&unmarked).unwrap(), observed_raw);
+
+        // A marked document must be exactly what `flat` writes.
+        let grid = VolSurface::from_grid(
+            "FLAT",
+            &[1.0, 2.0],
+            &[90.0, 100.0],
+            &[0.2; 4],
+            black_vol_opts(),
+            None,
+        )
+        .unwrap();
+        let mut marked_grid = serde_json::to_value(&grid).unwrap();
+        marked_grid["flat"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<VolSurface>(marked_grid).is_err());
+        for (field, value) in [
+            ("expiries", serde_json::json!([2.0])),
+            ("secondary_values", serde_json::json!([100.0])),
+            ("interpolation_mode", serde_json::json!("total_variance")),
+        ] {
+            let mut altered = raw.clone();
+            altered[field] = value;
+            let error = serde_json::from_value::<VolSurface>(altered)
+                .expect_err("a marked surface has one stored form");
+            assert!(error.to_string().contains("exactly one node"), "{error}");
+        }
+        let mut shifted = raw;
+        shifted["quote_type"] = serde_json::json!("shifted_black_lognormal");
+        shifted["displacements"] = serde_json::json!([0.02]);
+        assert!(serde_json::from_value::<VolSurface>(shifted).is_err());
+    }
+
+    #[test]
+    fn flat_surface_takes_whole_level_shocks_and_refuses_buckets() {
+        let clock = VolatilityClock::new(
+            date!(2025 - 01 - 15),
+            DayCount::Act365F,
+            DayCountContextState::default(),
+        )
+        .unwrap();
+        let flat = VolSurface::flat(
+            "FLAT",
+            0.2,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::BlackLognormal,
+        )
+        .unwrap()
+        .with_expiry_clock(clock.clone());
+        let restored: VolSurface =
+            serde_json::from_value(serde_json::to_value(&flat).unwrap()).unwrap();
+        assert!(restored.is_flat());
+        assert_eq!(restored.expiry_clock(), Some(&clock));
+
+        let scaled = flat
+            .apply_bucket_bump(None, None, BumpSpec::multiplier(1.5))
+            .unwrap();
+        assert!(scaled.is_flat());
+        assert!((scaled.vols()[0] - 0.3).abs() < 1e-15);
+        assert_eq!(scaled.expiry_clock(), Some(&clock));
+
+        // The stored node is not a bucket: every filter is refused, the node's own included.
+        for (expiries, secondary) in [
+            (Some(&[1.0][..]), None),
+            (None, Some(&[1.0][..])),
+            (Some(&[1.0][..]), Some(&[1.0][..])),
+            (Some(&[][..]), None),
+        ] {
+            let error = flat
+                .apply_bucket_bump(expiries, secondary, BumpSpec::multiplier(1.5))
+                .expect_err("a flat surface has no buckets");
+            assert!(error.to_string().contains("no expiry or secondary buckets"));
+        }
+
+        // A point shift at the surface's own node moves the level and keeps the mark.
+        let mut shifted = flat.clone();
+        let (expiry, secondary, _) = flat.grid_points().next().unwrap();
+        assert_eq!(
+            shifted
+                .bump_point_absolute_in_place(expiry, secondary, 0.01)
+                .unwrap(),
+            0.2
+        );
+        assert!(shifted.is_flat());
+        assert!((shifted.vols()[0] - 0.21).abs() < 1e-15);
+        assert!(
+            shifted
+                .bump_point_absolute_in_place(2.0, 100.0, 0.01)
+                .is_err()
+        );
     }
 }

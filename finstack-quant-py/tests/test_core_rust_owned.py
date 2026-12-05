@@ -22,7 +22,9 @@ from finstack_quant.core.market_data import (
     FxDeltaVolSurface,
     FxMatrix,
     HazardCurve,
+    MarketContext,
     VolCube,
+    VolSurface,
 )
 from finstack_quant.core.math import stats
 from finstack_quant.core.money import Money
@@ -242,3 +244,60 @@ def test_currency_has_one_alphabetic_string_surface() -> None:
     assert str(currency) == "USD"
     assert currency.numeric == 840
     assert not hasattr(currency, "code")
+
+
+def test_vol_surface_flat_is_a_marked_level_and_a_one_node_grid_is_not() -> None:
+    import json
+    import pickle
+
+    from finstack_quant.models.volatility import get_surface_vol, get_surface_vol_clamped
+
+    flat = VolSurface.flat("EQ-VOL", 0.2, secondary_axis="strike", quote_type="black_lognormal")
+    assert flat.is_flat
+    assert flat.grid_shape == (1, 1)
+    assert (flat.expiries, flat.secondary_values, flat.vols) == ([1.0], [1.0], [[0.2]])
+    assert flat.interpolation_mode == "vol"
+    # The level answers the checked lookup far from the stored node.
+    assert get_surface_vol(flat, 0.75, 4200.0) == 0.2
+    assert get_surface_vol(flat, 30.0, 0.0025) == 0.2
+    assert get_surface_vol_clamped(flat, 0.75, 4200.0) == 0.2
+    with pytest.raises(ValueError, match=re.escape("volatility expiry must be positive, got 0")):
+        get_surface_vol(flat, 0.0, 100.0)
+
+    # The mark is stored, and survives JSON, pickle and a market round trip.
+    payload = json.loads(flat.to_json())
+    assert payload["flat"] is True
+    assert VolSurface.from_json(flat.to_json()) == flat
+    assert pickle.loads(pickle.dumps(flat)).is_flat  # noqa: S301
+    market = MarketContext.from_json(MarketContext().insert(flat).to_json())
+    assert market.get_surface("EQ-VOL").is_flat
+    assert get_surface_vol(market.get_surface("EQ-VOL"), 0.75, 4200.0) == 0.2
+
+    # The same node without the mark is an observed one-quote grid.
+    observed = VolSurface(
+        "EQ-VOL",
+        [1.0],
+        [1.0],
+        [0.2],
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+        interpolation_mode="vol",
+    )
+    assert not observed.is_flat
+    assert "flat" not in json.loads(observed.to_json())
+    assert observed != flat
+    assert get_surface_vol(observed, 1.0, 1.0) == 0.2
+    with pytest.raises(ValueError, match=re.escape("volatility coordinate 0.75 is out of bounds [1, 1]")):
+        get_surface_vol(observed, 0.75, 1.0)
+
+    # One stored form: a marked document must be exactly what `flat` writes.
+    with pytest.raises(ValueError, match="must store exactly one node at expiry 1 and secondary coordinate 1"):
+        VolSurface.from_json(json.dumps({**payload, "expiries": [2.0]}))
+    with pytest.raises(ValueError, match="a flat volatility surface cannot carry a displacement"):
+        VolSurface.flat("EQ-VOL", 0.2, secondary_axis="strike", quote_type="shifted_black_lognormal")
+    with pytest.raises(ValueError, match="Values must be non-negative"):
+        VolSurface.flat("EQ-VOL", -0.01, secondary_axis="strike", quote_type="black_lognormal")
+    with pytest.raises(TypeError):
+        VolSurface.flat("EQ-VOL", 0.2)  # type: ignore[call-arg]
+    normal = VolSurface.flat("IR-VOL", 0.008, secondary_axis="tenor", quote_type="normal")
+    assert (normal.secondary_axis, normal.quote_type) == ("tenor", "normal")

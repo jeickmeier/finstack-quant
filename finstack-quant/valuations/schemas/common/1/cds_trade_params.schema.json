@@ -19,7 +19,7 @@
   "$id": "https://finstack_quant.dev/schemas/common/1/cds_trade_params.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS index trade.",
+  "description": "Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade.",
   "examples": [
     {
       "credit_curve_id": "CDX.NA.IG.HAZARD",

@@ -8894,7 +8894,7 @@ Wire format: externally tagged JSON — `{"spread": "0.0325"}` or
 
 class CdsTradeParams(TypedDict):
     """
-    Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS index trade.
+    Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade.
     """
 
     credit_curve_id: Id
@@ -19359,7 +19359,8 @@ class CreditDefaultSwapDict(TypedDict):
     The pricing engine implements the **ISDA CDS Standard Model (2009)**:
     - Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)
     - ACT/360 day count
-    - Modified Following business day convention
+    - Business-day rule and payment calendar from the region's record in the
+      CDS convention registry (North America: Following on `usny`)
     - Accrual-on-default included in premium leg
     - Settlement: T+3 (North America), T+1 (Europe post-2009)
 

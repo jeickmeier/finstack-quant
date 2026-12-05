@@ -3143,6 +3143,12 @@ export type Local75 =
        */
       expiry_clock?: Local1 | null;
       /**
+       * Marks a flat surface: its one stored node (expiry 1, secondary
+       * coordinate 1) is the volatility at every expiry and every strike or
+       * tenor. Written only when true; a surface without it is an observed grid.
+       */
+      flat?: boolean;
+      /**
        * Surface identifier.
        */
       id: string;

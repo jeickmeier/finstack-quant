@@ -68,14 +68,14 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "5b8dd9efe483ff12fe18c1b3fae17b3fa9a7ae4f7d1009daa8ae11e422884f76",
+          "sha256": "fe65ec07cda6b0963694841211d1a14f3b260da02898d2df815745407ba3ef26",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_index.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/credit_derivatives/cds_index.schema.json",
-          "sha256": "4a9d8c3a99821d58016fecf6b74aefb5aff9d12f01d8283684cf2a9119e99e8d",
+          "sha256": "bf104f9b49e9ead5b80140fe4545b34493e00a933bab44f04a412e1f667793ee",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -96,7 +96,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/credit_default_swap.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/credit_derivatives/credit_default_swap.schema.json",
-          "sha256": "2bca6893f5037e24c430ffb18b3d94e0b624c943f962c58e88beea1da16c499f",
+          "sha256": "37a84fedd5a2a23aa685edeacdc4634a1496c9469c5237c91f419b9fe66fa8fd",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "df5be2e60e4717d7049ec27da18b5c9bb40472904d5f74d6247255ff48ddff4c",
+          "sha256": "82e5ebef4154b85ef0bbbd5e6251bdeaf2b7b2e3fc9b2666902da53abd2f6a7a",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -572,7 +572,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "9f13b62a12ac4813b1041a4dd7ae0841b2acc343117873e5295c0f5ac05450d9",
+          "sha256": "9fcaaa2534a8a8817273224da9a87f96eb3e2202301d00d66c035af59487cd8b",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -586,7 +586,7 @@
           "uri": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
           "pointer": "#",
           "source": "finstack-quant/calibration/schemas/calibration/1/calibration.schema.json",
-          "sha256": "08dd510e743295b0450b8def5d9877a3e82b356a186bcb564c748deb8e9c8d90",
+          "sha256": "94a22405781ec918ec3bb3b18615c421c2e1e2f4c5ebe051822ed37b47a15f7c",
           "description": "Canonical typed calibration request and result envelope."
         }
       ]
@@ -1344,7 +1344,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "9f13b62a12ac4813b1041a4dd7ae0841b2acc343117873e5295c0f5ac05450d9",
+          "sha256": "9fcaaa2534a8a8817273224da9a87f96eb3e2202301d00d66c035af59487cd8b",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -2217,8 +2217,8 @@
           }
         ],
         "returns": "number",
-        "declaration": "/**\n * Interpolate a volatility surface; coordinates outside the grid are rejected.\n * @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result.\n * @param expiry - Option expiry in years, within the surface grid.\n * @param strike - Strike in the surface's own units, within the surface grid.\n * @returns The interpolated volatility, as a decimal.\n *\n * # Errors\n *\n * Throws a `validation` error if a coordinate is outside the grid.\n */\nexport function getSurfaceVol(surface: VolSurface, expiry: number, strike: number): number;",
-        "sha256": "c71bf350ab561a47b2b142d54e7d9eee95c09f831e19b155cf9f97217d4d932a"
+        "declaration": "/**\n * Interpolate a volatility surface; coordinates outside the grid are rejected.\n *\n * A flat surface (`core.VolSurface.flat`) is the exception: it returns its\n * level at any finite coordinate with a positive expiry. The exception follows\n * the surface's `isFlat` mark, not its shape, so a one-node grid is still\n * rejected away from its node.\n * @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result, or a flat surface.\n * @param expiry - Option expiry in years, within the surface grid; any positive value on a flat surface.\n * @param strike - Strike (or tenor) in the surface's own units, within the surface grid; any finite value on a flat surface.\n * @returns The interpolated volatility, as a decimal, or the level of a flat surface.\n *\n * # Errors\n *\n * Throws a `validation` error if a coordinate is non-finite, is outside the\n * nodes of a grid, or is a non-positive expiry on a flat surface.\n */\nexport function getSurfaceVol(surface: VolSurface, expiry: number, strike: number): number;",
+        "sha256": "e986ea572c43faba591ab7caef0d1e4603f36a67ffc4f008baa751f5e5bfabf4"
       }
     },
     {

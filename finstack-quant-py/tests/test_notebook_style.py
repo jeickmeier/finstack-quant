@@ -1,16 +1,30 @@
 """Enforce how example notebook cells are written.
 
 The notebooks are teaching material and their cells are copied into the
-curriculum lessons, so a cell is held to three rules:
+curriculum lessons, so a code cell is held to four rules, a markdown cell to
+one and the notebook folders to one:
 
 * **Idioms.** A cell does not use a long form the library has a short form
-  for (``IDIOMS``).
+  for (``IDIOMS``). The helper package ``_shared`` is held to this rule too,
+  one site per file: its loaders build typed objects, they do not parse or
+  edit wire dicts.
 * **Layout.** A paragraph, a run of lines with no blank line in it, holds at
   most ``MAX_PARAGRAPH_STATEMENTS`` of the cell's top-level statements. A loop
   or a function with its body is one statement; imports are not counted.
 * **Loads.** A lesson cell builds what it teaches. It does not call a
   ``_shared`` helper for a finished object; helpers that return plain data
   (``PLAIN_DATA``) are not loads.
+* **Reference cells.** A cell outside a lesson uses nothing from ``_shared``,
+  plain data included, so it runs from the installed library alone. Two kinds
+  of cell are not held to it: every cell of ``LOADS_ANYWHERE``, and a check
+  cell, whose id ends in ``-parity`` or ``-check`` and which asserts that what
+  a lesson builds equals what a helper returns.
+* **Inputs.** A notebook's inputs are on the page. A file in a ``data`` folder
+  beside the notebooks is a site.
+* **Names in prose.** A call a markdown cell writes in backticks
+  (``Performance.get_returns()``) names a function, method or class of the
+  library or of ``_shared``, or a name the notebook's own code uses. Maths
+  notation and names from other languages are listed in ``PROSE_NAMES``.
 
 ``notebook_style_sites.toml`` names every place that does not meet a rule
 yet. The test fails for a site that is not listed and for a listed site that
@@ -21,7 +35,8 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Set
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -30,12 +45,40 @@ from typing import Any, Final
 
 import pytest
 
+PACKAGE_DIR: Final = Path(__file__).resolve().parents[1] / "finstack_quant"
 NOTEBOOKS_DIR: Final = Path(__file__).resolve().parents[1] / "examples" / "notebooks"
 SITES_FILE: Final = Path(__file__).with_name("notebook_style_sites.toml")
 MAX_PARAGRAPH_STATEMENTS: Final = 8
 
 LAYOUT: Final = "layout"
 LOAD: Final = "load"
+REFERENCE_LOAD: Final = "reference-load"
+INPUT_FILE: Final = "input-file"
+MARKDOWN_NAME: Final = "markdown-name"
+
+# The one notebook outside every lesson that loads `_shared` in any cell: it reads the
+# instrument factories for its 3,000 positions.
+LOADS_ANYWHERE: Final = frozenset({"05_portfolio/multi_asset_portfolio_at_scale.ipynb"})
+
+# The id of a cell that checks a lesson's build against a helper ends in one of these.
+CHECK_CELL_SUFFIXES: Final = ("-parity", "-check")
+
+# A call written in backticks in prose: `name(` or `Owner.name(`.
+CALL_IN_PROSE: Final = re.compile(r"`([A-Za-z_][\w.]*)\(")
+
+# Calls prose may name that neither the library nor a notebook's code defines:
+# maths notation, the statement expression language and the standard library.
+PROSE_NAMES: Final = frozenset({
+    "DF_OIS",
+    "P",
+    "ceil",
+    "coalesce",
+    "ln",
+    "loads",
+    "prod",
+    "sum",
+    "timedelta",
+})
 
 # Long forms that are never right in a notebook, with the short form to use.
 IDIOMS: Final[dict[str, tuple[re.Pattern[str], str]]] = {
@@ -59,29 +102,34 @@ IDIOMS: Final[dict[str, tuple[re.Pattern[str], str]]] = {
         re.compile(r"\(\s*\d+(?:\.\d+)?\s*,\s*math\.exp\(-"),
         "build the curve with `DiscountCurve.from_zero_rates`",
     ),
+    "exec": (
+        re.compile(r"(?<![\w.])exec\("),
+        "call the library, or load what an earlier lesson built",
+    ),
 }
 
-# `_shared` functions that hand back plain data or only print. Every other
-# `_shared` function called from a lesson cell is a load.
+# `_shared` functions that hand back plain data. Every other `_shared` function
+# called from a lesson cell is a load.
 PLAIN_DATA: Final = frozenset({
-    "banner",
     "borrower_data",
     "expected_metrics",
     "history_events",
     "history_quotes",
-    "instrument_description",
     "liquidity_panel",
     "ohlc_observations",
     "performance_history",
     "position_factor_panel",
-    "print_metrics",
-    "random_walk_panel",
     "risk_panel",
-    "series",
 })
 
 Site = tuple[str, str, str]
 """Notebook path below the notebook root, cell id, rule."""
+
+# The cell id of a site in a `_shared` helper module, which has no cells.
+HELPER_MODULE: Final = "module"
+
+# The cell id of a data file's site; its path stands where a notebook's would.
+DATA_FILE: Final = "file"
 
 
 def idiom_counts(source: str) -> Counter[str]:
@@ -149,6 +197,55 @@ def loader_calls(tree: ast.Module, names: Mapping[str, str | None]) -> int:
     return found
 
 
+def shared_reads(tree: ast.Module, names: Mapping[str, str | None]) -> int:
+    """Count the reads in one cell of names the notebook binds from ``_shared``.
+
+    The import line is not a read: a cell that only imports a helper for the
+    lesson cells below it uses nothing.
+    """
+    return sum(
+        isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names for node in ast.walk(tree)
+    )
+
+
+def is_check_cell(cell: Mapping[str, Any], tree: ast.Module) -> bool:
+    """Whether a cell outside a lesson compares a build with its helper: its id says so and it asserts."""
+    return cell["id"].endswith(CHECK_CELL_SUFFIXES) and any(isinstance(node, ast.Assert) for node in ast.walk(tree))
+
+
+@cache
+def library_names() -> frozenset[str]:
+    """Every function, method and class name of the library and of ``_shared``."""
+    paths = [*PACKAGE_DIR.rglob("*.pyi"), *PACKAGE_DIR.rglob("*.py"), *(NOTEBOOKS_DIR / "_shared").glob("*.py")]
+    return frozenset(
+        node.name
+        for path in paths
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    )
+
+
+def code_names(trees: list[ast.Module]) -> set[str]:
+    """Every name a notebook's code defines, imports, reads or reaches as an attribute."""
+    names: set[str] = set()
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                names.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+            elif isinstance(node, ast.FunctionDef | ast.ClassDef):
+                names.add(node.name)
+            elif isinstance(node, ast.alias):
+                names.add((node.asname or node.name).rsplit(".", 1)[-1])
+    return names
+
+
+def unknown_calls(markdown: str, known: Set[str]) -> int:
+    """Count the backticked calls in one markdown cell whose last dotted part names nothing known."""
+    return sum(match[1].rsplit(".", 1)[-1] not in known for match in CALL_IN_PROSE.finditer(markdown))
+
+
 def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
     """Return the sites of one notebook, keyed by cell and rule."""
     cells = [
@@ -164,9 +261,18 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
         found[LAYOUT] = long_paragraphs(source)
         if "analyst_program" in cell.get("metadata", {}):
             found[LOAD] = loader_calls(tree, names)
+        elif name not in LOADS_ANYWHERE and not is_check_cell(cell, tree):
+            found[REFERENCE_LOAD] = shared_reads(tree, names)
         for rule, count in found.items():
             if count:
                 sites[name, cell["id"], rule] = count
+
+    known = library_names() | PROSE_NAMES | code_names(trees)
+    for cell in notebook["cells"]:
+        if cell["cell_type"] == "markdown":
+            count = unknown_calls("".join(cell["source"]), known)
+            if count:
+                sites[name, cell["id"], MARKDOWN_NAME] = count
     return sites
 
 
@@ -180,6 +286,25 @@ def scan_notebooks(root: Path = NOTEBOOKS_DIR) -> Counter[Site]:
 
 def _notebook_paths(root: Path) -> Iterator[Path]:
     return (path for path in sorted(root.rglob("*.ipynb")) if ".ipynb_checkpoints" not in path.parts)
+
+
+def scan_helpers(root: Path = NOTEBOOKS_DIR) -> Counter[Site]:
+    """Return the idiom sites of the ``_shared`` helper modules, one per file and rule."""
+    sites: Counter[Site] = Counter()
+    for path in sorted((root / "_shared").glob("*.py")):
+        for rule, count in idiom_counts(path.read_text(encoding="utf-8")).items():
+            if count:
+                sites[path.relative_to(root).as_posix(), HELPER_MODULE, rule] = count
+    return sites
+
+
+def scan_data_files(root: Path = NOTEBOOKS_DIR) -> Counter[Site]:
+    """Return one site for each file in a ``data`` folder beside the notebooks."""
+    return Counter({
+        (path.relative_to(root).as_posix(), DATA_FILE, INPUT_FILE): 1
+        for path in sorted(root.rglob("data/*"))
+        if path.is_file()
+    })
 
 
 def listed_sites(path: Path = SITES_FILE) -> dict[Site, int]:
@@ -218,12 +343,18 @@ def _advice(rule: str) -> str:
         return f"Put a blank line between the steps: at most {MAX_PARAGRAPH_STATEMENTS} statements in a paragraph."
     if rule == LOAD:
         return "Build the object in the cell; `_shared` hands lesson cells plain data only."
+    if rule == REFERENCE_LOAD:
+        return "A cell outside a lesson builds what it needs from the library; it uses nothing from `_shared`."
+    if rule == INPUT_FILE:
+        return "Type the inputs into the cell that reads them and delete the file."
+    if rule == MARKDOWN_NAME:
+        return "Name a call the library or the notebook's code has; maths notation goes in `PROSE_NAMES`."
     return f"Instead, {IDIOMS[rule][1]}."
 
 
 def test_notebooks_match_the_site_list() -> None:
     """The tree holds exactly the listed sites: no new one, no stale entry."""
-    found = problems(scan_notebooks(), listed_sites())
+    found = problems(scan_notebooks() + scan_helpers() + scan_data_files(), listed_sites())
     assert not found, "Notebook style:\n" + "\n".join(found)
 
 
@@ -243,11 +374,22 @@ def _notebook(source: str, *, lesson: bool = False, setup: str = "") -> dict[str
         ("quote-bump", 'quote["rate"] += 0.0001'),
         ("override-write", 'spec["instrument_pricing_overrides"] = {"market_quotes": {"implied_volatility": 0.2}}'),
         ("knot-exp", "knots = [(0.0, 1.0), (5.0, math.exp(-0.04 * 5.0))]"),
+        ("exec", 'exec(compile(source, name, "exec"), namespace)'),
     ],
 )
 def test_a_planted_long_form_is_a_site(rule: str, source: str) -> None:
     """Each listed long form is found, wherever the formatter breaks the line."""
     assert scan_notebook(_notebook(source), "planted.ipynb") == {("planted.ipynb", "planted", rule): 1}
+
+
+def test_a_planted_long_form_in_a_helper_module_is_a_site(tmp_path: Path) -> None:
+    """A helper that parses a wire dict is found; one that builds typed objects is not."""
+    helpers = tmp_path / "_shared"
+    helpers.mkdir()
+    (helpers / "wire.py").write_text("book = Portfolio.from_json(json.dumps(spec))\n", encoding="utf-8")
+    (helpers / "typed.py").write_text("book = Portfolio.builder('B', 'USD', AS_OF).build()\n", encoding="utf-8")
+
+    assert scan_helpers(tmp_path) == {("_shared/wire.py", HELPER_MODULE, "json-round-trip"): 1}
 
 
 def test_a_comparison_is_not_an_override_write() -> None:
@@ -299,15 +441,100 @@ def test_a_helper_load_in_a_lesson_cell_is_a_site(setup: str, source: str) -> No
     assert found == {("planted.ipynb", "planted", LOAD): 1}
 
 
-def test_plain_data_and_cells_outside_lessons_are_not_loads() -> None:
-    """Plain data may be loaded anywhere; the load rule covers lesson cells only."""
+def test_plain_data_in_a_lesson_cell_is_not_a_load() -> None:
+    """A lesson cell may load plain data; an import alone, in any cell, uses nothing."""
     data = _notebook(
         "quotes = history_quotes()", lesson=True, setup="from _shared.analyst_history import history_quotes"
     )
-    recipe = _notebook("market = build_market('base')", setup="from _shared.analyst_book import build_market")
 
     assert not scan_notebook(data, "planted.ipynb")
-    assert not scan_notebook(recipe, "planted.ipynb")
+
+
+@pytest.mark.parametrize(
+    ("setup", "source", "reads"),
+    [
+        ("from _shared.analyst_book import build_market", "market = build_market('base')", 1),
+        ("from _shared.analyst_history import history_quotes", "a = history_quotes()\nb = history_quotes()", 2),
+        ("from _shared import analyst_tracks as tracks", "deal = tracks.clo_deal()", 1),
+        ("from _shared import REPOSITORY_ROOT", "path = REPOSITORY_ROOT / 'examples'", 1),
+    ],
+)
+def test_a_helper_read_outside_a_lesson_is_a_site(setup: str, source: str, reads: int) -> None:
+    """A cell outside a lesson that reads any `_shared` name is a site, plain data included."""
+    found = scan_notebook(_notebook(source, setup=setup), "planted.ipynb")
+
+    assert found == {("planted.ipynb", "planted", REFERENCE_LOAD): reads}
+
+
+def test_check_cells_and_the_listed_notebook_are_not_reference_loads() -> None:
+    """A check cell asserts a build equals its helper; one notebook loads helpers in every cell."""
+    setup = {
+        "cell_type": "code",
+        "id": "setup",
+        "metadata": {},
+        "source": "from _shared.analyst_book import instruments",
+    }
+    compare = "assert bond.to_json() == instruments('base')['USD-CORP'].to_json()"
+    load = "bond = instruments('base')['USD-CORP']"
+
+    def notebook(cell_id: str, source: str) -> dict[str, Any]:
+        return {"cells": [setup, {"cell_type": "code", "id": cell_id, "metadata": {}, "source": source}]}
+
+    assert not scan_notebook(notebook("usd-corp-parity", compare), "planted.ipynb")
+    assert not scan_notebook(notebook("dated-window-check", compare), "planted.ipynb")
+    assert not scan_notebook(notebook("planted", load), next(iter(LOADS_ANYWHERE)))
+
+    # The id alone does not make a check cell, and neither does an assert alone.
+    assert scan_notebook(notebook("usd-corp-parity", load), "planted.ipynb") == {
+        ("planted.ipynb", "usd-corp-parity", REFERENCE_LOAD): 1
+    }
+    assert scan_notebook(notebook("planted", compare), "planted.ipynb") == {
+        ("planted.ipynb", "planted", REFERENCE_LOAD): 1
+    }
+
+
+def test_a_data_file_beside_a_notebook_is_a_site(tmp_path: Path) -> None:
+    """A file in a `data` folder is a site wherever the folder sits; other files are not."""
+    for folder in ("02_pricing/data", "02_pricing/instruments/data", "02_pricing/exports"):
+        (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "02_pricing/data/trades.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "02_pricing/instruments/data/bonds.csv").write_text("id\n", encoding="utf-8")
+    (tmp_path / "02_pricing/exports/report.json").write_text("{}", encoding="utf-8")
+
+    assert scan_data_files(tmp_path) == {
+        ("02_pricing/data/trades.json", DATA_FILE, INPUT_FILE): 1,
+        ("02_pricing/instruments/data/bonds.csv", DATA_FILE, INPUT_FILE): 1,
+    }
+
+
+def _prose(markdown: str, code: str = "") -> dict[str, Any]:
+    cells = [{"cell_type": "code", "id": "code", "metadata": {}, "source": code}] if code else []
+    return {"cells": [{"cell_type": "markdown", "id": "planted", "metadata": {}, "source": markdown}, *cells]}
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "Read the curve with `perf.drawdown_curve_of()`.",
+        "`Performance.returns_of_ticker(i)` gives one column.",
+    ],
+)
+def test_a_call_in_prose_that_names_nothing_is_a_site(markdown: str) -> None:
+    """A backticked call no stub, helper or cell of the notebook has is a site."""
+    assert scan_notebook(_prose(markdown), "planted.ipynb") == {("planted.ipynb", "planted", MARKDOWN_NAME): 1}
+
+
+def test_a_call_in_prose_resolves_to_the_library_the_notebook_or_the_listed_names() -> None:
+    """Library names, the notebook's own names and listed notation are not sites."""
+    library = "`Performance.get_returns()` and `price_instrument(...)` are library calls."
+    own = "The helper `show_ladder()` prints `book.rows()`."
+    notation = "The discount factor is `P(t)` and the log return `ln(S1 / S0)`."
+    not_a_call = "The `drawdown_curve_of` attribute and `Performance.returns_of_ticker` are not calls."
+
+    assert not scan_notebook(_prose(library), "planted.ipynb")
+    assert not scan_notebook(_prose(own, code="def show_ladder():\n    return book.rows()"), "planted.ipynb")
+    assert not scan_notebook(_prose(notation), "planted.ipynb")
+    assert not scan_notebook(_prose(not_a_call), "planted.ipynb")
 
 
 def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:
@@ -325,6 +552,15 @@ def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:
         f"planted.ipynb [planted] layout: 1 found, 2 listed. Lower `count` in {SITES_FILE.name}."
     ]
     assert not problems({site: 2}, {site: 2})
+
+
+@pytest.mark.parametrize("rule", [*IDIOMS, LAYOUT, LOAD, REFERENCE_LOAD, INPUT_FILE, MARKDOWN_NAME])
+def test_every_rule_says_what_to_do_instead(rule: str) -> None:
+    """A new site of any rule fails with advice, not with a lookup error."""
+    (line,) = problems({("planted.ipynb", "planted", rule): 1}, {})
+
+    assert line.startswith(f"planted.ipynb [planted] {rule}: 1 found, 0 listed. ")
+    assert len(line.split("0 listed. ")[1]) > 20
 
 
 def test_the_list_rejects_a_repeated_or_reasonless_entry(tmp_path: Path) -> None:

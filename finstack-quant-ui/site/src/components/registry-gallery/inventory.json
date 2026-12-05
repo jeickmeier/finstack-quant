@@ -1696,7 +1696,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/core/market-browser/cases.json",
-      "sha256": "231ddea779da7395684fad75932ee4026bf65cb512f40a87c1324a86c57b6399"
+      "sha256": "12da409394045dcadd1d2ffbc64696413bcb0fb8ffad2ab01f14c1a693aa3724"
     },
     {
       "path": "finstack-quant-ui/tests/core/curve-query/cases.json",
@@ -1708,7 +1708,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/calibration/cases.json",
-      "sha256": "93f8b3a4b7f14ac176aca5f26771e0e180fb1c73dbac9566a04a0098be253b2b"
+      "sha256": "914224fbb4ed96323fda1481fb46cf27e2ddb99f248eaa467f9d42b82ce232ce"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/cases.json",
@@ -1772,7 +1772,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/attribution/cases.json",
-      "sha256": "f210fb5ee68c73811b76cd55383eeba6d49436048ab78484d0c451255091d1f9"
+      "sha256": "cf7e696d42bb845c946c896a52a8f6860af30a827dde077e3897ceb8fe91807a"
     },
     {
       "path": "finstack-quant-ui/tests/analytics/explicit.json",
@@ -1832,19 +1832,19 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-      "sha256": "72f7680ed5e4b08554a3a252af61ac0fc742458126c4dde7e00679981d37b17b"
+      "sha256": "a8944597f14afee96c7b8005b299c7df04dfc7cbcee7fe230644db0909fdec20"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "448c5881a21f5f03733e0194aa9053c9aeafb30ef12295f5aeb6c8011aae0c91"
+      "sha256": "ca7b63c6fadc60bdb0d3d6f84e507c45947644fdd5e3f68fca74f97fe87228c4"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/exposures/cases.json",
-      "sha256": "d5832fafbfcfacc5a368794d13a9e6a8a8472186ed5e20964a37c7d191155562"
+      "sha256": "eefe22fc019278547746c6bf06b77266e695357fbb791733766b9146cbea3400"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/attribution/cases.json",
-      "sha256": "975331273d7bab674a66b3724e76c78940f7fda75ed74fd7f8d99cb6da0c0efa"
+      "sha256": "0223e23e093966b55f4e2b58f1414f5a89749ce9fb4b6088aa6845e50570a791"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/returns/cases.json",
@@ -1856,7 +1856,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/details/cases.json",
-      "sha256": "fe8502559d99406b3ef93b67ad7a9e9684bbd061259d4716692422ace02f0e49"
+      "sha256": "97d2193b09b70a51097d02b958afca6356f4ca3655c37642278016f47a69b2ec"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",

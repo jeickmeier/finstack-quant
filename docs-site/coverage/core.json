@@ -481,7 +481,7 @@
       "Native DV01 is signed +1bp PV change and is negative for the long bond.",
       "Native bond convexity is (Psecond/P)/100; multiply by 100 in a decimal-yield Taylor equation.",
       "ASW example uses a fresh short_front stub copy for its settlement-to-maturity leg.",
-      "No unsupported g_spread registry alias: the government benchmark subtraction is displayed directly.",
+      "The native g_spread metric is not requested (the bond sets no government curve id): the government benchmark subtraction is displayed directly.",
       "Bond no-hazard CS01 is a settlement-anchored forward +1bp periodically compounded z-spread difference, reproduced with quoted_z_spread.",
       "I-spread, Z-spread, ASW and discount margin are returned as decimal rates; bp display requires multiplication by 10000."
     ],
@@ -501,6 +501,12 @@
       "Cross-currency basis and CMS/in-arrears convexity previews."
     ],
     "build_workflows": [
+      {
+        "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
+        "cell_id": "rates-market",
+        "status": "proven",
+        "coverage": "Rates-stage market built in view on the foundations market: 3M SOFR projection curve integrated from forward-rate pillars, flat fixings and two flat volatility surfaces."
+      },
       {
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
         "cell_id": "swap-contract",
@@ -591,7 +597,7 @@
         "notebook": "02_pricing/instruments/equity_and_options.ipynb",
         "cell_id": "option-contract",
         "status": "proven",
-        "coverage": "Typed SPX call from EquityOption.builder() on the options-stage inputs, with its printed terms."
+        "coverage": "Typed SPX call from EquityOption.european() on the options-stage inputs, with its printed terms."
       },
       {
         "notebook": "02_pricing/instruments/equity_and_options.ipynb",
@@ -685,7 +691,7 @@
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
         "cell_id": "cds-contract",
         "status": "proven",
-        "coverage": "Typed CDS from premium and protection legs, with its printed contract terms."
+        "coverage": "Typed CDS from its North American ISDA convention, with its printed contract terms and the leg terms the convention supplies."
       },
       {
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",

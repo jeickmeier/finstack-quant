@@ -13292,7 +13292,8 @@ export interface RepoMarginSpec {
  * The pricing engine implements the **ISDA CDS Standard Model (2009)**:
  * - Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)
  * - ACT/360 day count
- * - Modified Following business day convention
+ * - Business-day rule and payment calendar from the region's record in the
+ *   CDS convention registry (North America: Following on `usny`)
  * - Accrual-on-default included in premium leg
  * - Settlement: T+3 (North America), T+1 (Europe post-2009)
  *
@@ -20604,6 +20605,12 @@ export interface VolSurface {
    * Optional calibration clock mapping calendar dates to source expiry year fractions.
    */
   expiry_clock?: VolatilityClock | null;
+  /**
+   * Marks a flat surface: its one stored node (expiry 1, secondary
+   * coordinate 1) is the volatility at every expiry and every strike or
+   * tenor. Written only when true; a surface without it is an observed grid.
+   */
+  flat?: boolean;
   /**
    * Surface identifier.
    */
