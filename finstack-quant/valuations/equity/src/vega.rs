@@ -366,6 +366,49 @@ mod tests {
     }
 
     #[test]
+    fn flat_surface_vega_is_one_bucket_holding_the_whole_vega() {
+        // The instrument reads the surface at (1.0, 100.0), off the one node a
+        // flat surface stores; the bucket bump at that node moves the level.
+        let instrument = MultiSurfaceVegaInstrument {
+            attributes: Attributes::new(),
+            pricing_overrides: InstrumentPricingOverrides::default(),
+            surface_terms: vec![(CurveId::new("VOL"), 1_000.0)],
+        };
+        let flat = VolSurface::flat(
+            "VOL",
+            0.2,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::BlackLognormal,
+        )
+        .expect("flat surface");
+        let market = MarketContext::new().insert_surface(flat);
+        let as_of = date!(2025 - 01 - 01);
+        let base = instrument.value(&market, as_of).expect("base");
+        let mut context = MetricContext::new(
+            Arc::new(instrument),
+            Arc::new(market),
+            as_of,
+            base,
+            MetricContext::default_config(),
+        );
+        let vega = KeyRateVega::default()
+            .calculate(&mut context)
+            .expect("the surface's own node is a valid bucket");
+        assert!((vega - 10.0).abs() < 1e-9, "{vega}");
+        let bucket = MetricId::composite(&MetricId::BucketedVega, &["VOL", "1y", "1"]);
+        assert!((context.computed[&bucket] - 10.0).abs() < 1e-9);
+        assert_eq!(
+            context
+                .computed
+                .keys()
+                .filter(|key| key.decode_components(&MetricId::BucketedVega).is_some())
+                .count(),
+            1
+        );
+        assert!(context.computed[&MetricId::BucketedVegaResidual].abs() < 1e-9);
+    }
+
+    #[test]
     fn production_risk_custom_vega_rejects_duplicate_source_nodes() {
         let instrument = MultiSurfaceVegaInstrument {
             attributes: Attributes::new(),

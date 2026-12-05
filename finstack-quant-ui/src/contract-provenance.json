@@ -572,7 +572,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "9f13b62a12ac4813b1041a4dd7ae0841b2acc343117873e5295c0f5ac05450d9",
+          "sha256": "9fcaaa2534a8a8817273224da9a87f96eb3e2202301d00d66c035af59487cd8b",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -586,7 +586,7 @@
           "uri": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
           "pointer": "#",
           "source": "finstack-quant/calibration/schemas/calibration/1/calibration.schema.json",
-          "sha256": "08dd510e743295b0450b8def5d9877a3e82b356a186bcb564c748deb8e9c8d90",
+          "sha256": "94a22405781ec918ec3bb3b18615c421c2e1e2f4c5ebe051822ed37b47a15f7c",
           "description": "Canonical typed calibration request and result envelope."
         }
       ]
@@ -1344,7 +1344,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "9f13b62a12ac4813b1041a4dd7ae0841b2acc343117873e5295c0f5ac05450d9",
+          "sha256": "9fcaaa2534a8a8817273224da9a87f96eb3e2202301d00d66c035af59487cd8b",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -2217,8 +2217,8 @@
           }
         ],
         "returns": "number",
-        "declaration": "/**\n * Interpolate a volatility surface; coordinates outside the grid are rejected.\n * @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result.\n * @param expiry - Option expiry in years, within the surface grid.\n * @param strike - Strike in the surface's own units, within the surface grid.\n * @returns The interpolated volatility, as a decimal.\n *\n * # Errors\n *\n * Throws a `validation` error if a coordinate is outside the grid.\n */\nexport function getSurfaceVol(surface: VolSurface, expiry: number, strike: number): number;",
-        "sha256": "c71bf350ab561a47b2b142d54e7d9eee95c09f831e19b155cf9f97217d4d932a"
+        "declaration": "/**\n * Interpolate a volatility surface; coordinates outside the grid are rejected.\n *\n * A flat surface (`core.VolSurface.flat`) is the exception: it returns its\n * level at any finite coordinate with a positive expiry. The exception follows\n * the surface's `isFlat` mark, not its shape, so a one-node grid is still\n * rejected away from its node.\n * @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result, or a flat surface.\n * @param expiry - Option expiry in years, within the surface grid; any positive value on a flat surface.\n * @param strike - Strike (or tenor) in the surface's own units, within the surface grid; any finite value on a flat surface.\n * @returns The interpolated volatility, as a decimal, or the level of a flat surface.\n *\n * # Errors\n *\n * Throws a `validation` error if a coordinate is non-finite, is outside the\n * nodes of a grid, or is a non-positive expiry on a flat surface.\n */\nexport function getSurfaceVol(surface: VolSurface, expiry: number, strike: number): number;",
+        "sha256": "e986ea572c43faba591ab7caef0d1e4603f36a67ffc4f008baa751f5e5bfabf4"
       }
     },
     {

@@ -5737,14 +5737,20 @@ export interface ModelsVolatilityNamespace {
   readonly checkSurfaceGrid: typeof wasm.checkSurfaceGrid;
   /**
    * Interpolate a volatility surface; coordinates outside the grid are rejected.
-   * @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result.
-   * @param expiry - Option expiry in years, within the surface grid.
-   * @param strike - Strike in the surface's own units, within the surface grid.
-   * @returns The interpolated volatility, as a decimal.
+   *
+   * A flat surface (`core.VolSurface.flat`) is the exception: it returns its
+   * level at any finite coordinate with a positive expiry. The exception follows
+   * the surface's `isFlat` mark, not its shape, so a one-node grid is still
+   * rejected away from its node.
+   * @param surface - `core.VolSurface` handle, such as a `materializeCubeTenorSlice` or `materializeFxDeltaSurface` result, or a flat surface.
+   * @param expiry - Option expiry in years, within the surface grid; any positive value on a flat surface.
+   * @param strike - Strike (or tenor) in the surface's own units, within the surface grid; any finite value on a flat surface.
+   * @returns The interpolated volatility, as a decimal, or the level of a flat surface.
    *
    * # Errors
    *
-   * Throws a `validation` error if a coordinate is outside the grid.
+   * Throws a `validation` error if a coordinate is non-finite, is outside the
+   * nodes of a grid, or is a non-positive expiry on a flat surface.
    */
   readonly getSurfaceVol: typeof wasm.getSurfaceVol;
   /**

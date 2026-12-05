@@ -1456,7 +1456,7 @@
   "core.VolSurface": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson"],
+    "statics": ["flat", "fromJson"],
     "methods": ["free", "toJson"],
     "getters": [
       "displacements",
@@ -1465,6 +1465,7 @@
       "gridShape",
       "id",
       "interpolationMode",
+      "isFlat",
       "quoteType",
       "secondaryAxis",
       "secondaryValues",
