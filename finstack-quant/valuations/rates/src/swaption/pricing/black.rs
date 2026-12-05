@@ -304,7 +304,7 @@ mod tests {
             "an ordinary horizon price must still qualify the source clock"
         );
         let held = swaption
-            .theta_observed_state(&matching, as_of, horizon)
+            .theta_observed_state(&matching, as_of, horizon, swaption.default_model())
             .expect("theta state")
             .expect("frozen cube quote");
         let held = held

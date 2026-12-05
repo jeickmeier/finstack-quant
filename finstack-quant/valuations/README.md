@@ -411,6 +411,9 @@ let market = MarketContext::new()
     .insert_price("SPX-SPOT", MarketScalar::unitless(4500.0)?)
     .insert_surface(
         VolSurface::builder("SPX-VOL")
+            .expiry_clock(finstack_quant_core::dates::VolatilityClock::new(
+                as_of, finstack_quant_core::dates::DayCount::Act365F, Default::default(),
+            )?)
             .expiries(&[0.25, 0.5, 1.0])
             .secondary_values(&[4000.0, 4500.0, 5000.0])
             .secondary_axis(VolSurfaceAxis::Strike)
@@ -477,6 +480,9 @@ let market = MarketContext::new()
     .insert_price("SPX-SPOT", MarketScalar::unitless(4500.0)?)
     .insert_surface(
         VolSurface::builder("SPX-VOL")
+            .expiry_clock(finstack_quant_core::dates::VolatilityClock::new(
+                as_of, finstack_quant_core::dates::DayCount::Act365F, Default::default(),
+            )?)
             .expiries(&[0.25, 0.5, 1.0])
             .secondary_values(&[4000.0, 4500.0, 5000.0])
             .secondary_axis(VolSurfaceAxis::Strike)

@@ -23,7 +23,7 @@ use finstack_quant_valuations::metrics::{MetricContext, MetricId};
 use finstack_quant_valuations::pricer::STANDARD;
 use finstack_quant_valuations_test_support::date::date;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
-use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
+use finstack_quant_valuations_test_support::volatility::{act365f_clock, flat_vol_surface};
 use std::sync::Arc;
 
 const SPOT_BUMP_PCT: f64 = 0.01;
@@ -79,7 +79,10 @@ fn equity_market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) ->
     MarketContext::new()
         .insert(flat_discount_with_tenor("USD-OIS", as_of, rate, 5.0))
         .expect("insert market curve")
-        .insert_surface(flat_vol_surface("EQUITY-VOL", &expiries, &strikes, vol))
+        .insert_surface(
+            flat_vol_surface("EQUITY-VOL", &expiries, &strikes, vol)
+                .with_expiry_clock(act365f_clock(as_of)),
+        )
         .insert_price(
             "EQUITY-SPOT",
             MarketScalar::unitless(spot).expect("valid scalar"),

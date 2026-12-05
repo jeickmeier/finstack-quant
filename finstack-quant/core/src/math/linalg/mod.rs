@@ -36,7 +36,7 @@
 //!
 //! // 2x2 correlation matrix: [[1.0, 0.5], [0.5, 1.0]]
 //! let corr = vec![1.0, 0.5, 0.5, 1.0];
-//! let factor = cholesky_correlation(&corr, 2).expect("valid correlation matrix");
+//! let factor = cholesky_correlation(&corr, 2, 0.0).expect("valid correlation matrix");
 //!
 //! // Transform independent standard normals to correlated
 //! let z = vec![1.0, 0.0]; // Independent N(0,1) shocks
@@ -76,6 +76,6 @@ pub use cholesky::{
 };
 use errors::square_len;
 pub use errors::{CholeskyError, CorrelationError, SYMMETRY_TOLERANCE};
-pub use factor::{CorrelationFactor, cholesky_correlation};
+pub use factor::{CorrelationFactor, cholesky_correlation, validate_covariance_matrix};
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
 pub use shrinkage::{LedoitWolfResult, ledoit_wolf_shrinkage};

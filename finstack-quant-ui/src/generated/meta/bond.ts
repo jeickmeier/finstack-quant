@@ -13,7 +13,7 @@ export default [
             "cashflow_spec": {
               "fixed": {
                 "business_day_convention": "following",
-                "calendar_id": "sifma",
+                "calendar_id": "usny",
                 "coupon_type": "cash",
                 "day_count": "act_act_isma",
                 "end_of_month": false,
@@ -28,7 +28,7 @@ export default [
             },
             "credit_curve_id": null,
             "discount_curve_id": "USD-TREASURY",
-            "ex_coupon_calendar_id": "sifma",
+            "ex_coupon_calendar_id": "usny",
             "ex_coupon_days": 0,
             "id": "US912828XG33",
             "issue_date": "2024-01-15",
@@ -40,6 +40,7 @@ export default [
             "quote_compounding": {
               "periodic": 2
             },
+            "settlement_calendar_id": "ficc_gsd",
             "settlement_days": 1
           },
           "type": "bond"
@@ -1678,6 +1679,21 @@ export default [
     "description": "Scenario-only pricing adjustments.",
     "ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_67c3f0fee95f47938ab4/properties/settlement_calendar_id",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/Bond/properties/settlement_calendar_id",
+    "description": "Calendar for counting the regular-way secondary-market settlement lag.\nWhen omitted, settlement uses the coupon schedule's calendar."
+  },
+  {
+    "path": "#/$defs/d_67c3f0fee95f47938ab4/properties/settlement_calendar_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/Bond/properties/settlement_calendar_id/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_67c3f0fee95f47938ab4/properties/settlement_calendar_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json#/$defs/Bond/properties/settlement_calendar_id/anyOf/1"
   },
   {
     "path": "#/$defs/d_67c3f0fee95f47938ab4/properties/settlement_days",

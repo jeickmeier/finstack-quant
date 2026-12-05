@@ -38,7 +38,7 @@ impl CreditLineDiscretization {
         let cholesky_factor = if let Some(corr) = correlation {
             // Convert 3x3 array to row-major vector
             let corr_vec: Vec<f64> = corr.iter().flat_map(|row| row.iter().copied()).collect();
-            Some(cholesky_correlation(&corr_vec, 3).map_err(|e| {
+            Some(cholesky_correlation(&corr_vec, 3, 0.0).map_err(|e| {
                 match e {
                     CholeskyError::NotPositiveDefinite { .. } => {
                         finstack_quant_core::Error::Validation(

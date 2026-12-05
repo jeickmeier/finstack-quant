@@ -18,6 +18,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations_test_support::volatility::act365f_clock;
 use proptest::prelude::*;
 use time::Month;
 
@@ -58,7 +59,8 @@ fn create_option_market(
         },
         None,
     )
-    .unwrap();
+    .unwrap()
+    .with_expiry_clock(act365f_clock(base_date));
 
     MarketContext::new()
         .insert(disc)

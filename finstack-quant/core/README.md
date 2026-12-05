@@ -53,12 +53,37 @@ Full item documentation is in the rustdoc (`cargo doc -p finstack-quant-core
 | `dates::{create_date, parse_iso_date}` | Fallible constructors (no `unwrap` on `from_calendar_date`). |
 | `dates::DayCount` | Day-count conventions, plus `DayCountContext` for conventions (Act/Act ICMA, Bus/252) that need a coupon period or calendar. |
 | `dates::{adjust, BusinessDayConvention, HolidayCalendar, CalendarMetadata}` | Business-day rolling. |
-| `dates::{calendar_by_id_strict, available_calendars, WEEKENDS_ONLY}` | Calendar registry by id; the 26 built-in calendars are generated from `data/calendars/*.json` at build time, and a `+`-joined id (`"nyse+gblo"`) resolves to their union. |
+| `dates::{calendar_by_id_strict, available_calendars, WEEKENDS_ONLY}` | Calendar registry by ID. The built-in calendars are generated from `data/calendars/*.json` at build time, and a `+`-joined id (`"nyse+gblo"`) resolves to their union. |
 | `dates::{Schedule, ScheduleBuilder, ScheduleSpec, StubKind}` | Schedule generation with stub handling and EOM rules; a build returns a complete schedule or an error. |
 | `dates::{Tenor, TenorUnit}` | Tenor arithmetic. |
 | IMM / roll helpers on `dates` | `next_imm`, `third_wednesday`, `third_friday`, `is_cds_date`, `next_cds_date`, `sifma_settlement_date`, `SifmaSettlementClass`, equity and IMM option expiries. |
 | `dates::{Period, PeriodId, PeriodKind, PeriodPlan, build_periods, build_fiscal_periods, FiscalConfig}` | Calendar and fiscal period identifiers and planning. |
 | `dates::DateExt` | `quarter()`, fiscal helpers, weekday predicates. |
+
+#### Maintaining historical calendar dates
+
+Add a dated entry to the relevant market’s `exceptions` list in
+`data/calendars/<id>.json`. For example, the London bank calendar records
+the royal wedding with the following entry.
+
+```json
+{
+  "date": "2011-04-29",
+  "status": "closed",
+  "reason": "Royal wedding",
+  "source": "https://www.thegazette.co.uk/notice/L-59637-1268656"
+}
+```
+
+Use `open` for an exceptional session or the original date of a moved holiday.
+The dated entry takes precedence over both the normal weekend and the holiday
+rules. For a change in recurring practice, give the rule its effective years.
+Each named calendar declares its inclusive `supported_periods`. Extend a period
+after reconciling its open and closed dates with that service’s published records.
+For a calendar published one year at a time, end coverage with the last known
+schedule. For a calendar that projects recurring rules, document the final
+published year and the basis for the projection. A count or roll that needs a
+date in a historical gap returns an error in Rust, Python and WASM.
 
 ### Market data
 
@@ -261,7 +286,7 @@ editing the input changes the next build:
 
 | Input | Generated into `OUT_DIR` | Included by |
 |-------|--------------------------|-------------|
-| `data/calendars/*.json` (28 calendars) | `calendars.rs` — per-calendar `Rule` tables and the registry, evaluated at runtime (there are no precomputed holiday bitsets) | `src/dates/calendar/mod.rs` |
+| `data/calendars/*.json` | `calendars.rs` — per-calendar `Rule` tables and the registry, evaluated at runtime (there are no precomputed holiday bitsets) | `src/dates/calendar/mod.rs` |
 
 **Committed under `src/generated/`.** `build.rs` does not derive these from the
 data files, so editing the CSV alone changes nothing:

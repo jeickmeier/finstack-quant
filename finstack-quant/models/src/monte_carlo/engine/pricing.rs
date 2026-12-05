@@ -74,7 +74,7 @@ where
         return Ok(None);
     };
     let n = process.num_factors();
-    let factor = cholesky_correlation(&matrix, n).map_err(|e| {
+    let factor = cholesky_correlation(&matrix, n, 0.0).map_err(|e| {
         finstack_quant_core::Error::Validation(format!(
             "failed to Cholesky-factor process correlation matrix: {e}"
         ))

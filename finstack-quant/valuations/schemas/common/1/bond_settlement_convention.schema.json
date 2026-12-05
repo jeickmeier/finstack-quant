@@ -5,8 +5,9 @@
   "description": "Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own.",
   "examples": [
     {
-      "ex_coupon_calendar_id": "sifma",
+      "ex_coupon_calendar_id": "usny",
       "ex_coupon_days": 0,
+      "settlement_calendar_id": "ficc_gsd",
       "settlement_days": 1
     }
   ],
@@ -28,6 +29,17 @@
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "settlement_calendar_id": {
+      "anyOf": [
+        {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Calendar for counting the regular-way secondary-market settlement lag.\nWhen omitted, settlement uses the coupon schedule's calendar."
     },
     "settlement_days": {
       "default": 0,

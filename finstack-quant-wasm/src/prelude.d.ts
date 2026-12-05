@@ -1025,9 +1025,9 @@ export interface CalendarMetadata {
    */
   ignore_weekends: boolean;
   /**
-   * Optional inclusive `[from_year, to_year]` bounds of declared calendar coverage.
+   * Sorted inclusive date intervals in YYYY-MM-DD form. Null marks an unbounded endpoint.
    */
-  supported_years: [number | null, number | null] | null;
+  supported_periods: Array<[string | null, string | null]>;
 }
 
 /**

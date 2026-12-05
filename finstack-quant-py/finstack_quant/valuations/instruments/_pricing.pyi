@@ -335,6 +335,8 @@ def standard_option_greeks(
 
     Examples
     --------
+    >>> from datetime import date
+    >>> from finstack_quant.core.dates import VolatilityClock
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
     >>> from finstack_quant.valuations.instruments import EquityOption, standard_option_greeks
     >>> market = MarketContext()
@@ -350,6 +352,7 @@ def standard_option_greeks(
     ...         secondary_axis="strike",
     ...         quote_type="black_lognormal",
     ...         interpolation_mode="vol",
+    ...         expiry_clock=VolatilityClock(date(2024, 1, 15), "act_365f"),
     ...     )
     ... )
     >>> standard_option_greeks(EquityOption.example(), market, "2024-01-15")["delta"] > 0

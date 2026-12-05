@@ -9385,6 +9385,11 @@ class BondDict(TypedDict):
     """
     Scenario-only pricing adjustments.
     """
+    settlement_calendar_id: NotRequired[Id | None]
+    """
+    Calendar for counting the regular-way secondary-market settlement lag.
+    When omitted, settlement uses the coupon schedule's calendar.
+    """
     settlement_days: NotRequired[int]
     """
     Number of settlement days after trade date (e.g., 2 for T+2).

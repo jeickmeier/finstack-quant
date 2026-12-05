@@ -15,6 +15,7 @@ use finstack_quant_valuations::instruments::fx::fx_spot::FxSpot;
 use finstack_quant_valuations::instruments::fx::ndf::Ndf;
 use finstack_quant_valuations::instruments::{Instrument, OptionGreeksProvider, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations_test_support::volatility::act365f_clock;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -158,6 +159,7 @@ fn equity_scalar_volatility_risk_is_separate_from_source_nodes() {
     );
     let quoted = bare.clone().insert_surface(
         VolSurface::builder("EQ-VOL")
+            .expiry_clock(act365f_clock(as_of))
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)

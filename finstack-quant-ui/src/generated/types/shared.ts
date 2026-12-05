@@ -22339,6 +22339,11 @@ export interface Bond {
   return_floor?: ReturnFloorSpec | null;
   scenario_pricing_overrides?: ScenarioPricingOverrides4;
   /**
+   * Calendar for counting the regular-way secondary-market settlement lag.
+   * When omitted, settlement uses the coupon schedule's calendar.
+   */
+  settlement_calendar_id?: Id9 | null;
+  /**
    * Number of settlement days after trade date (e.g., 2 for T+2).
    */
   settlement_days?: number;

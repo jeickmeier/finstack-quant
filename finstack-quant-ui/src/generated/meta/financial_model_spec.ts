@@ -371,6 +371,21 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ScenarioPricingOverrides"
   },
   {
+    "path": "#/$defs/d_0c72f5cb09b10476ecb7/properties/settlement_calendar_id",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Bond/properties/settlement_calendar_id",
+    "description": "Calendar for counting the regular-way secondary-market settlement lag.\nWhen omitted, settlement uses the coupon schedule's calendar."
+  },
+  {
+    "path": "#/$defs/d_0c72f5cb09b10476ecb7/properties/settlement_calendar_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Bond/properties/settlement_calendar_id/anyOf/0",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_0c72f5cb09b10476ecb7/properties/settlement_calendar_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Bond/properties/settlement_calendar_id/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_0c72f5cb09b10476ecb7/properties/settlement_days",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Bond/properties/settlement_days",
     "default": 0,

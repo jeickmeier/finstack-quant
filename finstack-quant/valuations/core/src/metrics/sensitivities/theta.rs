@@ -190,10 +190,14 @@ fn compute_theta_breakdown(context: &mut crate::metrics::MetricContext) -> Resul
         .condition(rolled_date)?;
     // Spot is held at its as-of level, so the observation state over the roll
     // is the one that spot implies (`Instrument::theta_observed_state`).
-    let observed =
+    let observed = context.instrument.theta_observed_state(
+        &context.curves,
+        context.as_of,
+        rolled_date,
         context
-            .instrument
-            .theta_observed_state(&context.curves, context.as_of, rolled_date)?;
+            .pricing_model()
+            .unwrap_or_else(|| context.instrument.default_model()),
+    )?;
     let rolled_instrument = observed
         .as_deref()
         .unwrap_or_else(|| context.instrument.as_ref());

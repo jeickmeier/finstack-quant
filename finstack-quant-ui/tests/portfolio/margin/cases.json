@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
-      "sha256": "0555d82cef3444ac3244950e5a7348f3ff64e028b1e1f90db848ed9506a12dde"
+      "sha256": "c8836d02b7c5abae7c316714296211d218a193bc806e2c94d5b8d8af213bbc69"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -15,7 +15,7 @@
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
-      "sha256": "9199e3197ac1576ea82e0195430f69085c95344d8189c5a8ec1acced641ade1d"
+      "sha256": "fd23aa630d3fc83cb720f727c992791e78c7fc21666e7795b6f0f9d65bdcd07f"
     }
   ],
   "asOf": "2023-12-28",

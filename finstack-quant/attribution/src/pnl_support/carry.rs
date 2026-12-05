@@ -17,6 +17,31 @@ use finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_c
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::{MetricId, collect_period_cash};
 
+/// Value a hybrid market at the horizon. When its volatility comes from the
+/// opening snapshot, hold an equity option's opening model-equivalent quote
+/// just as in theta. All other market inputs come from the hybrid market.
+pub(crate) fn horizon_value(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    opening_vol_market: Option<&MarketContext>,
+    as_of_t0: Date,
+    as_of_t1: Date,
+) -> Result<Money> {
+    if instrument.key() == finstack_quant_valuations::pricer::InstrumentType::EquityOption
+        && as_of_t1 > as_of_t0
+        && let Some(opening) = opening_vol_market
+        && let Some(held) = instrument.theta_observed_state(
+            opening,
+            as_of_t0,
+            as_of_t1,
+            instrument.default_model(),
+        )?
+    {
+        return held.value(market, as_of_t1);
+    }
+    instrument.value(market, as_of_t1)
+}
+
 /// Raw, repricing-derived inputs for the full-window carry decomposition.
 pub(crate) struct TotalReturnCarryInputs {
     /// All period economic cash, including principal; drives total-return addback.

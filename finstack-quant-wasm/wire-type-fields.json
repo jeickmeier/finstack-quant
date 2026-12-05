@@ -481,6 +481,7 @@
     "repo_curve_id",
     "return_floor",
     "scenario_pricing_overrides",
+    "settlement_calendar_id",
     "settlement_days"
   ],
   "BondBreakevenLadder": ["as_of", "config", "currency", "instrument_id", "rows"],
@@ -518,7 +519,12 @@
     "z_spread"
   ],
   "BondRiskBasis": [],
-  "BondSettlementConvention": ["ex_coupon_calendar_id", "ex_coupon_days", "settlement_days"],
+  "BondSettlementConvention": [
+    "ex_coupon_calendar_id",
+    "ex_coupon_days",
+    "settlement_calendar_id",
+    "settlement_days"
+  ],
   "BondWorkoutLadder": [
     "as_of",
     "clean_price_pct",
@@ -609,7 +615,7 @@
   "BusinessDayConvention": [],
   "CFKind": [],
   "CagrDayCount": [],
-  "CalendarMetadata": ["id", "ignore_weekends", "name", "supported_years"],
+  "CalendarMetadata": ["id", "ignore_weekends", "name", "supported_periods"],
   "CalendarProbeScope": [],
   "CalendarYearLadderRow": ["non_principal", "principal", "pv", "year"],
   "CalibrationConfig": [

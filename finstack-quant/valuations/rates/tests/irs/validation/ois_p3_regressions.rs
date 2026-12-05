@@ -1473,26 +1473,27 @@ fn ois_control_nonpositive_daily_accrual_preserves_errors() {
 
 #[test]
 fn ois_control_calendar_range_exhaustion_preserves_errors() {
-    let end = Date::MAX;
-    let start = end.previous_day().unwrap();
+    let start = Date::MIN;
+    let end = start.next_day().unwrap();
     let mut swap = compact_swap();
     swap.id = "OIS-CALENDAR-RANGE-EXHAUSTION".into();
+    swap.fixed_leg.stub = StubKind::ShortBack;
     swap.fixed_leg.start = start;
     swap.fixed_leg.end = end;
     swap.fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
     swap.fixed_leg.payment_lag_days = 0;
+    swap.float_leg.stub = StubKind::ShortBack;
     swap.float_leg.start = start;
     swap.float_leg.end = end;
     swap.float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
     swap.float_leg.payment_lag_days = 0;
     swap.float_leg.reset_lag_days = 0;
-    swap.float_leg.fixing_calendar_id = Some("jpto".into());
+    swap.float_leg.compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 1 };
     swap.validate().unwrap();
     assert_eq!(swap.default_model(), ModelKey::Discounting);
 
-    // ShortFront rolls backward from the supported end date. Unadjusted
-    // boundaries and zero payment lag make both public schedules valid, so
-    // the failure below belongs to the overnight observation advance.
+    // Both legs accrue for one representable day. The one-day observation
+    // lookback is the only operation that needs a date before Date::MIN.
     for periods in [
         build_periods(swap.fixed_leg.schedule_params(false)).unwrap(),
         build_periods(swap.float_leg.schedule_params("weekends_only", None, false)).unwrap(),
@@ -1509,21 +1510,11 @@ fn ois_control_calendar_range_exhaustion_preserves_errors() {
         );
     }
 
-    let calendar = calendar_by_id_strict("jpto").unwrap();
-    // JPTO's equinox holidays come from a table that ends in 2150, so its
-    // membership in year 9999 is unavailable (CORE-CONVENTIONS-004 item 7):
-    // an error, never a silent "business day". The daily algorithm must ask
-    // for the next business day before clamping it to the coupon end; derive
-    // the exact error independently from the public date API, without using
-    // either pricing route as the oracle, and require both routes to
-    // propagate it unchanged.
-    assert!(calendar.is_business_day(end).is_err());
-    let expected_error = start.add_business_days(1, calendar).unwrap_err();
-    assert!(matches!(
-        &expected_error,
-        finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound { id })
-            if id.contains("equinox") && id.contains("9999")
-    ));
+    let calendar = calendar_by_id_strict("weekends_only").unwrap();
+    assert!(calendar.is_business_day(start).unwrap());
+    assert!(calendar.is_business_day(end).unwrap());
+    let expected_error = start.add_business_days(-1, calendar).unwrap_err();
+    assert_eq!(expected_error, start.add_days(-1).unwrap_err());
     let market = MarketContext::new()
         .insert(
             DiscountCurve::builder("USD-OIS")
@@ -1546,9 +1537,9 @@ fn ois_control_calendar_range_exhaustion_preserves_errors() {
         json!({
             "fixture": {"instrument": swap, "market": market,
                 "as_of": start.to_string(), "model": swap.default_model(),
-                "source": "discount", "fixing_calendar": "jpto",
+                "source": "discount", "fixing_calendar": "weekends_only",
                 "payment_calendar": "weekends_only"},
-            "reference": {"advance_start": start.to_string(), "business_days": 1,
+            "reference": {"advance_start": start.to_string(), "business_days": -1,
                 "coupon_end": end.to_string(), "expected_error": expected_error},
             "errors": {"value": value_error, "cashflow_schedule": schedule_error},
         }),
@@ -1557,13 +1548,19 @@ fn ois_control_calendar_range_exhaustion_preserves_errors() {
 
 #[test]
 fn ois_control_nonbusiness_minimum_date_preserves_success() {
-    // USNY is rule-only (no lunar/equinox tables or Easter), so it is
-    // defined at Date::MIN, where its New Year's Day closure applies.
+    // January 1, 1971 is the first qualified USNY date and a holiday.
     let calendar = calendar_by_id_strict("usny").unwrap();
-    let start = Date::MIN;
+    let start = date!(1971 - 01 - 01);
+    let prior = date!(1970 - 12 - 31);
+    let history_error = calendar.is_business_day(prior).unwrap_err();
+    assert!(
+        matches!(&history_error, finstack_quant_core::Error::Validation(message)
+        if message.contains("usny") && message.contains("1970-12-31"))
+    );
     assert!(!calendar.is_business_day(start).expect("calendar lookup"));
     let end = start.add_business_days(1, calendar).unwrap();
-    assert!(end > start && calendar.is_business_day(end).expect("calendar lookup"));
+    assert_eq!(end, date!(1971 - 01 - 04));
+    assert!(calendar.is_business_day(end).unwrap());
     let alpha = (end - start).whole_days() as f64 / 360.0;
     let mut swap = compact_swap();
     swap.id = "OIS-NONBUSINESS-MINIMUM-DATE".into();
@@ -1594,7 +1591,7 @@ fn ois_control_nonbusiness_minimum_date_preserves_success() {
     assert_eq!(swap.float_leg.discount_curve_id.as_str(), "USD-OIS");
     assert_eq!(swap.float_leg.forward_curve_id.as_str(), "USD-OIS");
 
-    // ShortBack rolls forward from Date::MIN, so neither schedule generation
+    // ShortBack rolls forward from the first supported USNY date, so neither schedule generation
     // nor the fixed stub classification needs an unsupported earlier date.
     for periods in [
         build_periods(swap.fixed_leg.schedule_params(false)).unwrap(),
@@ -1677,6 +1674,15 @@ fn ois_control_nonbusiness_minimum_date_preserves_success() {
     let (schedule, record) = check_price(&swap, &market, start, &oracle);
     assert_eq!(schedule.get_meta().projected_fixings.len(), 1);
     assert_eq!(schedule.get_meta().projected_fixings[0].date, start);
+    // A one-day lookback crosses the same history boundary on both public routes.
+    let mut lookback = swap.clone();
+    lookback.float_leg.compounding =
+        FloatingLegCompounding::CompoundedInArrears { lookback_days: 1 };
+    assert_eq!(lookback.value(&market, start).unwrap_err(), history_error);
+    assert_eq!(
+        lookback.cashflow_schedule(&market, start).unwrap_err(),
+        history_error
+    );
     emit(
         "ois_p3/nonbusiness_minimum_date",
         json!({

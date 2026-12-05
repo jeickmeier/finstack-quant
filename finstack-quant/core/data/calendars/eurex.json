@@ -2,7 +2,7 @@
   "id": "eurex",
   "name": "Eurex Exchange Holiday Calendar",
   "ignore_weekends": false,
-  "comment": "TARGET2-style all-derivatives closes plus Christmas Eve and New Year's Eve (trading-only closes). This is the gap versus defr/target2. Source: Eurex holiday regulations (full-day model; no half-day / early-close representation).",
+  "comment": "Eurex all-derivatives trading closures. Circular 125/99 verifies the last two dates of 1999. The archive’s 2007–2023 annual full-market legends and 2024–2029 holiday regulations cover the modern regime. The full-day Whit Monday closure in 2015 was confirmed in circular 164/14. Other local holidays can affect only selected products. Earlier market-wide sessions are unqualified outside the 1999 window. Dates beyond the published schedules project the common closures. https://www.eurex.com/ex-en/trade/trading-calendar/trading-calendar-archive and https://www.eurex.com/resource/blob/292742/ab86d3bb914c15d4fe7b1deea1190d54/data/cf1251999e.pdf.pdf",
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "none" },
     { "type": "easter_offset", "name": "Good Friday", "days": -3 },
@@ -12,5 +12,12 @@
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "none" },
     { "type": "fixed", "name": "Boxing Day", "month": "december", "day": 26, "observed": "none" },
     { "type": "fixed", "name": "New Year's Eve", "month": "december", "day": 31, "observed": "none" }
+  ],
+  "supported_periods": [
+    { "from": "1999-12-30", "through": "1999-12-31" },
+    { "from": "2007-01-01" }
+  ],
+  "exceptions": [
+    { "date": "2015-05-25", "status": "closed", "reason": "Whit Monday full-day closure in all derivatives", "source": "https://www.eurex.com/resource/blob/186010/a8dbd6d9c0663715b0b2c170520c30e2/data/er14164e.pdf" }
   ]
 }

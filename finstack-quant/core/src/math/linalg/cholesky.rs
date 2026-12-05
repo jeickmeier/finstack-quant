@@ -607,7 +607,7 @@ pub fn validate_correlation_matrix(
         }
     }
 
-    if let Err(error) = cholesky_correlation(matrix, n) {
+    if let Err(error) = cholesky_correlation(matrix, n, 1e-10) {
         let row = match error {
             CholeskyError::NotPositiveDefinite { row, .. } => row,
             _ => 0,

@@ -1,6 +1,7 @@
 """Tests for correlation types: copulas, Bernoulli, factor models, bounds."""
 
 from collections.abc import Callable
+from functools import partial
 import struct
 
 import pytest
@@ -209,15 +210,20 @@ class TestCholeskyDecompose:
 
     def test_identity(self) -> None:
         """Cholesky of 2x2 identity is identity."""
-        lower = cholesky_correlation([1.0, 0.0, 0.0, 1.0], 2)
+        lower = cholesky_correlation([1.0, 0.0, 0.0, 1.0], 2, 0.0)
         assert lower[0] == pytest.approx(1.0)
         assert lower[1] == pytest.approx(0.0)
         assert lower[2] == pytest.approx(0.0)
         assert lower[3] == pytest.approx(1.0)
 
+    def test_covariance_truncation_requires_positive_tolerance(self) -> None:
+        covariance = [10_000.0, 0.0, 0.0, 1e-8]
+        assert cholesky_correlation(covariance, 2, 0.0)[3] == pytest.approx(0.0001)
+        assert cholesky_correlation(covariance, 2, 1e-10)[3] == 0.0
+
     def test_correlated(self) -> None:
         """Factor matrix for [[1, 0.5], [0.5, 1]] satisfies A A^T = R."""
-        lower = cholesky_correlation([1.0, 0.5, 0.5, 1.0], 2)
+        lower = cholesky_correlation([1.0, 0.5, 0.5, 1.0], 2, 0.0)
         assert len(lower) == 4
         a00, a01, a10, a11 = lower
         # AA^T should recover the original correlation matrix
@@ -256,7 +262,7 @@ def test_matrix_helpers_accept_two_dimensional_input() -> None:
 
     rows = [[1.0, 0.3], [0.3, 1.0]]
     assert validate_correlation_matrix(rows, 2) is None
-    assert cholesky_correlation(rows, 2) == cholesky_correlation([1.0, 0.3, 0.3, 1.0], 2)
+    assert cholesky_correlation(rows, 2, 0.0) == cholesky_correlation([1.0, 0.3, 0.3, 1.0], 2, 0.0)
     assert nearest_correlation(rows, 2) == pytest.approx([1.0, 0.3, 0.3, 1.0])
     # The Rust `flatten_square_matrix` owns the nested-shape check.
     with pytest.raises(ValueError, match="matrix must have 3 rows, got 2"):
@@ -265,7 +271,9 @@ def test_matrix_helpers_accept_two_dimensional_input() -> None:
         validate_correlation_matrix([1.0, 0.0, 0.0, 1.0], 3)
 
 
-@pytest.mark.parametrize("operation", [validate_correlation_matrix, nearest_correlation, cholesky_correlation])
+@pytest.mark.parametrize(
+    "operation", [validate_correlation_matrix, nearest_correlation, partial(cholesky_correlation, pivot_tolerance=0.0)]
+)
 @pytest.mark.parametrize("matrix", [[], [[]]])
 def test_matrix_helpers_reject_dimension_product_overflow(
     operation: Callable[..., object], matrix: list[object]

@@ -638,7 +638,7 @@ const CASES = {
     ];
   },
   'correlation.cholesky_correlation': () =>
-    list(correlation.choleskyCorrelation([1.0, 0.5, 0.5, 1.0], 2)),
+    list(correlation.choleskyCorrelation([1.0, 0.5, 0.5, 1.0], 2, 0.0)),
   'correlation.simulate_portfolio_loss': () => {
     const config = {
       num_paths: 2000,

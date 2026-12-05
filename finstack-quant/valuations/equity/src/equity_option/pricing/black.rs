@@ -35,6 +35,7 @@ pub(crate) fn compute_pv(
                 q,
                 sigma,
                 t_vol: t,
+                ..
             } = collect_inputs(inst, curves, as_of)?;
             bs_price_unchecked(spot, inst.strike, r, q, sigma, t, inst.option_type)
         }
@@ -45,17 +46,13 @@ pub(crate) fn compute_pv(
                 None
             };
             let (params, dividends) = early_exercise_market_params(inst, curves, as_of)?;
-            if params.time_to_expiry == 0.0 {
-                params.option_type.intrinsic(params.spot, params.strike)
+            let tree = leisen_reimer_tree(inst);
+            if let Some(schedule) = schedule {
+                let exercise_times =
+                    bermudan_exercise_times(inst, schedule, as_of, params.time_to_expiry)?;
+                tree.price_bermudan(&params, &exercise_times, &dividends)?
             } else {
-                let tree = leisen_reimer_tree(inst);
-                if let Some(schedule) = schedule {
-                    let exercise_times =
-                        bermudan_exercise_times(inst, schedule, as_of, params.time_to_expiry)?;
-                    tree.price_bermudan(&params, &exercise_times, &dividends)?
-                } else {
-                    tree.price_american(&params, &dividends)?
-                }
+                tree.price_american(&params, &dividends)?
             }
         }
     };
@@ -74,7 +71,7 @@ pub(crate) struct EquityOptionGreeks {
     pub delta: f64,
     /// Gamma: rate of change of delta with respect to underlying price
     pub gamma: f64,
-    /// Vega: sensitivity to 1% change in volatility
+    /// Currency PV change per one percentage point of the active quoted volatility.
     pub vega: f64,
     /// Theta: smooth time decay per reporting day. European cash-dividend
     /// theta holds each remaining cashflow's zero yield fixed and excludes
@@ -88,9 +85,9 @@ pub(crate) struct EquityOptionGreeks {
 ///
 /// Uses proper day count handling:
 /// - Rate lookups use the discount curve's day count
-/// - Vol time uses the configured model day count (ACT/365F by default)
+/// - Volatility lookup uses the source expiry clock and pricing uses the model day count
 ///
-/// European theta holds spot, volatility, and the current zero yield for each
+/// European theta holds spot, model-equivalent volatility, and the current zero yield for each
 /// remaining cashflow fixed while shortening model times. Cash-dividend theta
 /// excludes the ex-date jump, which belongs in a dated scenario revaluation.
 pub(crate) fn compute_greeks(
@@ -212,38 +209,6 @@ pub(crate) fn compute_greeks(
     let inputs = collect_inputs(inst, curves, as_of)?;
     let (spot, r, q, sigma, t) = (inputs.spot, inputs.r, inputs.q, inputs.sigma, inputs.t_vol);
 
-    if t <= 0.0 {
-        // At expiry, delta is the step function of the payoff.
-        // ATM (spot == strike) uses the convention 0.5 / -0.5,
-        // consistent with QuantLib and Bloomberg.
-        let strike = inst.strike;
-        let delta_unit = match inst.option_type {
-            OptionType::Call => {
-                if spot > strike {
-                    1.0
-                } else if (spot - strike).abs() < 1e-12 * strike.abs().max(1.0) {
-                    0.5
-                } else {
-                    0.0
-                }
-            }
-            OptionType::Put => {
-                if spot < strike {
-                    -1.0
-                } else if (spot - strike).abs() < 1e-12 * strike.abs().max(1.0) {
-                    -0.5
-                } else {
-                    0.0
-                }
-            }
-        };
-        let scale = inst.quantity;
-        return Ok(EquityOptionGreeks {
-            delta: delta_unit * scale,
-            ..Default::default()
-        });
-    }
-
     match inst.exercise_style {
         ExerciseStyle::European => {
             let greeks_unit = bs_greeks_unchecked(
@@ -308,7 +273,7 @@ pub(crate) fn compute_greeks(
             Ok(EquityOptionGreeks {
                 delta: greeks_unit.delta * scale,
                 gamma: greeks_unit.gamma * scale,
-                vega: greeks_unit.vega * scale,
+                vega: greeks_unit.vega * inputs.quote_to_model_scale * scale,
                 theta: theta * scale,
                 rho: rho_pct * scale / 100.0,
             })
@@ -458,7 +423,7 @@ fn tree_finite_difference_greeks(
     p_v_up.volatility += h_v;
     let price_v_up = price_fn(&p_v_up)?;
     let mut p_v_dn = params.clone();
-    p_v_dn.volatility = (p_v_dn.volatility - h_v).max(1e-8);
+    p_v_dn.volatility = (p_v_dn.volatility - h_v).max(0.0);
     let price_v_dn = price_fn(&p_v_dn)?;
     let actual_vol_width = p_v_up.volatility - p_v_dn.volatility;
     let vega_unit = (price_v_up - price_v_dn) / actual_vol_width * h_v;

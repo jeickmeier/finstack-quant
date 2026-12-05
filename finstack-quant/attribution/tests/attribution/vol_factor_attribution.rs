@@ -7,7 +7,7 @@ use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, ExecutionPolicy, TaylorAttributionConfig, attribute_pnl,
 };
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::dates::{Date, DayCount, VolatilityClock};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
@@ -40,9 +40,7 @@ const DIV_YIELD: f64 = 0.02;
 
 // ---- Helpers ----
 
-fn build_market(vol: f64) -> MarketContext {
-    let as_of = date!(2025 - 01 - 01);
-
+fn build_market(as_of: Date, vol: f64) -> MarketContext {
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
@@ -59,6 +57,7 @@ fn build_market(vol: f64) -> MarketContext {
 
     // Flat vol surface covering the expiry used by the test option.
     let surface = VolSurface::builder("EQ-VOL")
+        .expiry_clock(VolatilityClock::new(as_of, DayCount::Act365F, Default::default()).unwrap())
         .expiries(&[0.5, 1.0, 2.0])
         .secondary_values(&[80.0, 100.0, 120.0])
         .secondary_axis(VolSurfaceAxis::Strike)
@@ -137,18 +136,21 @@ fn build_option() -> EquityOption {
 #[test]
 fn taylor_vol_factor_matches_full_revaluation() {
     let as_of_t0 = date!(2025 - 01 - 01);
-    let as_of_t1 = date!(2025 - 01 - 02); // one calendar day; same pricing date for simplicity
+    let as_of_t1 = date!(2025 - 01 - 02);
 
-    let market_t0 = build_market(VOL_BASE);
-    let market_t1 = build_market(VOL_BASE + VOL_SHIFT_ABS); // exactly +1 vol point
+    let market_t0 = build_market(as_of_t0, VOL_BASE);
+    let market_t1 = build_market(as_of_t1, VOL_BASE + VOL_SHIFT_ABS); // exactly +1 vol point
 
     let option = build_option();
     let inst: Arc<dyn Instrument> = Arc::new(option.clone());
 
-    // Full revaluation P&L: reprice under market_t1 minus market_t0.
+    // Isolate the vol move by repricing the closing quote on the opening date.
     let pv_t0 = option.value(&market_t0, as_of_t0).unwrap().amount();
-    let pv_t1 = option.value(&market_t1, as_of_t0).unwrap().amount(); // same pricing date
-    let full_reval_pnl = pv_t1 - pv_t0;
+    let shifted_pv = option
+        .value(&build_market(as_of_t0, VOL_BASE + VOL_SHIFT_ABS), as_of_t0)
+        .unwrap()
+        .amount();
+    let full_reval_pnl = shifted_pv - pv_t0;
 
     // Taylor attribution.
     let config = TaylorAttributionConfig {
@@ -233,18 +235,24 @@ fn taylor_vol_factor_gamma_matches_full_revaluation() {
     const VOL_SHIFT_LARGE_ABS: f64 = 0.05; // 5 vol points absolute
 
     let as_of_t0 = date!(2025 - 01 - 01);
-    let as_of_t1 = date!(2025 - 01 - 02); // same pricing date for simplicity
+    let as_of_t1 = date!(2025 - 01 - 02);
 
-    let market_t0 = build_market(VOL_BASE);
-    let market_t1 = build_market(VOL_BASE + VOL_SHIFT_LARGE_ABS); // +5 vol points
+    let market_t0 = build_market(as_of_t0, VOL_BASE);
+    let market_t1 = build_market(as_of_t1, VOL_BASE + VOL_SHIFT_LARGE_ABS); // +5 vol points
 
     let option = build_option();
     let inst: Arc<dyn Instrument> = Arc::new(option.clone());
 
-    // Full revaluation P&L (benchmark).
+    // Price both vol quotes on the opening date to exclude one day of carry.
     let pv_t0 = option.value(&market_t0, as_of_t0).unwrap().amount();
-    let pv_t1 = option.value(&market_t1, as_of_t0).unwrap().amount(); // same date
-    let full_reval_pnl = pv_t1 - pv_t0;
+    let shifted_pv = option
+        .value(
+            &build_market(as_of_t0, VOL_BASE + VOL_SHIFT_LARGE_ABS),
+            as_of_t0,
+        )
+        .unwrap()
+        .amount();
+    let full_reval_pnl = shifted_pv - pv_t0;
 
     // Taylor attribution with include_gamma = true.
     let config = TaylorAttributionConfig {
@@ -302,6 +310,9 @@ fn vol_skew_change_attributes_less_than_parallel_shift() {
     // T1 surface: skew steepens ±2 vol points around an UNCHANGED ATM column.
     let skewed = |vol: f64, skew: f64| {
         VolSurface::builder("EQ-VOL")
+            .expiry_clock(
+                VolatilityClock::new(as_of_t1, DayCount::Act365F, Default::default()).unwrap(),
+            )
             .expiries(&[0.5, 1.0, 2.0])
             .secondary_values(&[80.0, 100.0, 120.0])
             .secondary_axis(VolSurfaceAxis::Strike)
@@ -313,9 +324,9 @@ fn vol_skew_change_attributes_less_than_parallel_shift() {
             .build()
             .unwrap()
     };
-    let base_market = build_market(VOL_BASE);
+    let base_market = build_market(as_of_t0, VOL_BASE);
     let skew_market = {
-        let mut m = build_market(VOL_BASE);
+        let mut m = build_market(as_of_t1, VOL_BASE);
         m.replace_surfaces_mut([(
             finstack_quant_core::types::CurveId::new("EQ-VOL"),
             std::sync::Arc::new(skewed(VOL_BASE, 0.02)),
@@ -323,7 +334,7 @@ fn vol_skew_change_attributes_less_than_parallel_shift() {
         .unwrap();
         m
     };
-    let parallel_market = build_market(VOL_BASE + VOL_SHIFT_ABS);
+    let parallel_market = build_market(as_of_t1, VOL_BASE + VOL_SHIFT_ABS);
 
     let option: Arc<dyn Instrument> = Arc::new(build_option());
     let run = |market_t1: &MarketContext| {
@@ -371,4 +382,55 @@ fn vol_skew_change_attributes_less_than_parallel_shift() {
         skew_attr.vol_pnl.amount(),
         parallel_attr.vol_pnl.amount()
     );
+}
+
+#[test]
+fn equity_carry_holds_the_opening_quote_and_vol_restore_uses_its_own_date() {
+    use finstack_quant_attribution::{AttributionFactor, default_waterfall_order};
+    let start = date!(2025 - 01 - 02);
+    let end = date!(2025 - 01 - 03);
+    let opening = build_market(start, VOL_BASE);
+    let closing = build_market(end, VOL_BASE + VOL_SHIFT_ABS);
+    let option = build_option();
+    let mut frozen = option.clone();
+    frozen
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(VOL_BASE);
+    let expected_carry =
+        frozen.value_raw(&opening, end).unwrap() - option.value_raw(&opening, start).unwrap();
+    let expected_vol =
+        option.value_raw(&closing, end).unwrap() - frozen.value_raw(&closing, end).unwrap();
+    assert!(option.value_raw(&opening, end).is_err());
+    let instrument: Arc<dyn Instrument> = Arc::new(option);
+    let config = finstack_quant_core::config::FinstackConfig::default();
+    let request = AttributionRequest {
+        full_cross_attribution: true,
+        ..AttributionRequest::new(&instrument, &opening, &closing, start, end, &config)
+    };
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(default_waterfall_order()),
+        AttributionMethod::Waterfall(vec![
+            AttributionFactor::Carry,
+            AttributionFactor::Volatility,
+            AttributionFactor::RatesCurves,
+            AttributionFactor::MarketScalars,
+        ]),
+        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+    ] {
+        let pnl = attribute_pnl(&method, &request).unwrap();
+        assert!(!pnl.result_invalid, "{method:?}: {:?}", pnl.meta.notes);
+        assert!(
+            (pnl.carry.amount() - expected_carry).abs() < 1e-6,
+            "{method:?}"
+        );
+        if !matches!(method, AttributionMethod::Taylor(_)) {
+            // Curves and spot are unchanged economically across the snapshots.
+            assert!(
+                (pnl.vol_pnl.amount() - expected_vol).abs() < 1e-5,
+                "{method:?}"
+            );
+        }
+    }
 }

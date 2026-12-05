@@ -1615,9 +1615,10 @@ fn ridge_covariance_adds_alpha_to_diagonal() {
                 );
             } else {
                 // Off-diagonal must be unchanged.
-                assert!(
-                    (val_ridge - val_zero).abs() < 1e-12,
-                    "off-diagonal [{i}][{j}]: ridge and zero should be equal; ridge={val_ridge} zero={val_zero}"
+                assert_eq!(
+                    val_ridge.to_bits(),
+                    val_zero.to_bits(),
+                    "ridge changed off-diagonal [{i}][{j}]"
                 );
             }
         }

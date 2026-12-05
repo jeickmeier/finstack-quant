@@ -7,17 +7,31 @@
     { "type": "fixed", "name": "Juneteenth National Independence Day", "month": "june", "day": 19, "observed": "fri_if_sat_mon_if_sun", "from_year": 2022 },
     { "type": "fixed", "name": "Independence Day", "month": "july", "day": 4, "observed": "fri_if_sat_mon_if_sun" },
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "fri_if_sat_mon_if_sun" },
-    { "type": "nth_weekday", "name": "Martin Luther King Jr. Day", "n": 3, "weekday": "monday", "month": "january", "from_year": 1998 },
+    { "type": "nth_weekday", "name": "Martin Luther King Jr. Day", "n": 3, "weekday": "monday", "month": "january" },
     { "type": "nth_weekday", "name": "Washington's Birthday", "n": 3, "weekday": "monday", "month": "february" },
     { "type": "nth_weekday", "name": "Memorial Day", "n": -1, "weekday": "monday", "month": "may" },
     { "type": "nth_weekday", "name": "Labor Day", "n": 1, "weekday": "monday", "month": "september" },
     { "type": "nth_weekday", "name": "Thanksgiving Day", "n": 4, "weekday": "thursday", "month": "november" },
-    { "type": "easter_offset", "name": "Good Friday", "days": -3, "to_year": 2020 },
-    { "type": "easter_offset", "name": "Good Friday", "days": -3, "from_year": 2022, "to_year": 2022 },
-    { "type": "easter_offset", "name": "Good Friday", "days": -3, "from_year": 2024, "to_year": 2025 },
-    { "type": "easter_offset", "name": "Good Friday", "days": -3, "from_year": 2027 },
-    { "type": "nth_weekday", "name": "Columbus Day", "n": 2, "weekday": "monday", "month": "october", "from_year": 1971 },
+    { "type": "easter_offset", "name": "Good Friday", "days": -3 },
+    { "type": "nth_weekday", "name": "Columbus Day", "n": 2, "weekday": "monday", "month": "october" },
     { "type": "fixed", "name": "Veterans Day", "month": "november", "day": 11, "observed": "mon_if_sun" }
   ],
-  "notes": "U.S. bond-market full-day trading closures; early closes remain business days, including December 31, 2021 (SIFMA U.S. Holiday Archive). Good Friday 2021 (April 2), 2023 (April 7), and 2026 (April 3) were Employment Situation release early-close sessions, not full closures. Published annual fixture: 2026. Other year-specific exceptions require published-schedule maintenance. This is not the SOFR publication calendar or the exact MBS settlement-date table. <https://www.sifma.org/resources/guides-playbook/holiday-schedule>"
+  "notes": "U.S. full-day bond trading recommendations. Reconciled SIFMA and predecessor annual schedules for 1996–2027 with amendments. September 11, 2001, January 2, 2007, October 29, 2012 and January 9, 2025 had trading before an early close. No recommendation is inferred outside the archive. https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf and https://www.sifma.org/resources/guides-playbooks/us-holiday-archive and https://www.sifma.org/resources/general/holiday-schedule and https://www.sifma.org/resources/guides-playbooks/unscheduled-close-market-matrix",
+  "supported_periods": [
+    { "from": "1996-01-01", "through": "2027-12-31" }
+  ],
+  "exceptions": [
+    { "date": "1999-04-02", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf" },
+    { "date": "2001-09-12", "status": "closed", "reason": "Bond Market Association recommended full closure after September 11 attacks", "source": "https://home.treasury.gov/news/press-releases/po605" },
+    { "date": "2004-06-11", "status": "closed", "reason": "National mourning for President Ronald Reagan", "source": "https://www.isda.org/a/7ViDE/statementfinaljune112004.pdf" },
+    { "date": "2007-04-06", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf" },
+    { "date": "2010-04-02", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf" },
+    { "date": "2012-04-06", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf" },
+    { "date": "2012-10-30", "status": "closed", "reason": "Hurricane Sandy", "source": "https://www.sifma.org/news/blog/closing-time" },
+    { "date": "2015-04-03", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/news/press-releases/sifma-recommends-early-market-close-on-april-3-for-trading-of-us-dollar-denominated-fixed-income-securities-in-the-us-in-observance-of-the-good-friday-holiday" },
+    { "date": "2018-12-05", "status": "closed", "reason": "National mourning for President George H. W. Bush", "source": "https://www.sifma.org/news/press-releases/sifma-recommends-full-market-close-wednesday-december-5-in-honor-of-former-president-george-h-w-bush" },
+    { "date": "2021-04-02", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/resources/guides-playbooks/us-holiday-archive" },
+    { "date": "2023-04-07", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/resources/guides-playbooks/us-holiday-archive" },
+    { "date": "2026-04-03", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/resources/general/holiday-schedule" }
+  ]
 }

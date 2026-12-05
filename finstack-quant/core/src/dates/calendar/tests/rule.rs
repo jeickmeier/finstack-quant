@@ -596,20 +596,8 @@ fn rule_easter_sunday_is_1_day_before_easter_monday() {
 
 #[test]
 fn rule_qing_ming() {
-    let rule = Rule::QingMing;
-
-    // Qing Ming is typically around April 4-5
-    // 2024: April 4
-    assert!(
-        rule.applies(make_date(2024, 4, 4))
-            .expect("rule evaluation")
-    );
-
-    // 2025: April 4
-    assert!(
-        rule.applies(make_date(2025, 4, 4))
-            .expect("rule evaluation")
-    );
+    assert_eq!(algo::qing_ming_date(2024), Some(make_date(2024, 4, 4)));
+    assert_eq!(algo::qing_ming_date(2025), Some(make_date(2025, 4, 4)));
 }
 
 #[test]
@@ -662,7 +650,7 @@ fn span_len2_cross_year() {
         len: 2,
         offset: 0,
     }];
-    let rules = Calendar::new("span2", "span2", false, &RULES, None, &[]);
+    let rules = Calendar::new("span2", "span2", false, &RULES, &[(None, None)], &[]);
 
     let dec31 = Date::from_calendar_date(2024, Month::December, 31).unwrap();
     let jan01 = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -680,7 +668,7 @@ fn span_len3_cross_year() {
         len: 3,
         offset: 0,
     }];
-    let rules = Calendar::new("span3", "span3", false, &RULES, None, &[]);
+    let rules = Calendar::new("span3", "span3", false, &RULES, &[(None, None)], &[]);
 
     let dec31 = Date::from_calendar_date(2024, Month::December, 31).unwrap();
     let jan01 = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -797,7 +785,7 @@ fn rule_slice_as_holiday_calendar() {
         Rule::fixed(Month::January, 1),
         Rule::fixed(Month::December, 25),
     ];
-    let rules = Calendar::new("two", "two", false, &RULES, None, &[]);
+    let rules = Calendar::new("two", "two", false, &RULES, &[(None, None)], &[]);
 
     assert!(
         rules
@@ -824,7 +812,7 @@ fn rule_multiple_rules_combine() {
         Rule::fixed(Month::December, 25),
         Rule::EasterOffset(-3),
     ];
-    let rules = Calendar::new("four", "four", false, &RULES, None, &[]);
+    let rules = Calendar::new("four", "four", false, &RULES, &[(None, None)], &[]);
 
     // New Year
     assert!(
@@ -996,68 +984,63 @@ fn japan_public_holidays_match_cabinet_office_1970_through_2027() {
     }
 }
 
-/// Golden digest of every built-in calendar's holidays, 1990 through 2040.
-///
-/// Pinned when holiday evaluation was consolidated onto [`Rule::dates_in_year`];
-/// at that point every rule of every built-in calendar was checked day by day
-/// against the previous `applies` implementation over the same years. A change
-/// to any built-in holiday table changes a count or a digest here.
+/// Snapshot of the admitted dates, business days and holiday labels for every
+/// built-in calendar. Independent annual schedules and venue notices separately
+/// qualify the financial behavior covered by the snapshot.
 #[test]
 fn builtin_holiday_tables_match_the_golden_digest() {
     const EXPECTED: &[(&str, usize, u64)] = &[
-        ("asx", 407, 0x562f94d9a8395ae3),
-        ("auce", 511, 0x93a3ba8008ace0b1),
-        ("brbd", 628, 0xfaf34cc79f97c0b0),
-        ("bse", 348, 0x23eb0d140db0b724),
-        ("cato", 563, 0x84a81d6ece4493e3),
-        ("chzh", 509, 0x69249a421ace77c3),
-        ("defr", 611, 0x23d85b00a52ec849),
-        ("eurex", 408, 0x9a43f685f48d4bd9),
-        ("gblo", 412, 0x20ad8d358e2c4db6),
-        ("hkex", 871, 0x51f4ba82d3a2a091),
-        ("hkhk", 871, 0x51f4ba82d3a2a091),
-        ("jpto", 1024, 0xdfb9b3e2d779fd7c),
-        ("jpx", 1024, 0xdfb9b3e2d779fd7c),
-        ("nerc", 306, 0x81d04023aa563815),
-        ("nse", 348, 0x23eb0d140db0b724),
-        ("nyse", 473, 0xe00377d3e1e2227a),
-        ("nzau", 579, 0x53401325779bdc60),
-        ("sgsi", 376, 0x90955bf6d4c15387),
-        ("sifma", 569, 0x99d7ff4cced9f7fc),
-        ("six", 611, 0x25cc4746a8b03eec),
-        ("sofr", 581, 0x96bc3645207d7542),
-        ("sse", 1193, 0xf308f876d59d6a5d),
-        ("target2", 306, 0xf4652cf9740900e2),
-        ("tsx", 492, 0xd575d1bc9c2c86a0),
-        ("usny", 530, 0xb5e7412dc21b815d),
-        ("weekends_only", 0, 0xcbf29ce484222325),
+        ("asx", 17167, 0xc81a837182f38cd5),
+        ("auce", 10958, 0xd99b356fe27372d2),
+        ("brbd", 14610, 0xf09ea4ab35788e7d),
+        ("bse", 5850, 0x8586e6bc491c1a6e),
+        ("cato", 25933, 0x58e2a35d1ef1c554),
+        ("chzh", 6940, 0x6253fca94f45481a),
+        ("defr", 14976, 0xc90e7fe3d37b8732),
+        ("eurex", 12421, 0x592d46902ead5417),
+        ("ficc_gsd", 1842, 0x9ec9088c8725fe7d),
+        ("gblo", 25933, 0xc88fa59d5b43efe4),
+        ("hkex", 19998, 0x11a3ec65ba5d013c),
+        ("hkhk", 25933, 0xf44ba922e8f03fdf),
+        ("jpto", 25933, 0x96a4eafe0284410a),
+        ("jpx", 25933, 0x4feff71d50c0b7da),
+        ("nerc", 10958, 0x6e6631727ecc0732),
+        ("nse", 9862, 0xa3f9839bebb60bd5),
+        ("nyse", 25933, 0xc176df8af356e0b2),
+        ("nzau", 25933, 0xacd248be4a2099be),
+        ("sgsi", 8774, 0xf76aadb05deca91a),
+        ("sifma", 11688, 0xe4e33133eedfd2b3),
+        ("six", 16223, 0x7d784c8cc881fad6),
+        ("sofr", 8310, 0x6122fb62269db8d7),
+        ("sse", 9169, 0x1aa8e0af1ffe57c6),
+        ("target2", 15338, 0x6d9ea002e2de0039),
+        ("tsx", 18628, 0x0f9745296f8653f0),
+        ("usny", 25568, 0x740467543f4f5b78),
+        ("weekends_only", 25933, 0xc05542c1026387df),
     ];
     let mut actual: Vec<(&str, usize, u64)> = super::calendars_generated::ALL_CALENDARS
         .iter()
         .map(|calendar| {
-            let mut holidays = Vec::new();
-            for year in 1990..=2040 {
-                let mut dates = SmallVec::<[Date; 64]>::new();
-                for rule in calendar.rules {
-                    rule.dates_in_year(year, &mut dates)
-                        .expect("rule evaluation");
+            let mut covered = 0;
+            let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+            for year in 1970..=2040 {
+                for ordinal in 1..=time::util::days_in_year(year) {
+                    let date = Date::from_ordinal_date(year, ordinal).expect("valid ordinal");
+                    let supported = calendar.supported_periods.iter().any(|&(from, through)| {
+                        from.is_none_or(|start| date >= start)
+                            && through.is_none_or(|end| date <= end)
+                    });
+                    let state = if supported {
+                        covered += 1;
+                        1 + u64::from(calendar.is_business_day(date).expect("business day"))
+                            + 2 * u64::from(calendar.is_holiday(date).expect("holiday label"))
+                    } else {
+                        0
+                    };
+                    digest = (digest ^ state).wrapping_mul(0x0100_0000_01b3);
                 }
-                holidays.extend(dates);
             }
-            holidays.sort_unstable();
-            holidays.dedup();
-            // FNV-1a over each holiday's Julian day number.
-            let digest = holidays
-                .iter()
-                .fold(0xcbf2_9ce4_8422_2325_u64, |hash, date| {
-                    date.to_julian_day()
-                        .to_le_bytes()
-                        .iter()
-                        .fold(hash, |h, byte| {
-                            (h ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-                        })
-                });
-            (calendar.id, holidays.len(), digest)
+            (calendar.id, covered, digest)
         })
         .collect();
     actual.sort_by_key(|row| row.0);
@@ -1072,13 +1055,13 @@ fn builtin_holiday_tables_match_the_golden_digest() {
 
 #[test]
 fn lunar_tables_stay_inside_declared_windows() {
-    use super::rule::{CNY_REACH, DRAGON_BOAT_REACH, MID_AUTUMN_REACH, QING_MING_REACH};
+    use super::rule::CNY_REACH;
     type LunarTable = (fn(i32) -> Option<Date>, (i64, i64), &'static str);
     let tables: [LunarTable; 4] = [
         (algo::cny_date, CNY_REACH, "cny"),
-        (algo::qing_ming_date, QING_MING_REACH, "qing ming"),
-        (algo::dragon_boat_date, DRAGON_BOAT_REACH, "dragon boat"),
-        (algo::mid_autumn_date, MID_AUTUMN_REACH, "mid-autumn"),
+        (algo::qing_ming_date, (91, 97), "qing ming"),
+        (algo::dragon_boat_date, (145, 178), "dragon boat"),
+        (algo::mid_autumn_date, (248, 282), "mid-autumn"),
     ];
     for (lookup, (lo, hi), name) in tables {
         for year in algo::BASE_YEAR..=algo::END_YEAR {
@@ -1175,7 +1158,7 @@ fn effective_range_gates_the_nominal_year_and_keeps_spillovers() {
 #[test]
 fn reversed_business_day_ranges_are_errors() {
     static RULES: [Rule; 0] = [];
-    let cal = Calendar::new("reversed", "Reversed", false, &RULES, None, &[]);
+    let cal = Calendar::new("reversed", "Reversed", false, &RULES, &[(None, None)], &[]);
     let a = make_date(2025, 1, 6);
     let b = make_date(2025, 1, 13);
     assert_eq!(cal.count_business_days(a, a).expect("equal"), 0);

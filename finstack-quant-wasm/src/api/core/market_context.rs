@@ -656,9 +656,11 @@ impl JsMarketContext {
 
     /// Copy the market context for independent mutation.
     ///
-    /// @returns A separate handle with the same stored market state.
-    pub fn copy(&self) -> Self {
-        self.clone()
+    /// @returns A separate handle with the same market state and an independent
+    /// snapshot of any attached FX matrix. Quote updates affect only their own context.
+    /// @throws `FinstackError` if the FX provider cannot supply a coherent quote snapshot.
+    pub fn copy(&self) -> Result<Self, JsValue> {
+        self.inner.copy().map(Self::from_inner).map_err(to_js_err)
     }
 
     /// Return stored scalar inputs keyed by their market lookup identifiers.

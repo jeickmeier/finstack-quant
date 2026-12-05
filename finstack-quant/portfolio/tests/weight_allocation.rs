@@ -116,6 +116,18 @@ fn allocate_weights_accepts_singular_psd_covariance() {
 }
 
 #[test]
+fn risk_budget_rejects_indefinite_mixed_unit_covariance() {
+    let spec = json!({
+        "scheme": "risk_budget",
+        "total_capital": 1_000.0,
+        "strategies": [{"id": "index", "risk_budget": 0.5}, {"id": "rate", "risk_budget": 0.5}],
+        "covariance": [[10_000.0, 0.02], [0.02, 1e-8]]
+    });
+    let error = allocate(&spec).expect_err("the implied correlation is two");
+    assert!(error.to_string().contains("positive semi-definite"));
+}
+
+#[test]
 fn allocate_weights_rejects_invalid_fixed_weights() {
     let spec = json!({
         "scheme": "fixed",

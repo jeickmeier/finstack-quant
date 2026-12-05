@@ -1,5 +1,5 @@
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::diff::{
     FxQuoteDiffParams, ProportionalDiffScale, measure_fx_quote_diff,
@@ -280,7 +280,9 @@ fn average_hazard_intensity(
         }
         if !require_hazard_intensity
             && let (Ok(h0), Ok(h1)) = (t0.get_hazard(id.as_str()), t1.get_hazard(id.as_str()))
-            && (h0.source_base_date() != h1.source_base_date() || h0.day_count() != h1.day_count())
+            && (h0.source_base_date() != h1.source_base_date()
+                || h0.day_count() != h1.day_count()
+                || (h0.day_count() == DayCount::Bus252 && h0.calendar_id() != h1.calendar_id()))
         {
             continue;
         }

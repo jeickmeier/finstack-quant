@@ -716,7 +716,7 @@ impl LatentMultiFactor {
 
         validate_correlation_matrix(&correlations, n)?;
 
-        let cholesky = cholesky_correlation(&correlations, n)?;
+        let cholesky = cholesky_correlation(&correlations, n, 0.0)?;
 
         Ok(Self {
             num_factors: n,
@@ -1070,7 +1070,7 @@ mod tests {
     fn test_validate_not_psd_reports_cholesky_failure_row() {
         let corr = vec![1.0, 0.9, 0.9, 0.9, 1.0, -0.5, 0.9, -0.5, 1.0];
         let result = validate_correlation_matrix(&corr, 3);
-        let cholesky_result = cholesky_correlation(&corr, 3);
+        let cholesky_result = cholesky_correlation(&corr, 3, 0.0);
 
         match (result, cholesky_result) {
             (
@@ -1094,7 +1094,7 @@ mod tests {
 
     #[test]
     fn test_cholesky_dimension_mismatch_preserves_expected_and_actual() {
-        let err = cholesky_correlation(&[1.0, 0.0, 0.0], 2)
+        let err = cholesky_correlation(&[1.0, 0.0, 0.0], 2, 0.0)
             .expect_err("non-square flattened input should be rejected");
 
         assert!(matches!(
@@ -1108,7 +1108,7 @@ mod tests {
 
     #[test]
     fn test_cholesky_indefinite_matrix_preserves_failure_row_and_diagonal() {
-        let err = cholesky_correlation(&[1.0, 0.9, 0.0, 0.9, 1.0, 0.9, 0.0, 0.9, 1.0], 3)
+        let err = cholesky_correlation(&[1.0, 0.9, 0.0, 0.9, 1.0, 0.9, 0.0, 0.9, 1.0], 3, 0.0)
             .expect_err("indefinite matrix should be rejected");
 
         match err {
@@ -1125,7 +1125,7 @@ mod tests {
 
     #[test]
     fn test_cholesky_non_finite_input_preserves_location_and_value() {
-        let err = cholesky_correlation(&[1.0, 0.0, f64::INFINITY, 1.0], 2)
+        let err = cholesky_correlation(&[1.0, 0.0, f64::INFINITY, 1.0], 2, 0.0)
             .expect_err("non-finite matrix entry should be rejected");
 
         assert!(matches!(
@@ -1141,7 +1141,7 @@ mod tests {
     #[test]
     fn test_cholesky_identity() {
         let identity = vec![1.0, 0.0, 0.0, 1.0];
-        let f = cholesky_correlation(&identity, 2).expect("identity matrix should decompose");
+        let f = cholesky_correlation(&identity, 2, 0.0).expect("identity matrix should decompose");
         let l = f.factor_matrix();
 
         // Identity is its own Cholesky factor
@@ -1155,7 +1155,8 @@ mod tests {
     fn test_cholesky_2x2() {
         // [[1, 0.6], [0.6, 1]]
         let corr = vec![1.0, 0.6, 0.6, 1.0];
-        let f = cholesky_correlation(&corr, 2).expect("2x2 correlation matrix should decompose");
+        let f =
+            cholesky_correlation(&corr, 2, 0.0).expect("2x2 correlation matrix should decompose");
 
         // Verify L * L^T = original (pivoting may produce different but valid factor).
         let l = f.factor_matrix();
@@ -1178,7 +1179,8 @@ mod tests {
     #[test]
     fn test_cholesky_reconstructs_original() {
         let corr = vec![1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0];
-        let f = cholesky_correlation(&corr, 3).expect("3x3 correlation matrix should decompose");
+        let f =
+            cholesky_correlation(&corr, 3, 0.0).expect("3x3 correlation matrix should decompose");
         let l = f.factor_matrix();
 
         // Verify L * L^T = original
