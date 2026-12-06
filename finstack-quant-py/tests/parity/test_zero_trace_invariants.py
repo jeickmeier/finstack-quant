@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+import functools
 import importlib
+import importlib.util
 import inspect
 import json
 from pathlib import Path
@@ -12,6 +14,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from typing import Any
 
 import pytest
 
@@ -137,8 +140,30 @@ def _camel(name: str) -> str:
     return first + "".join(part.capitalize() for part in parts)
 
 
+def _word_trie_pattern(words: Iterable[str]) -> str:
+    root: dict[str, Any] = {}
+    for word in sorted(set(words)):
+        node = root
+        for ch in word:
+            node = node.setdefault(ch, {})
+        node[""] = True
+
+    def emit(node: dict[str, Any]) -> str:
+        terminal = "" in node
+        children = [(ch, child) for ch, child in node.items() if ch != ""]
+        if not children:
+            return ""
+        parts = [re.escape(ch) + emit(child) for ch, child in children]
+        body = parts[0] if len(parts) == 1 else f"(?:{'|'.join(parts)})"
+        if terminal:
+            return f"(?:{body})?"
+        return body
+
+    return emit(root)
+
+
 _RETIRED = _RETIRED_NAMES | {_camel(name) for name in _RETIRED_NAMES if name[0].islower()}
-_RETIRED_WORD = re.compile(rf"\b(?:{'|'.join(sorted(_RETIRED))})\b")
+_RETIRED_WORD = re.compile(rf"\b(?:{_word_trie_pattern(_RETIRED)})\b")
 _RETIRED_NATIVE_MEMBERS = {
     path: set(_RETIRED_HOST_MEMBERS[host]) | {_camel(name) for name in _RETIRED_HOST_MEMBERS[host]}
     for path, host in _NATIVE_SCOPES.items()
@@ -163,15 +188,46 @@ _RETIRED_SCOPED_REFERENCE = re.compile(
     r"|UnmatchedEntry\s*(?:\.|::)\s*dependency_json"
     r"|SabrSmile\s*(?:\.|::)\s*(?:check_no_arbitrage|checkNoArbitrage))\b"
 )
+_RAW_PREFILTER_TOKENS = _RETIRED | {
+    "forecast_breaches",
+    "forecastBreaches",
+    "CreditAssessmentReport",
+    "PyCreditAssessmentReport",
+    "from_steps",
+    "with_step",
+    "append_step",
+    "portfolio_spec_json",
+    "from_wire_fields",
+    "parallel_bp_many",
+    "from_specs",
+    "fromSpecs",
+    "with_vm_threshold",
+    "with_im",
+    "dependency_json",
+    "check_no_arbitrage",
+    "checkNoArbitrage",
+}
+_RAW_TRIE_BYTES = _word_trie_pattern(_RAW_PREFILTER_TOKENS).encode("ascii")
+_RAW_RETIRED_WORD = re.compile(rb"\b(?:" + _RAW_TRIE_BYTES + rb")\b")
+_RAW_IMPL_CHECKS = tuple(
+    (owner.encode("ascii"), tuple(sorted(name.encode("ascii") for name in names)))
+    for owner, names in _RETIRED_IMPL_MEMBERS.items()
+)
+_SELF_PATH = Path(__file__).resolve()
+_SOURCE_SUFFIXES = tuple(sorted(_SOURCE_TYPES))
+_BRACES = re.compile(r"[{}]")
 
 
 def _erase(match: re.Match[str]) -> str:
-    return re.sub(r"[^\n]", " ", match[0])
+    text = match[0]
+    if "\n" not in text:
+        return " " * len(text)
+    return "\n".join(" " * len(part) for part in text.split("\n"))
 
 
 def _keep_javascript_code(match: re.Match[str]) -> str:
     quoted = match["quoted"]
-    if quoted and _RETIRED_WORD.fullmatch(quoted[1:-1]):
+    if quoted and quoted[1:-1] in _RETIRED:
         receiver = _JS_BRACKET_RECEIVER.search(match.string, 0, match.start())
         if (
             receiver
@@ -225,9 +281,24 @@ def _retired_facade_members(surface: dict[str, dict[str, str | list[str]]]) -> l
     )
 
 
-def _source_blocks(file: Path) -> list[tuple[str, str]]:
-    text = file.read_text(encoding="utf-8")
-    suffix = file.suffix
+def _might_contain_retired(data: bytes, suffix: str) -> bool:
+    """Fast sound raw-bytes prefilter: return False only when no retired pattern can possibly match."""
+    if suffix == ".ipynb" or _RAW_RETIRED_WORD.search(data):
+        return True
+    if b"CFKind" in data and b"parse" in data:
+        return True
+    if b"PortfolioOptimizationSpec" in data and b"new" in data:
+        return True
+    if b"instruments" in data and (b"calculate_var" in data or b"calculateVar" in data or b"VarResult" in data):
+        return True
+    return (
+        suffix in {".rs", ".md", ".mdx"}
+        and b"impl" in data
+        and any(owner in data and any(member in data for member in members) for owner, members in _RAW_IMPL_CHECKS)
+    )
+
+
+def _source_blocks_from_text(text: str, suffix: str) -> list[tuple[str, str]]:
     if suffix == ".ipynb":
         return [
             (f"cell {index}", _code("".join(cell["source"]), ".py"))
@@ -260,18 +331,34 @@ def _source_blocks(file: Path) -> list[tuple[str, str]]:
     ]
 
 
+def _source_blocks(file: Path) -> list[tuple[str, str]]:
+    return _source_blocks_from_text(file.read_text(encoding="utf-8"), file.suffix)
+
+
 def _source_files() -> Iterator[Path]:
     for directory in _SOURCE_DIRS:
         for current, dirs, files in (ROOT / directory).walk():
             dirs[:] = sorted(name for name in dirs if not name.startswith(".") and name not in _IGNORED_DIRS)
             for name in sorted(files):
-                file = Path(current) / name
-                if (
-                    file.suffix in _SOURCE_TYPES
-                    and "changelog" not in name.lower()
-                    and file != Path(__file__).resolve()
-                ):
-                    yield file
+                if name.endswith(_SOURCE_SUFFIXES) and "changelog" not in name.lower():
+                    file = current / name
+                    if file != _SELF_PATH:
+                        yield file
+
+
+@functools.cache
+def _rust_files(root: Path) -> tuple[tuple[Path, str], ...]:
+    """Read and cache every Rust source file under ``root`` in sorted order."""
+    return tuple((file, file.read_text(encoding="utf-8")) for file in sorted(root.rglob("*.rs")))
+
+
+def _closing_brace(code: str, open_brace: int) -> int:
+    depth = 0
+    for match in _BRACES.finditer(code, open_brace):
+        depth += 1 if match[0] == "{" else -1
+        if depth == 0:
+            return match.end()
+    return -1
 
 
 def _assigned(file: Path, name: str) -> ast.expr | None:
@@ -326,8 +413,7 @@ def test_no_legacy_bindings_or_broken_signatures() -> None:
     )
     failures = [
         f"{file.relative_to(ROOT)}:{source.count(chr(10), 0, match.start()) + 1}: {match[0]}"
-        for file in (PYTHON / "src").rglob("*.rs")
-        for source in [file.read_text(encoding="utf-8")]
+        for file, source in _rust_files(PYTHON / "src")
         for match in obsolete.finditer(source)
     ]
     assert failures == []
@@ -353,11 +439,25 @@ def test_no_legacy_runtime_documentation() -> None:
         macros,
     )
 
-    checker = ROOT / "scripts/check_pyo3_no_inline_docs.py"
-    result = subprocess.run(  # noqa: S603 - fixed interpreter and in-tree checker
-        [sys.executable, str(checker)], cwd=ROOT, check=False, capture_output=True, text=True
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+    checker_path = ROOT / "scripts/check_pyo3_no_inline_docs.py"
+    module_name = "_finstack_check_pyo3_no_inline_docs"
+    spec = importlib.util.spec_from_file_location(module_name, checker_path)
+    assert spec is not None
+    assert spec.loader is not None
+    checker = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = checker
+    try:
+        spec.loader.exec_module(checker)
+    finally:
+        sys.modules.pop(module_name, None)
+    rust_files = _rust_files(PYTHON / "src")
+    assert rust_files
+    inline_findings = [
+        f"{file.relative_to(ROOT)}:{finding.line}: {finding.owner}"
+        for file, _ in rust_files
+        for finding in checker.find_inline_docs(file)
+    ]
+    assert inline_findings == []
 
 
 def test_no_legacy_instrument_builder_or_converter() -> None:
@@ -381,8 +481,8 @@ def test_no_legacy_instrument_builder_or_converter() -> None:
     )
     remaining = [
         file.relative_to(ROOT)
-        for file in BINDINGS.rglob("*.rs")
-        if not file.is_relative_to(VALUATIONS) and imports.search(_code(file.read_text(encoding="utf-8"), ".rs"))
+        for file, source in _rust_files(BINDINGS)
+        if not file.is_relative_to(VALUATIONS) and "convert" in source and imports.search(_code(source, ".rs"))
     ]
     assert remaining == []
 
@@ -423,8 +523,9 @@ def test_no_verbose_getters_or_noop_repr_pydoc() -> None:
     instrument_getters = re.compile(r"\bpy_instrument_getters\b")
     repr_pydoc = re.compile(r'pydoc!\([^)]*"[^"]*__repr__"\)')
     failures: list[str] = []
-    for file in sorted(BINDINGS.rglob("*.rs")):
-        source = file.read_text(encoding="utf-8")
+    for file, source in _rust_files(BINDINGS):
+        if "py_getters!" not in source and "py_instrument_getters" not in source and "__repr__" not in source:
+            continue
         code = _code(source, ".rs")
         for label, pattern, target in (
             ("verbose py_getters!", verbose_getters, code),
@@ -443,9 +544,11 @@ def test_every_non_frozen_pyclass_mutates() -> None:
         r"(?:\s*#\[[^\]]*\])*\s*pub(?:\([^)]*\))?\s+(?:struct|enum)\s+(?P<name>\w+)",
         re.DOTALL,
     )
-    sources = {file: _code(file.read_text(encoding="utf-8"), ".rs") for file in sorted(BINDINGS.rglob("*.rs"))}
+    sources = {file: _code(source, ".rs") for file, source in _rust_files(BINDINGS)}
     non_mutating: list[str] = []
     for file, code in sources.items():
+        if "pyclass" not in code:
+            continue
         for match in pyclass_re.finditer(code):
             if re.search(r"\bfrozen\b", match["args"]):
                 continue
@@ -454,15 +557,9 @@ def test_every_non_frozen_pyclass_mutates() -> None:
             semi = code.find(";", match.end())
             mutates = False
             if brace != -1 and (semi == -1 or brace < semi):
-                depth = 0
-                for index in range(brace, len(code)):
-                    if code[index] == "{":
-                        depth += 1
-                    elif code[index] == "}":
-                        depth -= 1
-                        if depth == 0:
-                            mutates = bool(re.search(r"#\[pyo3\([^)]*\bset\b", code[brace : index + 1]))
-                            break
+                end = _closing_brace(code, brace)
+                if end != -1:
+                    mutates = bool(re.search(r"#\[pyo3\([^)]*\bset\b", code[brace:end]))
             if not mutates:
                 builder_re = re.compile(rf"\b(?:py_builder_setters!\s*\(\s*{name}\b|builder\s*=\s*{name}\b)")
                 impl_re = re.compile(rf"#\[(?:::pyo3::|pyo3::)?pymethods\]\s*impl\s+{name}\s*\{{")
@@ -474,18 +571,9 @@ def test_every_non_frozen_pyclass_mutates() -> None:
                         break
                     for impl in impl_re.finditer(other_code):
                         start = impl.end() - 1
-                        depth = 0
-                        for index in range(start, len(other_code)):
-                            if other_code[index] == "{":
-                                depth += 1
-                            elif other_code[index] == "}":
-                                depth -= 1
-                                if depth == 0:
-                                    body = other_code[start : index + 1]
-                                    if re.search(r"&mut\s+self\b|\bPyRefMut\b|#\[setter\b", body):
-                                        mutates = True
-                                    break
-                        if mutates:
+                        end = _closing_brace(other_code, start)
+                        if end != -1 and re.search(r"&mut\s+self\b|\bPyRefMut\b|#\[setter\b", other_code[start:end]):
+                            mutates = True
                             break
                     if mutates:
                         break
@@ -499,8 +587,8 @@ def test_no_python_table_builder_remains() -> None:
     pattern = re.compile(r"\bTableBuilder\b")
     failures = [
         f"{file.relative_to(ROOT)}:{source.count(chr(10), 0, match.start()) + 1}: {match[0]}"
-        for file in sorted((PYTHON / "src").rglob("*.rs"))
-        for source in [file.read_text(encoding="utf-8")]
+        for file, source in _rust_files(PYTHON / "src")
+        if "TableBuilder" in source
         for match in pattern.finditer(_code(source, ".rs"))
     ]
     assert failures == []
@@ -580,8 +668,11 @@ def test_retired_pathways_are_absent_from_source_and_facade() -> None:
         "finstack-quant-wasm/src/api/statements_analytics/",
     )
     for file in _source_files():
+        data = file.read_bytes()
+        if not _might_contain_retired(data, file.suffix):
+            continue
         relative = file.relative_to(ROOT).as_posix()
-        for locator, source in _source_blocks(file):
+        for locator, source in _source_blocks_from_text(data.decode("utf-8"), file.suffix):
             patterns = (
                 (_RETIRED_WORD, _RETIRED_SCOPED_REFERENCE, imports, bridge)
                 if relative.startswith(directions)

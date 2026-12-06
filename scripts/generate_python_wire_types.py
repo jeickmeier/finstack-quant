@@ -36,7 +36,9 @@ from __future__ import annotations
 
 import argparse
 import ast
+from concurrent.futures import ProcessPoolExecutor
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -44,6 +46,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import warnings
 
 WORKSPACE = Path("finstack-quant")
 OUT_DIR = Path("finstack-quant-py/finstack_quant/_wire")
@@ -84,6 +87,8 @@ CODEGEN_FLAGS = [
 
 def strip_rustdoc_examples(description: str) -> str:
     """Remove Rust code examples from a Rustdoc description (port of the TypeScript generator's rule)."""
+    if "```" not in description:
+        return re.sub(r"\n{3,}", "\n\n", description).strip()
     sections: list[dict] = [{"heading": None, "lines": [], "dropped": False}]
     fence: dict | None = None
     for line in description.split("\n"):
@@ -246,9 +251,14 @@ def bundle(crate: dict, owners: dict[str, dict]) -> dict:
     def define(name: str, schema: dict, origin: str) -> None:
         existing = defs.get(name)
         if existing is None:
-            defs[name] = {"schema": schema, "origin": origin}
-        elif assertions(existing["schema"]) != assertions(schema):
-            raise SystemExit(f"{crate['name']}: '{name}' differs between {existing['origin']} and {origin}")
+            defs[name] = {"schema": schema, "origin": origin, "assertions": None}
+        else:
+            existing_assertions = existing["assertions"]
+            if existing_assertions is None:
+                existing_assertions = assertions(existing["schema"])
+                existing["assertions"] = existing_assertions
+            if existing_assertions != assertions(schema):
+                raise SystemExit(f"{crate['name']}: '{name}' differs between {existing['origin']} and {origin}")
 
     def rewrite(value, root_name: str):
         if isinstance(value, list):
@@ -315,26 +325,97 @@ def run_codegen(codegen: list[str], document: dict, workdir: Path, module: str) 
     return target.read_text()
 
 
+def run_codegen_in_process(document: dict, settings_dir: Path, module: str) -> str:
+    """Run datamodel-code-generator in-process over one crate bundle."""
+    from datamodel_code_generator import (
+        DataModelType,
+        GenerateConfig,
+        InputFileType,
+        LiteralType,
+        PythonVersion,
+        generate,
+    )
+    from datamodel_code_generator.format import Formatter
+
+    root = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "FinstackWireBundle",
+        "type": "object",
+        "$defs": document["$defs"],
+    }
+    config = GenerateConfig(
+        input_file_type=InputFileType.JsonSchema,
+        output_model_type=DataModelType.TypingTypedDict,
+        target_python_version=PythonVersion.PY_312,
+        enum_field_as_literal=LiteralType.All,
+        use_union_operator=True,
+        use_standard_collections=True,
+        use_field_description=True,
+        use_schema_description=True,
+        use_title_as_name=True,
+        use_closed_typed_dict=False,
+        disable_timestamp=True,
+        allow_remote_refs=False,
+        formatters=[Formatter.BUILTIN],
+        settings_path=settings_dir,
+    )
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="format of '.*' not understood", category=UserWarning)
+            result = generate(root, config=config)
+    except Exception as exc:
+        raise SystemExit(f"{module}: datamodel-codegen failed\n{exc}") from exc
+    if not isinstance(result, str):
+        raise SystemExit(f"{module}: datamodel-codegen returned unexpected output type {type(result).__name__}")
+    return result
+
+
 def overlay(text: str, def_names: set[str], host_types: dict[str, str]) -> tuple[str, list[str]]:
     """Widen a definition to the host object the bindings also accept for it."""
     imports: list[str] = []
-    for name in sorted(def_names & set(host_types)):
-        path = host_types[name]
-        module, _, cls = path.rpartition(".")
-        class_re = re.compile(rf"^class {name}\(TypedDict(.*?)\):", re.M)
-        functional_re = re.compile(rf"^{name} = TypedDict\(\s*['\"]{name}['\"]", re.M)
-        alias_re = re.compile(rf"^type {name} = ", re.M)
-        if class_re.search(text):
-            text = class_re.sub(rf"class {name}Dict(TypedDict\1):", text, count=1)
-            text = text.rstrip("\n") + f"\n\n\ntype {name} = _host_{name} | {name}Dict\n"
-        elif functional_re.search(text):
-            text = functional_re.sub(f"{name}Dict = TypedDict('{name}Dict'", text, count=1)
-            text = text.rstrip("\n") + f"\n\n\ntype {name} = _host_{name} | {name}Dict\n"
-        elif alias_re.search(text):
-            text = alias_re.sub(f"type {name} = _host_{name} | ", text, count=1)
-        else:
-            raise SystemExit(f"host type table names {name}, which the generator did not emit as a class or alias")
-        imports.append(f"from {module} import {cls} as _host_{name}")
+    targets = sorted(def_names & set(host_types))
+    if targets:
+        alternation = "|".join(re.escape(name) for name in sorted(targets, key=len, reverse=True))
+        pattern = re.compile(
+            rf"^(?:class (?P<cls>{alternation})\(TypedDict(?P<bases>.*?)\):"
+            rf"|(?P<fn>{alternation}) = TypedDict\(\s*['\"](?P=fn)['\"]"
+            rf"|type (?P<alias>{alternation}) = )",
+            re.M,
+        )
+        matched_kind: dict[str, str] = {}
+
+        def _replace(match: re.Match[str]) -> str:
+            cls_name = match.group("cls")
+            if cls_name is not None:
+                if cls_name in matched_kind:
+                    return match.group(0)
+                matched_kind[cls_name] = "dict"
+                return f"class {cls_name}Dict(TypedDict{match.group('bases')}):"
+            fn_name = match.group("fn")
+            if fn_name is not None:
+                if fn_name in matched_kind:
+                    return match.group(0)
+                matched_kind[fn_name] = "dict"
+                return f"{fn_name}Dict = TypedDict('{fn_name}Dict'"
+            alias_name = match.group("alias")
+            if alias_name in matched_kind:
+                return match.group(0)
+            matched_kind[alias_name] = "alias"
+            return f"type {alias_name} = _host_{alias_name} | "
+
+        text = pattern.sub(_replace, text)
+        appended: list[str] = []
+        for name in targets:
+            kind = matched_kind.get(name)
+            if kind is None:
+                raise SystemExit(f"host type table names {name}, which the generator did not emit as a class or alias")
+            if kind == "dict":
+                appended.append(f"\n\n\ntype {name} = _host_{name} | {name}Dict")
+            path = host_types[name]
+            module, _, cls = path.rpartition(".")
+            imports.append(f"from {module} import {cls} as _host_{name}")
+        if appended:
+            text = text.rstrip("\n") + "".join(appended) + "\n"
     for name, (annotation, statement) in SCALAR_OVERLAYS.items():
         alias_re = re.compile(rf"^type {name} = str$", re.M)
         if alias_re.search(text):
@@ -429,10 +510,19 @@ def finish(crate: dict, text: str, def_names: set[str], host_types: dict[str, st
     return f"{header}\n{text.rstrip()}\n\n__all__ = [\n{exported},\n]\n"
 
 
-def ruff_format(text: str, path: Path) -> str:
+def _ruff_command() -> list[str]:
+    """Locate the pinned ruff binary beside the active Python interpreter."""
+    binary = Path(sys.executable).parent / ("ruff.exe" if sys.platform == "win32" else "ruff")
+    if binary.is_file():
+        return [str(binary)]
+    return [sys.executable, "-m", "ruff"]
+
+
+def ruff_format(text: str, path: Path, ruff_cmd: list[str] | None = None) -> str:
     """Format with the project's ruff, so `ruff format --check` over the package agrees with the generator."""
+    command = ruff_cmd if ruff_cmd is not None else _ruff_command()
     done = subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [sys.executable, "-m", "ruff", "format", "--stdin-filename", str(path), "-"],
+        [*command, "format", "--stdin-filename", str(path), "-"],
         input=text,
         capture_output=True,
         text=True,
@@ -443,6 +533,20 @@ def ruff_format(text: str, path: Path) -> str:
     return done.stdout
 
 
+def _generate_crate(
+    job: tuple[str, str, dict, dict[str, str], Path, Path, list[str] | None, list[str]],
+) -> tuple[str, Path, str, int]:
+    """Generate and format one crate's wire stub module inside a worker process."""
+    crate_name, module, document, host_types, settings_dir, target, codegen_cmd, ruff_cmd = job
+    if codegen_cmd is None:
+        raw = run_codegen_in_process(document, settings_dir, module)
+    else:
+        raw = run_codegen(codegen_cmd, document, settings_dir, module)
+    crate_meta = {"name": crate_name, "module": module}
+    formatted = ruff_format(finish(crate_meta, raw, set(document["$defs"]), host_types), target, ruff_cmd)
+    return module, target, formatted, len(document["$defs"])
+
+
 def main() -> int:
     """Generate every crate module, or compare with the checked-in files under `--check`."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -451,8 +555,8 @@ def main() -> int:
     parser.add_argument("--only", action="append", default=[], help="crate module to generate (repeatable)")
     parser.add_argument(
         "--codegen",
-        default=f"{shlex.quote(sys.executable)} -m datamodel_code_generator",
-        help="command that runs datamodel-codegen",
+        default=None,
+        help="override command that runs datamodel-codegen (default: in-process)",
     )
     parser.add_argument("--host-types", type=Path, default=HOST_TYPES_FILE)
     parser.add_argument("--keep-bundles", type=Path, help="also write each crate's bundled schema here")
@@ -468,12 +572,15 @@ def main() -> int:
         for artifact in crate["artifacts"]
         if not artifact["skipped"]
     }
-    codegen = shlex.split(args.codegen)
+    codegen_cmd = shlex.split(args.codegen) if args.codegen is not None else None
+    ruff_cmd = _ruff_command()
     outputs: dict[Path, str] = {
         args.out
         / "__init__.pyi": '"""Wire types generated from the Rust JSON schemas, one module per crate. Do not edit."""\n'
     }
     with tempfile.TemporaryDirectory() as tmp:
+        settings_dir = Path(tmp)
+        jobs: list[tuple[str, str, dict, dict[str, str], Path, Path, list[str] | None, list[str]]] = []
         for crate in crates:
             if args.only and crate["module"] not in args.only:
                 continue
@@ -481,19 +588,39 @@ def main() -> int:
             if args.keep_bundles:
                 args.keep_bundles.mkdir(parents=True, exist_ok=True)
                 (args.keep_bundles / f"{crate['module']}.json").write_text(json.dumps(document, indent=1) + "\n")
-            raw = run_codegen(codegen, document, Path(tmp), crate["module"])
             target = args.out / f"{crate['module']}.pyi"
-            outputs[target] = ruff_format(finish(crate, raw, set(document["$defs"]), host_types), target)
-            print(f"{crate['module']}: {len(document['$defs'])} definitions", file=sys.stderr)
+            jobs.append((
+                crate["name"],
+                crate["module"],
+                document,
+                host_types,
+                settings_dir,
+                target,
+                codegen_cmd,
+                ruff_cmd,
+            ))
+        # Schedule the largest crates first so multi-core runs finish with minimal tail idle time.
+        jobs.sort(key=lambda item: (-len(item[2]["$defs"]), item[1]))
+        if len(jobs) <= 1:
+            results = [_generate_crate(job) for job in jobs]
+        else:
+            workers = min(len(jobs), max(1, os.cpu_count() or 1))
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(_generate_crate, jobs))
+        for module, target, formatted, def_count in sorted(results, key=lambda item: item[0]):
+            outputs[target] = formatted
+            print(f"{module}: {def_count} definitions", file=sys.stderr)
 
     stale: list[str] = []
     for path, text in outputs.items():
+        encoded = text.encode("utf-8")
+        if path.is_file() and path.read_bytes() == encoded:
+            continue
         if args.check:
-            if not path.is_file() or path.read_text() != text:
-                stale.append(str(path))
+            stale.append(str(path))
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+            path.write_bytes(encoded)
     if not args.only and args.out.is_dir():
         for present in sorted(args.out.glob("*.pyi")):
             if present not in outputs:

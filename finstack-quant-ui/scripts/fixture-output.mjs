@@ -14,7 +14,16 @@ export const sha256 = (content) =>
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const repositoryRoot = resolve(packageRoot, "..");
-const generator = relative(packageRoot, process.argv[1] ?? "");
+let activeGenerator = null;
+
+/** Override the generator path shown in error messages while a pooled worker runs one script. */
+export function setGenerator(script) {
+  activeGenerator = script;
+}
+
+const generatorName = () =>
+  activeGenerator ?? relative(packageRoot, process.argv[1] ?? "");
+
 const toPath = (target) =>
   target instanceof URL ? fileURLToPath(target) : target;
 
@@ -34,13 +43,12 @@ export async function emit(target, text) {
   if (!checking) {
     // Expanded JSON keeps one value per line in fixture diffs; prettier then
     // applies the package style (short arrays collapse) so `prettier --check` is clean.
-    await writeFile(
-      file,
-      await prettier.format(JSON.stringify(fresh, null, 2), {
-        parser: "json",
-        filepath: file,
-      }),
-    );
+    const formatted = await prettier.format(JSON.stringify(fresh, null, 2), {
+      parser: "json",
+      filepath: file,
+    });
+    const existing = await readFile(file, "utf8").catch(() => null);
+    if (existing !== formatted) await writeFile(file, formatted);
     return;
   }
   let committed;
@@ -48,7 +56,7 @@ export async function emit(target, text) {
     committed = JSON.parse(await readFile(file, "utf8"));
   } catch (error) {
     throw new Error(
-      `${name} is missing or not JSON (${error.message}); run \`mise run ui-fixtures\` (${generator}).`,
+      `${name} is missing or not JSON (${error.message}); run \`mise run ui-fixtures\` (${generatorName()}).`,
     );
   }
   for (const source of sourceRecords(committed)) {
@@ -58,13 +66,13 @@ export async function emit(target, text) {
     );
     if (current !== source.sha256)
       throw new Error(
-        `${source.path} ${current === null ? "is missing" : "changed"} since ${generator} wrote ${name}; run \`mise run ui-fixtures\` in the same commit.`,
+        `${source.path} ${current === null ? "is missing" : "changed"} since ${generatorName()} wrote ${name}; run \`mise run ui-fixtures\` in the same commit.`,
       );
   }
   const first = firstDifference(committed, fresh);
   if (first === null) return;
   throw new Error(
-    `${name} drifted from a fresh regeneration at ${first}; review the native change, then run \`mise run ui-fixtures\` (${generator}) in the same commit.`,
+    `${name} drifted from a fresh regeneration at ${first}; review the native change, then run \`mise run ui-fixtures\` (${generatorName()}) in the same commit.`,
   );
 }
 
@@ -76,13 +84,14 @@ export async function emitSource(target, text) {
   const file = toPath(target);
   const formatted = await prettier.format(text, { filepath: file });
   if (!checking) {
-    await writeFile(file, formatted);
+    const existing = await readFile(file, "utf8").catch(() => null);
+    if (existing !== formatted) await writeFile(file, formatted);
     return;
   }
   const committed = await readFile(file, "utf8").catch(() => null);
   if (committed !== formatted)
     throw new Error(
-      `${relative(packageRoot, file)} is stale; run \`mise run ui-fixtures\` (${generator}) in the same commit.`,
+      `${relative(packageRoot, file)} is stale; run \`mise run ui-fixtures\` (${generatorName()}) in the same commit.`,
     );
 }
 

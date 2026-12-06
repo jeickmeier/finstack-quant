@@ -32,7 +32,13 @@ rust_decimal = { workspace = true }
 rayon = "1.11"
 
 [features]
-default = ["json-schema"]
+default = [
+    "json-schema",
+    "finstack-quant-core/default",
+    "finstack-quant-cashflows/default",
+    "finstack-quant-covenants/default",
+    "finstack-quant-valuations/default",
+]
 json-schema = [
     "dep:schemars",
     "finstack-quant-core/json-schema",
@@ -42,6 +48,7 @@ json-schema = [
 ]
 
 [dev-dependencies]
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 time = { workspace = true, features = ["macros"] }
 criterion = { workspace = true }
 proptest = "1.11.0"

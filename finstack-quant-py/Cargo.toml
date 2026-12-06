@@ -39,7 +39,7 @@ finstack-quant-statements-analytics = { path = "../finstack-quant/statements-ana
 finstack-quant-scenarios = { path = "../finstack-quant/scenarios", version = "0.11.0-dev.202610210600" }
 finstack-quant-portfolio = { path = "../finstack-quant/portfolio", version = "0.11.0-dev.202610210600" }
 finstack-quant-arrow = { path = "../finstack-quant/arrow-interchange", version = "0.11.0-dev.202610210600" }
-arrow = { workspace = true, features = ["ffi", "ipc"] }
+arrow = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 numpy = "0.29"
 pyo3 = { version = "0.29", features = ["multiple-pymethods", "indexmap", "time"] }
@@ -60,19 +60,12 @@ rust_decimal = { workspace = true }
 # These entries turn on, for the extension build, exactly the features the
 # workspace build already has; scripts/tests/test_build_feature_alignment.py
 # fails when the two graphs drift apart again.
-finstack-quant-valuations-core = { path = "../finstack-quant/valuations/core", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-rates = { path = "../finstack-quant/valuations/rates", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-credit = { path = "../finstack-quant/valuations/credit", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-fixed-income = { path = "../finstack-quant/valuations/fixed-income", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-equity = { path = "../finstack-quant/valuations/equity", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-fx = { path = "../finstack-quant/valuations/fx", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-exotics = { path = "../finstack-quant/valuations/exotics", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-structured-credit = { path = "../finstack-quant/valuations/structured-credit", version = "0.11.0-dev.202610210600" }
 rand = { version = "0.9.3", default-features = false, features = ["std", "os_rng"] }
 either = { version = "1", default-features = false, features = ["use_std"] }
 fastrand = "2"
 bit-set = "0.8"
 bit-vec = "0.8"
+bitflags = { version = "2", features = ["std"] }
 
 [build-dependencies]
 # Same alignment for the proc-macro side: serde_derive and thiserror are built

@@ -13,6 +13,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tests.stub_helpers import parse_stub
 
 from finstack_quant import finstack_quant as extension
 
@@ -322,7 +323,7 @@ def _pyi_top_level_names(pyi_path: Path) -> set[str]:
 
 def _pyi_all_names(pyi_path: Path) -> list[str]:
     """Extract the string names from a stub's explicit ``__all__`` list."""
-    tree = ast.parse(pyi_path.read_text())
+    tree = parse_stub(pyi_path.resolve())
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets

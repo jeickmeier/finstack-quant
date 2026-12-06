@@ -2,6 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { byCodeUnit } from "./order.mjs";
 
 // A worker method makes one native call, or a chain that only passes the
 // previous handle along. This gate flags a worker service that decides from a
@@ -54,28 +55,39 @@ function iteratedValue(node) {
   return node.expression.expression;
 }
 
-/** A checker over one source file alone; imports stay unresolved and untainted. */
-function checkerFor(text, file) {
+/** A single lightweight program over one or more files; imports stay unresolved and untainted. */
+function programFor(sources) {
   const options = {
     noLib: true,
     noResolve: true,
     target: ts.ScriptTarget.Latest,
   };
-  const source = ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
+  const byFile = new Map(
+    sources.map(({ file, text }) => [
+      file,
+      {
+        text,
+        source: ts.createSourceFile(
+          file,
+          text,
+          ts.ScriptTarget.Latest,
+          true,
+          ts.ScriptKind.TS,
+        ),
+      },
+    ]),
   );
   const host = {
     ...ts.createCompilerHost(options),
-    getSourceFile: (name) => (name === file ? source : undefined),
-    fileExists: (name) => name === file,
-    readFile: (name) => (name === file ? text : undefined),
+    getSourceFile: (name) => byFile.get(name)?.source,
+    fileExists: (name) => byFile.has(name),
+    readFile: (name) => byFile.get(name)?.text,
   };
-  const program = ts.createProgram({ rootNames: [file], options, host });
-  return { source, checker: program.getTypeChecker() };
+  return ts.createProgram({
+    rootNames: [...byFile.keys()],
+    options,
+    host,
+  });
 }
 
 /** Every symbol in the file that holds a native value, to a fixed point. */
@@ -181,15 +193,15 @@ function decision(node, reads) {
 }
 
 /**
- * Check one worker service source.
- * @param text - Source text.
+ * Check one parsed worker service source file using an existing TypeScript checker.
+ * @param source - Parsed `ts.SourceFile`.
+ * @param checker - Type checker from the owning `ts.Program`.
  * @param file - Path shown in messages.
  * @returns `hits` is one `{ line, kind, text }` per flagged line, comment-covered
  * or not, `covered` the number of those a comment explains, and `errors` the
  * messages for uncovered hits and bad comments.
  */
-export function scanSource(text, file) {
-  const { source, checker } = checkerFor(text, file);
+export function scanSourceFile(source, checker, file) {
   const reads = taintedSymbols(source, checker);
   const hits = new Map();
   const visit = (node) => {
@@ -210,7 +222,7 @@ export function scanSource(text, file) {
 
   const errors = [];
   const covered = new Set();
-  text.split("\n").forEach((content, index) => {
+  source.text.split("\n").forEach((content, index) => {
     const match = /\/\/\s*finstack-compose:(.*)$/.exec(content);
     if (!match) return;
     const line = index + 1;
@@ -236,11 +248,28 @@ export function scanSource(text, file) {
   return { hits: [...hits.values()], covered: covered.size, errors };
 }
 
+/**
+ * Check one worker service source.
+ * @param text - Source text.
+ * @param file - Path shown in messages.
+ * @returns `hits` is one `{ line, kind, text }` per flagged line, comment-covered
+ * or not, `covered` the number of those a comment explains, and `errors` the
+ * messages for uncovered hits and bad comments.
+ */
+export function scanSource(text, file) {
+  const program = programFor([{ file, text }]);
+  return scanSourceFile(
+    program.getSourceFile(file),
+    program.getTypeChecker(),
+    file,
+  );
+}
+
 const services = "registry/shared/file/services";
 
 /** Read the worker services under `root` and return the gate's error messages. */
-export async function checkWorkerCompose(root) {
-  const errors = [];
+export async function checkWorkerCompose(root, program = null) {
+  const entries = [];
   for (const entry of await readdir(path.join(root, services), {
     recursive: true,
     withFileTypes: true,
@@ -248,7 +277,49 @@ export async function checkWorkerCompose(root) {
     if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
     const absolute = path.join(entry.parentPath, entry.name);
     const file = path.relative(root, absolute).split(path.sep).join("/");
-    errors.push(...scanSource(await readFile(absolute, "utf8"), file).errors);
+    entries.push({ absolute, file });
+  }
+  entries.sort((a, b) => byCodeUnit(a.file, b.file));
+
+  const sharedChecker = program ? program.getTypeChecker() : null;
+  const sharedSources = new Map();
+  const unwired = [];
+  for (const entry of entries) {
+    const source = program
+      ? (program.getSourceFile(entry.absolute) ??
+        program.getSourceFile(entry.absolute.split(path.sep).join("/")))
+      : undefined;
+    if (source) sharedSources.set(entry.file, source);
+    else unwired.push(entry);
+  }
+
+  let fallbackProgram = null;
+  let fallbackChecker = null;
+  if (unwired.length > 0) {
+    const loaded = await Promise.all(
+      unwired.map(async ({ absolute, file }) => ({
+        file,
+        text: await readFile(absolute, "utf8"),
+      })),
+    );
+    fallbackProgram = programFor(loaded);
+    fallbackChecker = fallbackProgram.getTypeChecker();
+  }
+
+  const errors = [];
+  for (const { file } of entries) {
+    const sharedSource = sharedSources.get(file);
+    if (sharedSource) {
+      errors.push(...scanSourceFile(sharedSource, sharedChecker, file).errors);
+    } else {
+      errors.push(
+        ...scanSourceFile(
+          fallbackProgram.getSourceFile(file),
+          fallbackChecker,
+          file,
+        ).errors,
+      );
+    }
   }
   return errors;
 }

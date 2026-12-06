@@ -29,7 +29,14 @@ serde_json = { workspace = true }
 criterion = { workspace = true }
 
 [features]
-default = ["json-schema"]
+default = [
+    "json-schema",
+    "finstack-quant-cashflows/default",
+    "finstack-quant-core/default",
+    "finstack-quant-margin/default",
+    "finstack-quant-models/default",
+    "finstack-quant-valuations-core/default",
+]
 json-schema = [
     "dep:schemars",
     "finstack-quant-valuations-core/json-schema",

@@ -13,7 +13,11 @@ finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", d
 arrow = { workspace = true }
 serde_json = { workspace = true }
 
+[features]
+default = ["finstack-quant-core/default"]
+
 [dev-dependencies]
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 indexmap = { workspace = true }
 
 [lints]

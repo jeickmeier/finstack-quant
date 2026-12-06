@@ -26,25 +26,22 @@ CFG_RE = re.compile(r"^\s*#\[\s*cfg\s*\((?P<predicate>.*)\)\s*\]\s*$")
 # `str.isalnum()` plus `_`). A quote starts a character literal only when a
 # complete one-character literal follows; otherwise it is a lifetime and stays
 # code.
-_CODE_EXIT = re.compile(
-    r'(?<!\w)(?P<raw>[bc]?r(?P<hashes>#{0,255})")'
-    r"|(?P<line>//)"
-    r"|(?P<block>/\*)"
-    r'|(?P<string>[bc]?")'
-    r"|(?P<char>'(?:\\(?:u\{[0-9A-Fa-f_]+\}|x[0-9A-Fa-f]{2}|.)|[^\\'\n])')"
-)
+_CODE_EXIT = re.compile(r"//|/\*|\"|'(?:\\(?:u\{[0-9A-Fa-f_]+\}|x[0-9A-Fa-f]{2}|.)|[^\\'\n])'")
 _BLOCK_DELIMITER = re.compile(r"/\*|\*/")
-# A literal body runs to the first unescaped delimiter; an escape consumes the
-# next character, newline included.
-_LITERAL_BODY = {
-    '"': re.compile(r'(?:[^"\\]|\\[\s\S])*"'),
-    "'": re.compile(r"(?:[^'\\]|\\[\s\S])*'"),
-}
-_NOT_NEWLINE = re.compile(r"[^\n]")
+# A double-quoted literal body runs to the first unescaped quote; an escape
+# consumes the next character, newline included.
+_LITERAL_BODY_DQ = re.compile(r'(?:[^"\\]|\\[\s\S])*"')
+_WORD_CHAR = re.compile(r"\w")
+
+
+def _is_word(ch: str) -> bool:
+    return (ch == "_" or ch.isalnum()) if ch.isascii() else _WORD_CHAR.match(ch) is not None
 
 
 def _blank(text: str) -> str:
-    return _NOT_NEWLINE.sub(" ", text)
+    if "\n" not in text:
+        return " " * len(text)
+    return "\n".join(" " * len(part) for part in text.split("\n"))
 
 
 def mask_non_code(source: str) -> str:
@@ -63,38 +60,59 @@ def mask_non_code(source: str) -> str:
     index = 0
     while (token := _CODE_EXIT.search(source, index)) is not None:
         start = token.start()
-        pieces.append(source[index:start])
-        if token.group("raw") is not None:
-            close = f'"{token.group("hashes")}'
-            end = source.find(close, token.end())
-            end = length if end < 0 else end + len(close)
-            pieces.append(_blank(source[start:end]))
-        elif token.group("line") is not None:
-            end = source.find("\n", token.end())
-            end = length if end < 0 else end
-            pieces.append(_blank(source[start:end]))
-        elif token.group("block") is not None:
-            depth = 1
-            end = length
-            for delimiter in _BLOCK_DELIMITER.finditer(source, token.end()):
-                depth += 1 if delimiter.group() == "/*" else -1
-                if depth == 0:
-                    end = delimiter.end()
-                    break
-            pieces.append(_blank(source[start:end]))
-        else:
-            quote = start + 1 if token.group("char") is not None or source[start] == '"' else start + 2
-            if quote == start + 2:
-                pieces.append(" ")
-            pieces.append(source[quote - 1])
-            body = _LITERAL_BODY[source[quote - 1]].match(source, quote)
-            if body is None:
-                pieces.append(_blank(source[quote:]))
-                end = length
+        ch = source[start]
+        if ch == "/":
+            pieces.append(source[index:start])
+            if source[start + 1] == "/":
+                end = source.find("\n", start + 2)
+                end = length if end < 0 else end
+                pieces.append(" " * (end - start))
             else:
-                pieces.append(_blank(source[quote : body.end() - 1]))
-                pieces.append(source[body.end() - 1])
-                end = body.end()
+                depth = 1
+                end = length
+                for delimiter in _BLOCK_DELIMITER.finditer(source, start + 2):
+                    depth += 1 if delimiter.group() == "/*" else -1
+                    if depth == 0:
+                        end = delimiter.end()
+                        break
+                pieces.append(_blank(source[start:end]))
+        elif ch == "'":
+            end = token.end()
+            pieces.append(source[index:start])
+            pieces.append("'" + " " * (end - start - 2) + "'")
+        else:
+            p = start
+            min_p = max(index, start - 255)
+            while p > min_p and source[p - 1] == "#":
+                p -= 1
+            raw_start = -1
+            if p > index and source[p - 1] == "r":
+                if p - 2 >= index and source[p - 2] in ("b", "c") and (p - 2 == 0 or not _is_word(source[p - 3])):
+                    raw_start = p - 2
+                elif p - 1 == 0 or not _is_word(source[p - 2]):
+                    raw_start = p - 1
+            if raw_start >= 0:
+                pieces.append(source[index:raw_start])
+                close = '"' + "#" * (start - p)
+                end = source.find(close, start + 1)
+                end = length if end < 0 else end + len(close)
+                pieces.append(_blank(source[raw_start:end]))
+            else:
+                if start > index and source[start - 1] in ("b", "c"):
+                    pieces.append(source[index : start - 1])
+                    pieces.append(' "')
+                else:
+                    pieces.append(source[index:start])
+                    pieces.append('"')
+                quote = start + 1
+                body = _LITERAL_BODY_DQ.match(source, quote)
+                if body is None:
+                    pieces.append(_blank(source[quote:]))
+                    end = length
+                else:
+                    pieces.append(_blank(source[quote : body.end() - 1]))
+                    pieces.append('"')
+                    end = body.end()
         index = end
     pieces.append(source[index:])
     return "".join(pieces)

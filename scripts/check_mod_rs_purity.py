@@ -32,7 +32,8 @@ Forbidden inside `mod.rs`:
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+import os
 from pathlib import Path
 import re
 import sys
@@ -61,6 +62,12 @@ FORBIDDEN_ITEMS = frozenset({
 })
 VISIBILITY_MODIFIERS = frozenset({"async", "default", "pub", "unsafe"})
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_WS_RE = re.compile(r"[ \t\r\n]+")
+_RAW_STR_RE = re.compile(r'(?:[bc])?r(#*)"')
+_STR_RE = re.compile(r'(?:[bc])?"')
+_CHAR_LIT_RE = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\\n])'")
+_CFG_DOC_RE = re.compile(r"#\[\s*cfg\s*\(\s*doc\s*\)\s*\]")
+_CFG_TEST_RE = re.compile(r"#\[\s*cfg\s*\([^)]*\btest\b")
 NON_ROOT_SPECIAL_NAMES = frozenset({"lib.rs", "main.rs", "mod.rs"})
 
 
@@ -83,7 +90,8 @@ def _tokenize_rust(source: str) -> Iterator[tuple[int, str, str]]:
     while i < n:
         ch = source[i]
         if ch in " \t\r\n":
-            advance(1)
+            ws = _WS_RE.match(source, i)
+            advance(ws.end() - i if ws is not None else 1)
             continue
         # Line comment (including /// and //!)
         if ch == "/" and i + 1 < n and source[i + 1] == "/":
@@ -95,50 +103,52 @@ def _tokenize_rust(source: str) -> Iterator[tuple[int, str, str]]:
             depth = 1
             advance(2)
             while i < n and depth > 0:
-                if source[i : i + 2] == "/*":
+                if source.startswith("/*", i):
                     depth += 1
                     advance(2)
-                elif source[i : i + 2] == "*/":
+                elif source.startswith("*/", i):
                     depth -= 1
                     advance(2)
                 else:
                     advance(1)
             continue
         # Raw string literal r#"..."# / br#"..."# / cr#"..."#
-        raw_match = re.match(r'(?:[bc])?r(#*)"', source[i:])
-        if raw_match:
-            hashes = raw_match.group(1)
-            advance(len(raw_match.group(0)))
-            end_seq = '"' + hashes
-            end_idx = source.find(end_seq, i)
-            advance(n - i if end_idx == -1 else end_idx - i + len(end_seq))
-            continue
+        if ch in ("r", "b", "c"):
+            raw_match = _RAW_STR_RE.match(source, i)
+            if raw_match is not None:
+                hashes = raw_match.group(1)
+                advance(raw_match.end() - i)
+                end_seq = '"' + hashes
+                end_idx = source.find(end_seq, i)
+                advance(n - i if end_idx == -1 else end_idx - i + len(end_seq))
+                continue
         # Regular or byte/c string literal
-        str_match = re.match(r'(?:[bc])?"', source[i:])
-        if str_match:
-            advance(len(str_match.group(0)))
-            while i < n:
-                if source[i] == "\\":
-                    advance(2 if i + 1 < n else 1)
-                elif source[i] == '"':
-                    advance(1)
-                    break
-                else:
-                    advance(1)
-            continue
+        if ch in ('"', "b", "c"):
+            str_match = _STR_RE.match(source, i)
+            if str_match is not None:
+                advance(str_match.end() - i)
+                while i < n:
+                    if source[i] == "\\":
+                        advance(2 if i + 1 < n else 1)
+                    elif source[i] == '"':
+                        advance(1)
+                        break
+                    else:
+                        advance(1)
+                continue
         # Char literal vs lifetime ('a vs 'x' or '\n')
         if ch == "'":
-            char_match = re.match(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\\n])'", source[i:])
-            if char_match:
-                advance(len(char_match.group(0)))
+            char_match = _CHAR_LIT_RE.match(source, i)
+            if char_match is not None:
+                advance(char_match.end() - i)
                 continue
             advance(1)
             continue
         # Inner or outer Rust attribute.
-        if ch == "#" and (source[i : i + 2] == "#[" or source[i : i + 3] == "#!["):
+        if ch == "#" and (source.startswith("#[", i) or source.startswith("#![", i)):
             start_line = line
             start = i
-            advance(3 if source[i : i + 3] == "#![" else 2)
+            advance(3 if source.startswith("#![", i) else 2)
             depth = 1
             while i < n and depth > 0:
                 c = source[i]
@@ -252,7 +262,7 @@ def _check_mod_block(
 
         kw_line, kw_kind, kw = tokens[idx]
         if kw_kind == "ident" and kw == "use":
-            is_cfg_doc = any(re.search(r"#\[\s*cfg\s*\(\s*doc\s*\)\s*\]", attr) for attr in pending_attrs)
+            is_cfg_doc = any(_CFG_DOC_RE.search(attr) for attr in pending_attrs)
             pending_attrs.clear()
             stmt_end = _skip_statement(tokens, idx + 1)
             if not is_pub and not is_cfg_doc:
@@ -272,7 +282,7 @@ def _check_mod_block(
         if kw_kind == "ident" and kw == "mod":
             # `mod name;` is allowed; `mod name { ... }` is allowed only when its body is pure
             # re-exports/declarations and it is not a `#[cfg(test)]` inline test module.
-            is_cfg_test = any(re.search(r"#\[\s*cfg\s*\([^)]*\btest\b", attr) for attr in pending_attrs)
+            is_cfg_test = any(_CFG_TEST_RE.search(attr) for attr in pending_attrs)
             pending_attrs.clear()
             name_tok = tokens[idx + 1] if idx + 1 < end else (kw_line, "ident", "<unknown>")
             after = idx + 2
@@ -353,19 +363,30 @@ def _iter_src_files(root: Path, roots: tuple[str, ...] = ALL_ROOTS) -> Iterator[
         base = root / sub
         if not base.is_dir():
             continue
-        for path in sorted(base.rglob("*.rs")):
-            rel_parts = path.relative_to(root).parts
-            if "src" not in rel_parts:
-                continue
-            if any(part in SKIPPED_DIRS or part.startswith(".") for part in rel_parts):
-                continue
-            yield path
+        collected: list[Path] = []
+        # Walk with os.scandir and build child paths via `cur / entry.name` rather
+        # than calling module-global `Path(...)` (monkeypatched in unit tests).
+        stack: list[tuple[Path, bool]] = [(base, "src" in base.relative_to(root).parts)]
+        while stack:
+            cur, in_src = stack.pop()
+            with os.scandir(cur) as entries:
+                for entry in entries:
+                    name = entry.name
+                    if name.startswith(".") or name in SKIPPED_DIRS:
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append((cur / name, in_src or name == "src"))
+                    elif in_src and name.endswith(".rs") and entry.is_file(follow_symlinks=False):
+                        collected.append(cur / name)
+        collected.sort()
+        yield from collected
 
 
-def mod_rs_findings(root: Path) -> list[str]:
+def mod_rs_findings(root: Path, files: Sequence[Path] | None = None) -> list[str]:
     """Every logic-bearing `mod.rs` item across domain, WASM, and Python binding crates."""
     found: list[str] = []
-    for path in _iter_src_files(root):
+    source_files = _iter_src_files(root) if files is None else files
+    for path in source_files:
         if path.name != "mod.rs":
             continue
         rel = path.relative_to(root).as_posix()
@@ -375,10 +396,11 @@ def mod_rs_findings(root: Path) -> list[str]:
     return found
 
 
-def mixed_root_findings(root: Path) -> list[str]:
+def mixed_root_findings(root: Path, files: Sequence[Path] | None = None) -> list[str]:
     """Every `foo.rs` paired with a sibling `foo/` directory containing `.rs` files."""
     found: list[str] = []
-    for path in _iter_src_files(root):
+    source_files = _iter_src_files(root) if files is None else files
+    for path in source_files:
         if path.name in NON_ROOT_SPECIAL_NAMES:
             continue
         sibling_dir = path.with_suffix("")
@@ -395,7 +417,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", action="store_true", help="list findings without failing")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent.parent
-    found = mod_rs_findings(root) + mixed_root_findings(root)
+    files = list(_iter_src_files(root))
+    found = mod_rs_findings(root, files=files) + mixed_root_findings(root, files=files)
     for finding in found:
         print(finding)
     if found:

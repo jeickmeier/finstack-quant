@@ -18,10 +18,8 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tests.stub_helpers import PACKAGE_DIR, iter_stub_files, parse_stub, public_module_for_stub
 
-import finstack_quant as fq
-
-PKG_ROOT = Path(fq.__file__).resolve().parent
 UNEXPECTED = "unexpected keyword argument"
 
 
@@ -29,12 +27,8 @@ class _Sentinel:
     """Deliberately wrong-typed argument; never a valid input."""
 
 
-def _iter_stub_files() -> list[Path]:
-    return sorted(p for p in PKG_ROOT.rglob("*.pyi") if "reporting" not in p.parts)
-
-
 def _module_name_for(stub: Path) -> str:
-    rel = stub.relative_to(PKG_ROOT.parent).with_suffix("")
+    rel = stub.relative_to(PACKAGE_DIR.parent).with_suffix("")
     parts = list(rel.parts)
     if parts[-1] == "__init__":
         parts = parts[:-1]
@@ -71,13 +65,11 @@ def _collect_from(body: list[ast.stmt], module: str, cases: list[tuple[str, str,
                 cases.extend((module, item.name, node.name, name) for name in _params(item, drop_self=True))
 
 
-def _collect_cases() -> list[tuple[str, str, str | None, str]]:
-    """Yield (module, callable, class_or_None, parameter_name)."""
-    cases: list[tuple[str, str, str | None, str]] = []
-    for stub in _iter_stub_files():
-        tree = ast.parse(stub.read_text(encoding="utf-8"))
-        _collect_from(tree.body, _module_name_for(stub), cases)
-    return cases
+def _stubs_by_module() -> dict[str, list[Path]]:
+    grouped: dict[str, list[Path]] = {}
+    for stub in iter_stub_files(exclude_reporting=True):
+        grouped.setdefault(public_module_for_stub(stub), []).append(stub)
+    return grouped
 
 
 def _lookup(mod: ModuleType, name: str) -> Any:
@@ -124,44 +116,55 @@ def _runtime_names(module: str, func: str, cls: str | None) -> frozenset[str] | 
         return exc
 
 
-_CASES = _collect_cases()
+_STUBS_BY_MODULE = _stubs_by_module()
+_MODULES = sorted(_STUBS_BY_MODULE)
 
 
-@pytest.mark.parametrize(
-    ("module", "func", "cls", "param"),
-    _CASES,
-    ids=[f"{m}.{c + '.' if c else ''}{f}[{p}]" for m, f, c, p in _CASES],
-)
-def test_documented_keyword_is_accepted(module: str, func: str, cls: str | None, param: str) -> None:
-    target = _resolve(module, func, cls)
-    assert target is not None, f"public declaration {module}.{cls + '.' if cls else ''}{func} is absent at runtime"
-    if param in {"args", "kwargs"}:
-        pytest.skip("variadic")
-    # 1. The runtime signature must parse (a Rust parameter named after a Python
-    #    keyword such as ``from`` makes ``text_signature`` unparseable).
-    runtime_names = _runtime_names(module, func, cls)
-    if isinstance(runtime_names, ValueError):
-        pytest.fail(f"{module}.{cls or ''}.{func}: runtime signature invalid: {runtime_names}")
-    # 2. The documented name must be present in the runtime signature.
-    if runtime_names and param not in runtime_names and "kwargs" not in runtime_names:
-        pytest.fail(
-            f"{module}.{cls or ''}.{func}: stub parameter {param!r} not in runtime signature {sorted(runtime_names)}"
-        )
-    # 3. Calling by keyword must not be rejected (catches text_signature overrides
-    #    that disagree with the Rust parameter name).
-    # Unbound instance methods need a receiver; pass a sentinel positionally so
-    # PyO3 reaches keyword parsing (receiver type errors are reported separately).
-    try:
-        if (
-            cls is not None
-            and func != "__init__"
-            and (inspect.ismethoddescriptor(target) or inspect.isfunction(target))
-        ):
-            target(_Sentinel(), **{param: _Sentinel()})
-        else:
-            target(**{param: _Sentinel()})
-    except TypeError as exc:
-        msg = str(exc)
-        assert UNEXPECTED not in msg, f"{module}.{cls or ''}.{func} rejects keyword {param!r}: {msg}"
-    except Exception:  # noqa: BLE001 - any other failure means the keyword was accepted
-        pass
+@pytest.mark.parametrize("module", _MODULES)
+def test_documented_keyword_is_accepted(module: str) -> None:
+    """Every public callable in ``module`` accepts its documented parameter names as keywords."""
+    cases: list[tuple[str, str, str | None, str]] = []
+    for stub in _STUBS_BY_MODULE[module]:
+        tree = parse_stub(stub)
+        _collect_from(tree.body, _module_name_for(stub), cases)
+
+    mismatches: list[str] = []
+    for stub_module, func, cls, param in cases:
+        qualname = f"{stub_module}.{cls + '.' if cls else ''}{func}"
+        target = _resolve(stub_module, func, cls)
+        if target is None:
+            mismatches.append(f"public declaration {qualname} is absent at runtime")
+            continue
+        if param in {"args", "kwargs"}:
+            continue
+        # 1. The runtime signature must parse (a Rust parameter named after a Python
+        #    keyword such as ``from`` makes ``text_signature`` unparseable).
+        runtime_names = _runtime_names(stub_module, func, cls)
+        if isinstance(runtime_names, ValueError):
+            mismatches.append(f"{qualname}: runtime signature invalid: {runtime_names}")
+            continue
+        # 2. The documented name must be present in the runtime signature.
+        if runtime_names and param not in runtime_names and "kwargs" not in runtime_names:
+            mismatches.append(f"{qualname}: stub parameter {param!r} not in runtime signature {sorted(runtime_names)}")
+            continue
+        # 3. Calling by keyword must not be rejected (catches text_signature overrides
+        #    that disagree with the Rust parameter name).
+        # Unbound instance methods need a receiver; pass a sentinel positionally so
+        # PyO3 reaches keyword parsing (receiver type errors are reported separately).
+        try:
+            if (
+                cls is not None
+                and func != "__init__"
+                and (inspect.ismethoddescriptor(target) or inspect.isfunction(target))
+            ):
+                target(_Sentinel(), **{param: _Sentinel()})
+            else:
+                target(**{param: _Sentinel()})
+        except TypeError as exc:
+            msg = str(exc)
+            if UNEXPECTED in msg:
+                mismatches.append(f"{qualname} rejects keyword {param!r}: {msg}")
+        except Exception:  # noqa: BLE001 - any other failure means the keyword was accepted
+            pass
+
+    assert not mismatches, f"{module}: {len(mismatches)} keyword-call mismatch(es):\n" + "\n".join(mismatches)

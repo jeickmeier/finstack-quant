@@ -7,6 +7,8 @@ help with its stub after the same ``inspect.cleandoc`` normalization on both.
 from __future__ import annotations
 
 import ast
+import difflib
+import functools
 import importlib
 import inspect
 from pathlib import Path
@@ -16,9 +18,7 @@ from typing import Any
 
 import pytest
 
-import finstack_quant
-
-PACKAGE_DIR = Path(finstack_quant.__file__).parent
+from tests.stub_helpers import PACKAGE_DIR, parse_stub, stub_path
 
 
 def _compiled_namespaces(extension: types.ModuleType) -> dict[str, types.ModuleType]:
@@ -54,15 +54,10 @@ _DOCUMENTED_MEMBERS = (
 )
 
 
-def _stub_path(module: str) -> Path:
-    base = PACKAGE_DIR.joinpath(*module.split(".")[1:])
-    package = base / "__init__.pyi"
-    return package if package.exists() else base.with_suffix(".pyi")
-
-
-def _stub_docstrings(module: str) -> dict[str, str]:
-    """Qualified name -> cleaned docstring for every documented stub owner."""
-    tree = ast.parse(_stub_path(module).read_text(encoding="utf-8"))
+@functools.cache
+def _stub_docstrings_in(package_dir: Path, module: str) -> dict[str, str]:
+    """Qualified name -> cleaned docstring for every documented stub owner under ``package_dir``."""
+    tree = parse_stub(stub_path(module, package_dir=package_dir))
     docs: dict[str, str] = {}
     module_doc = ast.get_docstring(tree)
     if module_doc is not None:
@@ -91,7 +86,7 @@ def _stub_docstrings(module: str) -> dict[str, str]:
                 and node.module.startswith(module + ".")
                 and node.module[len(module) + 1 :].startswith("_")
             ):
-                private_docs = _stub_docstrings(node.module)
+                private_docs = _stub_docstrings_in(package_dir, node.module)
                 for alias in node.names:
                     exported = alias.asname or alias.name
                     for name, doc in private_docs.items():
@@ -105,6 +100,11 @@ def _stub_docstrings(module: str) -> dict[str, str]:
     return docs
 
 
+def _stub_docstrings(module: str) -> dict[str, str]:
+    """Qualified name -> cleaned docstring for every documented stub owner."""
+    return _stub_docstrings_in(PACKAGE_DIR, module)
+
+
 def _runtime(module: str, qualname: str) -> Any:
     obj: Any = NAMESPACES[module]
     if qualname == "__module__":
@@ -116,29 +116,45 @@ def _runtime(module: str, qualname: str) -> Any:
     return obj
 
 
-STUB_DOCS = {module: _stub_docstrings(module) for module in NAMESPACES}
-EXPECTED = {
-    (module, qualname): doc
-    for module, docs in STUB_DOCS.items()
-    for qualname, doc in docs.items()
-    if not qualname.endswith(".__init__")
-}
-CASES = sorted(EXPECTED)
-
-
-@pytest.mark.parametrize(("module", "qualname"), CASES, ids=[f"{m}:{q}" for m, q in CASES])
-def test_runtime_doc_is_the_stub_docstring(module: str, qualname: str) -> None:
-    """Compare runtime help with the authoritative stub text."""
-    runtime = _runtime(module, qualname)
-    if isinstance(runtime, _SLOT_TYPES):
-        pytest.skip("type slot: CPython owns its __doc__")
-    assert inspect.cleandoc(runtime.__doc__ or "") == EXPECTED[module, qualname]
+@pytest.mark.parametrize("module", sorted(NAMESPACES))
+def test_runtime_doc_is_the_stub_docstring(module: str) -> None:
+    """Compare runtime help with the authoritative stub text for every owner in ``module``."""
+    docs = _stub_docstrings(module)
+    mismatches: list[str] = []
+    if not docs:
+        mismatches.append(f"{module}: no docstrings found in stub")
+    for qualname, expected in sorted(docs.items()):
+        if qualname.endswith(".__init__"):
+            continue
+        try:
+            runtime = _runtime(module, qualname)
+        except AttributeError as exc:
+            mismatches.append(f"{module}:{qualname}: missing at runtime ({exc})")
+            continue
+        if isinstance(runtime, _SLOT_TYPES):
+            continue
+        actual = inspect.cleandoc(runtime.__doc__ or "")
+        if actual != expected:
+            diff = "\n".join(
+                difflib.unified_diff(
+                    expected.splitlines(),
+                    actual.splitlines(),
+                    fromfile=f"stub:{module}:{qualname}",
+                    tofile=f"runtime:{module}:{qualname}",
+                    lineterm="",
+                    n=1,
+                )
+            )
+            if not diff:
+                diff = f"  expected: {expected!r}\n  actual:   {actual!r}"
+            mismatches.append(f"{module}:{qualname}:\n{diff}")
+    assert not mismatches, f"{module}: {len(mismatches)} runtime docstring mismatch(es):\n" + "\n".join(mismatches)
 
 
 @pytest.mark.parametrize("module", sorted(NAMESPACES))
 def test_no_runtime_docstring_without_a_stub_source(module: str) -> None:
     """Every documented runtime owner has a corresponding stub source."""
-    stub = STUB_DOCS[module]
+    stub = _stub_docstrings(module)
     runtime_module = NAMESPACES[module]
     assert importlib.import_module(module) is runtime_module
     assert "__module__" in stub, f"{module} requires a module docstring in its stub"

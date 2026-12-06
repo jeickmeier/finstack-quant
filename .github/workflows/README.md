@@ -66,16 +66,17 @@ fails the run on its own:
 
 - **Supply-chain Security** (`all-audit`) gates nothing else.
 - **Lint** (`pre-commit-run`) runs the check-stage hooks, including formatting checks.
-- **Generated artifacts** (`gen-check`) builds the `gen_*` binaries and the
-  `generate_contracts` example rather than the test profile.
+- **Generated artifacts** (`gen-check`) builds the `gen_*`,
+  `gen_registry_snapshot`, and `generate_contracts` binaries (`--bins`) and
+  restores Test Rust's Rust cache read-only.
 - **Test Rust** (`rust-test`) runs under `NEXTEST_PROFILE=ci`. **Test Rust**,
   **Test Python** (`python-test`) and **Test WASM** (`wasm-test`) write Job
   Summaries with `scripts/ci_report.py`.
 - **Test Python** then runs `python-examples`: every example notebook, executed
   on a copy against the extension the tests built.
-- **Test UI** (`ui-check`) builds the dev web and Node WASM packages first
-  (`wasm-build`, `wasm-build-node`, after `ui-sync`) and restores Test WASM's
-  Rust cache read-only.
+- **Test UI** (`ui-check`) runs after **Test WASM**, downloads the
+  `wasm-dev-packages` artifact (`finstack-quant-wasm/pkg` and `pkg-node`) that
+  `wasm-test` built, runs `ui-sync`, and checks the component registry.
 
 The tier's budget is under 15 minutes wall clock on a warm `master` cache. The
 `ci` nextest profile (`.config/nextest.toml`) reports a test as slow at 20 s
@@ -86,9 +87,9 @@ does the full tier. The task sends CCM exporter output to a temporary directory
 by default and removes it when the run finishes; caller-supplied export paths
 are preserved.
 
-Each job with a Rust build has its own `Swatinem/rust-cache` key (`lint`,
-`gen-check`, `test-rust`, `test-python`, `test-wasm`), saved only on `master`,
-i.e. by the nightly run.
+Each job that saves a Rust build cache owns a distinct `Swatinem/rust-cache`
+key (`lint`, `test-rust`, `test-python`, `test-wasm`), saved only on `master`,
+i.e. by the nightly run (`gen-check` restores `test-rust` read-only).
 
 Three details worth knowing before editing:
 
@@ -128,7 +129,10 @@ one step of `mise run all --full`:
   no tests and no clippy (`sonar.rust.clippy.enabled=false`), and writes the
   Quality Gate to the Job Summary.
 - **Documentation** (`all-doc`, then `rust-test`, `python-test` and
-  `wasm-test` with `--doctest`) installs nightly for `cargo public-api`.
+  `wasm-test` with `--doctest`) installs nightly for the single-pass
+  `cargo +nightly doc` JSON build shared by `check_public_api_input_docs.py`
+  and `check_single_path.py`; `wasm-test --doctest` reuses the WASM web package
+  built by `all-doc` (`FQ_SKIP_BUILD=1`).
 - **Test ignored Rust suite** (`rust-test --slow`) runs outside the `ci`
   nextest profile's per-test cap; **Test slow Python suite**
   (`python-test --slow`) runs the golden pricing comparisons and Monte Carlo.

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
+import os
 from pathlib import Path
 
 from scripts.rust_source import mask_non_code
@@ -33,21 +35,32 @@ from .resolution import (
     _apply_manual_impls,
     _cargo_lib_name,
     _cargo_manifest,
+    _crate_uses,
     _default_cargo_features,
     _default_enabled_modules,
+    _module_edges,
     _module_exports,
     _reachable_modules,
     _resolve_aliases,
 )
 
 
-def scan_crate(crate_root: Path, *, crate: str, source_root: Path) -> tuple[PublicType, ...]:
+def scan_crate(
+    crate_root: Path,
+    *,
+    crate: str,
+    source_root: Path,
+    maintained_contracts: frozenset[tuple[str, str, str]] | None = None,
+    source_files: tuple[Path, ...] | None = None,
+) -> tuple[PublicType, ...]:
     """Scan one crate with conservative module visibility and symbol resolution."""
     manifest = _cargo_manifest(crate_root)
     default_features = _default_cargo_features(manifest)
     lib_name = _cargo_lib_name(manifest)
+    crate_prefix = crate_directory(source_root, crate)
+    rust_files = _rust_source_files(crate_root) if source_files is None else source_files
     units = []
-    for path in _rust_source_files(crate_root):
+    for path in rust_files:
         source = path.read_text(encoding="utf-8")
         text = _mask_disabled_inline_modules(
             mask_non_code(source),
@@ -55,7 +68,7 @@ def scan_crate(crate_root: Path, *, crate: str, source_root: Path) -> tuple[Publ
             default_features,
         )
         base_module = _module_for_file(crate_root, path)
-        _, crate_path = _crate_relative(path, source_root, crate)
+        _, crate_path = _crate_relative(path, source_root, crate, crate_prefix=crate_prefix)
         units.append(
             _SourceUnit(
                 path=path,
@@ -67,7 +80,9 @@ def scan_crate(crate_root: Path, *, crate: str, source_root: Path) -> tuple[Publ
                 default_features=default_features,
             )
         )
-    enabled_modules = _default_enabled_modules(units)
+    edges = _module_edges(units)
+    imports, public_uses = _crate_uses(units)
+    enabled_modules = _default_enabled_modules(units, edges=edges)
     declarations = [
         item
         for unit in units
@@ -77,6 +92,8 @@ def scan_crate(crate_root: Path, *, crate: str, source_root: Path) -> tuple[Publ
             source_root=source_root,
             default_features=default_features,
             lib_name=lib_name,
+            crate_prefix=crate_prefix,
+            maintained_contracts=maintained_contracts,
         )
     ]
     declarations = list(
@@ -85,12 +102,14 @@ def scan_crate(crate_root: Path, *, crate: str, source_root: Path) -> tuple[Publ
             units,
             enabled_modules,
             default_features,
+            imports=imports,
+            maintained_contracts=maintained_contracts,
         )
     )
-    declarations = list(_resolve_aliases(declarations, units))
+    declarations = list(_resolve_aliases(declarations, units, imports=imports))
     symbols = {"::".join(filter(None, (item.module_path, item.name))): item for item in declarations}
-    reachable_modules = _reachable_modules(units)
-    exports = _module_exports(declarations, units)
+    reachable_modules = _reachable_modules(units, edges=edges)
+    exports = _module_exports(declarations, units, imports=imports, public_uses=public_uses, edges=edges)
     visible_by_symbol: dict[str, PublicType] = {}
     synthetic_aliases: dict[tuple[str, str], PublicType] = {}
     for module_path in reachable_modules:
@@ -197,6 +216,19 @@ def _rust_source_files(crate_root: Path) -> tuple[Path, ...]:
     return tuple(sorted(files))
 
 
+def _scan_crate_worker(
+    task: tuple[Path, str, Path, frozenset[tuple[str, str, str]], tuple[Path, ...]],
+) -> tuple[PublicType, ...]:
+    crate_root, crate, source_root, maintained_contracts, source_files = task
+    return scan_crate(
+        crate_root,
+        crate=crate,
+        source_root=source_root,
+        maintained_contracts=maintained_contracts,
+        source_files=source_files,
+    )
+
+
 def audit_workspace(
     root: Path,
     *,
@@ -209,11 +241,34 @@ def audit_workspace(
     crates = _product_crates(root)
     if not crates:
         raise AuditConfigurationError(f"no product Rust crates found below {root / 'finstack-quant'}")
-    declarations = tuple(
-        declaration
-        for crate, crate_root in crates
-        for declaration in scan_crate(crate_root, crate=crate, source_root=root)
-    )
+    maintained_contracts = registries.MAINTAINED_CONTRACTS
+    max_workers = min(len(crates), os.cpu_count() or 1)
+    if len(crates) < 4 or max_workers <= 1:
+        declarations = tuple(
+            declaration
+            for crate, crate_root in crates
+            for declaration in scan_crate(
+                crate_root,
+                crate=crate,
+                source_root=root,
+                maintained_contracts=maintained_contracts,
+            )
+        )
+    else:
+        crate_files = [_rust_source_files(crate_root) for _, crate_root in crates]
+        order = sorted(range(len(crates)), key=lambda idx: (-len(crate_files[idx]), idx))
+        per_crate: list[tuple[PublicType, ...]] = [() for _ in crates]
+        with ProcessPoolExecutor(max_workers=max_workers) as pool:
+            futures = {
+                pool.submit(
+                    _scan_crate_worker,
+                    (crates[idx][1], crates[idx][0], root, maintained_contracts, crate_files[idx]),
+                ): idx
+                for idx in order
+            }
+            for future, idx in futures.items():
+                per_crate[idx] = future.result()
+        declarations = tuple(declaration for items in per_crate for declaration in items)
     external_exports = {
         "::".join(
             filter(

@@ -368,9 +368,27 @@ export function tally(surface, ledger, members) {
 const percent = (part, whole) =>
   whole ? `${((100 * part) / whole).toFixed(1)}%` : "-";
 
-async function main() {
-  const root = fileURLToPath(new URL("../", import.meta.url));
-  const checking = process.argv.includes("--check");
+/** Build the TypeScript program rooted at the worker entry without emitting build info. */
+export function createWorkerProgram(root) {
+  const config = ts.parseJsonConfigFileContent(
+    ts.readConfigFile(path.join(root, "tsconfig.json"), ts.sys.readFile).config,
+    ts.sys,
+    root,
+  );
+  const entry = path.join(root, "registry/shared/file/finstack.worker.ts");
+  const program = ts.createProgram([entry], {
+    ...config.options,
+    incremental: false,
+    tsBuildInfoFile: undefined,
+  });
+  return { entry, program };
+}
+
+/** Check (or update) facade-coverage.json using a provided or fresh worker program. */
+export async function checkCoverage(
+  root,
+  { checking = false, program, entry } = {},
+) {
   const ledgerPath = path.join(root, "facade-coverage.json");
   const surface = JSON.parse(
     await readFile(
@@ -379,13 +397,9 @@ async function main() {
     ),
   );
   const ledger = JSON.parse(await readFile(ledgerPath, "utf8"));
-  const config = ts.parseJsonConfigFileContent(
-    ts.readConfigFile(path.join(root, "tsconfig.json"), ts.sys.readFile).config,
-    ts.sys,
-    root,
-  );
-  const entry = path.join(root, "registry/shared/file/finstack.worker.ts");
-  const program = ts.createProgram([entry], config.options);
+  if (!program || !entry) {
+    ({ entry, program } = createWorkerProgram(root));
+  }
   const facade = program
     .getSourceFiles()
     .find((file) => /finstack-quant-wasm\/index\.d\.ts$/.test(file.fileName));
@@ -461,5 +475,7 @@ async function main() {
 if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-)
-  await main();
+) {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  await checkCoverage(root, { checking: process.argv.includes("--check") });
+}

@@ -12,8 +12,7 @@
 # scripts/materialization_bench.sh; QuantLib goldens: scripts/golden/quantlib).
 
 [settings]
-# Download GitHub release binaries for `cargo:` tools instead of compiling
-# them; cargo-public-api has no release binary and still builds from source.
+# Download GitHub release binaries for `cargo:` tools instead of compiling them.
 cargo.binstall_native = true
 
 [tools]
@@ -28,7 +27,7 @@ cargo.binstall_native = true
 "aqua:WebAssembly/binaryen" = "130"
 uv = "0.10.11"
 # The exact stable toolchain (keep in sync with rust-toolchain.toml), plus
-# nightly for the rustdoc JSON that cargo-public-api reads in `rust-doc`.
+# nightly for the rustdoc JSON used by `rust-doc` checks.
 rust = [
   { version = "1.97.1", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown", profile = "minimal" },
   { version = "nightly", profile = "minimal" },
@@ -43,7 +42,6 @@ python = "3.14.8"
 "cargo:cargo-llvm-cov" = "0.9.0"
 "cargo:cargo-deny" = "0.20.2"
 "github:obi1kenobi/cargo-semver-checks" = "0.50.0"
-"cargo:cargo-public-api" = "0.52.0"
 "cargo:maturin" = "1.14.1"
 "aqua:google/osv-scanner" = "2.3.5"
 
@@ -87,18 +85,27 @@ flag "--from <stage>" help="Resume at a PR stage when earlier results and build 
 # The Lint stage checks formatting. Use all-fmt to apply fixes and gen-write
 # after touching a generator or a wire type.
 #
-# wasm-test runs first: it builds the dev web and Node packages ui-check
-# imports, and it rewrites them, so it cannot overlap ui-check. rust-build-tests
-# then compiles every test binary and generator, so the stages after it only
-# run them. ui-check (the longest stage) overlaps only gen-check and
-# all-audit, which are light: beside the core-saturating rust-test or
-# python-test its tests outrun their time budgets. Those two run alone after.
-# python-examples runs last, against the extension python-test built.
+# pre-commit-run and all-audit run first in parallel: all-audit is pure
+# lockfile/network I/O with no build dependencies, so it overlaps linting and
+# fails fast on supply-chain advisories. wasm-test runs next: it builds the
+# dev web and Node packages ui-check imports, and it rewrites them, so it
+# cannot overlap ui-check. rust-build-tests then compiles every test binary
+# and generator (including all 16 gen_* / generate_contracts bins), so
+# gen-check reuses them via FQ_GEN_SKIP_BUILD=1 while overlapping ui-check.
+# rust-test and python-test run alone after so they never contend with
+# ui-check's time budgets. python-examples runs last against the extension
+# python-test built. Under --full, nightly stages reuse the WASM and Python
+# builds produced in the PR tier via FQ_SKIP_BUILD=1 (rebuilding once if
+# resumed late via --from).
 run = '''
   set -eu
   resume_from=${usage_from:-}
+  built_wasm=0
+  built_rust_tests=0
+  built_python=0
   run_stage() {
     if [ -n "$resume_from" ]; then
+      [ "$resume_from" != ":::" ] || return 0
       while [ "$#" -gt 0 ] && [ "$1" != "$resume_from" ]; do
         shift
       done
@@ -108,12 +115,25 @@ run = '''
     mise run "$@"
   }
 
-  run_stage pre-commit-run
-  run_stage wasm-test
-  run_stage rust-build-tests
-  run_stage gen-check ::: ui-check ::: all-audit
+  run_stage pre-commit-run ::: all-audit
+  if [ -z "$resume_from" ] || [ "$resume_from" = "wasm-test" ]; then
+    run_stage wasm-test
+    built_wasm=1
+  fi
+  if [ -z "$resume_from" ] || [ "$resume_from" = "rust-build-tests" ]; then
+    run_stage rust-build-tests
+    built_rust_tests=1
+  fi
+  if [ -z "$resume_from" ] && [ "$built_rust_tests" = "1" ]; then
+    FQ_GEN_SKIP_BUILD="${FQ_GEN_SKIP_BUILD:-1}" mise run gen-check ::: ui-check
+  else
+    run_stage gen-check ::: ui-check
+  fi
   run_stage rust-test
-  run_stage python-test
+  if [ -z "$resume_from" ] || [ "$resume_from" = "python-test" ]; then
+    run_stage python-test
+    built_python=1
+  fi
   run_stage python-examples
   if [ -n "$resume_from" ]; then
     printf 'Unknown PR gate stage: %s\n' "$resume_from" >&2
@@ -121,12 +141,14 @@ run = '''
   fi
 
   if [ "${usage_full:-false}" = "true" ] || [ "${usage_release:-false}" = "true" ]; then
-    mise run all-doc
+    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$built_wasm}" mise run all-doc
+    built_wasm=1
     mise run rust-test --doctest
-    mise run python-test --doctest
-    mise run wasm-test --doctest
+    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$built_python}" mise run python-test --doctest
+    built_python=1
+    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$built_wasm}" mise run wasm-test --doctest
     mise run rust-test --slow
-    mise run python-test --slow
+    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$built_python}" mise run python-test --slow
   fi
   if [ "${usage_release:-false}" = "true" ]; then
     mise run rust-publish-checks
@@ -206,11 +228,9 @@ run = ["cargo clean", "python3 scripts/clean_workspace.py"]
 # libpython, which plain cargo cannot find. pytest covers the bindings, and
 # rust-lint still type-checks the crate.
 #
-# rust-test, rust-check-schemas and the generator builds in gen-write and
-# gen-check all select `--workspace --exclude finstack-quant-py`, so each
-# reuses the others' build. Cargo turns on a crate's `default` feature only
-# when the crate is selected, so a `-p finstack-quant-wasm` build compiles
-# every workspace crate a second time.
+# Generator builds in gen-write, gen-check, and rust-check-schema-registry
+# exclude both finstack-quant-py and finstack-quant-wasm while staying feature-
+# aligned with rust-test so their Cargo artifacts are reused without recompiles.
 
 [tasks.rust-build]
 description = "Build the Rust library crates"
@@ -222,11 +242,10 @@ run = "cargo build --workspace --exclude finstack-quant-py --exclude finstack-qu
 
 [tasks.rust-build-tests]
 # A build-order stage of `mise run all`: gen-check and rust-test reuse it.
-description = "Build every workspace test binary, gen_* generator and the generate_contracts example without running them"
+description = "Build every workspace test binary, gen_* generator and the generate_contracts binary without running them"
 hide = true
 run = [
   "cargo nextest run --workspace --exclude finstack-quant-py --lib --test '*' --no-run",
-  "cargo build --workspace --exclude finstack-quant-py --example generate_contracts",
 ]
 
 [tasks.rust-test]
@@ -390,18 +409,18 @@ cargo clippy -p "${usage_package?}" --lib --tests --bins --examples $features --
 description = "Build workspace docs and enforce the input-doc, deprecation and single-public-path contracts"
 run = [
   "RUSTDOCFLAGS='-D warnings' cargo doc --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --no-deps",
-  "uv run --no-sync python scripts/check_public_api_input_docs.py",
-  "uv run --no-sync python scripts/check_deprecated_annotations.py",
-  # One public path per item (.agents/rules/rust/code-standards.md). Rustdoc
-  # JSON is nightly-only; its own target directory keeps the stable build warm.
+  # Nightly rustdoc JSON built once in its own target directory (keeping the
+  # stable build warm) and shared by both the input-doc and single-path checks.
   '''
+  unset CARGO_ENCODED_RUSTDOCFLAGS RUSTUP_TOOLCHAIN
   RUSTDOCFLAGS="-Z unstable-options --output-format json --document-private-items --document-hidden-items" \
     CARGO_TARGET_DIR=target/rustdoc-json cargo +nightly doc --workspace --no-deps --lib \
-    --exclude finstack-quant-py --exclude finstack-quant-wasm --exclude finstack-quant-wasm-macros \
-    --exclude finstack-quant-valuations-macros --exclude finstack-quant-test-utils \
-    --exclude finstack-quant-valuations-test-support
-  uv run --no-sync python scripts/check_single_path.py target/rustdoc-json/doc target/rustdoc-json/single_path_report.md
+    --exclude finstack-quant-py --exclude finstack-quant-wasm \
+    --exclude finstack-quant-wasm-macros --exclude finstack-quant-valuations-macros
   ''',
+  "uv run --no-sync python scripts/check_public_api_input_docs.py --skip-build --doc-dir target/rustdoc-json/doc",
+  "uv run --no-sync python scripts/check_deprecated_annotations.py",
+  "uv run --no-sync python scripts/check_single_path.py target/rustdoc-json/doc target/rustdoc-json/single_path_report.md",
 ]
 
 [tasks.rust-audit]
@@ -461,33 +480,23 @@ cargo bench -p "${usage_package?}" --bench "${usage_bench?}" -- "$@"
 [tasks.rust-check-schemas]
 description = "Verify the JSON schemas and serde coverage match the Rust types (a stage of gen-check)"
 hide = true
-run = [{ tasks = ["rust-check-schema-registry", "rust-check-schema-residue", "rust-check-serde-audit"] }]
+run = [{ tasks = ["rust-check-schema-registry", "rust-check-serde-audit"] }]
 
 [tasks.rust-check-serde-audit]
 description = "Verify every public wire type carries the serde and schema derives its contract needs"
 hide = true
 run = "uv run --no-sync python -m scripts.serde_audit --check"
 
-[tasks.rust-check-schema-residue]
-description = "Fail on retired JSON/serde patterns in production and direct-consumer sources"
-hide = true
-run = "uv run --no-sync python scripts/check_schema_residue.py"
-
 [tasks.rust-check-schema-registry]
 description = "Regenerate the schema registries in clean-room trees and compare them with the checked-in bytes"
 hide = true
 run = [
-  # Build the gen_* binaries. Locally that is the test build, which rust-test
-  # then reuses (in `mise run all`, gen-check runs before rust-test). CI's
-  # Generated artifacts job runs no tests, so it builds the bins plus
-  # gen-check's generate_contracts example: an example build turns on
-  # dev-dependency features, so building the two apart compiles the
-  # workspace twice. The schema-contract tests run in rust-test.
+  # Build only the generator binaries (`gen_*`, `gen_registry_snapshot`, and
+  # `generate_contracts`) without compiling host bindings. Feature unification
+  # keeps these artifacts cache-aligned with `rust-test`.
   '''
-  if [ -n "${CI:-}" ]; then
-    cargo build --workspace --exclude finstack-quant-py --bins --example generate_contracts
-  else
-    cargo nextest run --workspace --exclude finstack-quant-py --lib --test '*' --no-run
+  if [ "${FQ_GEN_SKIP_BUILD:-0}" != "1" ]; then
+    cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --bins
   fi
   ''',
   # Runs the gen_* binaries: inventory, $ref graph, and two clean-room trees
@@ -499,6 +508,45 @@ run = [
 # Generated artifacts (schemas, reference data, TypeScript bindings)
 # ─────────────────────────────────────────────────────────────────
 
+[tasks.gen-write-schema-registries]
+description = "Regenerate crate JSON schemas via gen_* binaries (a stage of gen-write)"
+hide = true
+run = "uv run --no-sync python scripts/check_schema_generation.py --write"
+
+[tasks.gen-write-registry-snapshot]
+description = "Regenerate the valuations registry snapshot (a stage of gen-write)"
+hide = true
+run = '"${CARGO_TARGET_DIR:-target}/debug/gen_registry_snapshot" --write'
+
+[tasks.gen-write-contracts-schema]
+description = "Regenerate the WASM host contract schemas (a stage of gen-write)"
+hide = true
+run = '"${CARGO_TARGET_DIR:-target}/debug/generate_contracts" --write'
+
+[tasks.gen-write-contracts-ts]
+description = "Regenerate TypeScript contract types, barrels, and field manifest (a stage of gen-write)"
+hide = true
+run = [
+  "node finstack-quant-wasm/scripts/generate-contract-types.mjs",
+  "uv run --no-sync python scripts/sync_generated_ts_index.py",
+  "node finstack-quant-wasm/scripts/generate-wire-type-fields.mjs",
+]
+
+[tasks.gen-write-contracts-py]
+description = "Regenerate Python wire TypedDict stubs (a stage of gen-write)"
+hide = true
+run = "uv run --no-sync python scripts/generate_python_wire_types.py"
+
+[tasks.gen-write-schema-parity]
+description = "Regenerate the cross-host WASM schema parity golden (a stage of gen-write)"
+hide = true
+run = "UPDATE_SCHEMA_PARITY_GOLDEN=1 node --test --test-timeout=60000 finstack-quant-wasm/tests/facade/schema_parity.test.mjs"
+
+[tasks.gen-write-facade-surface]
+description = "Regenerate the WASM facade surface snapshot (a stage of gen-write)"
+hide = true
+run = "UPDATE_FACADE_SURFACE=1 node --test --test-timeout=60000 finstack-quant-wasm/tests/facade/surface.test.mjs"
+
 [tasks.gen-write]
 # The one regeneration command: every checked-in generated file, in dependency
 # order. Each artifact's check lives where its inputs are built: gen-check
@@ -508,34 +556,21 @@ description = "Regenerate every checked-in generated file (schemas, fixtures, Ty
 run = [
   "uv run --no-project python finstack-quant/core/build/generate_reference_data.py",
   "uv run --no-project python scripts/generate_embedded_defaults.py",
-  # Build only the generators: the gen_* binaries and the generate_contracts
-  # example, together (an example build turns on dev-dependency features, so
-  # building them apart compiles the workspace twice). `cargo run` cannot select
-  # the workspace, so the binaries run from the target directory.
-  "cargo build --workspace --exclude finstack-quant-py --bins --example generate_contracts",
-  "uv run --no-sync python scripts/check_schema_generation.py --write",
-  '"${CARGO_TARGET_DIR:-target}/debug/gen_registry_snapshot" --write',
-  '"${CARGO_TARGET_DIR:-target}/debug/examples/generate_contracts" --write',
-  "node finstack-quant-wasm/scripts/generate-contract-types.mjs",
-  "uv run --no-sync python scripts/sync_generated_ts_index.py",
-  "node finstack-quant-wasm/scripts/generate-wire-type-fields.mjs",
-  # The Python twin of the TypeScript contract types: `TypedDict` stubs from the
-  # same schemas. Its host-type table is derived from the built extension by
-  # scripts/prove_python_wire_host_types.py and is re-proved by the Python tests.
-  "uv run --no-sync python scripts/generate_python_wire_types.py",
+  # Build only the generator binaries (`gen_*`, `gen_registry_snapshot`, and
+  # `generate_contracts`) without compiling bindings on the host. `cargo run`
+  # cannot select the workspace, so the binaries run from the target directory.
+  "cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --bins",
+  { tasks = ["gen-write-schema-registries", "gen-write-registry-snapshot", "gen-write-contracts-schema"] },
+  # TypeScript contract types and Python wire TypedDict stubs read the schemas
+  # above and write to disjoint output trees, so they run concurrently.
+  { tasks = ["gen-write-contracts-ts", "gen-write-contracts-py"] },
   # The facade declarations, the facade surface and the UI read the built WASM
   # packages; `index.d.ts` is generated over wasm-bindgen's declarations.
-  { task = "wasm-build" },
-  { task = "wasm-build-node" },
+  { task = "wasm-build-dev" },
   "node finstack-quant-wasm/scripts/gen-facade-dts.mjs",
-  # The cross-host schema golden pins every published schema's identity and
-  # byte size, computed through the WASM binding, which embeds the schemas
-  # written above; the Python suite checks the same golden.
-  "UPDATE_SCHEMA_PARITY_GOLDEN=1 node --test --test-timeout=60000 finstack-quant-wasm/tests/facade/schema_parity.test.mjs",
-  "finstack-quant-wasm/node_modules/.bin/prettier --log-level warn --write finstack-quant-wasm/tests/facade/schema_parity.golden.json",
-  # The test writes plain JSON.stringify output; Prettier gives the committed form.
-  "UPDATE_FACADE_SURFACE=1 node --test --test-timeout=60000 finstack-quant-wasm/tests/facade/surface.test.mjs",
-  "finstack-quant-wasm/node_modules/.bin/prettier --log-level warn --write finstack-quant-wasm/facade-surface.json",
+  # Both snapshot updaters format with Prettier in-memory and write only when
+  # changed, to disjoint files (`schema_parity.golden.json` and `facade-surface.json`).
+  { tasks = ["gen-write-schema-parity", "gen-write-facade-surface"] },
   "npm --prefix finstack-quant-ui run generate",
   { task = "ui-fixtures" },
   # Last, so every file written above is listed.
@@ -544,37 +579,51 @@ run = [
 
 [tasks.gen-check]
 description = "Fail if any generated artifact drifts from its source"
-# The checks only read the workspace; the digest taken around them catches
-# one that writes. They run sequentially, not with `--jobs`: rust-check-schemas
-# and gen-check-contracts both invoke Cargo against the same target directory,
-# so in parallel they just queue invisibly on Cargo's build lock (see `all`).
+# The checks only read the workspace; the digest taken around them catches one
+# that writes. Hoisting the Cargo build once lets the read-only schema, contract,
+# and source check stages run concurrently without queuing on Cargo's lock.
 run = """
 set -eu
-uv run --no-sync python scripts/generation_digest.py --check-manifest
-before_digest=$(uv run --no-sync python scripts/generation_digest.py)
-mise run rust-check-schemas
-mise run gen-check-contracts
-mise run gen-check-sources
+before_digest=$(uv run --no-sync python scripts/generation_digest.py --check-manifest)
+if [ "${FQ_GEN_SKIP_BUILD:-0}" != "1" ]; then
+  cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --bins
+fi
+FQ_GEN_SKIP_BUILD=1 mise run rust-check-schemas ::: gen-check-contracts ::: gen-check-sources
 after_digest=$(uv run --no-sync python scripts/generation_digest.py)
 test "$before_digest" = "$after_digest" \
   || (echo "Generated artifacts changed during the check: $before_digest -> $after_digest"; exit 1)
 echo "Generated artifacts are idempotent: sha256:$after_digest"
 """
 
-[tasks.gen-check-contracts]
-description = "Verify the WASM contract registry and the TypeScript and Python types generated from it"
+[tasks.gen-check-contracts-ts]
+description = "Verify the WASM contract registry and TypeScript contract types (a stage of gen-check-contracts)"
 hide = true
 run = '''
 set -eu
-cargo build --workspace --exclude finstack-quant-py --example generate_contracts
-"${CARGO_TARGET_DIR:-target}/debug/examples/generate_contracts" --check
+"${CARGO_TARGET_DIR:-target}/debug/generate_contracts" --check
 node --test --test-timeout=60000 finstack-quant-wasm/tests/scripts/prepare_schema.test.mjs
 node finstack-quant-wasm/scripts/generate-contract-types.mjs --check
 uv run --no-sync python scripts/sync_generated_ts_index.py --check \
   || (echo 'Generated TypeScript index is out of date'; exit 1)
 node finstack-quant-wasm/scripts/generate-wire-type-fields.mjs --check
-uv run --no-sync python scripts/generate_python_wire_types.py --check
 '''
+
+[tasks.gen-check-contracts-py]
+description = "Verify the generated Python wire types (a stage of gen-check-contracts)"
+hide = true
+run = "uv run --no-sync python scripts/generate_python_wire_types.py --check"
+
+[tasks.gen-check-contracts]
+description = "Verify the WASM contract registry and the TypeScript and Python types generated from it"
+hide = true
+run = [
+  '''
+  if [ "${FQ_GEN_SKIP_BUILD:-0}" != "1" ]; then
+    cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --bin generate_contracts
+  fi
+  ''',
+  { tasks = ["gen-check-contracts-ts", "gen-check-contracts-py"] },
+]
 
 [tasks.gen-check-sources]
 description = "Verify the core reference data and the generated instrument fixtures"
@@ -614,6 +663,7 @@ flag "--doctest" help="Run only the .pyi stub and module doctests"
 flag "--coverage" help="Write HTML (target/python-cov) and Cobertura (coverage/python/coverage.xml) reports"
 '''
 run = '''
+set -eu
 set -- -v -n auto --benchmark-disable
 if [ "${usage_slow:-false}" = "true" ]; then
   set -- "$@" -m slow
@@ -630,7 +680,9 @@ if [ "${usage_coverage:-false}" = "true" ]; then
   set -- "$@" --cov=finstack-quant-py/finstack_quant --cov-report=term-missing \
     --cov-report=html:target/python-cov --cov-report=xml:coverage/python/coverage.xml
 fi
-mise run python-build
+if [ "${FQ_SKIP_BUILD:-0}" != "1" ]; then
+  mise run python-build
+fi
 uv run --no-sync pytest "$@"
 '''
 
@@ -648,13 +700,39 @@ run = [
 
 [tasks.python-lint]
 description = "Lint Python (ruff), the binding docstrings and the input forms (check-only)"
-run = [
-  "uv run --no-sync ruff format . --check",
-  "uv run --no-sync ruff check . --no-fix",
-  "uv run --no-sync python scripts/check_python_api_input_docs.py",
-  "uv run --no-sync python scripts/check_pyo3_no_inline_docs.py",
-  "uv run --no-sync python scripts/check_python_input_forms.py",
-]
+run = '''
+set -u
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/finstack-python-lint.XXXXXX")" || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# Keep ruff format and ruff check sequential inside one subshell so they never
+# contend on `.ruff_cache`, while running the three read-only checkers alongside.
+(
+  s=0
+  uv run --no-sync ruff format . --check || s=1
+  uv run --no-sync ruff check . --no-fix || s=1
+  exit "$s"
+) >"$tmp/ruff.out" 2>"$tmp/ruff.err" &
+p1=$!
+uv run --no-sync python scripts/check_python_api_input_docs.py >"$tmp/api-docs.out" 2>"$tmp/api-docs.err" &
+p2=$!
+uv run --no-sync python scripts/check_pyo3_no_inline_docs.py >"$tmp/pyo3-docs.out" 2>"$tmp/pyo3-docs.err" &
+p3=$!
+uv run --no-sync python scripts/check_python_input_forms.py >"$tmp/input-forms.out" 2>"$tmp/input-forms.err" &
+p4=$!
+
+status=0
+wait "$p1" || status=1
+wait "$p2" || status=1
+wait "$p3" || status=1
+wait "$p4" || status=1
+
+for name in ruff api-docs pyo3-docs input-forms; do
+  cat "$tmp/$name.out"
+  cat "$tmp/$name.err" >&2
+done
+exit "$status"
+'''
 
 [tasks.python-typecheck]
 description = "Type-check the Python package with ty"
@@ -674,7 +752,7 @@ run = [
   "mkdir -p target/python-examples",
   "cp -R finstack-quant-py/examples/notebooks target/python-examples/notebooks",
   "uv run --no-sync python -c 'import matplotlib.font_manager'",
-  "uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py --notebook-root target/python-examples/notebooks --jobs 4",
+  "uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py --notebook-root target/python-examples/notebooks",
 ]
 
 [tasks.python-bench]
@@ -688,16 +766,223 @@ run = [
 # WASM
 # ─────────────────────────────────────────────────────────────────
 
+[tasks.wasm-compile-dev]
+description = "Compile the finstack-quant-wasm cdylib for wasm32-unknown-unknown (dev profile)"
+hide = true
+run = '''
+set -eu
+if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+  target_dir="$CARGO_TARGET_DIR"
+  case "$target_dir" in
+    /*) ;;
+    *) target_dir="$PWD/$target_dir" ;;
+  esac
+  (cd finstack-quant-wasm && CARGO_TARGET_DIR="$target_dir" cargo build --lib --target wasm32-unknown-unknown)
+else
+  (cd finstack-quant-wasm && cargo build --lib --target wasm32-unknown-unknown)
+fi
+'''
+
+[tasks.wasm-bindgen-web]
+description = "Generate the development web WASM package (pkg/) from the compiled wasm32 cdylib"
+hide = true
+run = '''
+set -eu
+target_dir="${CARGO_TARGET_DIR:-target}"
+case "$target_dir" in
+  /*) ;;
+  *) target_dir="$PWD/$target_dir" ;;
+esac
+wasm_bin="$target_dir/wasm32-unknown-unknown/debug/finstack_quant_wasm.wasm"
+rm -rf finstack-quant-wasm/pkg
+mkdir -p "$target_dir"
+stage="$(mktemp -d "$target_dir/.wasm-bindgen-web.XXXXXX")"
+wb_pid=""
+cleanup() {
+  if [ -n "$stage" ]; then
+    rm -rf "$stage"
+    stage=""
+  fi
+}
+abort() {
+  if [ -n "$wb_pid" ]; then
+    kill "$wb_pid" 2>/dev/null || true
+    wait "$wb_pid" 2>/dev/null || true
+  fi
+  cleanup
+  exit "$1"
+}
+trap cleanup EXIT
+trap 'abort 130' INT
+trap 'abort 143' TERM
+trap 'abort 129' HUP
+wasm-bindgen --target web --out-dir "$stage" "$wasm_bin" &
+wb_pid=$!
+wait "$wb_pid"
+wb_pid=""
+printf '%s\n' \
+  '{' \
+  '  "name": "finstack-quant-wasm",' \
+  '  "type": "module",' \
+  '  "module": "finstack_quant_wasm.js",' \
+  '  "types": "finstack_quant_wasm.d.ts",' \
+  '  "sideEffects": false' \
+  '}' > "$stage/package.json"
+printf '*\n' > "$stage/.gitignore"
+chmod 755 "$stage"
+mv "$stage" finstack-quant-wasm/pkg
+stage=""
+'''
+
+[tasks.wasm-bindgen-node]
+description = "Generate the development Node WASM package (pkg-node/) from the compiled wasm32 cdylib"
+hide = true
+run = '''
+set -eu
+target_dir="${CARGO_TARGET_DIR:-target}"
+case "$target_dir" in
+  /*) ;;
+  *) target_dir="$PWD/$target_dir" ;;
+esac
+wasm_bin="$target_dir/wasm32-unknown-unknown/debug/finstack_quant_wasm.wasm"
+rm -rf finstack-quant-wasm/pkg-node
+mkdir -p "$target_dir"
+stage="$(mktemp -d "$target_dir/.wasm-bindgen-node.XXXXXX")"
+wb_pid=""
+cleanup() {
+  if [ -n "$stage" ]; then
+    rm -rf "$stage"
+    stage=""
+  fi
+}
+abort() {
+  if [ -n "$wb_pid" ]; then
+    kill "$wb_pid" 2>/dev/null || true
+    wait "$wb_pid" 2>/dev/null || true
+  fi
+  cleanup
+  exit "$1"
+}
+trap cleanup EXIT
+trap 'abort 130' INT
+trap 'abort 143' TERM
+trap 'abort 129' HUP
+wasm-bindgen --target nodejs --out-dir "$stage" "$wasm_bin" &
+wb_pid=$!
+wait "$wb_pid"
+wb_pid=""
+printf '%s\n' \
+  '{' \
+  '  "name": "finstack-quant-wasm",' \
+  '  "type": "commonjs",' \
+  '  "main": "finstack_quant_wasm.js",' \
+  '  "types": "finstack_quant_wasm.d.ts",' \
+  '  "sideEffects": false' \
+  '}' > "$stage/package.json"
+printf '*\n' > "$stage/.gitignore"
+chmod 755 "$stage"
+mv "$stage" finstack-quant-wasm/pkg-node
+stage=""
+'''
+
 [tasks.wasm-build]
 # The fast `dev` profile, shared with wasm-test. wasm-pkg builds the optimized
 # release packages.
 description = "Build the WASM web package for development (wasm-pkg for release)"
-run = "wasm-pack build finstack-quant-wasm --target web --dev --out-dir pkg"
+run = [
+  { task = "wasm-compile-dev" },
+  { task = "wasm-bindgen-web" },
+]
 
 [tasks.wasm-build-node]
-# The Node twin of wasm-build; wasm-test runs both.
+# The Node twin of wasm-build; wasm-test and gen-write build both via wasm-build-dev.
 description = "Build the WASM Node package for development (wasm-pkg for release)"
-run = "wasm-pack build finstack-quant-wasm --target nodejs --dev --out-dir pkg-node"
+run = [
+  { task = "wasm-compile-dev" },
+  { task = "wasm-bindgen-node" },
+]
+
+[tasks.wasm-build-dev]
+# Compile the dev wasm32 cdylib once, then generate web (`pkg/`) and Node
+# (`pkg-node/`) bindings with the pinned `wasm-bindgen` CLI.
+# Each `wasm-bindgen` invocation expands the `.wasm` binary ~36-40x in RAM
+# (~5.1 GiB for a 144 MiB dev cdylib), so run both targets in parallel when
+# host RAM can hold both (~80x the `.wasm` size) and sequentially on smaller
+# hosts (e.g. 7 GiB CI runners) to prevent swap thrashing or OOM kills.
+description = "Build both development WASM packages (web + node) from a single Cargo compile"
+run = [
+  { task = "wasm-compile-dev" },
+  '''
+set -eu
+target_dir="${CARGO_TARGET_DIR:-target}"
+case "$target_dir" in
+  /*) ;;
+  *) target_dir="$PWD/$target_dir" ;;
+esac
+wasm_bin="$target_dir/wasm32-unknown-unknown/debug/finstack_quant_wasm.wasm"
+parallel="${FQ_WASM_BINDGEN_PARALLEL:-auto}"
+case "$parallel" in
+  auto|1|0) ;;
+  *)
+    echo "FQ_WASM_BINDGEN_PARALLEL must be auto, 1, or 0 (got: $parallel)" >&2
+    exit 2
+    ;;
+esac
+rm -rf finstack-quant-wasm/pkg finstack-quant-wasm/pkg-node
+if [ "$parallel" = "auto" ]; then
+  wasm_kb=0
+  if [ -f "$wasm_bin" ]; then
+    wasm_kb=$(( ($(wc -c < "$wasm_bin") + 1023) / 1024 ))
+  fi
+  mem_kb=0
+  if [ -r /proc/meminfo ]; then
+    mem_kb=$(awk '/^MemTotal:/ { print $2; exit }' /proc/meminfo)
+  elif command -v sysctl >/dev/null 2>&1; then
+    mem_bytes=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
+    case "$mem_bytes" in
+      ''|*[!0-9]*) mem_bytes=0 ;;
+    esac
+    mem_kb=$(( mem_bytes / 1024 ))
+  fi
+  case "${mem_kb:-}" in
+    ''|*[!0-9]*) mem_kb=0 ;;
+  esac
+  need_kb=$(( wasm_kb * 80 ))
+  if [ "$mem_kb" -eq 0 ] || [ "$mem_kb" -ge "$need_kb" ]; then
+    parallel=1
+  else
+    parallel=0
+  fi
+fi
+child_pid=""
+abort_dev() {
+  trap '' INT TERM HUP
+  if [ -n "$child_pid" ]; then
+    kill -TERM "$child_pid" 2>/dev/null || true
+    wait "$child_pid" 2>/dev/null || true
+  fi
+  exit "$1"
+}
+trap 'abort_dev 130' INT
+trap 'abort_dev 143' TERM
+trap 'abort_dev 129' HUP
+if [ "$parallel" = "1" ]; then
+  mise run wasm-bindgen-web ::: wasm-bindgen-node &
+  child_pid=$!
+  wait "$child_pid"
+  child_pid=""
+else
+  mise run wasm-bindgen-web &
+  child_pid=$!
+  wait "$child_pid"
+  child_pid=""
+  mise run wasm-bindgen-node &
+  child_pid=$!
+  wait "$child_pid"
+  child_pid=""
+fi
+''',
+]
 
 [tasks.wasm-pkg]
 description = "Build the release WASM packages (web + node targets)"
@@ -715,24 +1000,194 @@ usage = 'flag "--doctest" help="Run only the documented code samples, against th
 run = '''
 set -e
 if [ "${usage_doctest:-false}" = "true" ]; then
-  mise run wasm-build
+  if [ "${FQ_SKIP_BUILD:-0}" != "1" ]; then
+    mise run wasm-build
+  fi
   exec npm --prefix finstack-quant-wasm run test:doc-examples
 fi
 npm --prefix finstack-quant-wasm run test
-mise run wasm-build
-mise run wasm-build-node
-npm --prefix finstack-quant-wasm run test:facade
-node finstack-quant-wasm/scripts/gen-facade-dts.mjs --check
-npm --prefix finstack-quant-wasm run test:dts
+mise run wasm-build-dev
+mise run wasm-test-built
 '''
 
 [tasks.wasm-test-built]
 description = "Rerun the Node facade tests and declaration checks against the built packages"
-run = [
-  "npm --prefix finstack-quant-wasm run test:facade",
-  "node finstack-quant-wasm/scripts/gen-facade-dts.mjs --check",
-  "npm --prefix finstack-quant-wasm run test:dts",
-]
+run = '''
+set -u
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/finstack-wasm-test-built.XXXXXX")" || exit 1
+p_facade=""
+p_gen_dts=""
+p_dts=""
+read_pid_file() {
+  [ -r "$1" ] || return 0
+  rpid=""
+  { IFS= read -r rpid <"$1"; } 2>/dev/null || true
+  case "$rpid" in
+    ''|0*|1|*[!0-9]*) ;;
+    *) printf '%s\n' "$rpid" ;;
+  esac
+}
+collect_roots() {
+  roots="${p_facade:+$p_facade }${p_gen_dts:+$p_gen_dts }${p_dts:+$p_dts }"
+  if [ -n "$p_facade" ]; then
+    r_facade="$(read_pid_file "$tmp/facade.pid")"
+    if [ -n "$r_facade" ]; then
+      roots="$roots$r_facade "
+    fi
+  fi
+  if [ -n "$p_dts" ]; then
+    r_dts="$(read_pid_file "$tmp/dts.pid")"
+    if [ -n "$r_dts" ]; then
+      roots="$roots$r_dts "
+    fi
+  fi
+  printf '%s\n' "$roots"
+}
+collect_tree() {
+  [ "$#" -gt 0 ] || return 0
+  ps -eo pid=,ppid= 2>/dev/null | awk -v roots="$*" '
+    BEGIN {
+      n = split(roots, r, " ")
+      for (i = 1; i <= n; i++) {
+        if (r[i] != "" && !(r[i] in seen)) {
+          seen[r[i]] = 1
+          q[++tail] = r[i]
+        }
+      }
+    }
+    {
+      if ($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/) {
+        children[$2] = children[$2] " " $1
+      }
+    }
+    END {
+      head = 1
+      while (head <= tail) {
+        cur = q[head++]
+        m = split(children[cur], ch, " ")
+        for (i = 1; i <= m; i++) {
+          c = ch[i]
+          if (c != "" && !(c in seen)) {
+            seen[c] = 1
+            q[++tail] = c
+          }
+        }
+      }
+      for (i = tail; i >= 1; i--) {
+        print q[i]
+      }
+    }
+  '
+}
+still_running() {
+  [ "$#" -gt 0 ] || return 1
+  ps -eo pid=,stat= 2>/dev/null | awk -v targets="$*" '
+    BEGIN {
+      n = split(targets, t, " ")
+      for (i = 1; i <= n; i++) {
+        if (t[i] != "") want[t[i]] = 1
+      }
+    }
+    ($1 in want) && substr($2, 1, 1) != "Z" { found = 1; exit 0 }
+    END { exit(found ? 0 : 1) }
+  '
+}
+refresh_and_term() {
+  roots="$(collect_roots)"
+  pids="$(collect_tree $roots $pids)"
+  for pid in $pids; do
+    case " $signaled " in
+      *" $pid "*) ;;
+      *)
+        kill -TERM "$pid" 2>/dev/null || true
+        signaled="$signaled $pid"
+        ;;
+    esac
+  done
+}
+escalate_kill() {
+  roots="$(collect_roots)"
+  pids="$(collect_tree $roots $pids)"
+  for pid in $pids; do
+    kill -KILL "$pid" 2>/dev/null || true
+  done
+  k=0
+  while [ "$k" -lt 15 ]; do
+    still_running $pids || break
+    sleep 0.02 2>/dev/null || sleep 1
+    k=$((k + 1))
+  done
+}
+cleanup() {
+  rm -rf "$tmp"
+}
+abort() {
+  trap '' INT TERM HUP
+  { true >"$tmp/aborted"; } 2>/dev/null || true
+  pids=""
+  signaled=""
+  refresh_and_term
+  i=0
+  while [ "$i" -lt 20 ]; do
+    refresh_and_term
+    if ! still_running $pids; then
+      refresh_and_term
+      still_running $pids || break
+    fi
+    sleep 0.05 2>/dev/null || sleep 1
+    i=$((i + 1))
+  done
+  if still_running $pids; then
+    escalate_kill
+  fi
+  if [ -n "$p_facade$p_gen_dts$p_dts" ]; then
+    wait ${p_facade:+"$p_facade"} ${p_gen_dts:+"$p_gen_dts"} ${p_dts:+"$p_dts"} 2>/dev/null || true
+  fi
+  refresh_and_term
+  if still_running $pids; then
+    i=0
+    while [ "$i" -lt 10 ]; do
+      refresh_and_term
+      if ! still_running $pids; then
+        refresh_and_term
+        still_running $pids || break
+      fi
+      sleep 0.05 2>/dev/null || sleep 1
+      i=$((i + 1))
+    done
+    if still_running $pids; then
+      escalate_kill
+    fi
+  fi
+  rm -rf "$tmp"
+  exit "$1"
+}
+trap cleanup EXIT
+trap 'abort 130' INT
+trap 'abort 143' TERM
+trap 'abort 129' HUP
+
+FQ_WASM_ABORT_FILE="$tmp/aborted" FQ_WASM_RUNNER_PID_FILE="$tmp/facade.pid" npm --prefix finstack-quant-wasm run test:facade >"$tmp/facade.out" 2>"$tmp/facade.err" &
+p_facade=$!
+node finstack-quant-wasm/scripts/gen-facade-dts.mjs --check >"$tmp/gen-dts.out" 2>"$tmp/gen-dts.err" &
+p_gen_dts=$!
+FQ_WASM_ABORT_FILE="$tmp/aborted" FQ_WASM_RUNNER_PID_FILE="$tmp/dts.pid" npm --prefix finstack-quant-wasm run test:dts >"$tmp/dts.out" 2>"$tmp/dts.err" &
+p_dts=$!
+
+status=0
+wait "$p_facade" || status=1
+p_facade=""
+wait "$p_gen_dts" || status=1
+p_gen_dts=""
+wait "$p_dts" || status=1
+p_dts=""
+
+for name in facade gen-dts dts; do
+  cat "$tmp/$name.out"
+  cat "$tmp/$name.err" >&2
+done
+exit "$status"
+'''
 
 [tasks.wasm-fmt]
 description = "Format and auto-fix WASM/TS (prettier + eslint --fix)"
@@ -743,16 +1198,39 @@ run = [
 
 [tasks.wasm-lint]
 description = "Lint WASM/TS and the binding serializer and error paths (check-only)"
-run = [
-  "npm --prefix finstack-quant-wasm run format",
-  "npm --prefix finstack-quant-wasm run lint",
-  "python3 scripts/check_wasm_boundary.py",
-]
+run = '''
+set -u
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/finstack-wasm-lint.XXXXXX")" || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+npm --prefix finstack-quant-wasm run format >"$tmp/format.out" 2>"$tmp/format.err" &
+p1=$!
+npm --prefix finstack-quant-wasm run lint >"$tmp/lint.out" 2>"$tmp/lint.err" &
+p2=$!
+python3 scripts/check_wasm_boundary.py >"$tmp/boundary.out" 2>"$tmp/boundary.err" &
+p3=$!
+
+status=0
+wait "$p1" || status=1
+wait "$p2" || status=1
+wait "$p3" || status=1
+
+for name in format lint boundary; do
+  cat "$tmp/$name.out"
+  cat "$tmp/$name.err" >&2
+done
+exit "$status"
+'''
 
 [tasks.wasm-doc]
 description = "Build the WASM web package and enforce complete TypeScript IntelliSense documentation"
-depends = ["wasm-build"]
-run = "npm --prefix finstack-quant-wasm run docs:check"
+run = '''
+set -eu
+if [ "${FQ_SKIP_BUILD:-0}" != "1" ]; then
+  mise run wasm-build
+fi
+exec npm --prefix finstack-quant-wasm run docs:check
+'''
 
 # ─────────────────────────────────────────────────────────────────
 # Component registry (finstack-quant-ui)
@@ -899,13 +1377,35 @@ npm --prefix docs-site run dev
 '''
 
 [tasks.docs-site-build]
-# The release extension is rebuilt so every result comes from the current checkout.
+# Rebuild the Python extension from the current checkout before executing lessons
+# and notebooks. Local builds default to the fast dev profile and reuse verified
+# incremental outputs; pass `--release` (or set `CI` / `FQ_DOCS_SITE_RELEASE=1`)
+# for an optimized release publication build and `--force` to ignore cached runs.
 description = "Publication gate: execute every lesson and notebook, check evidence and links, export the static site"
-depends = ["docs-site-install"]
-run = [
-  "mise run python-build --release",
-  "uv run --no-sync python docs-site/gen/build_site.py",
-]
+usage = '''
+flag "--release" help="Build the Python extension with --release (fat LTO) for publication"
+flag "--force" help="Re-execute every lesson and notebook instead of reusing verified cached outputs"
+flag "--jobs <jobs>" help="Parallel worker count for lessons and notebooks"
+'''
+run = '''
+set -eu
+if [ ! -f docs-site/node_modules/.package-lock.json ] || [ docs-site/package-lock.json -nt docs-site/node_modules/.package-lock.json ]; then
+  npm --prefix docs-site ci --ignore-scripts
+fi
+if [ "${usage_release:-false}" = "true" ] || [ -n "${CI:-}" ] || [ "${FQ_DOCS_SITE_RELEASE:-0}" = "1" ]; then
+  mise run python-build -- --release
+else
+  mise run python-build
+fi
+set --
+if [ "${usage_force:-false}" = "true" ]; then
+  set -- "$@" --force
+fi
+if [ -n "${usage_jobs:-}" ]; then
+  set -- "$@" --jobs "${usage_jobs}"
+fi
+uv run --no-sync python docs-site/gen/build_site.py "$@"
+'''
 
 # ─────────────────────────────────────────────────────────────────
 # Packaging and hooks
@@ -932,6 +1432,11 @@ run = "uv run maturin build --release -o target/wheels"
 description = "Build release wheels for every locally available Python"
 run = "uv run maturin build --release --find-interpreter -o target/wheels"
 
+[tasks.pre-commit-hooks]
+description = "Run the non-domain pre-commit hooks on the full tree (a stage of pre-commit-run)"
+hide = true
+run = 'SKIP="${SKIP:+$SKIP,}rust-lint,python-lint,python-typecheck,wasm-lint" uv run --no-sync pre-commit run --all-files --hook-stage pre-commit'
+
 [tasks.pre-commit-run]
-description = "Run the check-stage pre-commit hooks on the full tree (the CI Lint job)"
-run = "uv run --no-sync pre-commit run --all-files --hook-stage pre-commit"
+description = "Run the check-stage pre-commit hooks on the full tree, overlapping independent lint domains (the CI Lint job)"
+run = [{ tasks = ["pre-commit-hooks", "rust-lint", "python-lint", "python-typecheck", "wasm-lint"] }]

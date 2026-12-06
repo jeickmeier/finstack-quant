@@ -28,13 +28,16 @@ from run_lesson_snippets import Block, extract_blocks, run_process, validate_out
 
 
 def test_publication_entrypoint_rebuilds_current_python_extension() -> None:
-    """A release build cannot reuse a native extension from an older checkout."""
+    """A publication build cannot reuse a native extension from an older checkout."""
     tasks = tomllib.loads((Path(__file__).parents[2] / "mise.toml").read_text())["tasks"]
     install = json.dumps(tasks["docs-site-install"]["run"])
-    commands = " ".join(tasks["docs-site-build"]["run"])
-    assert tasks["docs-site-build"]["depends"] == ["docs-site-install"]
+    build_run = tasks["docs-site-build"]["run"]
+    commands = build_run if isinstance(build_run, str) else " ".join(build_run)
+    assert "docs-site-install" not in tasks["docs-site-build"].get("depends", [])
     assert "python-sync" in install
-    assert commands.index("mise run python-build --release") < commands.index("docs-site/gen/build_site.py")
+    assert "mise run python-build" in commands
+    assert "--release" in commands
+    assert commands.index("mise run python-build") < commands.index("docs-site/gen/build_site.py")
 
 
 def test_development_manifest_needs_no_extension_or_evidence(monkeypatch: pytest.MonkeyPatch) -> None:

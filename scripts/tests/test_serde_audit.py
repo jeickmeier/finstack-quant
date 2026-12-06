@@ -10,7 +10,8 @@ import sys
 import pytest
 
 from scripts import serde_audit
-from scripts.serde_audit import registries
+from scripts.rust_source import mask_non_code
+from scripts.serde_audit import lexer, registries, resolution
 
 _MODULE = serde_audit
 _REGISTRIES = registries
@@ -605,3 +606,268 @@ def test_cli_modes_are_available(mode: str) -> None:
     arguments = parser.parse_args([f"--{mode}"])
 
     assert getattr(arguments, mode)
+
+
+def test_parallel_workspace_audit_forwards_maintained_contracts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parallel crate scanning (>=4 crates) propagates parent MAINTAINED_CONTRACTS to workers."""
+    for index in range(5):
+        crate_dir = tmp_path / "finstack-quant" / f"c{index}"
+        (crate_dir / "src").mkdir(parents=True)
+        (crate_dir / "Cargo.toml").write_text(
+            f'[package]\nname = "finstack-quant-c{index}"\nversion = "0.1.0"\n',
+            encoding="utf-8",
+        )
+        (crate_dir / "src" / "lib.rs").write_text(
+            f"#[derive(Serialize, Deserialize)]\npub struct Item{index} {{ pub value: f64 }}\n",
+            encoding="utf-8",
+        )
+    monkeypatch.setattr(_REGISTRIES, "MAINTAINED_CONTRACTS", frozenset({("c3", "src/lib.rs", "Item3")}))
+
+    report = _MODULE.audit_workspace(tmp_path, allowlist=())
+
+    assert [(d.crate, d.type_name, d.missing) for d in report.diagnostics] == [("c3", "Item3", ("JsonSchema",))]
+
+
+def test_identifiers_ending_in_use_do_not_swallow_following_use_statements(tmp_path: Path) -> None:
+    """Identifiers ending in ``use`` must not consume subsequent ``use`` or ``pub use`` items."""
+    house_source = "pub struct House {\n    pub x: i32,\n}\n\npub use crate::Contract;\n"
+    unit = lexer._SourceUnit(
+        path=tmp_path / "lib.rs",
+        crate_path="src/lib.rs",
+        source=house_source,
+        text=house_source,
+        base_module="",
+        spans=(),
+        default_features=frozenset(),
+    )
+    assert [body for _, body, _ in resolution._unit_uses(unit, public_only=True)] == ["crate::Contract"]
+    imports, public_uses = resolution._crate_uses([unit])
+    assert imports == {("", "Contract"): "Contract"}
+    assert [body for _, body, _ in public_uses] == ["crate::Contract"]
+
+    crates = tmp_path / "finstack-quant"
+    for name, source in (
+        (
+            "house_struct",
+            """
+mod hidden {
+    #[derive(serde::Serialize)]
+    pub struct ContractSpec {
+        pub schema: String,
+    }
+}
+
+pub struct House {
+    pub x: i32,
+}
+
+pub use crate::hidden::ContractSpec;
+""",
+        ),
+        (
+            "house_mod",
+            """
+mod hidden {
+    #[derive(serde::Serialize)]
+    pub struct LeakedSpec {
+        pub schema: String,
+    }
+}
+
+pub mod house {
+    pub use crate::hidden::LeakedSpec;
+}
+""",
+        ),
+        (
+            "cause_enum",
+            """
+mod secret {
+    #[derive(serde::Serialize)]
+    pub struct CauseSpec {
+        pub schema: String,
+    }
+}
+
+pub enum Cause {
+    Alpha,
+    Beta,
+}
+
+pub use crate::secret::CauseSpec;
+""",
+        ),
+        (
+            "pause_alias",
+            """
+mod alpha {
+    #[derive(serde::Serialize)]
+    pub struct SharedSpec {
+        pub schema: String,
+    }
+}
+
+mod beta {
+    #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+    pub struct SharedSpec {
+        pub schema: String,
+    }
+}
+
+pub struct Pause {
+    pub x: i32,
+}
+
+use crate::alpha::SharedSpec;
+
+pub type ExportedSpec = SharedSpec;
+""",
+        ),
+    ):
+        crate_dir = crates / name
+        (crate_dir / "src").mkdir(parents=True)
+        (crate_dir / "Cargo.toml").write_text(
+            f'[package]\nname = "finstack-quant-{name}"\nversion = "0.1.0"\n',
+            encoding="utf-8",
+        )
+        (crate_dir / "src" / "lib.rs").write_text(source, encoding="utf-8")
+
+    report = _MODULE.audit_workspace(tmp_path, allowlist=())
+
+    assert [(d.crate, d.type_name, d.missing) for d in report.diagnostics] == [
+        ("cause_enum", "CauseSpec", ("Deserialize", "JsonSchema")),
+        ("house_mod", "LeakedSpec", ("Deserialize", "JsonSchema")),
+        ("house_struct", "ContractSpec", ("Deserialize", "JsonSchema")),
+        ("pause_alias", "ExportedSpec", ("Deserialize", "JsonSchema")),
+    ]
+
+
+def test_non_public_use_tokens_without_semicolon_do_not_swallow_pub_use(tmp_path: Path) -> None:
+    """Valid Rust 2024 non-public ``use`` tokens without ``;`` must not drop later ``pub use`` re-exports."""
+    for source, expected_public in (
+        ("#[cfg(test)]\nuse foo\npub use crate::Bar;\n", ["crate::Bar"]),
+        ("#[cfg(test)]\npub use foo\npub use crate::Bar;\n", []),
+        ("use foo\n#[cfg(test)]\npub use crate::Disabled;\npub use crate::Live;\n", ["crate::Live"]),
+        ("use pub use crate::Bar;\n", ["crate::Bar"]),
+    ):
+        masked = mask_non_code(source)
+        unit = lexer._SourceUnit(
+            path=tmp_path / "lib.rs",
+            crate_path="src/lib.rs",
+            source=source,
+            text=masked,
+            base_module="",
+            spans=(),
+            default_features=frozenset(),
+        )
+        _, public_uses = resolution._crate_uses([unit])
+        assert public_uses == resolution._unit_uses(unit, public_only=True)
+        assert [body for _, body, _ in public_uses] == expected_public
+
+    crates = tmp_path / "finstack-quant"
+    for name, source in (
+        (
+            "raw_use_expr",
+            """
+mod hidden {
+    #[derive(serde::Serialize)]
+    pub struct RawExprSpec {
+        pub schema: String,
+    }
+}
+
+pub fn compute(r#use: i32) -> i32 {
+    r#use + 1
+}
+
+pub use crate::hidden::RawExprSpec;
+""",
+        ),
+        (
+            "macro_use_pat",
+            """
+mod hidden {
+    #[derive(serde::Serialize)]
+    pub struct MacroPatSpec {
+        pub schema: String,
+    }
+}
+
+macro_rules! eat_use {
+    (use $x:ident) => {}
+}
+
+pub use crate::hidden::MacroPatSpec;
+""",
+        ),
+        (
+            "raw_use_field",
+            """
+mod hidden {
+    #[derive(serde::Serialize)]
+    pub struct RawFieldSpec {
+        pub schema: String,
+    }
+}
+
+pub struct Holder {
+    pub r#use : i32,
+}
+
+pub use crate::hidden::RawFieldSpec;
+""",
+        ),
+        (
+            "capture_use_2024",
+            """
+mod hidden {
+    #[derive(serde::Serialize)]
+    pub struct CaptureSpec {
+        pub schema: String,
+    }
+}
+
+pub fn iter_slice<'a>(s: &'a [u8]) -> impl Iterator<Item = &'a u8> + use <'a> {
+    s.iter()
+}
+
+pub use crate::hidden::CaptureSpec;
+""",
+        ),
+        (
+            "capture_comment_use_2024",
+            """
+mod hidden {
+    #[derive(serde::Serialize)]
+    pub struct CaptureCommentSpec {
+        pub schema: String,
+    }
+}
+
+pub fn iter_slice<'a>(s: &'a [u8]) -> impl Iterator<Item = &'a u8> + use /* cap */ <'a> {
+    s.iter()
+}
+
+pub use crate::hidden::CaptureCommentSpec;
+""",
+        ),
+    ):
+        crate_dir = crates / name
+        (crate_dir / "src").mkdir(parents=True)
+        (crate_dir / "Cargo.toml").write_text(
+            f'[package]\nname = "finstack-quant-{name}"\nversion = "0.1.0"\n',
+            encoding="utf-8",
+        )
+        (crate_dir / "src" / "lib.rs").write_text(source, encoding="utf-8")
+
+    report = _MODULE.audit_workspace(tmp_path, allowlist=())
+
+    assert [(d.crate, d.type_name, d.missing) for d in report.diagnostics] == [
+        ("capture_comment_use_2024", "CaptureCommentSpec", ("Deserialize", "JsonSchema")),
+        ("capture_use_2024", "CaptureSpec", ("Deserialize", "JsonSchema")),
+        ("macro_use_pat", "MacroPatSpec", ("Deserialize", "JsonSchema")),
+        ("raw_use_expr", "RawExprSpec", ("Deserialize", "JsonSchema")),
+        ("raw_use_field", "RawFieldSpec", ("Deserialize", "JsonSchema")),
+    ]

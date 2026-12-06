@@ -34,7 +34,11 @@ num-complex = { version = "0.4", default-features = false, features = ["std"] }
 rayon = "1.11"
 
 [features]
-default = ["json-schema"]
+default = [
+    "json-schema",
+    "finstack-quant-core/default",
+    "finstack-quant-cashflows/default",
+]
 json-schema = [
     "dep:schemars",
     "finstack-quant-core/json-schema",

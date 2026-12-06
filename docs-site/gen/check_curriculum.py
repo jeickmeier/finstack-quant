@@ -41,6 +41,7 @@ from run_lesson_snippets import (
     extract_blocks,
     snippet_provenance,
     validate_output_references,
+    validate_snippet_assets,
 )
 
 _TRACK_FUNCTION_FIXTURES = {
@@ -829,88 +830,6 @@ def check_metadata(
                 resolve_api(name)
             except (ImportError, AttributeError, ValueError) as error:
                 errors.append(f"{identifier}: {name}: {error}")
-    return errors
-
-
-def published_snippet_assets(identifier: str, block_ids: set[str], site: Path) -> tuple[set[str], list[str]]:
-    """Inventory published files and reject lesson roots that escape or outlive evidence."""
-    lesson_directory = site / "public" / "snippet-assets" / identifier
-    if lesson_directory.is_symlink():
-        raise ValueError(f"{identifier}: snippet lesson asset directory must not be a symlink")
-    if not lesson_directory.is_dir():
-        return set(), []
-    actual_assets = {
-        f"/snippet-assets/{identifier}/{path.relative_to(lesson_directory).as_posix()}"
-        for path in lesson_directory.rglob("*")
-        if path.is_file() or path.is_symlink()
-    }
-    unexpected_directories = sorted(
-        path.name
-        for path in lesson_directory.iterdir()
-        if path.name not in block_ids and (path.is_dir() or path.is_symlink())
-    )
-    return actual_assets, unexpected_directories
-
-
-def validate_snippet_assets(identifier: str, captured_blocks: list[dict], site: Path) -> list[str]:
-    """Require captured assets to remain in their block directory and match their digest."""
-    errors = []
-    recorded_hashes: dict[str, str] = {}
-    block_ids = set()
-    for block in captured_blocks:
-        block_id = block.get("id")
-        label = f"{identifier}:{block_id}"
-        if not isinstance(block_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", block_id):
-            errors.append(f"{label}: invalid snippet block ID")
-            continue
-        block_ids.add(block_id)
-        assets = block.get("assets", [])
-        hashes = block.get("asset_sha256", {})
-        if not isinstance(assets, list) or not all(isinstance(asset, str) for asset in assets):
-            errors.append(f"{label}: snippet asset paths must be a list of strings")
-            continue
-        if not isinstance(hashes, dict) or not all(
-            isinstance(asset, str) and isinstance(fingerprint, str) for asset, fingerprint in hashes.items()
-        ):
-            errors.append(f"{label}: asset_sha256 must map asset paths to hashes")
-            continue
-        if len(assets) != len(set(assets)) or set(assets) != set(hashes):
-            errors.append(f"{label}: snippet asset paths and asset_sha256 keys differ")
-        recorded_hashes.update(hashes)
-
-        prefix = f"/snippet-assets/{identifier}/{block_id}/"
-        directory = contained(site / "public" / "snippet-assets" / identifier, block_id)
-        for asset in sorted(set(assets) | set(hashes)):
-            relative = asset.removeprefix(prefix) if asset.startswith(prefix) else ""
-            if not relative or "\\" in relative or any(part in {"", ".", ".."} for part in relative.split("/")):
-                errors.append(f"{label}: snippet asset path must remain inside its block directory: {asset}")
-                continue
-            try:
-                path = contained(directory, relative)
-            except (TypeError, ValueError):
-                errors.append(f"{label}: snippet asset path must remain inside its block directory: {asset}")
-                continue
-            if not path.is_file():
-                errors.append(f"{label}: missing snippet asset: {asset}")
-                continue
-            expected = hashes.get(asset)
-            if expected is not None and digest(path) != expected:
-                errors.append(f"{label}: snippet asset hash mismatch: {asset}")
-
-    try:
-        actual_assets, unexpected_directories = published_snippet_assets(identifier, block_ids, site)
-    except ValueError as error:
-        errors.append(str(error))
-        actual_assets, unexpected_directories = set(), []
-    missing = sorted(set(recorded_hashes) - actual_assets)
-    unexpected = sorted(actual_assets - set(recorded_hashes))
-    if missing or unexpected:
-        errors.append(
-            f"{identifier}: snippet asset evidence differs from published lesson files; "
-            f"missing={missing}, unexpected={unexpected}"
-        )
-    if unexpected_directories:
-        errors.append(f"{identifier}: obsolete snippet block asset directories: {unexpected_directories}")
     return errors
 
 

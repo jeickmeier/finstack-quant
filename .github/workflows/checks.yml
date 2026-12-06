@@ -4,10 +4,11 @@ name: Checks
 # stage of `mise run all` (Test Python runs two, the tests and then the example
 # notebooks), so change both together (scripts/tests/test_gate_parity.py fails
 # when they differ). Lint, generated-artifact drift, the uninstrumented fast
-# tests on all three surfaces, the example notebooks, the component-registry
-# check, and the supply-chain audit, all in parallel after prime-cache. Budget:
-# under 15 minutes wall clock on a warm master cache. No coverage, doctests or
-# slow tests; full-checks.yml runs those.
+# tests on all three surfaces, the example notebooks, and the supply-chain
+# audit run in parallel after prime-cache; Test UI runs after Test WASM and
+# reuses its uploaded dev WASM packages (`wasm-dev-packages`) instead of
+# rebuilding them from Rust. Budget: under 15 minutes wall clock on a warm
+# master cache. No coverage, doctests or slow tests; full-checks.yml runs those.
 # The per-test time cap is CI-only and reproduces with
 # `NEXTEST_PROFILE=ci mise run rust-test`. pr.yml runs it for every pull request,
 # nightly.yml every night on master (saving the caches pull requests restore),
@@ -204,11 +205,13 @@ jobs:
       - name: Remove the runner image's Rust toolchain
         run: rustup toolchain uninstall stable
 
+      # Test Rust builds the same feature-aligned dependency graph and generator
+      # binaries (`--bins`) and is the single writer of this key.
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: gen-check
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          shared-key: test-rust
+          save-if: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -402,6 +405,16 @@ jobs:
           mkdir -p coverage/wasm
           mise run wasm-test 2>&1 | tee coverage/wasm/wasm-test.log
 
+      - name: Upload development WASM packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-dev-packages
+          path: |
+            finstack-quant-wasm/pkg
+            finstack-quant-wasm/pkg-node
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Report WASM test results
         if: always()
         run: python3 scripts/ci_report.py wasm
@@ -409,32 +422,17 @@ jobs:
   # ============================================
   # Test UI — registry generator drift, native fixture drift, formatting,
   # tokens, registry closure, tsc and Vitest against the dev WASM packages
+  # uploaded by Test WASM
   # ============================================
   test-ui:
     name: Test UI
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: prime-cache
-
-    env:
-      # Byte-identical to Test WASM's env on purpose: rust-cache hashes CARGO_*
-      # into its key, and this job restores Test WASM's cache read-only (below).
-      CARGO_BUILD_JOBS: 2
-      CARGO_INCREMENTAL: 0
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C debuginfo=0 -C strip=symbols"
-      # Must include the getrandom cfg: this env replaces crate `.cargo/config.toml`
-      # rustflags rather than appending. `debuginfo=0` avoids the rust-lld
-      # SIGBUS on huge wasm-bindgen describe-export lists (LLVM #195482).
-      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: "--cfg getrandom_backend=\"wasm_js\" -C debuginfo=0"
+    needs: [prime-cache, test-wasm]
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up swap space
-        uses: pierotofy/set-swap-space@fc79b3f67fa8a838184ce84a674ca12238d2c761 # v1.0 line, master @ 2025-05-08
-        with:
-          swap-size-gb: 10
 
       - name: Provision toolchain (mise)
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
@@ -444,26 +442,15 @@ jobs:
         env:
           MISE_JOBS: "1"
 
-      # Keeps the image's Rust out of the rust-cache key (see Lint).
-      - name: Remove the runner image's Rust toolchain
-        run: rustup toolchain uninstall stable
-
-      # Test WASM builds the same dev packages and is the single writer of this key.
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # Reuse the dev web and Node packages built by Test WASM (via wasm-test).
+      - name: Download development WASM packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          shared-key: test-wasm
-          save-if: false
+          name: wasm-dev-packages
+          path: finstack-quant-wasm
 
       - name: Install component registry dependencies
         run: mise run ui-sync
-
-      # ui-check's Vitest imports the dev web and Node packages, the same ones
-      # wasm-test builds.
-      - name: Build the development WASM packages
-        run: |
-          mise run wasm-build
-          mise run wasm-build-node
 
       - name: Check the component registry
         run: mise run ui-check

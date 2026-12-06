@@ -125,3 +125,89 @@ def test_prefilter_skips_files_it_rules_out() -> None:
     """A file without the prefilter's piece is not scanned at all."""
     forbidden = next(item for item in _MODULE.FORBIDDEN if item.label == "retired skipped-path field")
     assert list(forbidden.finditer("fn unrelated() {}")) == []
+
+
+def test_unified_quoted_scanner_matches_exact_direct_consumer_patterns() -> None:
+    """Escaped and adjacent quoted strings must match the exact direct-consumer regexes."""
+    dummy = _MODULE.ROOT / "docs/dummy.md"
+    type_key = "ty" + "pe"
+    freq_key = "fr" + "eq"
+    act360 = "Act" + "360"
+    btype = "behavior" + "_type"
+    mkey = "model" + "_key"
+    ccy_key = "notional" + "_ccy"
+    bps_key = "spread" + "_bps"
+    samples = (
+        f'{{"x": "prefix\\"{freq_key}\\": 1"}}',
+        f'{{"x": "foo\\"{act360}\\""}}',
+        f'"{act360}""{act360}"',
+        f'"{act360}"{act360}"',
+        f'{{"{type_key}":"EquityOption","{btype}":1,"{mkey}":"Black76","{ccy_key}":"USD","{bps_key}":50}}',
+    )
+    for sample in samples:
+        assert _MODULE._contract_contents_findings(dummy, sample) == _MODULE._pattern_findings(
+            dummy, sample, _MODULE.DIRECT_CONSUMER_FORBIDDEN, skip_rejection_tests=True
+        )
+
+
+def test_conflicting_definitions_distinguish_containers_and_scalar_types() -> None:
+    """Schema signatures distinguish `{}` vs `[]`, `1` vs `True` vs `1.0`, and `-0.0` vs `0.0`."""
+    assert _MODULE._schema_signature({}) != _MODULE._schema_signature([])
+    assert _MODULE._schema_signature(1) != _MODULE._schema_signature(True)
+    assert _MODULE._schema_signature(1) != _MODULE._schema_signature(1.0)
+    assert _MODULE._schema_signature(-0.0) != _MODULE._schema_signature(0.0)
+
+
+def test_asymmetric_bounded_adapter_fires_for_all_six_pairs() -> None:
+    """Every bounded adapter catches deserialize_with without matching serialize_with."""
+    relative = "finstack-quant/demo/src/lib.rs"
+    for deserialize_name, serialize_name in _MODULE._BOUNDED_ADAPTER_PAIRS.items():
+        for qualifier in ("", "finstack_quant_core::wire::"):
+            source = (
+                "pub struct Sample {\n"
+                f'    #[serde(deserialize_with = "{qualifier}{deserialize_name}")]\n'
+                "    pub value: f64,\n"
+                "}\n"
+            )
+            findings = _MODULE._asymmetric_bounded_adapter_in_contents(relative, source)
+            assert len(findings) == 1, f"{qualifier}{deserialize_name}: {findings}"
+            assert f"uses {deserialize_name} without {serialize_name}" in findings[0]
+
+
+def test_symmetric_bounded_adapter_multiline_and_stacked_attributes_stay_silent() -> None:
+    """Paired serialize_with and deserialize_with stay silent across multiline and stacked attributes."""
+    relative = "finstack-quant/demo/src/lib.rs"
+    multiline = (
+        "pub struct Sample {\n"
+        "    #[serde(\n"
+        '        serialize_with = "crate::wire::serialize_positive_f64",\n'
+        '        deserialize_with = "crate::wire::deserialize_positive_f64"\n'
+        "    )]\n"
+        '    #[cfg_attr(feature = "json-schema", schemars(with = "f64"))]\n'
+        "    pub strike: f64,\n"
+        "}\n"
+    )
+    stacked = (
+        "pub struct Sample {\n"
+        '    #[serde(deserialize_with = "finstack_quant_core::wire::deserialize_correlation")]\n'
+        '    #[serde(serialize_with = "finstack_quant_core::wire::serialize_correlation")]\n'
+        "    pub rho: f64,\n"
+        "}\n"
+    )
+    assert _MODULE._asymmetric_bounded_adapter_in_contents(relative, multiline) == []
+    assert _MODULE._asymmetric_bounded_adapter_in_contents(relative, stacked) == []
+
+
+def test_bounded_adapter_word_boundaries_do_not_collide_with_suffixed_helpers() -> None:
+    """Custom helpers sharing a prefix (e.g. deserialize_correlation_matrix) do not false-positive."""
+    relative = "finstack-quant/demo/src/lib.rs"
+    source = (
+        "pub struct MatrixSample {\n"
+        "    #[serde(\n"
+        '        deserialize_with = "deserialize_correlation_matrix",\n'
+        '        serialize_with = "serialize_correlation_matrix"\n'
+        "    )]\n"
+        "    pub matrix: Vec<Vec<f64>>,\n"
+        "}\n"
+    )
+    assert _MODULE._asymmetric_bounded_adapter_in_contents(relative, source) == []

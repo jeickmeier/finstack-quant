@@ -13,13 +13,20 @@ const alias = Object.entries(tsconfig.compilerOptions.paths).map(
   }),
 );
 
+const cpus = availableParallelism();
+const maxWorkers = process.env.CI
+  ? Math.max(1, Math.min(4, Math.floor(cpus / 2)))
+  : Math.max(1, Math.min(cpus, 8));
+
 export default defineConfig({
-  // Hosted runners need fewer concurrent WASM instances/schema transforms.
-  // Locally half the cores: `mise run all` runs this beside the Rust tests.
+  // Standalone `ui-test` scales with `availableParallelism()` up to a memory-safe cap;
+  // hosted CI caps workers further, and `scripts/check.mjs` passes `--maxWorkers`
+  // when running Vitest concurrently with other gate branches.
+  // Keep `pool: "forks"`: Node 24 V8 hits `ThreadIsolation::UnregisterWasmAllocation`
+  // SIGTRAP (exit 133) and ~2x RSS when many `worker_threads` repeatedly load/GC WASM.
   test: {
-    maxWorkers: process.env.CI
-      ? 2
-      : Math.max(4, Math.floor(availableParallelism() / 2)),
+    pool: "forks",
+    maxWorkers,
     testTimeout: budget(5000),
     hookTimeout: budget(10000),
     setupFiles: ["./tests/shared/setup.ts"],

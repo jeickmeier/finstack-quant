@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from functools import cache
 from pathlib import Path
 import re
 import sys
@@ -111,6 +112,24 @@ FABRICATED_DOC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"undefined results use ``None``, ``NaN``, or ``inf``"),
     ),
 )
+_RETURNS_SECTIONS = frozenset({"Returns"})
+_RAISES_SECTIONS = frozenset({"Raises"})
+_MARKUP_TRANSLATION = str.maketrans("", "", "`*_[]()")
+_NEXT_PARAMETER_HEADER_RE = re.compile(
+    r"^\s*(?:[-*]\s+`?[A-Za-z_][A-Za-z0-9_]*`?\s*(?:[-—:]\s+)|"
+    r"`?[A-Za-z_][A-Za-z0-9_]*`?(?:\s*\([^)]*\))?\s*:)"
+)
+_ANY_FABRICATED_DOC_RE = re.compile(
+    "|".join(
+        f"(?i:{pattern.pattern})" if pattern.flags & re.IGNORECASE else f"(?:{pattern.pattern})"
+        for _, pattern in FABRICATED_DOC_PATTERNS
+    )
+)
+
+
+@cache
+def _parameter_header_re(parameter: str) -> re.Pattern[str]:
+    return re.compile(rf"^\s*(?:[-*]\s+)?`?{re.escape(parameter)}`?(?:\s*\([^)]*\))?\s*(?::|[-—])\s*(.*)$")
 
 
 class DocumentationError:
@@ -153,21 +172,19 @@ def is_section_heading(lines: list[str], index: int) -> bool:
     if line.endswith(":"):
         return True
     next_line = lines[index + 1].strip() if index + 1 < len(lines) else ""
-    return bool(next_line) and set(next_line) == {"-"}
+    return bool(next_line) and not next_line.strip("-")
 
 
-def section_description(docstring: str, section_names: frozenset[str]) -> str | None:
-    """Return the substantive content from one NumPy- or Google-style section."""
-    lines = docstring.splitlines()
+def _section_description_lines(lines: list[str], section_names: frozenset[str]) -> str | None:
     for index, line in enumerate(lines):
         if line.strip().rstrip(":") not in section_names:
             continue
         fragments: list[str] = []
-        for continuation_index, continuation in enumerate(lines[index + 1 :], start=index + 1):
-            stripped = continuation.strip()
+        for continuation_index in range(index + 1, len(lines)):
+            stripped = lines[continuation_index].strip()
             if continuation_index != index + 1 and is_section_heading(lines, continuation_index):
                 break
-            if not stripped or set(stripped) == {"-"}:
+            if not stripped or not stripped.strip("-"):
                 continue
             fragments.append(stripped)
         description = " ".join(fragments).strip()
@@ -176,9 +193,13 @@ def section_description(docstring: str, section_names: frozenset[str]) -> str | 
     return None
 
 
-def has_summary(docstring: str) -> bool:
-    """Return whether a docstring starts with a reader-facing summary."""
-    for line in docstring.splitlines():
+def section_description(docstring: str, section_names: frozenset[str]) -> str | None:
+    """Return the substantive content from one NumPy- or Google-style section."""
+    return _section_description_lines(docstring.splitlines(), section_names)
+
+
+def _has_summary_lines(lines: list[str]) -> bool:
+    for line in lines:
         text = line.strip()
         if not text:
             continue
@@ -186,21 +207,38 @@ def has_summary(docstring: str) -> bool:
     return False
 
 
-def example_prompts(docstring: str) -> list[str]:
-    """Return primary-prompt expressions from one Examples section."""
-    lines = docstring.splitlines()
+def has_summary(docstring: str) -> bool:
+    """Return whether a docstring starts with a reader-facing summary."""
+    return _has_summary_lines(docstring.splitlines())
+
+
+def _example_prompts_lines(lines: list[str]) -> list[str]:
     for index, line in enumerate(lines):
         if line.strip().rstrip(":") != "Examples":
             continue
         prompts: list[str] = []
-        for continuation_index, continuation in enumerate(lines[index + 1 :], start=index + 1):
+        for continuation_index in range(index + 1, len(lines)):
             if continuation_index != index + 1 and is_section_heading(lines, continuation_index):
                 break
-            stripped = continuation.strip()
+            stripped = lines[continuation_index].strip()
             if stripped.startswith(">>>"):
                 prompts.append(stripped.removeprefix(">>>").strip())
         return prompts
     return []
+
+
+def example_prompts(docstring: str) -> list[str]:
+    """Return primary-prompt expressions from one Examples section."""
+    if "Examples" not in docstring:
+        return []
+    return _example_prompts_lines(docstring.splitlines())
+
+
+def _has_substantive_prompts(prompts: list[str]) -> bool:
+    return any(
+        LEGACY_EXAMPLE_PROMPT_RE.fullmatch(prompt) is None and EXAMPLE_SETUP_PROMPT_RE.fullmatch(prompt) is None
+        for prompt in prompts
+    )
 
 
 def has_example(docstring: str) -> bool:
@@ -210,10 +248,7 @@ def has_example(docstring: str) -> bool:
 
 def has_substantive_example(docstring: str) -> bool:
     """Reject import-only and legacy introspection-only doctests."""
-    return any(
-        LEGACY_EXAMPLE_PROMPT_RE.fullmatch(prompt) is None and EXAMPLE_SETUP_PROMPT_RE.fullmatch(prompt) is None
-        for prompt in example_prompts(docstring)
-    )
+    return _has_substantive_prompts(example_prompts(docstring))
 
 
 def documents_nonraising_behavior(docstring: str) -> bool:
@@ -241,32 +276,25 @@ def is_class_or_static_method(node: ast.FunctionDef | ast.AsyncFunctionDef) -> b
     )
 
 
-def parameter_description(docstring: str, parameter: str) -> str | None:
-    """Extract one NumPy- or Google-style parameter description."""
-    escaped = re.escape(parameter)
-    lines = docstring.splitlines()
-    header = re.compile(rf"^\s*(?:[-*]\s+)?`?{escaped}`?(?:\s*\([^)]*\))?\s*(?::|[-—])\s*(.*)$")
-    next_header = re.compile(
-        r"^\s*(?:[-*]\s+`?[A-Za-z_][A-Za-z0-9_]*`?\s*(?:[-—:]\s+)|"
-        r"`?[A-Za-z_][A-Za-z0-9_]*`?(?:\s*\([^)]*\))?\s*:)"
-    )
-
+def _parameter_description_lines(lines: list[str], parameter: str) -> str | None:
+    header = _parameter_header_re(parameter)
     for index, line in enumerate(lines):
         match = header.match(line)
         if match is None:
             continue
         fragments = [match.group(1)]
         header_indent = len(line) - len(line.lstrip())
-        for continuation_index, continuation in enumerate(lines[index + 1 :], start=index + 1):
+        for continuation_index in range(index + 1, len(lines)):
+            continuation = lines[continuation_index]
             stripped = continuation.strip()
             if not stripped:
                 continue
             continuation_indent = len(continuation) - len(continuation.lstrip())
-            if (continuation_indent <= header_indent and next_header.match(continuation)) or is_section_heading(
-                lines, continuation_index
-            ):
+            if (
+                continuation_indent <= header_indent and _NEXT_PARAMETER_HEADER_RE.match(continuation)
+            ) or is_section_heading(lines, continuation_index):
                 break
-            if set(stripped) == {"-"}:
+            if not stripped.strip("-"):
                 continue
             fragments.append(stripped)
         description = " ".join(fragment for fragment in fragments if fragment).strip()
@@ -275,15 +303,24 @@ def parameter_description(docstring: str, parameter: str) -> str | None:
     return None
 
 
+def parameter_description(docstring: str, parameter: str) -> str | None:
+    """Extract one NumPy- or Google-style parameter description."""
+    if parameter not in docstring:
+        return None
+    return _parameter_description_lines(docstring.splitlines(), parameter)
+
+
 def is_substantive(description: str) -> bool:
     """Reject empty, tautological, and implausibly short descriptions."""
-    plain_text = re.sub(r"[`*_\[\]()]", "", description).strip()
+    plain_text = description.translate(_MARKUP_TRANSLATION).strip()
     return len(plain_text) >= 16 and GENERIC_DESCRIPTION_RE.fullmatch(plain_text) is None
 
 
 def fabricated_doc_messages(docstring: str) -> list[str]:
     """Return diagnostics for known generator-emitted documentation boilerplate."""
     normalized = " ".join(docstring.split())
+    if _ANY_FABRICATED_DOC_RE.search(normalized) is None:
+        return []
     return [message for message, pattern in FABRICATED_DOC_PATTERNS if pattern.search(normalized) is not None]
 
 
@@ -329,13 +366,16 @@ class PublicCallableVisitor:
         docstring = ast.get_docstring(tree)
         if docstring is None:
             self.errors.append(DocumentationError(self.path, 1, "module", "missing module docstring"))
-        elif not has_summary(docstring):
-            self.errors.append(DocumentationError(self.path, 1, "module", "missing substantive module summary"))
-        elif not has_example(docstring):
-            self.errors.append(DocumentationError(self.path, 1, "module", "missing module usage example"))
-        elif not has_substantive_example(docstring):
-            self.errors.append(DocumentationError(self.path, 1, "module", "placeholder module usage example"))
-        if docstring is not None:
+        else:
+            lines = docstring.splitlines()
+            if not _has_summary_lines(lines):
+                self.errors.append(DocumentationError(self.path, 1, "module", "missing substantive module summary"))
+            else:
+                prompts = _example_prompts_lines(lines) if "Examples" in docstring else []
+                if not prompts:
+                    self.errors.append(DocumentationError(self.path, 1, "module", "missing module usage example"))
+                elif not _has_substantive_prompts(prompts):
+                    self.errors.append(DocumentationError(self.path, 1, "module", "placeholder module usage example"))
             self.inspect_fabricated_docs(docstring, 1, "module")
         self.inspect_body(tree.body)
 
@@ -356,13 +396,22 @@ class PublicCallableVisitor:
         symbol = ".".join(self.scope)
         if docstring is None:
             self.errors.append(DocumentationError(self.path, node.lineno, symbol, "missing class docstring"))
-        elif not has_summary(docstring):
-            self.errors.append(DocumentationError(self.path, node.lineno, symbol, "missing substantive class summary"))
-        elif not has_example(docstring):
-            self.errors.append(DocumentationError(self.path, node.lineno, symbol, "missing class usage example"))
-        elif not has_substantive_example(docstring):
-            self.errors.append(DocumentationError(self.path, node.lineno, symbol, "placeholder class usage example"))
-        if docstring is not None:
+        else:
+            lines = docstring.splitlines()
+            if not _has_summary_lines(lines):
+                self.errors.append(
+                    DocumentationError(self.path, node.lineno, symbol, "missing substantive class summary")
+                )
+            else:
+                prompts = _example_prompts_lines(lines) if "Examples" in docstring else []
+                if not prompts:
+                    self.errors.append(
+                        DocumentationError(self.path, node.lineno, symbol, "missing class usage example")
+                    )
+                elif not _has_substantive_prompts(prompts):
+                    self.errors.append(
+                        DocumentationError(self.path, node.lineno, symbol, "placeholder class usage example")
+                    )
             self.inspect_fabricated_docs(docstring, node.lineno, symbol)
         self.inspect_body(node.body, docstring)
 
@@ -383,7 +432,8 @@ class PublicCallableVisitor:
             self.errors.append(DocumentationError(self.path, node.lineno, symbol, "missing callable docstring"))
             return
 
-        if not has_summary(docstring):
+        lines = docstring.splitlines()
+        if not _has_summary_lines(lines):
             self.errors.append(
                 DocumentationError(self.path, node.lineno, symbol, "missing substantive callable summary")
             )
@@ -391,7 +441,7 @@ class PublicCallableVisitor:
             self.inspect_fabricated_docs(owner_docstring, node.lineno, symbol)
 
         for parameter in parameters:
-            description = parameter_description(docstring, parameter)
+            description = _parameter_description_lines(lines, parameter) if parameter in docstring else None
             if description is None:
                 self.errors.append(
                     DocumentationError(
@@ -412,7 +462,7 @@ class PublicCallableVisitor:
                 )
 
         if returns_value(node):
-            description = section_description(docstring, frozenset({"Returns"}))
+            description = _section_description_lines(lines, _RETURNS_SECTIONS) if "Returns" in docstring else None
             if description is None:
                 self.errors.append(DocumentationError(self.path, node.lineno, symbol, "missing Returns section"))
             elif not is_substantive(description):
@@ -420,7 +470,7 @@ class PublicCallableVisitor:
                     DocumentationError(self.path, node.lineno, symbol, "Returns section is not substantive")
                 )
 
-        has_raises = section_description(docstring, frozenset({"Raises"})) is not None
+        has_raises = "Raises" in docstring and _section_description_lines(lines, _RAISES_SECTIONS) is not None
         if not has_raises and not documents_nonraising_behavior(docstring):
             self.errors.append(
                 DocumentationError(
@@ -432,9 +482,10 @@ class PublicCallableVisitor:
             )
 
         if not self.scope or is_class_or_static_method(node):
-            if not has_example(docstring):
+            prompts = _example_prompts_lines(lines) if "Examples" in docstring else []
+            if not prompts:
                 self.errors.append(DocumentationError(self.path, node.lineno, symbol, "missing callable usage example"))
-            elif not has_substantive_example(docstring):
+            elif not _has_substantive_prompts(prompts):
                 self.errors.append(
                     DocumentationError(self.path, node.lineno, symbol, "placeholder callable usage example")
                 )

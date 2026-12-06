@@ -425,18 +425,17 @@ for (const { name, doc, members } of interfaces) {
 for (const { exported, iface } of roots) out.push(`export declare const ${exported}: ${iface};`);
 const result = `${out.join('\n')}\n`;
 
-if (process.argv.includes('--check')) {
-  let current = '';
-  try {
-    current = readFileSync(OUTPUT, 'utf8');
-  } catch {
-    /* missing */
-  }
-  if (current !== result) {
-    console.error('index.d.ts is out of date; run `mise run gen-write`.');
-    process.exit(1);
-  }
+let current = null;
+try {
+  current = readFileSync(OUTPUT, 'utf8');
+} catch {
+  /* missing */
+}
+if (current === result) {
   console.log('index.d.ts is current.');
+} else if (process.argv.includes('--check')) {
+  console.error('index.d.ts is out of date; run `mise run gen-write`.');
+  process.exit(1);
 } else {
   writeFileSync(OUTPUT, result);
   console.log(

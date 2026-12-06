@@ -46,6 +46,45 @@ _DERIVE = re.compile(r"\bderive\s*\((.*?)\)", flags=re.DOTALL)
 _DEFAULT_WORD = re.compile(r"\bdefault\b")
 _DECLARATION_BOUNDARY = re.compile(r"[{;]")
 _WHITESPACE = re.compile(r"\s+")
+_CURLY_BRACES = re.compile(r"[{}]")
+_WORD_CHAR = re.compile(r"\w")
+_INLINE_MOD_KW = re.compile(r"mod\s+\w+\s*\{")
+_INLINE_SPAN_KW = re.compile(r"mod\s+(?P<name>[A-Za-z_]\w*)\s*\{")
+_PUB_DECL_KW = re.compile(r"\bpub\s+(?P<kind>struct|enum|type)\s+(?P<name>[A-Za-z_]\w*)")
+_MANUAL_IMPL_KW = re.compile(
+    r"\bimpl(?:\s*<[^{};]*>)?\s+"
+    r"(?P<trait>(?:(?:::)?[A-Za-z_]\w*::)*(?:Serialize|Deserialize|JsonSchema))"
+    r"(?:\s*<[^{};]*>)?\s+for\s+"
+    r"(?P<target>(?:(?:::)?[A-Za-z_]\w*::)*[A-Za-z_]\w*)",
+    flags=re.DOTALL,
+)
+_MARKER_FIELD = re.compile(
+    r"(?:(?:pub(?:\([^)]*\))?)\s+)?(?P<name>schema_version|schema|version)\s*:",
+    flags=re.IGNORECASE,
+)
+
+
+def _is_word(ch: str) -> bool:
+    return (ch == "_" or ch.isalnum()) if ch.isascii() else _WORD_CHAR.match(ch) is not None
+
+
+def _leading_pub_start(text: str, kw_start: int, *, allow_restricted: bool) -> int | None:
+    """Return the start offset of an immediately preceding `pub` modifier, or `None`."""
+    cursor = kw_start
+    while cursor > 0 and text[cursor - 1].isspace():
+        cursor -= 1
+    if cursor == kw_start:
+        return None
+    if allow_restricted and cursor > 0 and text[cursor - 1] == ")":
+        open_paren = text.rfind("(", 0, cursor - 1)
+        if open_paren < 0 or ")" in text[open_paren + 1 : cursor - 1]:
+            return None
+        cursor = open_paren
+    if cursor >= 3 and text[cursor - 3 : cursor] == "pub":
+        pub_start = cursor - 3
+        if pub_start == 0 or not _is_word(text[pub_start - 1]):
+            return pub_start
+    return None
 
 
 def _matching_open(text: str, close_index: int, opener: str, closer: str) -> int | None:
@@ -61,6 +100,13 @@ def _matching_open(text: str, close_index: int, opener: str, closer: str) -> int
 
 
 def _matching_close(text: str, open_index: int, opener: str = "{", closer: str = "}") -> int | None:
+    if opener == "{" and closer == "}":
+        depth = 0
+        for match in _CURLY_BRACES.finditer(text, open_index):
+            depth += 1 if match.group() == "{" else -1
+            if depth == 0:
+                return match.start()
+        return None
     depth = 0
     for index in range(open_index, len(text)):
         if text[index] == opener:
@@ -130,15 +176,14 @@ def _manual_impls(
     attribute_source: str | None = None,
     default_features: frozenset[str] = frozenset(),
 ) -> tuple[tuple[str, str, int], ...]:
-    pattern = re.compile(
-        r"\bimpl(?:\s*<[^{};]*>)?\s+"
-        r"(?P<trait>(?:(?:::)?[A-Za-z_]\w*::)*(?:Serialize|Deserialize|JsonSchema))"
-        r"(?:\s*<[^{};]*>)?\s+for\s+"
-        r"(?P<target>(?:(?:::)?[A-Za-z_]\w*::)*[A-Za-z_]\w*)",
-        flags=re.DOTALL,
-    )
+    if (
+        "impl" not in text
+        or "for" not in text
+        or ("Serialize" not in text and "Deserialize" not in text and "JsonSchema" not in text)
+    ):
+        return ()
     implementations = []
-    for match in pattern.finditer(text):
+    for match in _MANUAL_IMPL_KW.finditer(text):
         attributes = _preceding_attributes(
             text,
             match.start(),
@@ -203,24 +248,44 @@ def _mask_disabled_inline_modules(
     source: str,
     default_features: frozenset[str],
 ) -> str:
-    chars = list(text)
-    pattern = re.compile(r"\b(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
-    for match in tuple(pattern.finditer(text)):
+    if "mod" not in text or "{" not in text or "cfg" not in source:
+        return text
+    disabled: list[tuple[int, int]] = []
+    last_end = 0
+    for match in _INLINE_MOD_KW.finditer(text):
+        kw_start = match.start()
+        if kw_start < last_end or (kw_start > 0 and _is_word(text[kw_start - 1])):
+            continue
+        pub_start = _leading_pub_start(text, kw_start, allow_restricted=True)
+        decl_start = kw_start if pub_start is None else pub_start
         attributes = _preceding_attributes(
             text,
-            match.start(),
+            decl_start,
             attribute_source=source,
         )
         if _item_enabled(attributes, default_features):
             continue
-        open_index = text.find("{", match.start(), match.end())
+        open_index = match.end() - 1
         close_index = _matching_close(text, open_index)
         if close_index is None:
             continue
-        for index in range(match.start(), close_index + 1):
-            if chars[index] != "\n":
-                chars[index] = " "
-    return "".join(chars)
+        end = close_index + 1
+        disabled.append((decl_start, end))
+        last_end = end
+    if not disabled:
+        return text
+    pieces: list[str] = []
+    cursor = 0
+    for start, end in disabled:
+        clamped_start = max(start, cursor)
+        pieces.append(text[cursor:clamped_start])
+        chunk = text[clamped_start:end]
+        pieces.append(
+            " " * len(chunk) if "\n" not in chunk else "\n".join(" " * len(part) for part in chunk.split("\n"))
+        )
+        cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces)
 
 
 def _module_for_file(crate_root: Path, path: Path) -> str:
@@ -237,14 +302,20 @@ def _module_at(unit: _SourceUnit, position: int) -> str:
 
 
 def _inline_module_spans(text: str, base_module: str) -> tuple[_ModuleSpan, ...]:
+    if "mod" not in text or "{" not in text:
+        return ()
     spans: list[_ModuleSpan] = []
-    pattern = re.compile(r"\b(?P<vis>pub\s+)?mod\s+(?P<name>[A-Za-z_]\w*)\s*\{")
-    for match in pattern.finditer(text):
+    for match in _INLINE_SPAN_KW.finditer(text):
+        kw_start = match.start()
+        if kw_start > 0 and _is_word(text[kw_start - 1]):
+            continue
+        pub_start = _leading_pub_start(text, kw_start, allow_restricted=False)
+        decl_start = kw_start if pub_start is None else pub_start
         parent = base_module
-        containing = [span for span in spans if span.start < match.start() < span.end]
+        containing = [span for span in spans if span.start < decl_start < span.end]
         if containing:
             parent = max(containing, key=lambda span: span.start).path
-        open_index = text.find("{", match.start(), match.end())
+        open_index = match.end() - 1
         close_index = _matching_close(text, open_index)
         if close_index is None:
             continue
@@ -253,7 +324,7 @@ def _inline_module_spans(text: str, base_module: str) -> tuple[_ModuleSpan, ...]
             _ModuleSpan(
                 path=path,
                 parent=parent,
-                public=bool(match.group("vis")),
+                public=pub_start is not None,
                 start=open_index,
                 end=close_index,
             )
@@ -282,24 +353,31 @@ def crate_directory(source_root: Path, crate: str) -> Path:
     return Path("finstack-quant") / parent / child
 
 
-def _crate_relative(path: Path, source_root: Path, crate: str) -> tuple[Path, str]:
+def _crate_relative(
+    path: Path,
+    source_root: Path,
+    crate: str,
+    *,
+    crate_prefix: Path | None = None,
+) -> tuple[Path, str]:
     relative_path = path.relative_to(source_root)
-    crate_prefix = crate_directory(source_root, crate)
+    prefix = crate_directory(source_root, crate) if crate_prefix is None else crate_prefix
     try:
-        crate_path = relative_path.relative_to(crate_prefix).as_posix()
+        crate_path = relative_path.relative_to(prefix).as_posix()
     except ValueError:
         crate_path = path.relative_to(path.parents[1]).as_posix()
     return relative_path, crate_path
 
 
 def _marker_metadata(body: str) -> tuple[frozenset[str], frozenset[str]]:
+    if not body:
+        return frozenset(), frozenset()
+    lower = body.lower()
+    if "schema" not in lower and "version" not in lower:
+        return frozenset(), frozenset()
     names: set[str] = set()
     defaults: set[str] = set()
-    field_pattern = re.compile(
-        r"(?:(?:pub(?:\([^)]*\))?)\s+)?(?P<name>schema_version|schema|version)\s*:",
-        flags=re.IGNORECASE,
-    )
-    for field in field_pattern.finditer(body):
+    for field in _MARKER_FIELD.finditer(body):
         marker_name = field.group("name").lower()
         names.add(marker_name)
         field_attributes = _preceding_attributes(body, field.start())
@@ -312,8 +390,11 @@ def _marker_metadata(body: str) -> tuple[frozenset[str], frozenset[str]]:
 def _marker_is_contract(
     declaration: PublicType,
     capabilities: frozenset[str] | None = None,
+    *,
+    maintained_contracts: frozenset[tuple[str, str, str]] | None = None,
 ) -> bool:
-    if (declaration.crate, declaration.crate_path, declaration.name) in registries.MAINTAINED_CONTRACTS:
+    contracts = registries.MAINTAINED_CONTRACTS if maintained_contracts is None else maintained_contracts
+    if (declaration.crate, declaration.crate_path, declaration.name) in contracts:
         return True
     effective = declaration.capabilities if capabilities is None else capabilities
     recognized = declaration.marker_names & {"schema", "schema_version"}
@@ -327,11 +408,14 @@ def _parse_unit_declarations(
     source_root: Path,
     default_features: frozenset[str] = frozenset(),
     lib_name: str = "",
+    crate_prefix: Path | None = None,
+    maintained_contracts: frozenset[tuple[str, str, str]] | None = None,
 ) -> list[PublicType]:
+    if "pub" not in unit.text:
+        return []
     declarations: list[PublicType] = []
-    pattern = re.compile(r"\bpub\s+(?P<kind>struct|enum|type)\s+(?P<name>[A-Za-z_]\w*)")
-    relative_path, crate_path = _crate_relative(unit.path, source_root, crate)
-    for match in pattern.finditer(unit.text):
+    relative_path, crate_path = _crate_relative(unit.path, source_root, crate, crate_prefix=crate_prefix)
+    for match in _PUB_DECL_KW.finditer(unit.text):
         attributes = _preceding_attributes(
             unit.text,
             match.start(),
@@ -377,7 +461,11 @@ def _parse_unit_declarations(
         )
         declarations[-1] = replace(
             declarations[-1],
-            has_marker=_marker_is_contract(declarations[-1], capabilities),
+            has_marker=_marker_is_contract(
+                declarations[-1],
+                capabilities,
+                maintained_contracts=maintained_contracts,
+            ),
         )
     return declarations
 
