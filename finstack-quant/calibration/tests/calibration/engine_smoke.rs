@@ -8,7 +8,7 @@ use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::market_datum::MarketDatum;
 use finstack_quant_calibration::api::schema::{
     CalibrationEnvelope, CalibrationPlan, CalibrationStep, DiscountCurveParams, ForwardCurveParams,
-    OvernightProjection, StepParams,
+    StepParams,
 };
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::RateQuote;
@@ -18,6 +18,7 @@ use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::OvernightProjection;
 use finstack_quant_core::math::interp::ExtrapolationPolicy;
 use finstack_quant_core::types::IndexId;
 use time::Month;
