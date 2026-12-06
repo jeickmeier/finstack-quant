@@ -32,8 +32,8 @@ use std::sync::Arc;
 const HORIZONS: [(&str, u32, &str); 3] =
     [("1D", 1, "days"), ("1M", 1, "months"), ("6M", 6, "months")];
 
-/// `(fixture, horizons, reason)` for theta runs that are expected to fail.
-/// A listed run that succeeds fails the test, so entries cannot go stale.
+/// `(fixture, horizons, diagnostic substring)` for known theta limitations.
+/// A different error or a successful roll fails the test.
 const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
     // Market-held observations the rolled repricing does not yet receive.
     (
@@ -48,36 +48,65 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
     ),
     ("registry/variance_swap", &["1M", "6M"], PRICE_SERIES),
     ("registry/fx_variance_swap", &["1M", "6M"], PRICE_SERIES),
+    (
+        "golden/quantlib/variance_swap/spx_variance_swap_1y_skew_quantlib",
+        &["1D", "1M", "6M"],
+        PRICE_SERIES,
+    ),
     // Instrument-held state that `Instrument::theta_observed_state` does not roll.
-    ("registry/trs_fixed_income_index", &["1M", "6M"], HELD),
-    ("registry/range_accrual", &["6M"], HELD),
+    (
+        "registry/trs_fixed_income_index",
+        &["1M"],
+        "requires initial_level or a fixing series",
+    ),
+    (
+        "registry/trs_fixed_income_index",
+        &["6M"],
+        "requires a fixing series with an exact endpoint level",
+    ),
+    (
+        "registry/range_accrual",
+        &["6M"],
+        "requires past_observations_in_range",
+    ),
     // Not a fixing: the rolled trade has no schedule, needs lifecycle inputs,
     // or leaves its market grid.
     (
         "golden/regression_goldens/bond_future/ust_ty_10y_front_month",
         &["6M"],
-        "the 6M theta horizon reaches physical delivery, which requires the typed delivery result",
+        "theta horizon reaches physical delivery",
     ),
-    ("registry/agency_tba", &["1D", "1M", "6M"], NO_SCHEDULE),
+    (
+        "registry/agency_tba",
+        &["1D", "1M", "6M"],
+        "has no standalone cashflow schedule",
+    ),
+    // The benchmark uses an odd Leisen-Reimer tree with exact exercise dates.
+    // After these rolls no odd step count can place every remaining exercise.
+    (
+        "golden/quantlib/equity_option/spx_bermudan_atm_put_1y_quarterly_quantlib",
+        &["1D", "6M"],
+        "required date cannot align on any odd LR grid",
+    ),
     (
         "golden/regression_goldens/equity_future/spx_es_3m",
         &["6M"],
-        "the 6M roll passes last_trading_date; the rolled future requires a settlement_price",
+        "requires settlement_price after last_trading_date",
     ),
     (
         "golden/quantlib/equity_future/spx_future_3m_quantlib",
         &["6M"],
-        "the 6M roll passes last_trading_date; the rolled future requires a settlement_price",
+        "requires settlement_price after last_trading_date",
     ),
     (
         "golden/quantlib/volatility_index_future/vix_future_sep26_quantlib",
         &["6M"],
-        "the 6M roll reaches settlement_date; the rolled future requires a settlement_price",
+        "requires terms.settlement_price on settlement date",
     ),
     (
         "registry/levered_real_estate_equity",
         &["1D", "1M", "6M"],
-        "period cash requires purchase_price, which the registry example omits",
+        "purchase_price is required",
     ),
     (
         "golden/quantlib/swaption/usd_bachelier_1y1y_payer_swaption_quantlib",
@@ -92,7 +121,7 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
     (
         "registry/revolving_credit",
         &["6M"],
-        "a scheduled draw/repay event falls before the rolled simulation anchor",
+        "is on or before the simulation anchor",
     ),
     (
         "golden/bloomberg/bond/bhccn_10_2032_callable_bloomberg",
@@ -106,14 +135,10 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
     ),
 ];
 
-const CURVE_DATED_AFTER_AS_OF: &str = "the Bloomberg screen curves are dated after the bond's valuation date, so the 1D roll date precedes their base date and the curves cannot be conditioned onto it";
-const SC_FIXINGS: &str = "the structured-credit schedule records no projected fixings, so the SOFR-3M resets the roll crosses are not materialized";
-const PRICE_SERIES: &str = "observed price series are not extended over the roll and variance swaps have no theta_observed_state";
-const HELD: &str = "instrument-held period state (TRS period-start level, range-accrual in-range count) is not rolled; needs a theta_observed_state extension";
-const NO_SCHEDULE: &str =
-    "physically settled forward has no standalone cashflow schedule for period cash";
-const SWAPTION_GRID: &str =
-    "the rolled expiry (0.4986y) falls below the vol surface's 0.5y expiry grid";
+const CURVE_DATED_AFTER_AS_OF: &str = "on or after source base date";
+const SC_FIXINGS: &str = "Missing fixing for 'SOFR-3M'";
+const PRICE_SERIES: &str = "past observation dates but no historical price data";
+const SWAPTION_GRID: &str = "is out of bounds [0.5, 2]";
 
 struct Case {
     name: String,
@@ -209,15 +234,19 @@ fn price(
 /// Theta survey of one fixture family at one horizon.
 ///
 /// Returns `(report, unexpected)`: one tab-separated survey line per run, and
-/// the runs whose outcome contradicts [`EXPECTED_FAILURES`] (an unlisted
-/// failure, or a listed run that succeeded). A fixture whose base valuation
-/// fails is reported as `base-error` and not surveyed.
+/// the runs whose outcome contradicts [`EXPECTED_FAILURES`]. A base error is
+/// reported separately and cannot satisfy an expected theta error.
 fn survey(cases: &[Case], (label, count, unit): (&str, u32, &str)) -> (Vec<String>, Vec<String>) {
     let theta = ["theta".to_string()];
     let overrides = json!({"theta_period": {"count":count,"unit":unit}});
     let mut report = Vec::new();
     let mut unexpected = Vec::new();
     for case in cases {
+        let expected = EXPECTED_FAILURES
+            .iter()
+            .find_map(|(name, horizons, reason)| {
+                (*name == case.name && horizons.contains(&label)).then_some(*reason)
+            });
         let outcome = match price(case, &theta, overrides.as_object()) {
             Ok(Some(value)) if value.is_finite() => Ok(value),
             Ok(Some(value)) => Err(format!("non-finite theta {value}")),
@@ -228,24 +257,27 @@ fn survey(cases: &[Case], (label, count, unit): (&str, u32, &str)) -> (Vec<Strin
                 // every passing fixture.
                 if let Err(base_error) = price(case, &[], None) {
                     report.push(format!("{}\t-\tbase-error\t{base_error}", case.name));
+                    if expected.is_some() {
+                        unexpected.push(format!(
+                            "{} {label}: base valuation failed: {base_error}",
+                            case.name
+                        ));
+                    }
                     continue;
                 }
                 Err(error)
             }
         };
-        let expected = EXPECTED_FAILURES
-            .iter()
-            .any(|(name, horizons, _)| *name == case.name && horizons.contains(&label));
         match &outcome {
             Ok(value) => {
                 report.push(format!("{}\t{label}\tok\t{value}", case.name));
-                if expected {
+                if expected.is_some() {
                     unexpected.push(format!("{} {label}: stale expected failure", case.name));
                 }
             }
             Err(error) => {
                 report.push(format!("{}\t{label}\terror\t{error}", case.name));
-                if !expected {
+                if expected.is_none_or(|reason| !error.contains(reason)) {
                     unexpected.push(format!("{} {label}: {error}", case.name));
                 }
             }

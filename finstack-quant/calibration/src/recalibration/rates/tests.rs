@@ -18,7 +18,8 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::RateCalibrationQuote;
 use finstack_quant_core::market_data::term_structures::{
-    DiscountCurve, ForwardCurve, RateCalibrationCurveRole, RateCalibrationRecipe,
+    DiscountCurve, ForwardCurve, OvernightProjection, RateCalibrationCurveRole,
+    RateCalibrationRecipe,
 };
 use finstack_quant_core::math::interp::ExtrapolationPolicy;
 use finstack_quant_core::types::CurveId;
@@ -63,7 +64,7 @@ fn linked_ois_market_at_rates(rates: [f64; 3]) -> (MarketContext, CurveId, Curve
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Extend,
-        overnight_projection: Some(crate::api::schema::OvernightProjection {
+        overnight_projection: Some(OvernightProjection {
             index_id,
             projection_curve_id: forward_curve_id.clone(),
         }),
@@ -989,7 +990,10 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::Linear,
         extrapolation: ExtrapolationPolicy::Extend,
-        overnight_projection: Some(finstack_quant_core::market_data::term_structures::OvernightProjection { index_id: index.clone(), projection_curve_id: CurveId::new("USD-OIS") }),
+        overnight_projection: Some(OvernightProjection {
+            index_id: index.clone(),
+            projection_curve_id: CurveId::new("USD-OIS"),
+        }),
         pricing_forward_id: None,
         conventions: RatesStepConventions {
             curve_day_count: Some(DayCount::Act365F),
@@ -1326,7 +1330,7 @@ fn discount_fit_requires_a_live_benchmark_in_its_currency() {
             .contains("zero sensitivity to the fitted discount curve")
     );
     params.pricing_forward_id = None;
-    params.overnight_projection = Some(crate::api::schema::OvernightProjection {
+    params.overnight_projection = Some(OvernightProjection {
         index_id: "USD-SOFR".into(),
         projection_curve_id: "USD-OIS".into(),
     });

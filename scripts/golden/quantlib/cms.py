@@ -320,6 +320,7 @@ def build_cms_swap() -> dict[str, Any]:
                 "type": "cms_swap",
                 "spec": {
                     "id": "USD-CMS10Y-SWAP-2Y-QUANTLIB",
+                    "cms_fixing_index_id": "USD-CMS-10Y",
                     "notional": {"amount": str(int(NOTIONAL)), "currency": "USD"},
                     # Receive the CMS leg, pay the fixed funding leg.
                     "side": "receive",

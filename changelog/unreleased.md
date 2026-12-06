@@ -2,6 +2,19 @@
 
 ## Itemized changes
 
+### Variation margin preserves exact CSA rounding boundaries
+
+- VM netting, the minimum-transfer test, and transfer rounding use decimal
+  amounts. With USD 17,382.21 held against USD 67,382.21 of exposure, a
+  USD 10,000 increment leaves the USD 50,000 delivery unchanged instead of
+  collecting USD 60,000.
+
+### Rust calibration uses the core overnight projection type
+
+- In Rust, import `OvernightProjection` from
+  `finstack_quant_core::market_data::term_structures`, not the calibration
+  schema. The serialized calibration input is unchanged.
+
 ### TRS financing fixes a registered term index with its reset lag
 
 - A `simple` TRS financing leg on a registered term benchmark (for example

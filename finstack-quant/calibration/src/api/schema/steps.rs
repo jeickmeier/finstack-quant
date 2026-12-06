@@ -4,7 +4,9 @@ use super::surface_steps::*;
 use crate::config::{CalibrationMethod, RatesStepConventions};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
-use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, NsVariant, Seniority};
+use finstack_quant_core::market_data::term_structures::{
+    NelsonSiegelModel, NsVariant, OvernightProjection, Seniority,
+};
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
@@ -196,8 +198,6 @@ impl StepParams {
 }
 
 // Step Parameter Structs
-
-pub use finstack_quant_core::market_data::term_structures::OvernightProjection;
 
 /// Parameters for discount curve calibration step.
 #[derive(Debug, Clone, Serialize, Deserialize)]

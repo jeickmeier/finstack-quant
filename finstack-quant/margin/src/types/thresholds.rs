@@ -157,29 +157,19 @@ impl VmParameters {
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] if `exposure.currency()`
-    /// does not match the threshold currency.
+    /// does not match the threshold currency, or a conversion overflow if the
+    /// required support is not representable.
     pub fn required_credit_support(&self, exposure: Money) -> Result<Money> {
         self.validate(exposure.currency())?;
-        let currency = exposure.currency();
-        let exp = exposure.amount();
-        let threshold = self.threshold.amount();
-        let ia = self.independent_amount.amount();
-
-        // Reject NaN/infinity at the boundary so a corrupted overlay or
-        // upstream miscalculation cannot silently propagate non-finite
-        // margin numbers into a CSA call.
-        if !exp.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "VM exposure must be finite, got {exp}"
-            )));
+        if exposure.abs().amount_decimal() <= self.threshold.amount_decimal() {
+            return Ok(self.independent_amount);
         }
-        let abs_excess = (exp.abs() - threshold).max(0.0);
-        let signed_excess = if abs_excess == 0.0 {
-            0.0
+        let excess = if exposure.amount_decimal().is_sign_negative() {
+            exposure.checked_add(self.threshold)?
         } else {
-            exp.signum() * abs_excess
+            exposure.checked_sub(self.threshold)?
         };
-        Money::new(signed_excess + ia, currency)
+        excess.checked_add(self.independent_amount)
     }
 
     /// Calculate the credit support amount (margin to be delivered/returned).
@@ -199,7 +189,9 @@ impl VmParameters {
     /// in [`crate::calculators::VmCalculator`]).
     ///
     /// Calls where the unrounded credit support amount is strictly below the
-    /// Minimum Transfer Amount return zero.
+    /// Minimum Transfer Amount return zero. Deliveries round up and returns
+    /// round down in magnitude to the CSA increment; an exact multiple stays
+    /// unchanged. A zero increment disables rounding.
     ///
     /// # Arguments
     ///
@@ -211,6 +203,11 @@ impl VmParameters {
     /// Signed credit support amount (positive = collect from them; negative = return
     /// excess when `Exposure ≥ 0`, or post margin when `Exposure < 0`). Zero if
     /// below MTA before rounding.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid CSA terms, mixed currencies, or an
+    /// unrepresentable transfer amount.
     pub fn calculate_margin_call(
         &self,
         exposure: Money,
@@ -239,19 +236,12 @@ impl VmParameters {
         }
 
         let required = self.required_credit_support(exposure)?;
-        let currency = required.currency();
-        let credit_support_amount = required.amount() - current_collateral.amount();
-        let unrounded = Money::new(credit_support_amount, currency)?;
-        let mta_amount = self.mta.amount();
-        if credit_support_amount.abs() < mta_amount {
-            return Ok(MarginCallSteps {
-                required,
-                unrounded,
-                call: Money::from((0_i64, currency)),
-            });
-        }
-
-        let call = self.round_transfer_amount(unrounded, required.amount())?;
+        let unrounded = required.checked_sub(current_collateral)?;
+        let call = if unrounded.abs().amount_decimal() < self.mta.amount_decimal() {
+            Money::zero(required.currency())
+        } else {
+            self.round_transfer_amount(unrounded, required)?
+        };
         Ok(MarginCallSteps {
             required,
             unrounded,
@@ -260,23 +250,33 @@ impl VmParameters {
     }
 
     /// Round a transfer amount according to ISDA delivery/return elections.
-    fn round_transfer_amount(&self, amount: Money, required_amount: f64) -> Result<Money> {
-        let rounding = self.rounding.amount();
-        if rounding <= 0.0 {
+    fn round_transfer_amount(&self, amount: Money, required: Money) -> Result<Money> {
+        let increment = self.rounding.amount_decimal();
+        if increment.is_zero() {
             return Ok(amount);
         }
-        let raw = amount.amount();
-        if raw == 0.0 {
+        let magnitude = amount.abs();
+        let remainder = magnitude
+            .amount_decimal()
+            .checked_rem(increment)
+            .ok_or(finstack_quant_core::InputError::ConversionOverflow)?;
+        if remainder.is_zero() {
             return Ok(amount);
         }
-
-        let units = raw.abs() / rounding;
-        let rounded_abs = if raw * required_amount > 0.0 {
-            units.ceil() * rounding
+        let negative = amount.amount_decimal().is_sign_negative();
+        let delivery = !required.amount_decimal().is_zero()
+            && negative == required.amount_decimal().is_sign_negative();
+        let subtract_remainder = Money::from_decimal(-remainder, amount.currency());
+        let rounded = if delivery {
+            magnitude.checked_sum_exact([subtract_remainder, self.rounding])?
         } else {
-            units.floor() * rounding
+            magnitude.checked_sum_exact([subtract_remainder])?
         };
-        Money::new(raw.signum() * rounded_abs, amount.currency())
+        Ok(if negative {
+            rounded.checked_neg()
+        } else {
+            rounded
+        })
     }
 
     /// Build from defaults resolved via a `FinstackConfig`.

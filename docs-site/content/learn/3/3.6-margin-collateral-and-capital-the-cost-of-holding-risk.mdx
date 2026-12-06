@@ -284,7 +284,10 @@ def acme_market(spreads_bp):
                     curve_id="USD-OIS",
                     currency="USD",
                     base_date=AS_OF,
-                    overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+                    overnight_projection={
+                        "index_id": "USD-SOFR-OIS",
+                        "projection_curve_id": "USD-OIS",
+                    },
                 ),
                 quote_set="usd_rate_quotes",
             ),
@@ -637,8 +640,12 @@ csa = (
     .vm_threshold(Money(0, "USD"), Money(0, "USD"))
     .build()
 )
-initial_vm = margin_api.VmCalculator(csa).calculate(net_mtm, 0.0, "USD", AS_OF)
-next_vm = margin_api.VmCalculator(csa).calculate(net_mtm + 50_000.0, net_mtm, "USD", AS_OF)
+# Book the USD marks to cents. An exact 50k move is already a multiple of the 10k increment.
+booked_mtm = round(net_mtm, 2)
+initial_vm = margin_api.VmCalculator(csa).calculate(booked_mtm, 0.0, "USD", AS_OF)
+next_vm = margin_api.VmCalculator(csa).calculate(
+    round(booked_mtm + 50_000, 2), booked_mtm, "USD", AS_OF
+)
 
 print("VM initial and controlled +50k mark move:")
 vm_comparison = pd.concat([initial_vm.to_pandas(), next_vm.to_pandas()], ignore_index=True)

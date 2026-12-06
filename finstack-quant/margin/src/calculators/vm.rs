@@ -203,8 +203,11 @@ impl VmCalculator {
         let vm_params = &self.csa.vm_params;
         let steps = vm_params.margin_call_steps(exposure, posted_collateral)?;
         let net_call = steps.call;
-        let post = Money::new((-net_call.amount()).max(0.0), currency)?;
-        let collect = Money::new(net_call.amount().max(0.0), currency)?;
+        let (post, collect) = if net_call.amount_decimal().is_sign_negative() {
+            (net_call.checked_neg(), Money::zero(currency))
+        } else {
+            (Money::zero(currency), net_call)
+        };
 
         let call_date = self.adjust_to_business_day(as_of)?;
         let settlement_date = self.calculate_settlement_date(call_date)?;
@@ -439,6 +442,26 @@ mod tests {
         // Return = posted - required = 3M - 1M = 2M
         assert_eq!(result.collect_amount.amount(), 0.0);
         assert_eq!(result.post_amount.amount(), 2_000_000.0);
+    }
+
+    #[test]
+    fn vm_delivery_at_exact_rounding_boundary_does_not_gain_an_increment() {
+        let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
+        csa.vm_params.mta = Money::zero(Currency::USD);
+        let calc = VmCalculator::new(csa);
+        let usd = |s| Money::from_decimal_str(s, Currency::USD).expect("exact USD amount");
+        let posted = usd("17382.21");
+        for (exposure, unrounded, collect) in [
+            ("67382.20", "49999.99", "50000"),
+            ("67382.21", "50000", "50000"),
+            ("67382.22", "50000.01", "60000"),
+        ] {
+            let result = calc
+                .calculate(usd(exposure), posted, test_date(2025, 1, 15))
+                .expect("call");
+            assert_eq!(result.unrounded_call, usd(unrounded));
+            assert_eq!(result.collect_amount, usd(collect));
+        }
     }
 
     #[test]
