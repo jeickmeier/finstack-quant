@@ -8,7 +8,7 @@ use crate::dates::calendar::business_days::{
     BusinessDayConvention, adjustment_failed, seek_business_day_after,
 };
 use crate::dates::periods::FiscalConfig;
-use time::{Date, Duration, Month};
+use time::{Date, Month};
 
 /// Convenience extensions for [`time::Date`].
 pub trait DateExt: Copy {
@@ -174,14 +174,13 @@ impl DateExt for Date {
     }
 
     fn fiscal_year(self, config: FiscalConfig) -> i32 {
-        let year = self.year();
-
         // Fast path: Calendar year
         if config.start_month() == 1 && config.start_day() == 1 {
-            return year;
+            return self.year();
         }
 
-        let current_month = self.month() as u8;
+        let (year, month, day) = self.to_calendar_date();
+        let current_month = month as u8;
 
         if current_month > config.start_month() {
             // Strictly after the start month -> belongs to next fiscal year
@@ -197,26 +196,26 @@ impl DateExt for Date {
         let threshold_day = if config.start_day() <= 28 {
             config.start_day()
         } else {
-            let month_len = self.month().length(year);
-            config.start_day().min(month_len)
+            config.start_day().min(month.length(year))
         };
 
-        if self.day() >= threshold_day {
-            year + 1
-        } else {
-            year
-        }
+        if day >= threshold_day { year + 1 } else { year }
     }
 
     fn add_months(self, months: i32) -> crate::Result<Self> {
-        let (year, month, _) = self.to_calendar_date();
+        if months == 0 {
+            return Ok(self);
+        }
+        let (year, month, day) = self.to_calendar_date();
         let total_months = i64::from(year) * 12 + (month as i64 - 1) + i64::from(months);
-        let new_year = total_months.div_euclid(12) as i32;
+        let new_year = i32::try_from(total_months.div_euclid(12)).map_err(|_| {
+            crate::Error::Validation("month offset exceeds the supported date range".into())
+        })?;
         let new_month_idx = total_months.rem_euclid(12);
         let new_month = Month::January.nth_next(new_month_idx as u8);
 
         let days_in_new_month = new_month.length(new_year);
-        let new_day = self.day().min(days_in_new_month);
+        let new_day = day.min(days_in_new_month);
         Date::from_calendar_date(new_year, new_month, new_day).map_err(|_| {
             crate::Error::Validation("month offset exceeds the supported date range".into())
         })
@@ -233,8 +232,8 @@ impl DateExt for Date {
     }
 
     fn end_of_month(self) -> Self {
-        let days = self.month().length(self.year());
-        self + Duration::days(i64::from(days - self.day()))
+        let (year, month, _) = self.to_calendar_date();
+        Date::from_calendar_date(year, month, month.length(year)).unwrap_or(self)
     }
 
     fn add_weekdays(self, mut n: i32) -> crate::Result<Self> {

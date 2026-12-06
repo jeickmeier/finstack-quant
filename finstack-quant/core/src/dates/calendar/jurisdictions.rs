@@ -17,8 +17,9 @@ type Dates = SmallVec<[Date; 32]>;
 /// Whether a Saturday could host Tokyo banking or cash-equity business
 /// before both adopted the five-day week in February 1989. National holidays
 /// and the separate year-end closures still apply.
+#[inline]
 pub(super) fn tokyo_saturday_is_session(id: &str, date: Date) -> bool {
-    if date.weekday() != Weekday::Saturday || !matches!(id, "jpto" | "jpx") {
+    if !matches!(id, "jpto" | "jpx") || date.weekday() != Weekday::Saturday {
         return false;
     }
     // JPX, “Transition of Trading Hours”, §2. Banking holiday changes are

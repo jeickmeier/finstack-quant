@@ -31,7 +31,7 @@
 /// Submodule for FX interfaces.
 pub mod fx;
 
-mod rounding;
+pub(crate) mod rounding;
 mod types;
 
 pub use types::{FormatOpts, Money};

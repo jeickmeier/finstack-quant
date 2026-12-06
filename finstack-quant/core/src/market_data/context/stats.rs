@@ -27,16 +27,16 @@ trait KeyedMap {
     fn has(&self, id: &str) -> bool;
 }
 
-impl<K, V> KeyedMap for FxHashMap<K, V>
+impl<K, V> KeyedMap for Option<Arc<FxHashMap<K, V>>>
 where
     K: std::borrow::Borrow<str> + std::hash::Hash + Eq,
 {
     fn count(&self) -> usize {
-        self.len()
+        self.as_ref().map_or(0, |m| m.len())
     }
 
     fn has(&self, id: &str) -> bool {
-        self.contains_key(id)
+        self.as_ref().is_some_and(|m| m.contains_key(id))
     }
 }
 
@@ -72,12 +72,17 @@ impl MarketContext {
 
     /// Get curve storage by ID (for generic access)
     pub fn curve(&self, id: impl AsRef<str>) -> Option<&CurveStorage> {
-        self.curves.get(id.as_ref())
+        self.get_curve_opt(id.as_ref())
     }
 
     /// Identifiers of every stored term-structure curve, sorted.
     pub fn curve_ids(&self) -> Vec<&CurveId> {
-        let mut ids: Vec<&CurveId> = self.curves.keys().collect();
+        let mut ids: Vec<&CurveId> = self
+            .curves
+            .as_deref()
+            .into_iter()
+            .flat_map(|m| m.keys())
+            .collect();
         ids.sort();
         ids
     }
@@ -85,13 +90,17 @@ impl MarketContext {
     /// Iterate every stored curve as `(id, storage)` without typed lookups.
     #[inline]
     pub fn iter_curves(&self) -> impl Iterator<Item = (&CurveId, &CurveStorage)> {
-        self.curves.iter()
+        self.curves
+            .as_deref()
+            .into_iter()
+            .flat_map(|m| m.iter())
+            .map(|(id, storage)| (id, self.resolve_curve(id, storage)))
     }
 
     /// Curve counts keyed by curve type, feeding [`ContextStats::curve_counts`].
     fn count_by_type(&self) -> BTreeMap<&'static str, usize> {
         let mut counts = BTreeMap::new();
-        for storage in self.curves.values() {
+        for (_, storage) in self.iter_curves() {
             *counts.entry(storage.curve_type()).or_insert(0) += 1;
         }
         counts
@@ -108,16 +117,16 @@ impl MarketContext {
     pub fn stats(&self) -> ContextStats {
         ContextStats {
             curve_counts: self.count_by_type(),
-            total_curves: self.curves.len(),
+            total_curves: self.curves.count(),
             has_fx: self.fx.is_some(),
-            surface_count: self.surfaces.len(),
-            vol_cube_count: self.vol_cubes.len(),
-            price_count: self.prices.len(),
-            series_count: self.series.len(),
-            inflation_index_count: self.inflation_indices.len(),
-            credit_index_count: self.credit_indices.len(),
-            dividend_schedule_count: self.dividends.len(),
-            fx_delta_vol_surface_count: self.fx_delta_vol_surfaces.len(),
+            surface_count: self.surfaces.count(),
+            vol_cube_count: self.vol_cubes.count(),
+            price_count: self.prices.count(),
+            series_count: self.series.count(),
+            inflation_index_count: self.inflation_indices.count(),
+            credit_index_count: self.credit_indices.count(),
+            dividend_schedule_count: self.dividends.count(),
+            fx_delta_vol_surface_count: self.fx_delta_vol_surfaces.count(),
         }
     }
 
@@ -157,15 +166,15 @@ impl MarketContext {
     /// [`Self::contains`].
     fn keyed_maps(&self) -> [&dyn KeyedMap; 9] {
         [
-            &*self.curves,
-            &*self.surfaces,
-            &*self.vol_cubes,
-            &*self.prices,
-            &*self.series,
-            &*self.inflation_indices,
-            &*self.credit_indices,
-            &*self.dividends,
-            &*self.fx_delta_vol_surfaces,
+            &self.curves,
+            &self.surfaces,
+            &self.vol_cubes,
+            &self.prices,
+            &self.series,
+            &self.inflation_indices,
+            &self.credit_indices,
+            &self.dividends,
+            &self.fx_delta_vol_surfaces,
         ]
     }
 
@@ -195,33 +204,36 @@ impl MarketContext {
     /// }
     /// ```
     pub fn prices(&self) -> impl Iterator<Item = (&CurveId, &MarketScalar)> {
-        self.prices.iter()
+        self.prices.as_deref().into_iter().flat_map(|m| m.iter())
     }
 
     /// Iterate over all time series.
     ///
     /// Returns an iterator over (CurveId, ScalarTimeSeries) pairs.
     pub fn series_iter(&self) -> impl Iterator<Item = (&CurveId, &ScalarTimeSeries)> {
-        self.series.iter()
+        self.series.as_deref().into_iter().flat_map(|m| m.iter())
     }
 
     /// Iterate over all inflation indices.
     ///
     /// Returns an iterator over `(CurveId, Arc<InflationIndex>)` pairs.
     pub fn inflation_indices_iter(&self) -> impl Iterator<Item = (&CurveId, &Arc<InflationIndex>)> {
-        self.inflation_indices.iter()
+        self.inflation_indices
+            .as_deref()
+            .into_iter()
+            .flat_map(|m| m.iter())
     }
 
     /// Iterate over all dividend schedules.
     ///
     /// Returns an iterator over `(CurveId, Arc<DividendSchedule>)` pairs.
     pub fn dividends_iter(&self) -> impl Iterator<Item = (&CurveId, &Arc<DividendSchedule>)> {
-        self.dividends.iter()
+        self.dividends.as_deref().into_iter().flat_map(|m| m.iter())
     }
 
     /// Iterate over all volatility surfaces.
     pub fn surfaces_iter(&self) -> impl Iterator<Item = (&CurveId, &Arc<VolSurface>)> {
-        self.surfaces.iter()
+        self.surfaces.as_deref().into_iter().flat_map(|m| m.iter())
     }
 
     /// Replace all volatility surfaces atomically (mutable).
@@ -240,7 +252,11 @@ impl MarketContext {
         I: IntoIterator<Item = (CurveId, Arc<VolSurface>)>,
     {
         let map = build_validated_vol_map("surfaces", surfaces, |s| s.id())?;
-        self.surfaces = Arc::new(map);
+        self.surfaces = if map.is_empty() {
+            None
+        } else {
+            Some(Arc::new(map))
+        };
         self.invalidate_scratch_tokens();
         Ok(self)
     }
@@ -264,11 +280,21 @@ impl MarketContext {
         &mut self,
         mut pred: impl FnMut(&CurveId, &CurveStorage) -> bool,
     ) -> crate::Result<&mut Self> {
-        let prior_curves = Arc::clone(&self.curves);
-        Arc::make_mut(&mut self.curves).retain(|id, curve| pred(id, curve));
+        if self.curves.is_none() {
+            self.invalidate_scratch_tokens();
+            return Ok(self);
+        }
+        let prior_curves = self.curves.clone();
+        let prior_overlay = self.curve_overlay.clone();
+        self.materialize_curves_mut()
+            .retain(|id, curve| pred(id, curve));
         if let Err(err) = self.rebind_all_credit_indices() {
             self.curves = prior_curves;
+            self.curve_overlay = prior_overlay;
             return Err(err);
+        }
+        if self.curves.as_ref().is_some_and(|m| m.is_empty()) {
+            self.curves = None;
         }
         self.invalidate_scratch_tokens();
         Ok(self)
@@ -276,14 +302,17 @@ impl MarketContext {
 
     /// Iterate over the SABR volatility cubes.
     pub fn vol_cubes_iter(&self) -> impl Iterator<Item = (&CurveId, &Arc<VolCube>)> {
-        self.vol_cubes.iter()
+        self.vol_cubes.as_deref().into_iter().flat_map(|m| m.iter())
     }
 
     /// Iterate over the FX delta-quoted volatility surfaces.
     pub fn fx_delta_vol_surfaces_iter(
         &self,
     ) -> impl Iterator<Item = (&CurveId, &Arc<FxDeltaVolSurface>)> {
-        self.fx_delta_vol_surfaces.iter()
+        self.fx_delta_vol_surfaces
+            .as_deref()
+            .into_iter()
+            .flat_map(|m| m.iter())
     }
 
     /// Replace all SABR volatility cubes atomically (mutable).
@@ -302,7 +331,11 @@ impl MarketContext {
         I: IntoIterator<Item = (CurveId, Arc<VolCube>)>,
     {
         let map = build_validated_vol_map("vol_cubes", cubes, |c| c.id())?;
-        self.vol_cubes = Arc::new(map);
+        self.vol_cubes = if map.is_empty() {
+            None
+        } else {
+            Some(Arc::new(map))
+        };
         self.invalidate_scratch_tokens();
         Ok(self)
     }
@@ -323,7 +356,11 @@ impl MarketContext {
         I: IntoIterator<Item = (CurveId, Arc<FxDeltaVolSurface>)>,
     {
         let map = build_validated_vol_map("fx_delta_vol_surfaces", surfaces, |s| s.id())?;
-        self.fx_delta_vol_surfaces = Arc::new(map);
+        self.fx_delta_vol_surfaces = if map.is_empty() {
+            None
+        } else {
+            Some(Arc::new(map))
+        };
         self.invalidate_scratch_tokens();
         Ok(self)
     }
@@ -338,7 +375,12 @@ impl MarketContext {
         &mut self,
         mut pred: impl FnMut(&CurveId, &ScalarTimeSeries) -> bool,
     ) -> &mut Self {
-        Arc::make_mut(&mut self.series).retain(|id, series| pred(id, series));
+        if let Some(series) = self.series.as_mut() {
+            Arc::make_mut(series).retain(|id, s| pred(id, s));
+            if series.is_empty() {
+                self.series = None;
+            }
+        }
         self.invalidate_scratch_tokens();
         self
     }
@@ -348,28 +390,28 @@ impl MarketContext {
     /// Does not remove time series, `FIXING:*` observations, inflation indices, or
     /// dividend schedules.
     pub fn clear_prices_mut(&mut self) -> &mut Self {
-        self.prices = Arc::new(FxHashMap::default());
+        self.prices = None;
         self.invalidate_scratch_tokens();
         self
     }
 
     /// Clear all stored scalar time series, including any `FIXING:*` series (mutable).
     pub fn clear_series_mut(&mut self) -> &mut Self {
-        self.series = Arc::new(FxHashMap::default());
+        self.series = None;
         self.invalidate_scratch_tokens();
         self
     }
 
     /// Clear all stored inflation indices (mutable).
     pub fn clear_inflation_indices_mut(&mut self) -> &mut Self {
-        self.inflation_indices = Arc::new(FxHashMap::default());
+        self.inflation_indices = None;
         self.invalidate_scratch_tokens();
         self
     }
 
     /// Clear all stored dividend schedules (mutable).
     pub fn clear_dividends_mut(&mut self) -> &mut Self {
-        self.dividends = Arc::new(FxHashMap::default());
+        self.dividends = None;
         self.invalidate_scratch_tokens();
         self
     }

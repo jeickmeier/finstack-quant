@@ -79,29 +79,60 @@ pub fn binomial_pmf_all_into(out: &mut Vec<f64>, n: usize, p: f64) -> crate::Res
 
     let mode = binomial_mode(n, p);
     out[mode] = 1.0;
-    for k in (1..=mode).rev() {
-        let count = k as f64;
-        let numerator = (-p).mul_add(count, count);
-        let denominator = (n - k + 1) as f64 * p;
-        out[k - 1] = outward_binomial_weight(out[k], numerator, denominator)?;
-    }
-    for k in mode..n {
-        let next = (k + 1) as f64;
-        let numerator = (n - k) as f64 * p;
-        let denominator = (-p).mul_add(next, next);
-        out[k + 1] = outward_binomial_weight(out[k], numerator, denominator)?;
+
+    let mut lo = mode;
+    if mode > 0 {
+        let mut w = 1.0_f64;
+        for (offset, slot) in out[..mode].iter_mut().rev().enumerate() {
+            let k = mode - offset;
+            let count = k as f64;
+            let numerator = (-p).mul_add(count, count);
+            let denominator = (n - k + 1) as f64 * p;
+            w = outward_binomial_weight(w, numerator, denominator)?;
+            *slot = w;
+            if w == 0.0 {
+                let remaining = k - 1;
+                if remaining > 0 {
+                    out[..remaining].fill(0.0);
+                }
+                break;
+            }
+            lo = k - 1;
+        }
     }
 
-    let total = crate::math::summation::neumaier_sum(out.iter().copied())?;
+    let mut hi = mode;
+    if mode < n {
+        let mut w = 1.0_f64;
+        for (offset, slot) in out[mode + 1..].iter_mut().enumerate() {
+            let k = mode + offset;
+            let next = (k + 1) as f64;
+            let numerator = (n - k) as f64 * p;
+            let denominator = (-p).mul_add(next, next);
+            w = outward_binomial_weight(w, numerator, denominator)?;
+            *slot = w;
+            if w == 0.0 {
+                let tail_start = k + 2;
+                if tail_start <= n {
+                    out[tail_start..].fill(0.0);
+                }
+                break;
+            }
+            hi = k + 1;
+        }
+    }
+
+    let active = &mut out[lo..=hi];
+    let total = crate::math::summation::neumaier_sum(active.iter().copied())?;
     if !(1.0..=len as f64).contains(&total) {
         return Err(crate::Error::Internal(
             "invalid binomial relative mass".into(),
         ));
     }
-    for value in &mut *out {
+    for value in active.iter_mut() {
         *value /= total;
     }
-    let mass = crate::math::summation::neumaier_sum(out.iter().copied())?;
+    let mass = crate::math::summation::neumaier_sum(active.iter().copied())?;
     if (mass - 1.0).abs() > 8.0 * f64::EPSILON {
         return Err(crate::Error::Internal(
             "binomial PMF lost probability mass".into(),

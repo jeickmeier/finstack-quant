@@ -1,7 +1,90 @@
 //! Two-pass batch moments: mean, variance, covariance, correlation and beta.
 
-use super::{check_constant_slice, frexp_exp, ldexp, normalize_zero, validate_finite_slice};
-use crate::math::summation::{NeumaierAccumulator, neumaier_sum};
+use super::numerics::pow2_normal;
+use super::{MAX_EXACT_COUNT, frexp_exp, ldexp, normalize_zero};
+use crate::math::interp::exact_f64_eq;
+use crate::math::summation::NeumaierAccumulator;
+
+#[inline]
+fn scale_by_neg_exp(x: f64, exp: i32, inv_scale: Option<f64>) -> f64 {
+    if let Some(inv) = inv_scale {
+        let y = x * inv;
+        if y == 0.0 && x != 0.0 { 0.0 } else { y }
+    } else {
+        ldexp(x, -exp)
+    }
+}
+
+/// Fused single-pass validation, constant check, and range summary.
+enum SliceScan {
+    Empty,
+    Constant(f64),
+    Varying {
+        first: f64,
+        max_abs: f64,
+        max_diff: f64,
+        diff_overflow: bool,
+    },
+}
+
+fn scan_slice(xs: &[f64]) -> crate::Result<SliceScan> {
+    if xs.len() > MAX_EXACT_COUNT {
+        return Err(crate::Error::Validation(format!(
+            "Sample count {} exceeds maximum exact count {MAX_EXACT_COUNT}",
+            xs.len()
+        )));
+    }
+    let Some(&raw_first) = xs.first() else {
+        return Ok(SliceScan::Empty);
+    };
+    if !raw_first.is_finite() {
+        return Err(crate::InputError::NonFiniteValue {
+            kind: crate::NonFiniteKind::classify(raw_first),
+        }
+        .into());
+    }
+    let first = normalize_zero(raw_first);
+    let mut all_equal = true;
+    let mut max_abs = raw_first.abs();
+    let mut max_diff = 0.0_f64;
+    let mut diff_overflow = false;
+    for &x in &xs[1..] {
+        if !x.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(x),
+            }
+            .into());
+        }
+        let ax = x.abs();
+        if ax > max_abs {
+            max_abs = ax;
+        }
+        if !exact_f64_eq(x, raw_first) {
+            all_equal = false;
+        }
+        if !diff_overflow {
+            let d = x - first;
+            if !d.is_finite() {
+                diff_overflow = true;
+            } else {
+                let ad = d.abs();
+                if ad > max_diff {
+                    max_diff = ad;
+                }
+            }
+        }
+    }
+    if all_equal {
+        Ok(SliceScan::Constant(first))
+    } else {
+        Ok(SliceScan::Varying {
+            first,
+            max_abs,
+            max_diff,
+            diff_overflow,
+        })
+    }
+}
 
 struct ScaledSliceMoments {
     origin: f64,
@@ -13,33 +96,32 @@ struct ScaledSliceMoments {
 }
 
 /// Compute shifted, power-of-two scaled compensated mean and centered second moment
-/// for a validated non-constant finite slice of length >= 2.
-fn scaled_slice_moments(xs: &[f64]) -> crate::Result<ScaledSliceMoments> {
+/// for a validated non-constant finite slice of length >= 2 using pre-scanned bounds.
+fn scaled_slice_moments_from_scan(
+    xs: &[f64],
+    first: f64,
+    max_diff: f64,
+    diff_overflow: bool,
+) -> crate::Result<ScaledSliceMoments> {
     let n = xs.len() as f64;
-    let first = normalize_zero(xs[0]);
-    let mut overflow = false;
-    let mut max_diff = 0.0_f64;
-    for &x in xs {
-        let d = x - first;
-        if !d.is_finite() {
-            overflow = true;
-            break;
-        }
-        max_diff = max_diff.max(d.abs());
-    }
-    let (origin, exp) = if overflow {
+    let (origin, exp) = if diff_overflow {
         (0.0, 1024)
     } else {
         (first, frexp_exp(max_diff))
     };
+    let inv_scale = pow2_normal(-exp);
 
-    let sum_z = neumaier_sum(xs.iter().map(|&x| ldexp(x - origin, -exp)))?;
+    let mut acc_z = NeumaierAccumulator::new();
+    for &x in xs {
+        acc_z.add(scale_by_neg_exp(x - origin, exp, inv_scale))?;
+    }
+    let sum_z = acc_z.get_total()?;
     let mean_z = sum_z / n;
 
     let mut acc_r = NeumaierAccumulator::new();
     let mut acc_sq = NeumaierAccumulator::new();
     for &x in xs {
-        let r = ldexp(x - origin, -exp) - mean_z;
+        let r = scale_by_neg_exp(x - origin, exp, inv_scale) - mean_z;
         acc_r.add(r)?;
         acc_sq.add(r * r)?;
     }
@@ -58,41 +140,16 @@ fn scaled_slice_moments(xs: &[f64]) -> crate::Result<ScaledSliceMoments> {
         mean_z,
         sum_r,
         ss_z,
-        origin_overflow: overflow,
+        origin_overflow: diff_overflow,
     })
 }
 
-/// Arithmetic mean using shifted, power-of-two scaled Neumaier summation.
-///
-/// Validates that all inputs are finite and that the slice length does not
-/// exceed the exact binary64 count limit (`2^53`). Returns `Ok(None)` when `xs`
-/// is empty.
-///
-/// # Arguments
-///
-/// * `xs` - Observations to average. All entries must be finite.
-///
-/// # Errors
-///
-/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
-///   when any observation in `xs` is `NaN` or infinite.
-/// * Returns [`crate::Error::Validation`] if `xs.len()` exceeds the exact count
-///   limit (`2^53`).
-/// * Returns [`crate::Error::Internal`] if the scaled result cannot be
-///   reconstructed as a finite `f64`.
-pub fn mean(xs: &[f64]) -> crate::Result<Option<f64>> {
-    validate_finite_slice(xs)?;
-    if xs.is_empty() {
-        return Ok(None);
-    }
-    if let Some(c) = check_constant_slice(xs) {
-        return Ok(Some(c));
-    }
-    let max_abs = xs.iter().copied().fold(0.0_f64, |m, x| m.max(x.abs()));
+fn mean_from_scan(xs: &[f64], max_abs: f64) -> crate::Result<f64> {
     let exp = frexp_exp(max_abs);
+    let inv_scale = pow2_normal(-exp);
     let mut acc = NeumaierAccumulator::new();
     for &x in xs {
-        acc.add(ldexp(x, -exp))?;
+        acc.add(scale_by_neg_exp(x, exp, inv_scale))?;
     }
     let (sum, c) = acc.sum_and_compensation();
     let hi = sum + c;
@@ -115,7 +172,33 @@ pub fn mean(xs: &[f64]) -> crate::Result<Option<f64>> {
             "Arithmetic mean overflowed to a non-finite value".into(),
         ));
     }
-    Ok(Some(normalize_zero(m)))
+    Ok(normalize_zero(m))
+}
+
+/// Arithmetic mean using shifted, power-of-two scaled Neumaier summation.
+///
+/// Validates that all inputs are finite and that the slice length does not
+/// exceed the exact binary64 count limit (`2^53`). Returns `Ok(None)` when `xs`
+/// is empty.
+///
+/// # Arguments
+///
+/// * `xs` - Observations to average. All entries must be finite.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `xs` is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `xs.len()` exceeds the exact count
+///   limit (`2^53`).
+/// * Returns [`crate::Error::Internal`] if the scaled result cannot be
+///   reconstructed as a finite `f64`.
+pub fn mean(xs: &[f64]) -> crate::Result<Option<f64>> {
+    match scan_slice(xs)? {
+        SliceScan::Empty => Ok(None),
+        SliceScan::Constant(c) => Ok(Some(c)),
+        SliceScan::Varying { max_abs, .. } => Ok(Some(mean_from_scan(xs, max_abs)?)),
+    }
 }
 
 /// Sample variance (unbiased, `n - 1` denominator) using shifted, scaled
@@ -138,14 +221,20 @@ pub fn mean(xs: &[f64]) -> crate::Result<Option<f64>> {
 /// * Returns [`crate::Error::Internal`] if a non-constant sample's variance
 ///   overflows or underflows to a non-finite or zero `f64`.
 pub fn variance(xs: &[f64]) -> crate::Result<Option<f64>> {
-    validate_finite_slice(xs)?;
+    let scan = scan_slice(xs)?;
     if xs.len() < 2 {
         return Ok(None);
     }
-    if check_constant_slice(xs).is_some() {
+    let SliceScan::Varying {
+        first,
+        max_diff,
+        diff_overflow,
+        ..
+    } = scan
+    else {
         return Ok(Some(0.0));
-    }
-    let m = scaled_slice_moments(xs)?;
+    };
+    let m = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
     let var = ldexp(m.ss_z / (xs.len() - 1) as f64, 2 * m.exp);
     if !var.is_finite() || var <= 0.0 {
         return Err(crate::Error::Internal(
@@ -174,21 +263,26 @@ pub fn variance(xs: &[f64]) -> crate::Result<Option<f64>> {
 /// * Returns [`crate::Error::Internal`] if a non-constant sample's population
 ///   variance overflows or underflows out of the positive finite range.
 pub fn population_variance(xs: &[f64]) -> crate::Result<Option<f64>> {
-    validate_finite_slice(xs)?;
-    if xs.is_empty() {
-        return Ok(None);
+    match scan_slice(xs)? {
+        SliceScan::Empty => Ok(None),
+        SliceScan::Constant(_) => Ok(Some(0.0)),
+        SliceScan::Varying {
+            first,
+            max_diff,
+            diff_overflow,
+            ..
+        } => {
+            let m = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
+            let var = ldexp(m.ss_z / xs.len() as f64, 2 * m.exp);
+            if !var.is_finite() || var <= 0.0 {
+                return Err(crate::Error::Internal(
+                    "Population variance overflowed or underflowed out of the positive finite range"
+                        .into(),
+                ));
+            }
+            Ok(Some(var))
+        }
     }
-    if xs.len() == 1 || check_constant_slice(xs).is_some() {
-        return Ok(Some(0.0));
-    }
-    let m = scaled_slice_moments(xs)?;
-    let var = ldexp(m.ss_z / xs.len() as f64, 2 * m.exp);
-    if !var.is_finite() || var <= 0.0 {
-        return Err(crate::Error::Internal(
-            "Population variance overflowed or underflowed out of the positive finite range".into(),
-        ));
-    }
-    Ok(Some(var))
 }
 
 /// Sample standard deviation (square root of unbiased sample variance) using
@@ -210,14 +304,20 @@ pub fn population_variance(xs: &[f64]) -> crate::Result<Option<f64>> {
 /// * Returns [`crate::Error::Internal`] if a non-constant sample's standard
 ///   deviation overflows or underflows out of the positive finite range.
 pub fn std_dev(xs: &[f64]) -> crate::Result<Option<f64>> {
-    validate_finite_slice(xs)?;
+    let scan = scan_slice(xs)?;
     if xs.len() < 2 {
         return Ok(None);
     }
-    if check_constant_slice(xs).is_some() {
+    let SliceScan::Varying {
+        first,
+        max_diff,
+        diff_overflow,
+        ..
+    } = scan
+    else {
         return Ok(Some(0.0));
-    }
-    let m = scaled_slice_moments(xs)?;
+    };
+    let m = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
     let sd = ldexp((m.ss_z / (xs.len() - 1) as f64).sqrt(), m.exp);
     if !sd.is_finite() || sd <= 0.0 {
         return Err(crate::Error::Internal(
@@ -248,22 +348,26 @@ pub fn std_dev(xs: &[f64]) -> crate::Result<Option<f64>> {
 /// * Returns [`crate::Error::Internal`] if a non-constant sample's population
 ///   standard deviation overflows or underflows out of the positive finite range.
 pub fn population_std(xs: &[f64]) -> crate::Result<Option<f64>> {
-    validate_finite_slice(xs)?;
-    if xs.is_empty() {
-        return Ok(None);
+    match scan_slice(xs)? {
+        SliceScan::Empty => Ok(None),
+        SliceScan::Constant(_) => Ok(Some(0.0)),
+        SliceScan::Varying {
+            first,
+            max_diff,
+            diff_overflow,
+            ..
+        } => {
+            let m = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
+            let sd = ldexp((m.ss_z / xs.len() as f64).sqrt(), m.exp);
+            if !sd.is_finite() || sd <= 0.0 {
+                return Err(crate::Error::Internal(
+                    "Population standard deviation overflowed or underflowed out of the positive finite range"
+                        .into(),
+                ));
+            }
+            Ok(Some(sd))
+        }
     }
-    if xs.len() == 1 || check_constant_slice(xs).is_some() {
-        return Ok(Some(0.0));
-    }
-    let m = scaled_slice_moments(xs)?;
-    let sd = ldexp((m.ss_z / xs.len() as f64).sqrt(), m.exp);
-    if !sd.is_finite() || sd <= 0.0 {
-        return Err(crate::Error::Internal(
-            "Population standard deviation overflowed or underflowed out of the positive finite range"
-                .into(),
-        ));
-    }
-    Ok(Some(sd))
 }
 
 /// Fisher-adjusted (Type 2 / G1) sample skewness using origin-shifted,
@@ -285,21 +389,31 @@ pub fn population_std(xs: &[f64]) -> crate::Result<Option<f64>> {
 /// * Returns [`crate::Error::Internal`] if numerical evaluation yields a
 ///   non-finite value or underflows a nonzero skewness outside binary64 range.
 pub fn skewness(xs: &[f64]) -> crate::Result<Option<f64>> {
-    validate_finite_slice(xs)?;
-    if xs.len() < 3 || check_constant_slice(xs).is_some() {
+    let scan = scan_slice(xs)?;
+    if xs.len() < 3 {
         return Ok(None);
     }
-    let m = scaled_slice_moments(xs)?;
+    let SliceScan::Varying {
+        first,
+        max_diff,
+        diff_overflow,
+        ..
+    } = scan
+    else {
+        return Ok(None);
+    };
+    let m = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
     if m.origin_overflow {
         return super::exact::skewness(xs);
     }
     let n = xs.len() as f64;
     let shift = m.sum_r / n;
+    let inv_scale = pow2_normal(-m.exp);
     let mut acc_sq = NeumaierAccumulator::new();
     let mut acc_cu = NeumaierAccumulator::new();
     let mut abs_cu = 0.0_f64;
     for &x in xs {
-        let d = (ldexp(x - m.origin, -m.exp) - m.mean_z) - shift;
+        let d = (scale_by_neg_exp(x - m.origin, m.exp, inv_scale) - m.mean_z) - shift;
         let sq = d * d;
         let cu = sq * d;
         acc_sq.add(sq)?;
@@ -341,20 +455,30 @@ pub fn skewness(xs: &[f64]) -> crate::Result<Option<f64>> {
 /// * Returns [`crate::Error::Internal`] if numerical evaluation yields a
 ///   non-finite value or underflows a nonzero excess kurtosis outside binary64 range.
 pub fn excess_kurtosis(xs: &[f64]) -> crate::Result<Option<f64>> {
-    validate_finite_slice(xs)?;
-    if xs.len() < 4 || check_constant_slice(xs).is_some() {
+    let scan = scan_slice(xs)?;
+    if xs.len() < 4 {
         return Ok(None);
     }
-    let m = scaled_slice_moments(xs)?;
+    let SliceScan::Varying {
+        first,
+        max_diff,
+        diff_overflow,
+        ..
+    } = scan
+    else {
+        return Ok(None);
+    };
+    let m = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
     if m.origin_overflow {
         return super::exact::excess_kurtosis(xs);
     }
     let n = xs.len() as f64;
     let shift = m.sum_r / n;
+    let inv_scale = pow2_normal(-m.exp);
     let mut acc_sq = NeumaierAccumulator::new();
     let mut acc_fourth = NeumaierAccumulator::new();
     for &x in xs {
-        let d = (ldexp(x - m.origin, -m.exp) - m.mean_z) - shift;
+        let d = (scale_by_neg_exp(x - m.origin, m.exp, inv_scale) - m.mean_z) - shift;
         let sq = d * d;
         acc_sq.add(sq)?;
         acc_fourth.add(sq * sq)?;
@@ -395,9 +519,33 @@ pub fn excess_kurtosis(xs: &[f64]) -> crate::Result<Option<f64>> {
 /// * Returns [`crate::Error::Internal`] if either requested estimate cannot be
 ///   represented as a valid finite `f64`.
 pub fn mean_var(xs: &[f64]) -> crate::Result<(Option<f64>, Option<f64>)> {
-    let m = mean(xs)?;
-    let v = variance(xs)?;
-    Ok((m, v))
+    match scan_slice(xs)? {
+        SliceScan::Empty => Ok((None, None)),
+        SliceScan::Constant(c) => {
+            if xs.len() < 2 {
+                Ok((Some(c), None))
+            } else {
+                Ok((Some(c), Some(0.0)))
+            }
+        }
+        SliceScan::Varying {
+            first,
+            max_abs,
+            max_diff,
+            diff_overflow,
+        } => {
+            let m_val = mean_from_scan(xs, max_abs)?;
+            let moments = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
+            let var = ldexp(moments.ss_z / (xs.len() - 1) as f64, 2 * moments.exp);
+            if !var.is_finite() || var <= 0.0 {
+                return Err(crate::Error::Internal(
+                    "Sample variance overflowed or underflowed out of the positive finite range"
+                        .into(),
+                ));
+            }
+            Ok((Some(m_val), Some(var)))
+        }
+    }
 }
 
 /// Minimum finite observation, ignoring `NaN` and infinite entries.
@@ -456,15 +604,6 @@ pub fn finite_count(xs: &[f64]) -> usize {
     xs.iter().copied().filter(|x| x.is_finite()).count()
 }
 
-fn validate_paired_finite(x: &[f64], y: &[f64]) -> crate::Result<()> {
-    if x.len() != y.len() {
-        return Err(crate::InputError::DimensionMismatch.into());
-    }
-    validate_finite_slice(x)?;
-    validate_finite_slice(y)?;
-    Ok(())
-}
-
 struct PairedScaledMoments {
     exp_x: i32,
     exp_y: i32,
@@ -473,14 +612,21 @@ struct PairedScaledMoments {
     cp_z: f64,
 }
 
-fn paired_scaled_moments(x: &[f64], y: &[f64]) -> crate::Result<PairedScaledMoments> {
-    let mx = scaled_slice_moments(x)?;
-    let my = scaled_slice_moments(y)?;
+fn paired_scaled_moments(
+    x: &[f64],
+    y: &[f64],
+    scan_x: (f64, f64, bool),
+    scan_y: (f64, f64, bool),
+) -> crate::Result<PairedScaledMoments> {
+    let mx = scaled_slice_moments_from_scan(x, scan_x.0, scan_x.1, scan_x.2)?;
+    let my = scaled_slice_moments_from_scan(y, scan_y.0, scan_y.1, scan_y.2)?;
     let n = x.len() as f64;
+    let inv_x = pow2_normal(-mx.exp);
+    let inv_y = pow2_normal(-my.exp);
     let mut acc_cp = NeumaierAccumulator::new();
     for (&xi, &yi) in x.iter().zip(y.iter()) {
-        let rx = ldexp(xi - mx.origin, -mx.exp) - mx.mean_z;
-        let ry = ldexp(yi - my.origin, -my.exp) - my.mean_z;
+        let rx = scale_by_neg_exp(xi - mx.origin, mx.exp, inv_x) - mx.mean_z;
+        let ry = scale_by_neg_exp(yi - my.origin, my.exp, inv_y) - my.mean_z;
         acc_cp.add(rx * ry)?;
     }
     let cp_z = acc_cp.get_total()? - (mx.sum_r * my.sum_r) / n;
@@ -521,14 +667,32 @@ fn paired_scaled_moments(x: &[f64], y: &[f64]) -> crate::Result<PairedScaledMome
 /// * Returns [`crate::Error::Internal`] if a nonzero co-moment cannot be scaled
 ///   back to a nonzero finite covariance.
 pub fn covariance(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
-    validate_paired_finite(x, y)?;
+    if x.len() != y.len() {
+        return Err(crate::InputError::DimensionMismatch.into());
+    }
+    let sx = scan_slice(x)?;
+    let sy = scan_slice(y)?;
     if x.len() < 2 {
         return Ok(None);
     }
-    if check_constant_slice(x).is_some() || check_constant_slice(y).is_some() {
+    let (
+        SliceScan::Varying {
+            first: fx,
+            max_diff: mdx,
+            diff_overflow: ox,
+            ..
+        },
+        SliceScan::Varying {
+            first: fy,
+            max_diff: mdy,
+            diff_overflow: oy,
+            ..
+        },
+    ) = (sx, sy)
+    else {
         return Ok(Some(0.0));
-    }
-    let p = paired_scaled_moments(x, y)?;
+    };
+    let p = paired_scaled_moments(x, y, (fx, mdx, ox), (fy, mdy, oy))?;
     if p.cp_z == 0.0 {
         return Ok(Some(0.0));
     }
@@ -569,11 +733,38 @@ pub fn covariance(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
 /// * Returns [`crate::Error::Internal`] if numerical evaluation yields a
 ///   non-finite value or a correlation outside `[-1.0, 1.0]`.
 pub fn correlation(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
-    validate_paired_finite(x, y)?;
-    if x.len() < 2 || check_constant_slice(x).is_some() || check_constant_slice(y).is_some() {
+    if x.len() != y.len() {
+        return Err(crate::InputError::DimensionMismatch.into());
+    }
+    let sx = scan_slice(x)?;
+    if core::ptr::eq(x.as_ptr(), y.as_ptr()) {
+        return Ok(match sx {
+            SliceScan::Varying { .. } if x.len() >= 2 => Some(1.0),
+            _ => None,
+        });
+    }
+    let sy = scan_slice(y)?;
+    if x.len() < 2 {
         return Ok(None);
     }
-    let p = paired_scaled_moments(x, y)?;
+    let (
+        SliceScan::Varying {
+            first: fx,
+            max_diff: mdx,
+            diff_overflow: ox,
+            ..
+        },
+        SliceScan::Varying {
+            first: fy,
+            max_diff: mdy,
+            diff_overflow: oy,
+            ..
+        },
+    ) = (sx, sy)
+    else {
+        return Ok(None);
+    };
+    let p = paired_scaled_moments(x, y, (fx, mdx, ox), (fy, mdy, oy))?;
     let denom = p.ss_zx.sqrt() * p.ss_zy.sqrt();
     let r = if denom.is_finite() && denom > 0.0 {
         p.cp_z / denom
@@ -584,6 +775,12 @@ pub fn correlation(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
         || r.abs() >= 1.0 - 16.0 * f64::EPSILON
         || p.cp_z.abs() <= f64::EPSILON.sqrt() * denom
     {
+        if r > 0.0 && x.iter().zip(y).all(|(&a, &b)| exact_f64_eq(a, b)) {
+            return Ok(Some(1.0));
+        }
+        if r < 0.0 && x.iter().zip(y).all(|(&a, &b)| exact_f64_eq(a, -b)) {
+            return Ok(Some(-1.0));
+        }
         return super::exact::pearson(x, y);
     }
     Ok(Some(normalize_zero(r)))

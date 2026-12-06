@@ -68,21 +68,26 @@ impl MarketContext {
     /// # }
     /// ```
     pub fn condition(&self, reference_date: crate::dates::Date) -> crate::Result<Self> {
+        let curve_count = self.curves_len();
         tracing::debug!(
             %reference_date,
-            curve_count = self.curves.len(),
-            credit_index_count = self.credit_indices.len(),
+            curve_count,
+            credit_index_count = self.credit_indices.as_ref().map_or(0, |m| m.len()),
             "conditioning MarketContext"
         );
-        let mut conditioned_curves = FxHashMap::default();
-        conditioned_curves.reserve(self.curves.len());
-        for (id, storage) in self.curves.iter() {
-            let conditioned_storage = storage.condition_storage(reference_date)?;
-            conditioned_curves.insert(id.clone(), conditioned_storage);
-        }
+        let conditioned_curves = if curve_count == 0 {
+            None
+        } else {
+            let mut map = FxHashMap::with_capacity_and_hasher(curve_count, Default::default());
+            for (id, storage) in self.iter_curves() {
+                let conditioned_storage = storage.condition_storage(reference_date)?;
+                map.insert(id.clone(), conditioned_storage);
+            }
+            Some(Arc::new(map))
+        };
 
-        let mut new_ctx = self.clone();
-        new_ctx.curves = Arc::new(conditioned_curves);
+        let mut new_ctx = self.clone_without_curves();
+        new_ctx.curves = conditioned_curves;
 
         new_ctx.rebind_all_credit_indices()?;
 

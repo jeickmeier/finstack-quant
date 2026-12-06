@@ -39,23 +39,34 @@ pub struct DayCountContext<'a> {
     pub end_is_termination_date: Option<bool>,
 }
 
+#[cold]
+#[inline(never)]
+fn zero_bus_basis_err() -> crate::Error {
+    crate::Error::Validation("Invalid Bus/252 basis: expected positive, got 0".to_string())
+}
+
+#[cold]
+#[inline(never)]
+fn invalid_coupon_period_err(start: Date, end: Date) -> crate::Error {
+    crate::Error::Validation(format!(
+        "coupon period start must be before end, got start={start} end={end}"
+    ))
+}
+
 /// Reject a zero business-day basis and coupon boundaries unless
 /// `start < end`; shared by runtime contexts and state snapshots.
+#[inline]
 fn validate_fields(
     bus_basis: Option<u16>,
     coupon_period: Option<(Date, Date)>,
 ) -> crate::Result<()> {
     if bus_basis == Some(0) {
-        return Err(crate::Error::Validation(
-            "Invalid Bus/252 basis: expected positive, got 0".to_string(),
-        ));
+        return Err(zero_bus_basis_err());
     }
     if let Some((start, end)) = coupon_period
         && start >= end
     {
-        return Err(crate::Error::Validation(format!(
-            "coupon period start must be before end, got start={start} end={end}"
-        )));
+        return Err(invalid_coupon_period_err(start, end));
     }
     Ok(())
 }
@@ -63,6 +74,7 @@ fn validate_fields(
 impl DayCountContext<'_> {
     /// Structural validation of every supplied field, independent of the
     /// convention; see [`super::DayCount::validate_context`].
+    #[inline]
     pub(super) fn validate_structure(&self) -> crate::Result<()> {
         validate_fields(self.bus_basis, self.coupon_period)
     }

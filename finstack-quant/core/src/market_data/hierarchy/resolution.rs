@@ -326,8 +326,14 @@ impl MarketDataHierarchy {
 
         match filter {
             None => {
-                let anchor = Some((target.path.len(), target.path.clone()));
-                collect_preorder_matches(node, &mut node_path, anchor.as_ref(), None, &mut matches);
+                let initial_depth = node_path.len();
+                collect_preorder_matches(
+                    node,
+                    &mut node_path,
+                    Some(initial_depth),
+                    None,
+                    &mut matches,
+                );
             }
             Some(filter) => {
                 collect_preorder_matches(node, &mut node_path, None, Some(filter), &mut matches);
@@ -347,36 +353,32 @@ impl MarketDataHierarchy {
 fn collect_preorder_matches(
     node: &HierarchyNode,
     current_path: &mut Vec<String>,
-    inherited_match: Option<&(usize, Vec<String>)>,
+    inherited_depth: Option<usize>,
     filter: Option<&TagFilter>,
     matches: &mut Vec<ResolvedTargetMatch>,
 ) {
-    let matched_here = match filter {
-        Some(tag_filter) if tag_filter.matches(node.tags()) => {
-            Some((current_path.len(), current_path.clone()))
-        }
-        None | Some(_) => inherited_match.cloned(),
+    let matched_depth = match filter {
+        Some(tag_filter) if tag_filter.matches(node.tags()) => Some(current_path.len()),
+        None | Some(_) => inherited_depth,
     };
 
-    if let Some((matched_depth, matched_path)) = &matched_here {
-        for target in node.targets() {
-            matches.push(ResolvedTargetMatch {
-                target: target.clone(),
-                matched_depth: *matched_depth,
-                matched_path: matched_path.clone(),
-            });
+    if let Some(depth) = matched_depth {
+        let targets = node.targets();
+        if !targets.is_empty() {
+            let prefix = &current_path[..depth];
+            for target in targets {
+                matches.push(ResolvedTargetMatch {
+                    target: target.clone(),
+                    matched_depth: depth,
+                    matched_path: prefix.to_vec(),
+                });
+            }
         }
     }
 
     for child in node.children() {
         current_path.push(child.name.clone());
-        collect_preorder_matches(
-            &child.node,
-            current_path,
-            matched_here.as_ref(),
-            filter,
-            matches,
-        );
+        collect_preorder_matches(&child.node, current_path, matched_depth, filter, matches);
         current_path.pop();
     }
 }

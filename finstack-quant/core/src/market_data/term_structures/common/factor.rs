@@ -9,11 +9,15 @@ use crate::market_data::bumps::{BumpSpec, BumpType};
 use crate::math::Compounding;
 use crate::math::interp::{ExtrapolationPolicy, Interp, InterpStyle, exact_f64_eq};
 
+use std::sync::Arc;
+
 /// Internal evaluation state for a single accumulated roll and continuous rate shock.
 #[derive(Clone, Debug)]
 pub(crate) struct FactorTransform {
     pub(crate) source_base_date: Date,
-    pub(crate) source_points: Vec<(f64, f64)>,
+    /// Only populated during wire/builder ingestion; cleared once `FactorCore::build`
+    /// builds the shared `Interp`, which already stores the canonical source knots/values.
+    pub(crate) wire_source_points: Option<Vec<(f64, f64)>>,
     pub(crate) adjustment: PiecewiseLinearAdjustment,
     offset: f64,
     normalization: f64,
@@ -27,27 +31,26 @@ impl FactorTransform {
     ) -> Self {
         Self {
             source_base_date,
-            source_points,
+            wire_source_points: Some(source_points),
             adjustment,
             offset: 0.0,
             normalization: 1.0,
         }
     }
 
-    fn from_parts(source_base_date: Date, source_points: Vec<(f64, f64)>) -> Self {
-        Self::from_wire(
+    fn from_base(source_base_date: Date) -> Self {
+        Self {
             source_base_date,
-            source_points,
-            PiecewiseLinearAdjustment::default(),
-        )
+            wire_source_points: None,
+            adjustment: PiecewiseLinearAdjustment::default(),
+            offset: 0.0,
+            normalization: 1.0,
+        }
     }
 
+    #[inline]
     pub(crate) fn offset(&self) -> f64 {
         self.offset
-    }
-
-    pub(crate) fn source_points(&self) -> &[(f64, f64)] {
-        &self.source_points
     }
 
     #[inline]
@@ -147,9 +150,11 @@ pub(crate) struct FactorCore {
     pub(crate) base: Date,
     pub(crate) day_count: DayCount,
     pub(crate) calendar: Option<CurveCalendar>,
-    pub(crate) knots: Box<[f64]>,
-    pub(crate) values: Box<[f64]>,
-    pub(crate) interp: Interp,
+    /// Override visible knots when conditioned; `None` borrows `self.interp.knots()`.
+    display_knots: Option<Box<[f64]>>,
+    /// Override visible factors when bumped or conditioned; `None` borrows `self.interp.values()`.
+    display_values: Option<Box<[f64]>>,
+    pub(crate) interp: Arc<Interp>,
     pub(crate) transform: Option<FactorTransform>,
 }
 
@@ -193,43 +198,71 @@ impl FactorCore {
             validate_positive_factor_points(input.points, curve_label)?
         };
 
-        let (interp_knots, interp_values) = match &input.transform {
+        let (interp, display_knots, display_values) = match &mut input.transform {
             Some(transform) => {
-                validate_positive_factor_points(transform.source_points().to_vec(), curve_label)?
+                let src_points = transform.wire_source_points.take().ok_or_else(|| {
+                    crate::Error::Validation(format!(
+                        "{curve_label} transform requires source_points"
+                    ))
+                })?;
+                let (interp_knots, interp_values) =
+                    validate_positive_factor_points(src_points, curve_label)?;
+                let interp = style.build_enum(
+                    interp_knots.into_boxed_slice(),
+                    interp_values.into_boxed_slice(),
+                    extrapolation,
+                )?;
+                let ctx = DayCountContext {
+                    calendar: calendar.as_ref().map(|cal| cal.calendar),
+                    ..DayCountContext::default()
+                };
+                transform.validate(
+                    base,
+                    day_count,
+                    ctx,
+                    &interp,
+                    (&knots, &values),
+                    curve_label,
+                )?;
+                (
+                    Arc::new(interp),
+                    Some(knots.into_boxed_slice()),
+                    Some(values.into_boxed_slice()),
+                )
             }
-            None => (knots.clone(), values.clone()),
+            None => {
+                let interp = style.build_enum(
+                    knots.into_boxed_slice(),
+                    values.into_boxed_slice(),
+                    extrapolation,
+                )?;
+                (Arc::new(interp), None, None)
+            }
         };
-
-        let interp = style.build_enum(
-            interp_knots.into_boxed_slice(),
-            interp_values.into_boxed_slice(),
-            extrapolation,
-        )?;
-
-        if let Some(transform) = &mut input.transform {
-            let ctx = DayCountContext {
-                calendar: calendar.as_ref().map(|cal| cal.calendar),
-                ..DayCountContext::default()
-            };
-            transform.validate(
-                base,
-                day_count,
-                ctx,
-                &interp,
-                (&knots, &values),
-                curve_label,
-            )?;
-        }
 
         Ok(Self {
             base,
             day_count,
             calendar,
-            knots: knots.into_boxed_slice(),
-            values: values.into_boxed_slice(),
+            display_knots,
+            display_values,
             interp,
             transform: input.transform,
         })
+    }
+
+    #[inline]
+    pub(crate) fn knots(&self) -> &[f64] {
+        self.display_knots
+            .as_deref()
+            .unwrap_or_else(|| self.interp.knots())
+    }
+
+    #[inline]
+    pub(crate) fn values(&self) -> &[f64] {
+        self.display_values
+            .as_deref()
+            .unwrap_or_else(|| self.interp.values())
     }
 
     #[inline]
@@ -251,11 +284,30 @@ impl FactorCore {
     }
 
     pub(crate) fn knot_points(&self) -> Vec<(f64, f64)> {
-        self.knots
+        self.knots()
             .iter()
             .copied()
-            .zip(self.values.iter().copied())
+            .zip(self.values().iter().copied())
             .collect()
+    }
+
+    pub(crate) fn source_knot_points(&self) -> Vec<(f64, f64)> {
+        self.interp
+            .knots()
+            .iter()
+            .copied()
+            .zip(self.interp.values().iter().copied())
+            .collect()
+    }
+
+    pub(crate) fn transform_for_builder(&self) -> Option<FactorTransform> {
+        self.transform.as_ref().map(|tr| {
+            FactorTransform::from_wire(
+                tr.source_base_date,
+                self.source_knot_points(),
+                tr.adjustment.clone(),
+            )
+        })
     }
 
     #[inline]
@@ -302,7 +354,7 @@ impl FactorCore {
             Some(tr) => {
                 let source_time = tr.offset + t;
                 let _ = tr.df_at_source_time(&self.interp, source_time, curve_label)?;
-                let first_knot = tr.source_points.first().map_or(0.0, |&(k, _)| k);
+                let first_knot = self.interp.knots().first().copied().unwrap_or(0.0);
                 (
                     source_time,
                     tr.adjustment
@@ -338,18 +390,36 @@ impl FactorCore {
         let mut transform = self
             .transform
             .clone()
-            .unwrap_or_else(|| FactorTransform::from_parts(self.base, self.knot_points()));
+            .unwrap_or_else(|| FactorTransform::from_base(self.base));
         transform
             .adjustment
             .add_bump(transform.offset, val, spec.bump_type)?;
 
-        let mut values = Vec::with_capacity(self.knots.len());
-        for &time in self.knots.iter() {
-            values.push(transform.df_at_source_time(
-                &self.interp,
-                transform.offset + time,
-                curve_label,
-            )?);
+        let knots = self.knots();
+        let mut values = Vec::with_capacity(knots.len());
+        if exact_f64_eq(transform.offset, 0.0) && self.display_knots.is_none() {
+            // Unconditioned curve: visible knots match `self.interp.knots()` 1-to-1
+            // and `normalization == 1.0`, so we reuse stored knot factors directly
+            // without binary-searching the interpolator for each knot.
+            let base_values = self.interp.values();
+            for (&time, &base_df) in knots.iter().zip(base_values.iter()) {
+                values.push(eval_transformed_known_base(
+                    base_df,
+                    &transform.adjustment,
+                    0.0,
+                    1.0,
+                    time,
+                    curve_label,
+                )?);
+            }
+        } else {
+            for &time in knots.iter() {
+                values.push(transform.df_at_source_time(
+                    &self.interp,
+                    transform.offset + time,
+                    curve_label,
+                )?);
+            }
         }
 
         // Check in-coverage shape breakpoints for triangular key-rate shocks.
@@ -359,13 +429,9 @@ impl FactorCore {
             next_bucket,
         } = spec.bump_type
         {
-            let min_src = self.transform.as_ref().map_or(self.knots[0], |tr| {
-                tr.source_points.first().map_or(0.0, |&(k, _)| k)
-            });
-            let max_src = self.transform.as_ref().map_or_else(
-                || self.knots[self.knots.len() - 1],
-                |tr| tr.source_points[tr.source_points.len() - 1].0,
-            );
+            let src_knots = self.interp.knots();
+            let min_src = src_knots[0];
+            let max_src = src_knots[src_knots.len() - 1];
             for rel_t in prev_bucket
                 .into_iter()
                 .chain([target_bucket])
@@ -380,7 +446,7 @@ impl FactorCore {
             }
         }
 
-        self.values = values.into_boxed_slice();
+        self.display_values = Some(values.into_boxed_slice());
         self.transform = Some(transform);
         Ok(true)
     }
@@ -414,7 +480,7 @@ impl FactorCore {
         let mut transform = self
             .transform
             .clone()
-            .unwrap_or_else(|| FactorTransform::from_parts(self.base, self.knot_points()));
+            .unwrap_or_else(|| FactorTransform::from_base(self.base));
         transform.condition(
             &self.interp,
             reference_date,
@@ -424,32 +490,43 @@ impl FactorCore {
         )?;
         let new_offset = transform.offset;
 
-        let mut rolled_points: Vec<(f64, f64)> = Vec::new();
-        for &(source_t, _) in &transform.source_points {
+        let src_knots = self.interp.knots();
+        let src_values = self.interp.values();
+        let mut knots = Vec::with_capacity(src_knots.len() + 1);
+        let mut values = Vec::with_capacity(src_knots.len() + 1);
+        knots.push(0.0);
+        values.push(1.0);
+        for (&source_t, &base_df) in src_knots.iter().zip(src_values.iter()) {
             let remaining_t = source_t - new_offset;
             if remaining_t > 0.0 && source_t > new_offset {
-                let factor_rem =
-                    transform.df_at_source_time(&self.interp, source_t, curve_label)?;
-                rolled_points.push((remaining_t, factor_rem));
+                let factor_rem = eval_transformed_known_base(
+                    base_df,
+                    &transform.adjustment,
+                    new_offset,
+                    transform.normalization,
+                    source_t,
+                    curve_label,
+                )?;
+                knots.push(remaining_t);
+                values.push(factor_rem);
             }
         }
-        if rolled_points.is_empty() && self.interp.extrapolation() != ExtrapolationPolicy::Error {
+        if knots.len() == 1 && self.interp.extrapolation() != ExtrapolationPolicy::Error {
             let factor_1 =
                 transform.df_at_source_time(&self.interp, new_offset + 1.0, curve_label)?;
-            rolled_points.push((1.0, factor_1));
+            knots.push(1.0);
+            values.push(factor_1);
         }
 
-        let mut points = Vec::with_capacity(rolled_points.len() + 1);
-        points.push((0.0, 1.0));
-        points.extend(rolled_points);
-        let (knots, values): (Vec<f64>, Vec<f64>) = points.into_iter().unzip();
-
-        let mut conditioned = self.clone();
-        conditioned.base = reference_date;
-        conditioned.knots = knots.into_boxed_slice();
-        conditioned.values = values.into_boxed_slice();
-        conditioned.transform = Some(transform);
-        Ok(Some(conditioned))
+        Ok(Some(Self {
+            base: reference_date,
+            day_count: self.day_count,
+            calendar: self.calendar.clone(),
+            display_knots: Some(knots.into_boxed_slice()),
+            display_values: Some(values.into_boxed_slice()),
+            interp: Arc::clone(&self.interp),
+            transform: Some(transform),
+        }))
     }
 }
 
@@ -588,6 +665,41 @@ pub(crate) fn dated_points_to_knots(
 }
 
 #[inline]
+fn eval_transformed_known_base(
+    base_df: f64,
+    adjustment: &PiecewiseLinearAdjustment,
+    offset: f64,
+    normalization: f64,
+    source_time: f64,
+    curve_label: &str,
+) -> crate::Result<f64> {
+    if !base_df.is_finite() || base_df <= 0.0 {
+        return Err(crate::InputError::NonPositiveValue.into());
+    }
+    let exponent = adjustment.checked_integral(offset, source_time)?;
+    if exact_f64_eq(source_time, offset) {
+        return Ok(1.0);
+    }
+    let ratio = if normalization.to_bits() == 1.0_f64.to_bits() {
+        base_df
+    } else {
+        base_df / normalization
+    };
+    let direct = ratio * exponent.exp();
+    if direct.is_finite() && direct > 0.0 {
+        return Ok(direct);
+    }
+    let log_ratio = stable_positive_log_ratio(base_df, normalization)?;
+    let scaled = (log_ratio + exponent).exp();
+    if !scaled.is_finite() || scaled <= 0.0 {
+        return Err(crate::Error::Validation(format!(
+            "{curve_label} transformed factor overflowed or underflowed at source_t={source_time}"
+        )));
+    }
+    Ok(scaled)
+}
+
+#[inline]
 fn eval_transformed_factor(
     interp: &Interp,
     adjustment: &PiecewiseLinearAdjustment,
@@ -602,25 +714,14 @@ fn eval_transformed_factor(
         )));
     }
     let base_df = interp.interp(source_time)?;
-    if !base_df.is_finite() || base_df <= 0.0 {
-        return Err(crate::InputError::NonPositiveValue.into());
-    }
-    let exponent = adjustment.checked_integral(offset, source_time)?;
-    if exact_f64_eq(source_time, offset) {
-        return Ok(1.0);
-    }
-    let direct = (base_df / normalization) * exponent.exp();
-    if direct.is_finite() && direct > 0.0 {
-        return Ok(direct);
-    }
-    let log_ratio = stable_positive_log_ratio(base_df, normalization)?;
-    let scaled = (log_ratio + exponent).exp();
-    if !scaled.is_finite() || scaled <= 0.0 {
-        return Err(crate::Error::Validation(format!(
-            "{curve_label} transformed factor overflowed or underflowed at source_t={source_time}"
-        )));
-    }
-    Ok(scaled)
+    eval_transformed_known_base(
+        base_df,
+        adjustment,
+        offset,
+        normalization,
+        source_time,
+        curve_label,
+    )
 }
 
 /// Compute the simple rate implied by two positive endpoint factors over accrual fraction `alpha > 0`.
@@ -717,14 +818,16 @@ macro_rules! define_factor_transform_wire {
             adjustment: $crate::market_data::term_structures::common::PiecewiseLinearAdjustment,
         }
 
-        impl From<$crate::market_data::term_structures::common::factor::FactorTransform> for $name {
-            fn from(
-                tr: $crate::market_data::term_structures::common::factor::FactorTransform,
+        impl $name {
+            fn from_parts(
+                source_base_date: $crate::dates::Date,
+                source_points: Vec<(f64, f64)>,
+                adjustment: $crate::market_data::term_structures::common::PiecewiseLinearAdjustment,
             ) -> Self {
                 Self {
-                    source_base_date: tr.source_base_date,
-                    source_points: tr.source_points,
-                    adjustment: tr.adjustment,
+                    source_base_date,
+                    source_points,
+                    adjustment,
                 }
             }
         }

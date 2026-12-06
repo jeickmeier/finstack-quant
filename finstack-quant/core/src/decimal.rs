@@ -129,10 +129,15 @@ pub fn parse_decimal(amount: &str) -> Result<Decimal> {
         exponent,
     } = scan_decimal_literal(text).ok_or_else(malformed)?;
 
-    // value = digits * 10^(exponent - frac_len); strip leading zeros.
-    let digits = format!("{int_digits}{frac_digits}");
-    let significant = digits.trim_start_matches('0');
-    if significant.is_empty() {
+    // value = digits * 10^(exponent - frac_len); strip leading zeros without allocation.
+    let int_sig = int_digits.trim_start_matches('0');
+    let (sig_head, sig_tail) = if int_sig.is_empty() {
+        (frac_digits.trim_start_matches('0'), "")
+    } else {
+        (int_sig, frac_digits)
+    };
+    let sig_len = sig_head.len() + sig_tail.len();
+    if sig_len == 0 {
         return Ok(Decimal::ZERO);
     }
     let frac_len = i128::try_from(frac_digits.len()).map_err(|_| unrepresentable())?;
@@ -140,11 +145,14 @@ pub fn parse_decimal(amount: &str) -> Result<Decimal> {
 
     // Try the written spelling first so its scale is kept; only when it does
     // not fit, remove trailing zeros (which never loses a nonzero digit).
-    let attempt = |coefficient_digits: &str, power: i128| -> Option<Decimal> {
-        if coefficient_digits.len() > 29 {
+    let attempt = |head: &str, tail: &str, power: i128| -> Option<Decimal> {
+        if head.len() + tail.len() > 29 {
             return None;
         }
-        let mut coefficient: u128 = coefficient_digits.parse().ok()?;
+        let mut coefficient: u128 = 0;
+        for b in head.bytes().chain(tail.bytes()) {
+            coefficient = coefficient * 10 + u128::from(b - b'0');
+        }
         let scale = if power >= 0 {
             let shift = u32::try_from(power).ok()?;
             coefficient = coefficient.checked_mul(10_u128.checked_pow(shift)?)?;
@@ -162,13 +170,63 @@ pub fn parse_decimal(amount: &str) -> Result<Decimal> {
         let signed = i128::try_from(coefficient).ok()?;
         Decimal::try_from_i128_with_scale(if negative { -signed } else { signed }, scale).ok()
     };
-    if let Some(decimal) = attempt(significant, power) {
+    if let Some(decimal) = attempt(sig_head, sig_tail, power) {
         return Ok(decimal);
     }
-    let trimmed = significant.trim_end_matches('0');
-    let removed =
-        i128::try_from(significant.len() - trimmed.len()).map_err(|_| unrepresentable())?;
-    attempt(trimmed, power + removed).ok_or_else(unrepresentable)
+    let tail_trimmed = sig_tail.trim_end_matches('0');
+    let (trim_head, trim_tail) = if tail_trimmed.is_empty() {
+        (sig_head.trim_end_matches('0'), "")
+    } else {
+        (sig_head, tail_trimmed)
+    };
+    let removed = i128::try_from(sig_len - (trim_head.len() + trim_tail.len()))
+        .map_err(|_| unrepresentable())?;
+    attempt(trim_head, trim_tail, power + removed).ok_or_else(unrepresentable)
+}
+
+/// Exact binary64 powers of ten `10^0 ..= 10^22` (`5^22 < 2^53`).
+const POW10_F64: [f64; 23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+];
+
+/// Upper bound (`2^53`) for integers whose IEEE-754 shortest round-trip text
+/// is guaranteed to be the exact integer with scale 0.
+const EXACT_INT_F64_BOUND: f64 = 9_007_199_254_740_992.0;
+
+/// Fixed-capacity stack writer implementing `core::fmt::Write`.
+struct StackBuf<const N: usize> {
+    buf: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> StackBuf<N> {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            buf: [0; N],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn as_bytes(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+}
+
+impl<const N: usize> core::fmt::Write for StackBuf<N> {
+    #[inline]
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let bytes = s.as_bytes();
+        let next = self.len + bytes.len();
+        if next > N {
+            return Err(core::fmt::Error);
+        }
+        self.buf[self.len..next].copy_from_slice(bytes);
+        self.len = next;
+        Ok(())
+    }
 }
 
 /// Convert an `f64` to [`Decimal`] through its shortest round-trip text.
@@ -204,6 +262,11 @@ pub fn parse_decimal(amount: &str) -> Result<Decimal> {
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn f64_to_decimal(value: f64) -> Result<Decimal> {
+    // Exact integers with |value| < 2^53 have ULP <= 1, so their unique
+    // shortest round-trip decimal text is the integer itself (and -0.0 -> 0).
+    if value.abs() < EXACT_INT_F64_BOUND && value.fract() == 0.0 {
+        return Ok(Decimal::from(value as i64));
+    }
     let (negative, coefficient, power) = shortest_parts(value)?;
     decimal_from_parts(negative, coefficient, power)
 }
@@ -233,28 +296,41 @@ fn decimal_from_parts(negative: bool, coefficient: u128, power: i64) -> Result<D
 /// # Arguments
 ///
 /// * `value` - Exact Decimal to view as binary64.
+#[inline]
 #[must_use]
 pub(crate) fn decimal_to_f64_nearest(value: Decimal) -> f64 {
-    use std::io::Write;
-
     if value.is_zero() {
         return if value.is_sign_negative() { -0.0 } else { 0.0 };
     }
-    if value.scale() == 0 && value.mantissa().unsigned_abs() <= (1_u128 << 53) {
-        return value.mantissa() as f64;
+    let mantissa = value.mantissa();
+    let scale = value.scale();
+    // Clinger exact fast path: when |mantissa| <= 2^53 and scale <= 22, both
+    // `mantissa as f64` and `10^scale` are exact normal binary64 values and the
+    // quotient is normal (`>= 1e-22`), so a single IEEE-754 division produces
+    // the exact nearest-even rounding bit-identical to `str::parse::<f64>()`.
+    if mantissa.unsigned_abs() <= (1_u128 << 53) {
+        if scale == 0 {
+            return mantissa as f64;
+        }
+        if let Some(&pow10) = POW10_F64.get(scale as usize) {
+            return (mantissa as f64) / pow10;
+        }
     }
+    decimal_to_f64_nearest_slow(value)
+}
 
-    let mut buf = [0_u8; 64];
-    let mut cursor = std::io::Cursor::new(&mut buf[..]);
+#[cold]
+fn decimal_to_f64_nearest_slow(value: Decimal) -> f64 {
+    use core::fmt::Write;
+
+    let mut buf = StackBuf::<64>::new();
     // Integer formatting avoids Decimal's digit-by-digit display machinery;
     // this scientific spelling denotes exactly the same rational value.
-    if write!(cursor, "{}e-{}", value.mantissa(), value.scale()).is_ok() {
-        let len = cursor.position() as usize;
-        if let Ok(text) = std::str::from_utf8(&buf[..len])
-            && let Ok(parsed) = text.parse::<f64>()
-        {
-            return parsed;
-        }
+    if write!(buf, "{}e-{}", value.mantissa(), value.scale()).is_ok()
+        && let Ok(text) = std::str::from_utf8(buf.as_bytes())
+        && let Ok(parsed) = text.parse::<f64>()
+    {
+        return parsed;
     }
     value.as_f64()
 }
@@ -292,6 +368,9 @@ pub(crate) fn decimal_to_f64_nearest(value: Decimal) -> f64 {
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn f64_to_decimal_model_value(value: f64) -> Result<Decimal> {
+    if value.abs() < EXACT_INT_F64_BOUND && value.fract() == 0.0 {
+        return Ok(Decimal::from(value as i64));
+    }
     let (negative, coefficient, power) = shortest_parts(value)?;
     let overflow = || Error::from(InputError::ConversionOverflow);
     let max_scale = i64::from(Decimal::MAX_SCALE);
@@ -322,7 +401,7 @@ pub fn f64_to_decimal_model_value(value: f64) -> Result<Decimal> {
 /// Sign, coefficient and power of ten of the shortest round-trip text of a
 /// finite `f64` (`value = ±coefficient * 10^power`); signed zero is zero.
 fn shortest_parts(value: f64) -> Result<(bool, u128, i64)> {
-    use std::io::Write;
+    use core::fmt::Write;
 
     if !value.is_finite() {
         return Err(InputError::NonFiniteValue {
@@ -335,21 +414,47 @@ fn shortest_parts(value: f64) -> Result<(bool, u128, i64)> {
     }
     let overflow = || Error::from(InputError::ConversionOverflow);
     // `{:e}` is Rust's shortest round-trip text in scientific form: d[.ddd]eN.
-    let mut buf = [0_u8; 32];
-    let mut cursor = std::io::Cursor::new(&mut buf[..]);
-    write!(cursor, "{:e}", value.abs()).map_err(|_| overflow())?;
-    let len = cursor.position() as usize;
-    let text = std::str::from_utf8(&buf[..len]).map_err(|_| overflow())?;
-    let (mantissa, exponent) = text.split_once('e').ok_or_else(overflow)?;
-    let exponent: i64 = exponent.parse().map_err(|_| overflow())?;
-    let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let coefficient = int_part
-        .bytes()
-        .chain(frac_part.bytes())
-        .fold(0_u128, |coefficient, digit| {
-            coefficient * 10 + u128::from(digit - b'0')
-        });
-    let frac_len = i64::try_from(frac_part.len()).map_err(|_| overflow())?;
+    let mut buf = StackBuf::<32>::new();
+    write!(buf, "{:e}", value.abs()).map_err(|_| overflow())?;
+    let bytes = buf.as_bytes();
+
+    let mut i = 0usize;
+    let mut coefficient: u128 = 0;
+    let mut frac_len: i64 = 0;
+    let mut in_frac = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        i += 1;
+        if b == b'e' {
+            break;
+        }
+        if b == b'.' {
+            in_frac = true;
+            continue;
+        }
+        coefficient = coefficient * 10 + u128::from(b - b'0');
+        if in_frac {
+            frac_len += 1;
+        }
+    }
+    if i >= bytes.len() {
+        return Err(overflow());
+    }
+    let exp_neg = if bytes[i] == b'-' {
+        i += 1;
+        true
+    } else {
+        if bytes[i] == b'+' {
+            i += 1;
+        }
+        false
+    };
+    let mut exp_mag: i64 = 0;
+    while i < bytes.len() {
+        exp_mag = exp_mag * 10 + i64::from(bytes[i] - b'0');
+        i += 1;
+    }
+    let exponent = if exp_neg { -exp_mag } else { exp_mag };
     Ok((value < 0.0, coefficient, exponent - frac_len))
 }
 

@@ -72,7 +72,7 @@ impl RatingLevel {
     /// score is non-finite or outside `[0, 100]`, or `score < min_score`.
     pub fn new(name: impl Into<String>, score: f64, min_score: f64) -> Result<Self> {
         let level = Self {
-            name: name.into().trim().to_string(),
+            name: trim_owned(name.into()),
             score,
             min_score,
         };
@@ -163,7 +163,7 @@ impl ScorecardScale {
         description: Option<String>,
     ) -> Result<Self> {
         let scale = Self {
-            scale_name: scale_name.into().trim().to_string(),
+            scale_name: trim_owned(scale_name.into()),
             description,
             ratings,
         };
@@ -229,15 +229,14 @@ impl ScorecardScale {
     ///
     /// Returns [`Error::Validation`] if the scale has no band with that label.
     pub fn level_position(&self, label: &str) -> Result<usize> {
-        let key = normalize_key(label);
+        let trimmed = label.trim();
         self.ratings
             .iter()
-            .position(|level| normalize_key(&level.name) == key)
+            .position(|level| level.name.trim().eq_ignore_ascii_case(trimmed))
             .ok_or_else(|| {
                 Error::Validation(format!(
-                    "rating scale '{}' has no band '{}'",
-                    self.scale_name,
-                    label.trim()
+                    "rating scale '{}' has no band '{trimmed}'",
+                    self.scale_name
                 ))
             })
     }
@@ -328,7 +327,7 @@ impl RatingScaleEntry {
                 "rating scale registry contains a blank scale id".to_string(),
             ));
         }
-        let source = source.into().trim().to_string();
+        let source = trim_owned(source.into());
         if source.is_empty() {
             return Err(Error::Validation(format!(
                 "rating scale '{id}' has a blank source"
@@ -467,14 +466,13 @@ impl RatingScaleRegistry {
     ///
     /// Returns [`Error::Validation`] if no scale has that id.
     pub fn entry(&self, id: &str) -> Result<&RatingScaleEntry> {
-        let key = normalize_key(id);
+        let trimmed = id.trim();
         self.rating_scales
             .iter()
-            .find(|entry| entry.id == key)
+            .find(|entry| entry.id.eq_ignore_ascii_case(trimmed))
             .ok_or_else(|| {
                 Error::Validation(format!(
-                    "rating scale registry does not contain scale '{}'",
-                    id.trim()
+                    "rating scale registry does not contain scale '{trimmed}'"
                 ))
             })
     }
@@ -520,6 +518,15 @@ pub fn registry_from_config(config: &FinstackConfig) -> Result<RatingScaleRegist
     })
 }
 
+fn trim_owned(raw: String) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() == raw.len() {
+        raw
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn normalize_key(text: &str) -> String {
     text.trim().to_ascii_lowercase()
 }
@@ -530,7 +537,10 @@ fn validate_rating_level(level: &RatingLevel) -> Result<()> {
             "rating level contains a blank name".to_string(),
         ));
     }
-    if RESERVED_UNRATED_LABELS.contains(&normalize_key(&level.name).as_str()) {
+    if RESERVED_UNRATED_LABELS
+        .iter()
+        .any(|reserved| level.name.trim().eq_ignore_ascii_case(reserved))
+    {
         return Err(Error::Validation(format!(
             "rating level '{}' is an unrated status, not a scorecard band",
             level.name

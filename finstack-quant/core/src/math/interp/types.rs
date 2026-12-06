@@ -154,6 +154,28 @@ impl Interp {
             Interp::PiecewiseQuadraticForward(i) => i.extrapolation(),
         }
     }
+
+    #[inline]
+    pub(crate) fn knots(&self) -> &[f64] {
+        match self {
+            Interp::Linear(i) => i.knots(),
+            Interp::LogLinear(i) => i.knots(),
+            Interp::MonotoneConvex(i) => i.knots(),
+            Interp::CubicHermite(i) => i.knots(),
+            Interp::PiecewiseQuadraticForward(i) => i.knots(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn values(&self) -> &[f64] {
+        match self {
+            Interp::Linear(i) => i.values(),
+            Interp::LogLinear(i) => i.values(),
+            Interp::MonotoneConvex(i) => i.values(),
+            Interp::CubicHermite(i) => i.values(),
+            Interp::PiecewiseQuadraticForward(i) => i.values(),
+        }
+    }
 }
 
 impl InterpStyle {

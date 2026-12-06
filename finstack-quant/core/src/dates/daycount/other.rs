@@ -1,30 +1,9 @@
 //! Actual/fixed and business-day convention implementations.
 
-use time::{Date, Month};
+use time::Date;
 
 use super::DayCountContext;
 use crate::InputError;
-
-// ACT/365L helper
-/// ACT/365L (ISDA, A009): actual days over 366 when the enclosing
-/// calculation period's end date is in a leap year, else 365, for every
-/// coupon frequency. Every slice of one period keeps that denominator.
-/// Precondition: the context and containment were checked by
-/// [`validate_act_365l_interval`].
-pub(super) fn year_fraction_act_365l(
-    start: Date,
-    end: Date,
-    ctx: DayCountContext<'_>,
-) -> crate::Result<f64> {
-    let (_, coupon_end) = validate_act_365l_interval(start, end, ctx)?;
-    let actual_days = (end - start).whole_days() as f64;
-    let denominator = if time::util::is_leap_year(coupon_end.year()) {
-        366.0
-    } else {
-        365.0
-    };
-    Ok(actual_days / denominator)
-}
 
 /// The enclosing calculation period ACT/365L requires.
 fn act_365l_period(ctx: DayCountContext<'_>) -> crate::Result<(Date, Date)> {
@@ -40,37 +19,60 @@ pub(super) fn validate_act_365l_context(ctx: DayCountContext<'_>) -> crate::Resu
     act_365l_period(ctx).map(|_| ())
 }
 
+#[cold]
+#[inline(never)]
+fn act_365l_bounds_err(
+    start: Date,
+    end: Date,
+    coupon_start: Date,
+    coupon_end: Date,
+) -> crate::Error {
+    crate::Error::Validation(format!(
+        "ACT/365L accrual {start}..{end} must lie within its coupon_period \
+         {coupon_start}..{coupon_end}"
+    ))
+}
+
 /// Check that `[start, end]` lies within the enclosing ACT/365L period and
-/// return that period.
-pub(super) fn validate_act_365l_interval(
+/// compute the ACT/365L year fraction.
+pub(super) fn year_fraction_act_365l_checked(
     start: Date,
     end: Date,
     ctx: DayCountContext<'_>,
-) -> crate::Result<(Date, Date)> {
+) -> crate::Result<f64> {
     let (coupon_start, coupon_end) = act_365l_period(ctx)?;
     if start < coupon_start || end > coupon_end {
-        return Err(crate::Error::Validation(format!(
-            "ACT/365L accrual {start}..{end} must lie within its coupon_period \
-             {coupon_start}..{coupon_end}"
-        )));
+        return Err(act_365l_bounds_err(start, end, coupon_start, coupon_end));
     }
-    Ok((coupon_start, coupon_end))
+    if start == end {
+        return Ok(0.0);
+    }
+    let actual_days = f64::from(end.to_julian_day() - start.to_julian_day());
+    let denominator = if time::util::is_leap_year(coupon_end.year()) {
+        366.0
+    } else {
+        365.0
+    };
+    Ok(actual_days / denominator)
+}
+
+#[inline]
+const fn leap_years_up_to(y: i64) -> i64 {
+    y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400)
+}
+
+#[inline]
+fn feb29_up_to(d: Date) -> i64 {
+    let y = i64::from(d.year());
+    let last_year = if d.ordinal() >= 60 { y } else { y - 1 };
+    leap_years_up_to(last_year)
 }
 
 /// Count February 29 dates falling in the interval `(start, end]` (exclusive of
-/// start, inclusive of end).
+/// start, inclusive of end) in O(1) time.
+#[inline]
 fn count_feb_29_in_interval(start: Date, end: Date) -> i64 {
-    let mut leap_days: i64 = 0;
-    for year in start.year()..=end.year() {
-        if time::util::is_leap_year(year)
-            && let Ok(feb_29) = Date::from_calendar_date(year, Month::February, 29)
-            && feb_29 > start
-            && feb_29 <= end
-        {
-            leap_days += 1;
-        }
-    }
-    leap_days
+    feb29_up_to(end) - feb29_up_to(start)
 }
 
 // NL/365 helper
@@ -78,8 +80,9 @@ fn count_feb_29_in_interval(start: Date, end: Date) -> i64 {
 ///
 /// Counts actual days in `(start, end]` excluding any February 29, divided by
 /// a fixed 365-day year. Precondition: `start < end`.
+#[inline]
 pub(super) fn year_fraction_nl_365(start: Date, end: Date) -> f64 {
-    let actual_days = (end - start).whole_days();
+    let actual_days = i64::from(end.to_julian_day()) - i64::from(start.to_julian_day());
     let leap_days = count_feb_29_in_interval(start, end);
     (actual_days - leap_days) as f64 / 365.0
 }
@@ -103,4 +106,55 @@ pub(super) fn year_fraction_bus252(
         )));
     }
     Ok(f64::from(business_days) / f64::from(basis))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::Month;
+
+    fn reference_count_feb_29(start: Date, end: Date) -> i64 {
+        let mut leap_days = 0_i64;
+        for year in start.year()..=end.year() {
+            if time::util::is_leap_year(year)
+                && let Ok(feb_29) = Date::from_calendar_date(year, Month::February, 29)
+                && feb_29 > start
+                && feb_29 <= end
+            {
+                leap_days += 1;
+            }
+        }
+        leap_days
+    }
+
+    #[test]
+    fn o1_nl365_feb29_count_matches_loop_across_centuries_and_negative_years() {
+        let years = [
+            -405, -404, -400, -100, -4, 0, 4, 5, 1996, 2000, 2024, 2025, 2096, 2100, 2104, 2396,
+            2400, 2404,
+        ];
+        let mut dates = Vec::new();
+        for y in years {
+            for &(m, d) in &[
+                (Month::January, 1),
+                (Month::February, 28),
+                (Month::February, 29),
+                (Month::March, 1),
+                (Month::December, 31),
+            ] {
+                if let Ok(dt) = Date::from_calendar_date(y, m, d) {
+                    dates.push(dt);
+                }
+            }
+        }
+        for (i, &start) in dates.iter().enumerate() {
+            for &end in &dates[i + 1..] {
+                assert_eq!(
+                    count_feb_29_in_interval(start, end),
+                    reference_count_feb_29(start, end),
+                    "NL/365 Feb 29 count mismatch for ({start}, {end}]"
+                );
+            }
+        }
+    }
 }

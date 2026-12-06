@@ -203,6 +203,9 @@ pub fn npv<D: Discounting + ?Sized>(
     flows: &[(Date, Money)],
     include_today: bool,
 ) -> crate::Result<Money> {
+    use crate::money::rounding::{repr_add, repr_mul_f64};
+    use rust_decimal::Decimal;
+
     let Some(&(_, first)) = flows.first() else {
         return Err(crate::InputError::TooFewPoints.into());
     };
@@ -215,25 +218,29 @@ pub fn npv<D: Discounting + ?Sized>(
             });
         }
     }
-    let mut total = Money::zero(ccy);
+    let minor_scale = u32::from(ccy.decimals());
+    let mut total = Decimal::ZERO;
+    let mut last_future: Option<(Date, f64)> = None;
     for &(date, amount) in flows {
+        let amt = amount.amount_decimal();
         let Some(factor) = selected_factor(
             disc,
             as_of,
             date,
             include_today,
-            amount.amount_decimal().is_zero(),
+            amt.is_zero(),
+            &mut last_future,
         )?
         else {
             continue;
         };
         let present = match factor {
-            Factor::Today => amount,
-            Factor::Future(df) => amount.checked_mul_f64(df)?,
+            Factor::Today => amt,
+            Factor::Future(df) => repr_mul_f64(amt, df)?,
         };
-        total = total.checked_add(present)?;
+        total = repr_add(total, present, minor_scale)?;
     }
-    Ok(total)
+    Ok(Money::from_decimal(total, ccy))
 }
 
 /// Present value of dated scalar cash on `disc`.
@@ -297,8 +304,17 @@ pub fn npv_amounts<D: Discounting + ?Sized>(
         )));
     }
     let mut total = NeumaierAccumulator::new();
+    let mut last_future: Option<(Date, f64)> = None;
     for &(date, amount) in flows {
-        let Some(factor) = selected_factor(disc, as_of, date, include_today, amount == 0.0)? else {
+        let Some(factor) = selected_factor(
+            disc,
+            as_of,
+            date,
+            include_today,
+            amount == 0.0,
+            &mut last_future,
+        )?
+        else {
             continue;
         };
         let present = match factor {
@@ -334,12 +350,14 @@ enum Factor {
 
 /// Select a row and resolve its factor (record 016 #2-#5): past and zero rows
 /// and excluded same-day rows are skipped without querying `disc`.
+#[inline]
 fn selected_factor<D: Discounting + ?Sized>(
     disc: &D,
     as_of: Date,
     date: Date,
     include_today: bool,
     is_zero: bool,
+    last_future: &mut Option<(Date, f64)>,
 ) -> crate::Result<Option<Factor>> {
     if date < as_of || is_zero {
         return Ok(None);
@@ -347,12 +365,18 @@ fn selected_factor<D: Discounting + ?Sized>(
     if date == as_of {
         return Ok(include_today.then_some(Factor::Today));
     }
+    if let Some((cached_date, cached_df)) = *last_future
+        && cached_date == date
+    {
+        return Ok(Some(Factor::Future(cached_df)));
+    }
     let df = disc.df_between_dates(as_of, date)?;
     if !df.is_finite() || df <= 0.0 {
         return Err(crate::Error::Validation(format!(
             "npv: discount factor for cashflow date {date} is invalid: {df}"
         )));
     }
+    *last_future = Some((date, df));
     Ok(Some(Factor::Future(df)))
 }
 #[cfg(test)]

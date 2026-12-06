@@ -86,8 +86,11 @@ impl JacobianScratch {
 struct QrStepWorkspace {
     aug: nalgebra::DMatrix<f64>,
     rhs: nalgebra::DVector<f64>,
+    y: nalgebra::DVector<f64>,
     col_norms: Vec<f64>,
     step: Vec<f64>,
+    c_max: f64,
+    rhs_scale: f64,
 }
 
 impl QrStepWorkspace {
@@ -100,11 +103,15 @@ impl QrStepWorkspace {
         })?;
         let aug_data = try_vec_filled(aug_len, 0.0)?;
         let rhs_data = try_vec_filled(aug_rows, 0.0)?;
+        let y_data = try_vec_filled(n_params, 0.0)?;
         Ok(Self {
             aug: nalgebra::DMatrix::from_vec(aug_rows, n_params, aug_data),
             rhs: nalgebra::DVector::from_vec(rhs_data),
+            y: nalgebra::DVector::from_vec(y_data),
             col_norms: try_vec_filled(n_params, 0.0)?,
             step: try_vec_filled(n_params, 0.0)?,
+            c_max: 0.0,
+            rhs_scale: 0.0,
         })
     }
 }
@@ -429,25 +436,19 @@ impl LevenbergMarquardtSolver {
         Ok(())
     }
 
-    /// Solve the damped least-squares step `min_δ ||[J; √λ·D] δ - [-r; 0]||_2`
-    /// using column-pivoted Householder QR (`nalgebra::ColPivQR`).
-    ///
-    /// Solves directly at condition number `κ(J)` without forming `JᵀJ` (which
-    /// squares the condition number to `κ(J)²`). Normalizes the augmented
-    /// matrix by `max_j ||J_{:,j}||_2` and the right-hand side by `||r||_∞`
-    /// before Householder reflections so extreme residual/Jacobian scales
-    /// cannot overflow or underflow `nalgebra`'s internal squared norms.
-    fn solve_qr_step_into(
-        &self,
+    /// Precompute Jacobian column norms, residual infinity norm, and the normalized
+    /// upper `m x n` block of `ws.aug` once per accepted Jacobian evaluation so
+    /// rejected `lambda` retries only overwrite the `n` diagonal damping entries.
+    fn prepare_qr_jacobian(
         jacobian: &[f64],
         m: usize,
         n: usize,
         residuals: &[f64],
-        lambda: f64,
         ws: &mut QrStepWorkspace,
     ) -> Result<()> {
         if m == 0 || n == 0 {
-            ws.step.fill(0.0);
+            ws.c_max = 0.0;
+            ws.rhs_scale = 0.0;
             return Ok(());
         }
 
@@ -460,10 +461,9 @@ impl LevenbergMarquardtSolver {
             ws.col_norms[col] = norm;
             c_max = c_max.max(norm);
         }
-
-        // Exact zero Jacobian: the damped least-squares step is identically 0.
+        ws.c_max = c_max;
         if c_max == 0.0 {
-            ws.step.fill(0.0);
+            ws.rhs_scale = 0.0;
             return Ok(());
         }
 
@@ -474,7 +474,38 @@ impl LevenbergMarquardtSolver {
             }
             rhs_scale = rhs_scale.max(r.abs());
         }
+        ws.rhs_scale = rhs_scale;
         if rhs_scale == 0.0 {
+            return Ok(());
+        }
+
+        ws.aug.fill(0.0);
+        for row in 0..m {
+            let row_off = row * n;
+            for col in 0..n {
+                ws.aug[(row, col)] = jacobian[row_off + col] / c_max;
+            }
+        }
+        Ok(())
+    }
+
+    /// Solve the damped least-squares step `min_δ ||[J; √λ·D] δ - [-r; 0]||_2`
+    /// using column-pivoted Householder QR (`nalgebra::ColPivQR`).
+    ///
+    /// Solves directly at condition number `κ(J)` without forming `JᵀJ` (which
+    /// squares the condition number to `κ(J)²`). Uses the normalized upper
+    /// `m x n` Jacobian block and scaling metadata populated by
+    /// `prepare_qr_jacobian`.
+    fn solve_qr_step_into(
+        m: usize,
+        n: usize,
+        residuals: &[f64],
+        lambda: f64,
+        ws: &mut QrStepWorkspace,
+    ) -> Result<()> {
+        let c_max = ws.c_max;
+        let rhs_scale = ws.rhs_scale;
+        if m == 0 || n == 0 || c_max == 0.0 || rhs_scale == 0.0 {
             ws.step.fill(0.0);
             return Ok(());
         }
@@ -493,12 +524,6 @@ impl LevenbergMarquardtSolver {
             ));
         }
 
-        ws.aug.fill(0.0);
-        for row in 0..m {
-            for col in 0..n {
-                ws.aug[(row, col)] = jacobian[row * n + col] / c_max;
-            }
-        }
         for col in 0..n {
             let d_hat = (ws.col_norms[col] / c_max).max(floor_rel);
             let reg = sqrt_lambda * d_hat;
@@ -510,16 +535,17 @@ impl LevenbergMarquardtSolver {
             ws.aug[(m + col, col)] = reg;
         }
 
-        ws.rhs.fill(0.0);
         for (row, &resid) in residuals.iter().enumerate().take(m) {
             ws.rhs[row] = -resid / rhs_scale;
+        }
+        for row in m..(m + n) {
+            ws.rhs[row] = 0.0;
         }
 
         let qr = ws.aug.clone().col_piv_qr();
         qr.q_tr_mul(&mut ws.rhs);
         let r_mat = qr.r();
 
-        let mut y = nalgebra::DVector::<f64>::zeros(n);
         for k in (0..n).rev() {
             let diag = r_mat[(k, k)];
             if !diag.is_finite() || diag == 0.0 {
@@ -529,7 +555,7 @@ impl LevenbergMarquardtSolver {
             }
             let mut sum = ws.rhs[k];
             for col in (k + 1)..n {
-                sum -= r_mat[(k, col)] * y[col];
+                sum -= r_mat[(k, col)] * ws.y[col];
             }
             let val = sum / diag;
             if !val.is_finite() {
@@ -537,17 +563,17 @@ impl LevenbergMarquardtSolver {
                     "LM QR back-substitution overflowed finite f64 range".to_string(),
                 ));
             }
-            y[k] = val;
+            ws.y[k] = val;
         }
 
-        qr.p().inv_permute_rows(&mut y);
+        qr.p().inv_permute_rows(&mut ws.y);
 
         let ratio = rhs_scale / c_max;
         for j in 0..n {
             let step_j = if ratio.is_finite() && ratio != 0.0 {
-                y[j] * ratio
+                ws.y[j] * ratio
             } else {
-                (y[j] * rhs_scale) / c_max
+                (ws.y[j] * rhs_scale) / c_max
             };
             if !step_j.is_finite() {
                 return Err(crate::Error::Validation(
@@ -697,17 +723,17 @@ impl LevenbergMarquardtSolver {
                         "LM Jacobian entry ({row}, {col}) is non-finite or unwritten: {val}"
                     )));
                 }
+                Self::prepare_qr_jacobian(
+                    &jacobian,
+                    n_residuals,
+                    n_params,
+                    &resid_vec,
+                    &mut qr_ws,
+                )?;
                 jacobian_valid = true;
             }
 
-            self.solve_qr_step_into(
-                &jacobian,
-                n_residuals,
-                n_params,
-                &resid_vec,
-                lambda,
-                &mut qr_ws,
-            )?;
+            Self::solve_qr_step_into(n_residuals, n_params, &resid_vec, lambda, &mut qr_ws)?;
 
             new_params.copy_from_slice(&params);
             for (i, &s) in qr_ws.step.iter().enumerate() {

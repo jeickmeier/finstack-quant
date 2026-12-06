@@ -3,13 +3,21 @@
 use lru::LruCache;
 use std::cell::Cell;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::{FxHashMap, recover_lock};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     recover_lock(mutex.lock())
+}
+
+fn read_lock<T>(rwlock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    recover_lock(rwlock.read())
+}
+
+fn write_lock<T>(rwlock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    recover_lock(rwlock.write())
 }
 
 // Non-cryptographic keys (currency pairs, query keys) use the workspace-standard
@@ -61,9 +69,9 @@ fn is_not_found(error: &crate::Error) -> bool {
 ///
 /// # Thread Safety
 ///
-/// Uses interior `Mutex` values for rate caching. Under high concurrency, cache
-/// lookups serialize through those locks. For performance-critical parallel
-/// pricing, consider pre-fetching rates or using one `FxMatrix` per thread.
+/// Uses interior `RwLock` for explicit/pinned quote stores and `Mutex` for the
+/// bounded LRU observation cache. For performance-critical parallel pricing,
+/// explicit and pinned quote lookups scale concurrently across threads.
 pub struct FxMatrix {
     provider: Arc<dyn FxProvider>,
     /// Explicit, pair-global quotes inserted by callers or restored from
@@ -71,7 +79,7 @@ pub struct FxMatrix {
     /// currencies), so the store is a plain `FxHashMap` that **never evicts** — a
     /// seeded peg must never be silently dropped under cache pressure and then
     /// re-derived from the provider (which would be a silent mispricing).
-    quotes: Mutex<FxHashMap<CurrencyPair, f64>>,
+    quotes: RwLock<FxHashMap<CurrencyPair, f64>>,
     /// Query-sensitive quotes observed from providers or triangulation. This is
     /// the only genuinely bounded cache (governed by `config.cache_capacity`).
     observed_quotes: Mutex<
@@ -80,7 +88,10 @@ pub struct FxMatrix {
     /// Authoritative date/policy-scoped quotes pinned via [`FxMatrix::set_quote_on`].
     /// Unlike `observed_quotes`, this map never evicts, so a pinned fixing is
     /// never silently replaced by the provider under cache pressure.
-    pinned_quotes: Mutex<FxHashMap<FxQuery, f64>>,
+    pinned_quotes: RwLock<FxHashMap<FxQuery, f64>>,
+    has_quotes: AtomicBool,
+    has_pinned: AtomicBool,
+    has_observed: AtomicBool,
     config: FxConfig,
     quote_revision: AtomicU64,
     /// Serializes writers so the revision-exhaustion check and the advance
@@ -207,9 +218,12 @@ impl FxMatrix {
         observed_quotes.resize(capacity);
         Self {
             provider,
-            quotes: Mutex::new(FxHashMap::default()),
+            quotes: RwLock::new(FxHashMap::default()),
             observed_quotes: Mutex::new(observed_quotes),
-            pinned_quotes: Mutex::new(FxHashMap::default()),
+            pinned_quotes: RwLock::new(FxHashMap::default()),
+            has_quotes: AtomicBool::new(false),
+            has_pinned: AtomicBool::new(false),
+            has_observed: AtomicBool::new(false),
             config,
             quote_revision: AtomicU64::new(0),
             writer: Mutex::new(()),
@@ -297,9 +311,52 @@ impl FxMatrix {
             });
         }
         for _ in 0..MAX_STATE_ATTEMPTS {
-            let revision = self.state_revision();
-            let result = self.rate_once(query);
-            if revision == self.state_revision() {
+            let mat_rev = self.quote_revision.load(Ordering::Acquire);
+            // Authoritative matrix stores outrank the provider and never depend
+            // on provider revision; checking them first avoids virtual
+            // `provider.get_revision()` calls on direct/reciprocal/pinned hits.
+            match self.read_authoritative_rate(query) {
+                Ok(Some(rate)) => {
+                    if self.quote_revision.load(Ordering::Acquire) == mat_rev {
+                        return Ok(FxRateResult {
+                            rate,
+                            triangulated: false,
+                        });
+                    }
+                    continue;
+                }
+                Err(err) => {
+                    if self.quote_revision.load(Ordering::Acquire) == mat_rev {
+                        return Err(err);
+                    }
+                    continue;
+                }
+                Ok(None) => {}
+            }
+
+            let prov_rev = self.provider.get_revision();
+            let obs_rev = prov_rev.map(|provider| ObservationRevision {
+                matrix: mat_rev,
+                provider,
+            });
+            if let Some(obs_rev) = obs_rev
+                && let Some(observed) = self.read_observed(query, obs_rev)
+            {
+                if self.quote_revision.load(Ordering::Acquire) == mat_rev
+                    && self.provider.get_revision() == prov_rev
+                {
+                    return Ok(FxRateResult {
+                        rate: observed.rate,
+                        triangulated: observed.triangulated,
+                    });
+                }
+                continue;
+            }
+
+            let result = self.resolve_from_provider_or_pivot(query, obs_rev);
+            if self.quote_revision.load(Ordering::Acquire) == mat_rev
+                && self.provider.get_revision() == prov_rev
+            {
                 return result;
             }
         }
@@ -308,13 +365,13 @@ impl FxMatrix {
         ))
     }
 
-    fn rate_once(&self, query: FxQuery) -> crate::Result<FxRateResult> {
-        if let Some(cached) = self.read_cached_rate(query)? {
-            return Ok(cached);
-        }
-
+    fn resolve_from_provider_or_pivot(
+        &self,
+        query: FxQuery,
+        obs_rev: Option<ObservationRevision>,
+    ) -> crate::Result<FxRateResult> {
         let provider_calls = Cell::new(0);
-        match self.fetch_from_provider(query, &provider_calls) {
+        match self.fetch_from_provider(query, obs_rev, &provider_calls) {
             Ok(rate) => Ok(FxRateResult {
                 rate,
                 triangulated: false,
@@ -322,7 +379,7 @@ impl FxMatrix {
             Err(error) => match self.config.pivot_currency {
                 Some(pivot) if pivot != query.from && pivot != query.to && is_not_found(&error) => {
                     Ok(FxRateResult {
-                        rate: self.triangulate_rate(query, pivot, &provider_calls)?,
+                        rate: self.triangulate_rate(query, pivot, obs_rev, &provider_calls)?,
                         triangulated: true,
                     })
                 }
@@ -403,7 +460,7 @@ impl FxMatrix {
         reject_repeated_pairs(quotes)?;
         let writer = lock(&self.writer);
         self.ensure_revision_available()?;
-        let mut map = lock(&self.quotes);
+        let mut map = write_lock(&self.quotes);
         for &(from, to, rate) in quotes {
             map.insert(
                 CurrencyPair {
@@ -412,6 +469,9 @@ impl FxMatrix {
                 },
                 rate,
             );
+        }
+        if !map.is_empty() {
+            self.has_quotes.store(true, Ordering::Release);
         }
         self.quote_revision.fetch_add(1, Ordering::AcqRel);
         drop(map);
@@ -476,11 +536,11 @@ impl FxMatrix {
                     .into(),
             ));
         };
-        let mut quote_vec: Vec<(Currency, Currency, f64)> = lock(&self.quotes)
+        let mut quote_vec: Vec<(Currency, Currency, f64)> = read_lock(&self.quotes)
             .iter()
             .map(|(pair, &rate)| (pair.base, pair.quote, rate))
             .collect();
-        let mut pinned_vec: Vec<_> = lock(&self.pinned_quotes)
+        let mut pinned_vec: Vec<_> = read_lock(&self.pinned_quotes)
             .iter()
             .map(|(key, &rate)| (key.from, key.to, key.on, key.policy, rate))
             .collect();
@@ -596,6 +656,7 @@ impl FxMatrix {
         &self,
         query: FxQuery,
         pivot: Currency,
+        revision: Option<ObservationRevision>,
         provider_calls: &Cell<usize>,
     ) -> crate::Result<f64> {
         let FxQuery {
@@ -604,27 +665,57 @@ impl FxMatrix {
             on,
             policy,
         } = query;
-        let revision = self.observation_revision();
+
+        // Fast path: when no pinned fixings exist and global quotes are
+        // present, resolve both legs under a single read lock.
+        let mut first_opt = None;
+        let mut second_opt = None;
+        if !self.has_pinned.load(Ordering::Acquire) && self.has_quotes.load(Ordering::Acquire) {
+            let quotes = read_lock(&self.quotes);
+            first_opt = directional_rate(
+                |a, b| quotes.get(&CurrencyPair { base: a, quote: b }).copied(),
+                from,
+                pivot,
+            )?;
+            if first_opt.is_some() {
+                second_opt = directional_rate(
+                    |a, b| quotes.get(&CurrencyPair { base: a, quote: b }).copied(),
+                    pivot,
+                    to,
+                )?;
+            }
+        }
+
         let leg = |leg_from, leg_to| {
-            self.get_or_fetch(FxQuery::new(leg_from, leg_to, on, policy), provider_calls)
-                .map_err(|error| {
-                    if is_not_found(&error) {
-                        crate::InputError::FxTriangulationFailed {
-                            from,
-                            to,
-                            pivot,
-                            missing_leg: format!(
-                                "{leg_from}->{leg_to} rate not found on {on} ({policy})"
-                            ),
-                        }
-                        .into()
-                    } else {
-                        error
+            self.get_or_fetch(
+                FxQuery::new(leg_from, leg_to, on, policy),
+                revision,
+                provider_calls,
+            )
+            .map_err(|error| {
+                if is_not_found(&error) {
+                    crate::InputError::FxTriangulationFailed {
+                        from,
+                        to,
+                        pivot,
+                        missing_leg: format!(
+                            "{leg_from}->{leg_to} rate not found on {on} ({policy})"
+                        ),
                     }
-                })
+                    .into()
+                } else {
+                    error
+                }
+            })
         };
-        let first = leg(from, pivot)?;
-        let second = leg(pivot, to)?;
+        let first = match first_opt {
+            Some(rate) => rate,
+            None => leg(from, pivot)?,
+        };
+        let second = match second_opt {
+            Some(rate) => rate,
+            None => leg(pivot, to)?,
+        };
         let rate = validate_fx_rate(from, to, first * second)?;
         // Cache the derived rate together with its triangulated provenance so
         // repeat queries stamp the same metadata and value as the first lookup.
@@ -635,7 +726,9 @@ impl FxMatrix {
         // Publish the revision while the authoritative store is still locked.
         // Cache reclamation follows after releasing that store, avoiding an
         // observed-cache -> authoritative-store lock dependency.
-        lock(&self.observed_quotes).clear();
+        let mut observed = lock(&self.observed_quotes);
+        observed.clear();
+        self.has_observed.store(false, Ordering::Release);
     }
 
     /// Fail before a mutation when no fresh revision remains to publish it.
@@ -674,10 +767,11 @@ impl FxMatrix {
         observed_at: Option<ObservationRevision>,
     ) -> crate::Result<f64> {
         let rate = validate_fx_rate(query.from, query.to, rate)?;
+        let Some(revision) = observed_at else {
+            return Ok(rate);
+        };
         let mut quotes = lock(&self.observed_quotes);
-        if let Some(revision) =
-            observed_at.filter(|&revision| Some(revision) == self.observation_revision())
-        {
+        if Some(revision) == self.observation_revision() {
             quotes.put(
                 query,
                 ObservedQuote {
@@ -686,6 +780,7 @@ impl FxMatrix {
                     revision,
                 },
             );
+            self.has_observed.store(true, Ordering::Release);
         }
         Ok(rate)
     }
@@ -696,8 +791,9 @@ impl FxMatrix {
         {
             let _writer = lock(&self.writer);
             self.ensure_revision_available()?;
-            let mut pinned = lock(&self.pinned_quotes);
+            let mut pinned = write_lock(&self.pinned_quotes);
             pinned.insert(key, rate);
+            self.has_pinned.store(true, Ordering::Release);
             self.quote_revision.fetch_add(1, Ordering::AcqRel);
         }
         self.invalidate_observed_quotes();
@@ -718,7 +814,11 @@ impl FxMatrix {
         {
             let _writer = lock(&self.writer);
             self.ensure_revision_available()?;
-            lock(&self.pinned_quotes).extend(batch);
+            let mut pinned = write_lock(&self.pinned_quotes);
+            pinned.extend(batch);
+            if !pinned.is_empty() {
+                self.has_pinned.store(true, Ordering::Release);
+            }
             self.quote_revision.fetch_add(1, Ordering::AcqRel);
         }
         self.invalidate_observed_quotes();
@@ -731,14 +831,24 @@ impl FxMatrix {
     /// Pinned fixings are authoritative for their `(on, policy)`, so crosses
     /// honor them exactly like direct lookups do; otherwise a cross would
     /// contradict a pinned leg.
-    fn get_or_fetch(&self, query: FxQuery, provider_calls: &Cell<usize>) -> crate::Result<f64> {
+    fn get_or_fetch(
+        &self,
+        query: FxQuery,
+        revision: Option<ObservationRevision>,
+        provider_calls: &Cell<usize>,
+    ) -> crate::Result<f64> {
         if query.from == query.to {
             return Ok(1.0);
         }
-        if let Some(cached) = self.read_cached_rate(query)? {
-            return Ok(cached.rate);
+        if let Some(rate) = self.read_authoritative_rate(query)? {
+            return Ok(rate);
         }
-        self.fetch_from_provider(query, provider_calls)
+        if let Some(rev) = revision
+            && let Some(observed) = self.read_observed(query, rev)
+        {
+            return Ok(observed.rate);
+        }
+        self.fetch_from_provider(query, revision, provider_calls)
     }
 
     /// Fetch `query` from the provider, validate the rate and record it as an
@@ -749,9 +859,9 @@ impl FxMatrix {
     fn fetch_from_provider(
         &self,
         query: FxQuery,
+        revision: Option<ObservationRevision>,
         provider_calls: &Cell<usize>,
     ) -> crate::Result<f64> {
-        let revision = self.observation_revision();
         if revision.is_none() && provider_calls.get() > 0 {
             return Err(crate::Error::Validation(format!(
                 "FX provider without a revision cannot answer a second call ({}->{}) within \
@@ -767,53 +877,48 @@ impl FxMatrix {
         self.insert_observed_quote(query, rate, false, revision)
     }
 
-    /// Resolve the matrix-held and observed sources for `query`, in authority
-    /// order: exact date/policy pin, pair-global quote, then the observation
-    /// of this exact ordered query. Each matrix store prefers the supplied
-    /// direction, otherwise the checked reciprocal of its opposite quote.
-    fn read_cached_rate(&self, query: FxQuery) -> crate::Result<Option<FxRateResult>> {
+    /// Check authoritative matrix stores (exact date/policy pin, then
+    /// pair-global quote), skipping empty stores lock-free.
+    fn read_authoritative_rate(&self, query: FxQuery) -> crate::Result<Option<f64>> {
         let FxQuery {
             from,
             to,
             on,
             policy,
         } = query;
-        // Lock each store lazily so the common case acquires a single lock.
-        let pinned = {
-            let pinned = lock(&self.pinned_quotes);
-            directional_rate(
+        if self.has_pinned.load(Ordering::Acquire) {
+            let pinned = read_lock(&self.pinned_quotes);
+            if let Some(rate) = directional_rate(
                 |a, b| pinned.get(&FxQuery::new(a, b, on, policy)).copied(),
                 from,
                 to,
-            )?
-        };
-        let authoritative = match pinned {
-            Some(rate) => Some(rate),
-            None => {
-                let quotes = lock(&self.quotes);
-                directional_rate(
-                    |a, b| quotes.get(&CurrencyPair { base: a, quote: b }).copied(),
-                    from,
-                    to,
-                )?
+            )? {
+                return Ok(Some(rate));
             }
-        };
-        if let Some(rate) = authoritative {
-            return Ok(Some(FxRateResult {
-                rate,
-                triangulated: false,
-            }));
         }
-        Ok(self.read_observed(query).map(|observed| FxRateResult {
-            rate: observed.rate,
-            triangulated: observed.triangulated,
-        }))
+        if self.has_quotes.load(Ordering::Acquire) {
+            let quotes = read_lock(&self.quotes);
+            if let Some(rate) = directional_rate(
+                |a, b| quotes.get(&CurrencyPair { base: a, quote: b }).copied(),
+                from,
+                to,
+            )? {
+                return Ok(Some(rate));
+            }
+        }
+        Ok(None)
     }
 
-    /// Read the observation stored for this exact ordered query at the
-    /// current revisions, discarding a stale entry.
-    fn read_observed(&self, query: FxQuery) -> Option<ObservedQuote> {
-        let revision = self.observation_revision()?;
+    /// Read the observation stored for this exact ordered query at `revision`,
+    /// discarding a stale entry.
+    fn read_observed(
+        &self,
+        query: FxQuery,
+        revision: ObservationRevision,
+    ) -> Option<ObservedQuote> {
+        if !self.has_observed.load(Ordering::Acquire) {
+            return None;
+        }
         let mut quotes = lock(&self.observed_quotes);
         let observed = quotes.get(&query).copied()?;
         if observed.revision != revision {
@@ -1116,8 +1221,8 @@ mod revision_tests {
                 )
                 .is_err()
         );
-        assert!(lock(&matrix.quotes).is_empty());
-        assert!(lock(&matrix.pinned_quotes).is_empty());
+        assert!(read_lock(&matrix.quotes).is_empty());
+        assert!(read_lock(&matrix.pinned_quotes).is_empty());
         assert_eq!(matrix.quote_revision.load(Ordering::Acquire), u64::MAX);
     }
 
@@ -1158,12 +1263,12 @@ mod revision_tests {
                 loop {
                     let published = match mutation {
                         "single" | "batch" => {
-                            lock(&matrix.quotes).get(&CurrencyPair {
+                            read_lock(&matrix.quotes).get(&CurrencyPair {
                                 base: key.from,
                                 quote: key.to,
                             }) == Some(&1.2)
                         }
-                        "pinned" => lock(&matrix.pinned_quotes).get(&key) == Some(&1.2),
+                        "pinned" => read_lock(&matrix.pinned_quotes).get(&key) == Some(&1.2),
                         _ => unreachable!(),
                     };
                     if published {

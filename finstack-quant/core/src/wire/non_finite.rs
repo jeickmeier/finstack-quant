@@ -98,11 +98,15 @@ pub mod non_finite_f64 {
     /// The decoded value, or `None` when `text` is not a recognized sentinel.
     #[must_use]
     pub fn parse_sentinel(text: &str) -> Option<f64> {
-        match text.trim().to_ascii_lowercase().as_str() {
-            "inf" => Some(f64::INFINITY),
-            "-inf" => Some(f64::NEG_INFINITY),
-            "nan" => Some(f64::NAN),
-            _ => None,
+        let trimmed = text.trim();
+        if trimmed.eq_ignore_ascii_case("inf") {
+            Some(f64::INFINITY)
+        } else if trimmed.eq_ignore_ascii_case("-inf") {
+            Some(f64::NEG_INFINITY)
+        } else if trimmed.eq_ignore_ascii_case("nan") {
+            Some(f64::NAN)
+        } else {
+            None
         }
     }
 }

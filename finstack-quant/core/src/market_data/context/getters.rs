@@ -32,8 +32,7 @@ impl MarketContext {
     pub fn curve_target(&self, id: impl AsRef<str>) -> Result<MarketDataTarget> {
         let id_str = id.as_ref();
         let storage = self
-            .curves
-            .get(id_str)
+            .get_curve_opt(id_str)
             .ok_or_else(|| self.missing_curve_error(id_str))?;
         let target = match storage {
             CurveStorage::Discount(c) => MarketDataTarget::DiscountCurve(c.id().clone()),
@@ -56,27 +55,41 @@ impl MarketContext {
 
     fn missing_curve_error(&self, id: &str) -> crate::Error {
         // Sort for deterministic error messages (FxHashMap iteration order varies).
-        let mut available: Vec<&str> = self.curves.keys().map(|k| k.as_str()).collect();
+        let mut available: Vec<&str> = self
+            .curves
+            .as_deref()
+            .into_iter()
+            .flat_map(|m| m.keys())
+            .map(|k| k.as_str())
+            .collect();
         available.sort_unstable();
         crate::Error::missing_curve_with_suggestions(id, &available)
     }
 
     #[inline]
-    fn get_cloned<T>(&self, map: &FxHashMap<CurveId, Arc<T>>, id: &str) -> Result<Arc<T>> {
-        map.get(id)
+    fn get_cloned<T>(
+        &self,
+        map: Option<&Arc<FxHashMap<CurveId, Arc<T>>>>,
+        id: &str,
+    ) -> Result<Arc<T>> {
+        map.and_then(|m| m.get(id))
             .cloned()
             .ok_or_else(|| Self::not_found_error(id))
     }
 
     #[inline]
-    fn get_ref<'a, T>(&self, map: &'a FxHashMap<CurveId, T>, id: &str) -> Result<&'a T> {
-        map.get(id).ok_or_else(|| Self::not_found_error(id))
+    fn get_ref<'a, T>(
+        &self,
+        map: Option<&'a Arc<FxHashMap<CurveId, T>>>,
+        id: &str,
+    ) -> Result<&'a T> {
+        map.and_then(|m| m.get(id))
+            .ok_or_else(|| Self::not_found_error(id))
     }
 
     /// Borrow stored curve data without choosing a financial interpretation.
     pub(in crate::market_data) fn get_curve(&self, id: &str) -> Result<&CurveStorage> {
-        self.curves
-            .get(id)
+        self.get_curve_opt(id)
             .ok_or_else(|| self.missing_curve_error(id))
     }
 
@@ -241,8 +254,7 @@ impl MarketContext {
     pub fn iter_discount_curves(
         &self,
     ) -> impl Iterator<Item = (&CurveId, Arc<DiscountCurve>)> + '_ {
-        self.curves
-            .iter()
+        self.iter_curves()
             .filter_map(|(id, storage)| storage.discount().map(|c| (id, Arc::clone(c))))
     }
 
@@ -278,7 +290,7 @@ impl MarketContext {
     /// assert_eq!(surface.grid_shape(), (2, 2));
     /// ```
     pub fn get_surface(&self, id: impl AsRef<str>) -> Result<Arc<VolSurface>> {
-        self.get_cloned(&self.surfaces, id.as_ref())
+        self.get_cloned(self.surfaces.as_ref(), id.as_ref())
     }
 
     /// Borrow a market price/scalar by identifier.
@@ -304,7 +316,7 @@ impl MarketContext {
     /// }
     /// ```
     pub fn get_price(&self, id: impl AsRef<str>) -> Result<&MarketScalar> {
-        self.get_ref(&self.prices, id.as_ref())
+        self.get_ref(self.prices.as_ref(), id.as_ref())
     }
 
     /// Borrow a scalar time series by identifier.
@@ -337,7 +349,7 @@ impl MarketContext {
     /// assert_eq!(series.id().as_str(), "VOL-TS");
     /// ```
     pub fn get_series(&self, id: impl AsRef<str>) -> Result<&ScalarTimeSeries> {
-        self.get_ref(&self.series, id.as_ref())
+        self.get_ref(self.series.as_ref(), id.as_ref())
     }
 
     /// Clone an inflation index by identifier.
@@ -380,7 +392,7 @@ impl MarketContext {
     /// assert_eq!(idx.id(), "US-CPI");
     /// ```
     pub fn get_inflation_index(&self, id: impl AsRef<str>) -> Result<Arc<InflationIndex>> {
-        self.get_cloned(&self.inflation_indices, id.as_ref())
+        self.get_cloned(self.inflation_indices.as_ref(), id.as_ref())
     }
 
     /// Clone an FX delta-quoted volatility surface by identifier.
@@ -415,7 +427,7 @@ impl MarketContext {
     ///
     /// * `id` - Identifier used when the surface was inserted.
     pub fn get_fx_delta_vol_surface(&self, id: impl AsRef<str>) -> Result<Arc<FxDeltaVolSurface>> {
-        self.get_cloned(&self.fx_delta_vol_surfaces, id.as_ref())
+        self.get_cloned(self.fx_delta_vol_surfaces.as_ref(), id.as_ref())
     }
 
     /// Clone a credit index aggregate by identifier.
@@ -451,7 +463,7 @@ impl MarketContext {
     /// assert_eq!(idx.num_constituents(), 125);
     /// ```
     pub fn get_credit_index(&self, id: impl AsRef<str>) -> Result<Arc<CreditIndexData>> {
-        self.get_cloned(&self.credit_indices, id.as_ref())
+        self.get_cloned(self.credit_indices.as_ref(), id.as_ref())
     }
 
     /// Clone a SABR volatility cube by identifier.
@@ -460,6 +472,6 @@ impl MarketContext {
     ///
     /// Returns an error if the identifier is not present.
     pub fn get_vol_cube(&self, id: impl AsRef<str>) -> Result<Arc<VolCube>> {
-        self.get_cloned(&self.vol_cubes, id.as_ref())
+        self.get_cloned(self.vol_cubes.as_ref(), id.as_ref())
     }
 }

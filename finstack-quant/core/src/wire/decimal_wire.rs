@@ -24,12 +24,34 @@ pub struct DecimalWire(
     pub Decimal,
 );
 
-/// Canonical fixed-point text of a Decimal: normalized, no `-0`.
-fn canonical_text(value: Decimal) -> String {
-    if value.is_zero() {
-        "0".to_string()
-    } else {
-        value.normalize().to_string()
+struct StackStr<const N: usize> {
+    buf: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> StackStr<N> {
+    fn new() -> Self {
+        Self {
+            buf: [0u8; N],
+            len: 0,
+        }
+    }
+
+    fn as_str(&self) -> Option<&str> {
+        std::str::from_utf8(&self.buf[..self.len]).ok()
+    }
+}
+
+impl<const N: usize> std::fmt::Write for StackStr<N> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let bytes = s.as_bytes();
+        let next_len = self.len.checked_add(bytes.len()).ok_or(std::fmt::Error)?;
+        if next_len > N {
+            return Err(std::fmt::Error);
+        }
+        self.buf[self.len..next_len].copy_from_slice(bytes);
+        self.len = next_len;
+        Ok(())
     }
 }
 
@@ -38,7 +60,19 @@ impl Serialize for DecimalWire {
     where
         S: serde::Serializer,
     {
-        serializer.serialize_str(&canonical_text(self.0))
+        if self.0.is_zero() {
+            return serializer.serialize_str("0");
+        }
+        let normalized = self.0.normalize();
+        // Maximum decimal text length is 31 bytes (e.g. "-0.000...0001" or "-7.922...0335").
+        let mut stack = StackStr::<40>::new();
+        if std::fmt::Write::write_fmt(&mut stack, format_args!("{normalized}")).is_ok()
+            && let Some(text) = stack.as_str()
+        {
+            serializer.serialize_str(text)
+        } else {
+            serializer.serialize_str(&normalized.to_string())
+        }
     }
 }
 
@@ -164,6 +198,16 @@ mod tests {
         assert_eq!(
             text(Decimal::new(1, 28)),
             "\"0.0000000000000000000000000001\""
+        );
+        assert_eq!(
+            text(-Decimal::new(1, 28)),
+            "\"-0.0000000000000000000000000001\""
+        );
+        assert_eq!(text(Decimal::MIN), "\"-79228162514264337593543950335\"");
+        assert_eq!(text(Decimal::MAX), "\"79228162514264337593543950335\"");
+        assert_eq!(
+            text(Decimal::from_parts(u32::MAX, u32::MAX, u32::MAX, true, 28)),
+            "\"-7.9228162514264337593543950335\""
         );
     }
 }

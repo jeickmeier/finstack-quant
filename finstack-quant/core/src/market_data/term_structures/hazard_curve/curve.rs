@@ -24,6 +24,22 @@ enum HazardIntegral {
     Overflow,
 }
 
+#[cold]
+#[inline(never)]
+fn hazard_underflow_error() -> crate::Error {
+    crate::Error::Validation(
+        "integrated hazard contribution underflowed positive product to zero".to_string(),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn hazard_tail_underflow_error() -> crate::Error {
+    crate::Error::Validation(
+        "integrated tail hazard contribution underflowed positive product to zero".to_string(),
+    )
+}
+
 /// Source coordinate anchor and original piecewise-constant hazard schedule
 /// retained across [`HazardCurve::condition`] transformations so dated survival
 /// integrates directly on the retained source timeline.
@@ -75,6 +91,11 @@ pub struct HazardCurve {
     pub(super) fx_policy: Option<String>,
     /// Source coordinate anchor when conditioned in time.
     pub(super) source: Option<HazardConditionSource>,
+    /// Precomputed cumulative integrated hazard `∫_0^{knots[i]} λ(u) du` at each knot
+    /// when every prefix step is finite and non-underflowing (`None` falls back to
+    /// exact full-segment integration).
+    #[serde(skip)]
+    pub(super) cum_hazard: Option<Box<[crate::math::summation::NeumaierAccumulator]>>,
 }
 
 /// Seniority level for credit exposures.
@@ -125,6 +146,34 @@ impl core::str::FromStr for Seniority {
 }
 
 impl HazardCurve {
+    /// Precompute prefix compensated-summation states at each knot.
+    /// Returns `None` if any positive segment overflows or underflows so callers
+    /// fall back to exact segment-by-segment error classification.
+    pub(super) fn compute_cum_hazard(
+        knots: &[f64],
+        lambdas: &[f64],
+    ) -> Option<Box<[crate::math::summation::NeumaierAccumulator]>> {
+        let mut out = Vec::with_capacity(knots.len());
+        let mut acc = crate::math::summation::NeumaierAccumulator::new();
+        let mut prev_time = 0.0_f64;
+        for (&time, &lambda) in knots.iter().zip(lambdas.iter()) {
+            let overlap = time - prev_time;
+            if !exact_f64_eq(lambda, 0.0) {
+                let inc = lambda * overlap;
+                if !inc.is_finite() || exact_f64_eq(inc, 0.0) || acc.add(inc).is_err() {
+                    return None;
+                }
+            }
+            let total = acc.get_total().ok()?;
+            if !total.is_finite() {
+                return None;
+            }
+            out.push(acc);
+            prev_time = time;
+        }
+        Some(out.into_boxed_slice())
+    }
+
     /// Construct an annual default-intensity curve from dated segment ends.
     ///
     /// # Arguments
@@ -424,14 +473,134 @@ impl HazardCurve {
     }
 
     #[inline]
+    fn finish_acc(acc: &crate::math::summation::NeumaierAccumulator) -> HazardIntegral {
+        match acc.get_total() {
+            Ok(v) if v.is_finite() => {
+                let clamped = v.max(0.0);
+                HazardIntegral::Finite(if exact_f64_eq(clamped, 0.0) {
+                    0.0
+                } else {
+                    clamped
+                })
+            }
+            _ => HazardIntegral::Overflow,
+        }
+    }
+
     fn integrate_local(&self, a: f64, b: f64) -> crate::Result<HazardIntegral> {
-        let tail_lambda = self.lambdas[self.lambdas.len() - 1];
-        Self::integrate_segments(
-            self.knots.iter().copied().zip(self.lambdas.iter().copied()),
-            tail_lambda,
-            a,
-            b,
-        )
+        if exact_f64_eq(a, b) {
+            return Ok(HazardIntegral::Finite(0.0));
+        }
+        let n = self.knots.len();
+        if exact_f64_eq(a, 0.0)
+            && let Some(cum) = &self.cum_hazard
+        {
+            // O(log n) bit-exact prefix-table fast path for origin-anchored integrals `∫_0^b λ(u) du`.
+            let idx = self.knots.partition_point(|&k| k < b);
+            if idx < n && exact_f64_eq(b, self.knots[idx]) {
+                return Ok(Self::finish_acc(&cum[idx]));
+            }
+            let (mut acc, prev_t, lam, is_tail) = if idx == 0 {
+                (
+                    crate::math::summation::NeumaierAccumulator::new(),
+                    0.0,
+                    self.lambdas[0],
+                    false,
+                )
+            } else if idx < n {
+                (cum[idx - 1], self.knots[idx - 1], self.lambdas[idx], false)
+            } else {
+                (cum[n - 1], self.knots[n - 1], self.lambdas[n - 1], true)
+            };
+            if exact_f64_eq(lam, 0.0) {
+                return Ok(Self::finish_acc(&acc));
+            }
+            let inc = lam * (b - prev_t);
+            if !inc.is_finite() {
+                return Ok(HazardIntegral::Overflow);
+            }
+            if exact_f64_eq(inc, 0.0) {
+                return Err(if is_tail {
+                    hazard_tail_underflow_error()
+                } else {
+                    hazard_underflow_error()
+                });
+            }
+            if acc.add(inc).is_err() {
+                return Ok(HazardIntegral::Overflow);
+            }
+            return Ok(Self::finish_acc(&acc));
+        }
+
+        let start = self.knots.partition_point(|&k| k <= a);
+        // O(log n) bit-exact fast path when `[a, b]` lies within a single segment or the tail.
+        if start >= n || self.knots[start] >= b {
+            let is_tail = start >= n;
+            let lam = self.lambdas[if is_tail { n - 1 } else { start }];
+            if exact_f64_eq(lam, 0.0) {
+                return Ok(HazardIntegral::Finite(0.0));
+            }
+            let inc = lam * (b - a);
+            if !inc.is_finite() {
+                return Ok(HazardIntegral::Overflow);
+            }
+            if exact_f64_eq(inc, 0.0) {
+                return Err(if is_tail {
+                    hazard_tail_underflow_error()
+                } else {
+                    hazard_underflow_error()
+                });
+            }
+            return Ok(HazardIntegral::Finite(inc));
+        }
+
+        self.integrate_local_segments_from(start, a, b)
+    }
+
+    #[inline]
+    fn integrate_local_segments_from(
+        &self,
+        start: usize,
+        a: f64,
+        b: f64,
+    ) -> crate::Result<HazardIntegral> {
+        let mut acc = crate::math::summation::NeumaierAccumulator::new();
+        let mut prev_time = a;
+        let knots = &self.knots[start..];
+        let lambdas = &self.lambdas[start..];
+        for (&time, &lambda) in knots.iter().zip(lambdas.iter()) {
+            let hi = b.min(time);
+            if hi > prev_time && !exact_f64_eq(lambda, 0.0) {
+                let inc = lambda * (hi - prev_time);
+                if !inc.is_finite() {
+                    return Ok(HazardIntegral::Overflow);
+                }
+                if exact_f64_eq(inc, 0.0) {
+                    return Err(hazard_underflow_error());
+                }
+                if acc.add(inc).is_err() {
+                    return Ok(HazardIntegral::Overflow);
+                }
+            }
+            if time >= b {
+                return Ok(Self::finish_acc(&acc));
+            }
+            prev_time = time;
+        }
+        let tail_lambda = self.lambdas[self.knots.len() - 1];
+        if b > prev_time && !exact_f64_eq(tail_lambda, 0.0) {
+            let inc = tail_lambda * (b - prev_time);
+            if !inc.is_finite() {
+                return Ok(HazardIntegral::Overflow);
+            }
+            if exact_f64_eq(inc, 0.0) {
+                return Err(hazard_tail_underflow_error());
+            }
+            if acc.add(inc).is_err() {
+                return Ok(HazardIntegral::Overflow);
+            }
+        }
+        Ok(Self::finish_acc(&acc))
     }
 
     #[inline]
@@ -440,8 +609,9 @@ impl HazardCurve {
         a: f64,
         b: f64,
     ) -> crate::Result<HazardIntegral> {
+        let start = src.knot_points.partition_point(|&(k, _)| k <= a);
         let tail_lambda = src.knot_points[src.knot_points.len() - 1].1;
-        Self::integrate_segments(src.knot_points.iter().copied(), tail_lambda, a, b)
+        Self::integrate_segments(src.knot_points[start..].iter().copied(), tail_lambda, a, b)
     }
 
     /// Integrated hazard `J(t1, t2) = ∫_{t1}^{t2} λ(u) du` for finite `0 <= t1 <= t2`.

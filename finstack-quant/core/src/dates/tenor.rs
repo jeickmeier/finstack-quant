@@ -309,7 +309,26 @@ impl Tenor {
             .into());
         }
 
-        // Find where the unit character starts (last character)
+        // Zero-allocation fast path for valid `<digits><D|W|M|Y>` ASCII inputs.
+        let bytes = s.as_bytes();
+        let digit_end = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digit_end > 0 && digit_end + 1 == bytes.len() {
+            let unit = match bytes[digit_end].to_ascii_uppercase() {
+                b'D' => Some(TenorUnit::Days),
+                b'W' => Some(TenorUnit::Weeks),
+                b'M' => Some(TenorUnit::Months),
+                b'Y' => Some(TenorUnit::Years),
+                _ => None,
+            };
+            if let Some(unit) = unit
+                && let Ok(count) = s[..digit_end].parse::<u32>()
+                && count > 0
+            {
+                return Self::new(count, unit);
+            }
+        }
+
+        // Cold error path preserving exact validation diagnostics for all malformed inputs.
         let s_upper = s.to_ascii_uppercase();
 
         // Find position of first alphabetic character

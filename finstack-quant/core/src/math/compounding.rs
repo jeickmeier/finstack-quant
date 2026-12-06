@@ -244,40 +244,7 @@ impl Compounding {
         if df.to_bits() == 1.0_f64.to_bits() {
             return Ok(0.0);
         }
-        let ln_df = if (df - 1.0).abs() < 0.5 {
-            (df - 1.0).ln_1p()
-        } else {
-            df.ln()
-        };
-        if !ln_df.is_finite() {
-            return Err(crate::Error::Validation(format!(
-                "rate_from_df failed to compute finite log discount factor for df={df}"
-            )));
-        }
         let rate = match self {
-            Compounding::Continuous => -ln_df / t,
-            Compounding::Periodic(n) => {
-                let n = f64::from(n.get());
-                let c = -ln_df / t;
-                if !c.is_finite() {
-                    return Err(crate::Error::Validation(format!(
-                        "rate_from_df continuous equivalent overflowed for df={df}, t={t}"
-                    )));
-                }
-                let x = c / n;
-                if c != 0.0 && x == 0.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "rate_from_df intermediate scaling c/n underflowed for {self}, df={df}, t={t}"
-                    )));
-                }
-                let r = n * x.exp_m1();
-                if r / n <= -1.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "rate_from_df inverse rounded onto invalid periodic boundary -n for {self}, df={df}, t={t}"
-                    )));
-                }
-                r
-            }
             Compounding::Simple => {
                 let denom = df * t;
                 let r = if denom.is_finite() && denom > 0.0 {
@@ -291,6 +258,44 @@ impl Compounding {
                     )));
                 }
                 r
+            }
+            Compounding::Continuous | Compounding::Periodic(_) => {
+                let ln_df = if (df - 1.0).abs() < 0.5 {
+                    (df - 1.0).ln_1p()
+                } else {
+                    df.ln()
+                };
+                if !ln_df.is_finite() {
+                    return Err(crate::Error::Validation(format!(
+                        "rate_from_df failed to compute finite log discount factor for df={df}"
+                    )));
+                }
+                match self {
+                    Compounding::Continuous => -ln_df / t,
+                    Compounding::Periodic(n) => {
+                        let n = f64::from(n.get());
+                        let c = -ln_df / t;
+                        if !c.is_finite() {
+                            return Err(crate::Error::Validation(format!(
+                                "rate_from_df continuous equivalent overflowed for df={df}, t={t}"
+                            )));
+                        }
+                        let x = c / n;
+                        if c != 0.0 && x == 0.0 {
+                            return Err(crate::Error::Validation(format!(
+                                "rate_from_df intermediate scaling c/n underflowed for {self}, df={df}, t={t}"
+                            )));
+                        }
+                        let r = n * x.exp_m1();
+                        if r / n <= -1.0 {
+                            return Err(crate::Error::Validation(format!(
+                                "rate_from_df inverse rounded onto invalid periodic boundary -n for {self}, df={df}, t={t}"
+                            )));
+                        }
+                        r
+                    }
+                    Compounding::Simple => 0.0,
+                }
             }
         };
         if !rate.is_finite() || rate == 0.0 {
@@ -671,7 +676,15 @@ pub fn z_spread_discount_factor(
     }
 
     let df = match compounding {
-        Compounding::Continuous => (df_base.ln() - z * t).exp(),
+        Compounding::Continuous => {
+            let shift = (-z * t).exp();
+            let direct = df_base * shift;
+            if direct.is_normal() && shift.is_normal() && df_base.is_normal() {
+                direct
+            } else {
+                (df_base.ln() - z * t).exp()
+            }
+        }
         Compounding::Periodic(m) => {
             let m_f = f64::from(m.get());
             let ln_df_base = df_base.ln();

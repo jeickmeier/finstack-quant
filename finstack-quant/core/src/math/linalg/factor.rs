@@ -2,8 +2,26 @@
 
 use crate::math::interp::exact_f64_eq;
 
-use super::cholesky::lower_triangular_mul;
 use super::errors::{CholeskyError, check_square_finite, check_symmetric};
+
+/// Precomputed internal multiply plan for [`CorrelationFactor::apply`].
+///
+/// Both variants preserve exact left-to-right per-row summation order on finite
+/// inputs (100% bit-identical to naive `factor * z`).
+#[derive(Debug, Clone)]
+enum ApplyPlan {
+    /// Small lower-triangular factor read directly from `CorrelationFactor::factor` (0 extra alloc).
+    DirectLower,
+    /// Packed lower triangle: row `i` holds `i + 1` entries at offset `i * (i + 1) / 2`.
+    PackedLower(Vec<f64>),
+    /// Small dense/pivoted factor read directly from `CorrelationFactor::factor` (0 extra alloc).
+    DirectDense,
+    /// Compressed sparse rows of exact non-zero `(col, val)` pairs in ascending column order.
+    SparseRows {
+        row_ends: smallvec::SmallVec<[u32; 16]>,
+        entries: Vec<(u32, f64)>,
+    },
+}
 
 /// Cholesky factor for a correlation or covariance matrix, computed with complete
 /// diagonal pivoting for numerical robustness.
@@ -36,15 +54,8 @@ pub struct CorrelationFactor {
     pub(super) factor: Vec<f64>,
     /// Matrix dimension.
     pub(super) n: usize,
-    /// Whether [`Self::factor`] is exactly lower triangular (all entries
-    /// above the diagonal are `+0.0`).
-    ///
-    /// Certified by inspection of the stored matrix, independent of whether
-    /// pivoting occurred. Enables a half-matrix hot path in [`Self::apply`].
-    /// The dense and triangular loops agree bit-for-bit on finite shocks
-    /// because the skipped terms are `0.0 * z` additions that cannot change
-    /// the running sum.
-    pub(super) triangular: bool,
+    /// Compact cache-friendly multiply layout derived from `factor`.
+    apply_plan: ApplyPlan,
 }
 
 impl CorrelationFactor {
@@ -91,31 +102,179 @@ impl CorrelationFactor {
                 actual: correlated.len(),
             });
         }
-        for (i, &z_i) in independent.iter().enumerate() {
-            if !z_i.is_finite() {
-                return Err(CholeskyError::NonFiniteInput {
-                    row: i,
-                    col: 0,
-                    value: z_i,
-                });
+        if !independent.iter().all(|v| v.is_finite()) {
+            for (i, &z_i) in independent.iter().enumerate() {
+                if !z_i.is_finite() {
+                    return Err(CholeskyError::NonFiniteInput {
+                        row: i,
+                        col: 0,
+                        value: z_i,
+                    });
+                }
             }
         }
         let n = self.n;
-        if self.triangular {
-            // Half-matrix path: entries above the diagonal are exactly zero,
-            // so skipping them cannot change the running sum on finite input.
-            lower_triangular_mul(&self.factor, n, independent, correlated)
-                .map_err(|(row, value)| CholeskyError::NonFiniteOutput { value, row })?;
-        } else {
-            for (i, out) in correlated.iter_mut().enumerate() {
-                let mut sum = 0.0;
-                for (j, &z_j) in independent.iter().enumerate() {
-                    sum += self.factor[i * n + j] * z_j;
+        match &self.apply_plan {
+            ApplyPlan::DirectLower => {
+                let mut i = 0;
+                while i + 4 <= n {
+                    let r0 = &self.factor[i * n..=i * n + i];
+                    let r1 = &self.factor[(i + 1) * n..=(i + 1) * n + i + 1];
+                    let r2 = &self.factor[(i + 2) * n..=(i + 2) * n + i + 2];
+                    let r3 = &self.factor[(i + 3) * n..=(i + 3) * n + i + 3];
+                    let mut s0 = 0.0_f64;
+                    let mut s1 = 0.0_f64;
+                    let mut s2 = 0.0_f64;
+                    let mut s3 = 0.0_f64;
+                    for j in 0..=i {
+                        let zj = independent[j];
+                        s0 += r0[j] * zj;
+                        s1 += r1[j] * zj;
+                        s2 += r2[j] * zj;
+                        s3 += r3[j] * zj;
+                    }
+                    let z1 = independent[i + 1];
+                    s1 += r1[i + 1] * z1;
+                    s2 += r2[i + 1] * z1;
+                    s3 += r3[i + 1] * z1;
+
+                    let z2 = independent[i + 2];
+                    s2 += r2[i + 2] * z2;
+                    s3 += r3[i + 2] * z2;
+
+                    s3 += r3[i + 3] * independent[i + 3];
+
+                    if !(s0.is_finite() && s1.is_finite() && s2.is_finite() && s3.is_finite()) {
+                        for (k, val) in [s0, s1, s2, s3].into_iter().enumerate() {
+                            if !val.is_finite() {
+                                return Err(CholeskyError::NonFiniteOutput {
+                                    value: val,
+                                    row: i + k,
+                                });
+                            }
+                        }
+                    }
+                    correlated[i] = s0;
+                    correlated[i + 1] = s1;
+                    correlated[i + 2] = s2;
+                    correlated[i + 3] = s3;
+                    i += 4;
                 }
-                if !sum.is_finite() {
-                    return Err(CholeskyError::NonFiniteOutput { value: sum, row: i });
+                while i < n {
+                    let row = &self.factor[i * n..=i * n + i];
+                    let mut sum = 0.0_f64;
+                    for (&l_j, &z_j) in row.iter().zip(&independent[..=i]) {
+                        sum += l_j * z_j;
+                    }
+                    if !sum.is_finite() {
+                        return Err(CholeskyError::NonFiniteOutput { value: sum, row: i });
+                    }
+                    correlated[i] = sum;
+                    i += 1;
                 }
-                *out = sum;
+            }
+            ApplyPlan::PackedLower(packed) => {
+                // 4-row tiled bit-exact lower-triangular multiply: each row
+                // accumulates `j = 0..=i` in exact ascending order while
+                // sharing `z[j]` across 4 independent accumulators.
+                let mut i = 0;
+                let mut offset = 0usize;
+                while i + 4 <= n {
+                    let len0 = i + 1;
+                    let len1 = i + 2;
+                    let len2 = i + 3;
+                    let len3 = i + 4;
+                    let off0 = offset;
+                    let off1 = off0 + len0;
+                    let off2 = off1 + len1;
+                    let off3 = off2 + len2;
+                    offset = off3 + len3;
+
+                    let r0 = &packed[off0..off1];
+                    let r1 = &packed[off1..off2];
+                    let r2 = &packed[off2..off3];
+                    let r3 = &packed[off3..offset];
+
+                    let mut s0 = 0.0_f64;
+                    let mut s1 = 0.0_f64;
+                    let mut s2 = 0.0_f64;
+                    let mut s3 = 0.0_f64;
+                    for j in 0..len0 {
+                        let zj = independent[j];
+                        s0 += r0[j] * zj;
+                        s1 += r1[j] * zj;
+                        s2 += r2[j] * zj;
+                        s3 += r3[j] * zj;
+                    }
+                    let z1 = independent[i + 1];
+                    s1 += r1[i + 1] * z1;
+                    s2 += r2[i + 1] * z1;
+                    s3 += r3[i + 1] * z1;
+
+                    let z2 = independent[i + 2];
+                    s2 += r2[i + 2] * z2;
+                    s3 += r3[i + 2] * z2;
+
+                    s3 += r3[i + 3] * independent[i + 3];
+
+                    if !(s0.is_finite() && s1.is_finite() && s2.is_finite() && s3.is_finite()) {
+                        for (k, val) in [s0, s1, s2, s3].into_iter().enumerate() {
+                            if !val.is_finite() {
+                                return Err(CholeskyError::NonFiniteOutput {
+                                    value: val,
+                                    row: i + k,
+                                });
+                            }
+                        }
+                    }
+                    correlated[i] = s0;
+                    correlated[i + 1] = s1;
+                    correlated[i + 2] = s2;
+                    correlated[i + 3] = s3;
+                    i += 4;
+                }
+                while i < n {
+                    let len = i + 1;
+                    let row = &packed[offset..offset + len];
+                    offset += len;
+                    let mut sum = 0.0_f64;
+                    for (&l_j, &z_j) in row.iter().zip(&independent[..len]) {
+                        sum += l_j * z_j;
+                    }
+                    if !sum.is_finite() {
+                        return Err(CholeskyError::NonFiniteOutput { value: sum, row: i });
+                    }
+                    correlated[i] = sum;
+                    i += 1;
+                }
+            }
+            ApplyPlan::DirectDense => {
+                for (i, out) in correlated.iter_mut().enumerate() {
+                    let row = &self.factor[i * n..(i + 1) * n];
+                    let mut sum = 0.0_f64;
+                    for (&l_j, &z_j) in row.iter().zip(independent) {
+                        sum += l_j * z_j;
+                    }
+                    if !sum.is_finite() {
+                        return Err(CholeskyError::NonFiniteOutput { value: sum, row: i });
+                    }
+                    *out = sum;
+                }
+            }
+            ApplyPlan::SparseRows { row_ends, entries } => {
+                let mut start = 0usize;
+                for (i, (out, &end_u32)) in correlated.iter_mut().zip(row_ends.iter()).enumerate() {
+                    let end = end_u32 as usize;
+                    let mut sum = 0.0_f64;
+                    for &(col, val) in &entries[start..end] {
+                        sum += val * independent[col as usize];
+                    }
+                    start = end;
+                    if !sum.is_finite() {
+                        return Err(CholeskyError::NonFiniteOutput { value: sum, row: i });
+                    }
+                    *out = sum;
+                }
             }
         }
         Ok(())
@@ -141,11 +300,49 @@ impl CorrelationFactor {
     pub fn from_parts(factor: Vec<f64>, n: usize) -> std::result::Result<Self, CholeskyError> {
         check_square_finite(&factor, n)?;
         let triangular = is_exactly_lower_triangular(&factor, n);
+        let apply_plan = build_apply_plan(&factor, n, triangular);
         Ok(Self {
             factor,
             n,
-            triangular,
+            apply_plan,
         })
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_triangular(&self) -> bool {
+        matches!(
+            self.apply_plan,
+            ApplyPlan::DirectLower | ApplyPlan::PackedLower(_)
+        )
+    }
+}
+
+fn build_apply_plan(factor: &[f64], n: usize, triangular: bool) -> ApplyPlan {
+    if triangular {
+        if n <= 12 {
+            return ApplyPlan::DirectLower;
+        }
+        let mut packed = Vec::with_capacity(n * (n + 1) / 2);
+        for i in 0..n {
+            let row = i * n;
+            packed.extend_from_slice(&factor[row..=row + i]);
+        }
+        ApplyPlan::PackedLower(packed)
+    } else if n <= 4 {
+        ApplyPlan::DirectDense
+    } else {
+        let mut row_ends = smallvec::SmallVec::<[u32; 16]>::with_capacity(n);
+        let mut entries = Vec::with_capacity(factor.len() / 2);
+        for i in 0..n {
+            let row = &factor[i * n..(i + 1) * n];
+            for (j, &v) in row.iter().enumerate() {
+                if v != 0.0 {
+                    entries.push((j as u32, v));
+                }
+            }
+            row_ends.push(entries.len() as u32);
+        }
+        ApplyPlan::SparseRows { row_ends, entries }
     }
 }
 
@@ -359,13 +556,16 @@ pub(super) fn factor_with_tolerances(
     let mut a: Vec<f64> = matrix.to_vec();
 
     // perm[k] holds the original variable index placed at pivot position k.
-    let mut perm: Vec<usize> = (0..n).collect();
+    let mut perm: smallvec::SmallVec<[usize; 16]> = (0..n).collect();
 
     // Lower-triangular factor in pivoted order (unpermuted before return).
     let mut l_piv = vec![0.0_f64; n * n];
+    // For larger matrices, cache `L_piv[row, step]` contiguously for unit-stride Schur updates.
+    let mut col_buf = if n > 16 { vec![0.0_f64; n] } else { Vec::new() };
 
     let mut effective_rank = 0usize;
     let mut admissible_rank = None;
+    let mut did_pivot = false;
 
     for step in 0..n {
         // Complete diagonal pivoting: find largest remaining diagonal, breaking
@@ -410,17 +610,22 @@ pub(super) fn factor_with_tolerances(
 
         effective_rank += 1;
 
-        // Symmetric row/column swap to move the best pivot to position `step`.
+        // Symmetric row/column swap on the active lower-triangular block `[step..n, step..n]`
+        // (all downstream reads — pivot selection, residual check, L column, Schur update —
+        // access only the active lower triangle).
         if pivot_idx != step {
+            did_pivot = true;
             perm.swap(step, pivot_idx);
-            for col in 0..n {
-                a.swap(step * n + col, pivot_idx * n + col);
+            a.swap(step * n + step, pivot_idx * n + pivot_idx);
+            for k in (step + 1)..pivot_idx {
+                a.swap(k * n + step, pivot_idx * n + k);
             }
-            for row in 0..n {
+            for row in (pivot_idx + 1)..n {
                 a.swap(row * n + step, row * n + pivot_idx);
             }
-            for col in 0..step {
-                l_piv.swap(step * n + col, pivot_idx * n + col);
+            if step > 0 {
+                let (head, tail) = l_piv.split_at_mut(pivot_idx * n);
+                head[step * n..step * n + step].swap_with_slice(&mut tail[..step]);
             }
         }
 
@@ -428,20 +633,40 @@ pub(super) fn factor_with_tolerances(
         let l_kk = pivot_val.sqrt();
         l_piv[step * n + step] = l_kk;
 
-        // Sub-diagonal column of L.
-        for row in (step + 1)..n {
-            l_piv[row * n + step] = a[row * n + step] / l_kk;
-        }
+        if n > 16 {
+            // Sub-diagonal column of L (stored both in `l_piv` and contiguously in `col_buf`).
+            for row in (step + 1)..n {
+                let val = a[row * n + step] / l_kk;
+                l_piv[row * n + step] = val;
+                col_buf[row] = val;
+            }
 
-        // Schur complement update (rank-1 downdate of remaining block).
-        for row in (step + 1)..n {
-            let l_row_step = l_piv[row * n + step];
-            for col in (step + 1)..=row {
-                let update = l_row_step * l_piv[col * n + step];
-                a[row * n + col] -= update;
-                a[col * n + row] = a[row * n + col];
+            // Schur complement update (lower-triangle rank-1 downdate with contiguous row slices).
+            let col_slice = &col_buf[..n];
+            for row in (step + 1)..n {
+                let l_row_step = col_slice[row];
+                let row_off = row * n;
+                let a_row = &mut a[row_off + step + 1..=row_off + row];
+                let l_cols = &col_slice[step + 1..=row];
+                for (dst, &l_col_step) in a_row.iter_mut().zip(l_cols) {
+                    *dst -= l_row_step * l_col_step;
+                }
+            }
+        } else {
+            for row in (step + 1)..n {
+                l_piv[row * n + step] = a[row * n + step] / l_kk;
+            }
+            for row in (step + 1)..n {
+                let l_row_step = l_piv[row * n + step];
+                for col in (step + 1)..=row {
+                    a[row * n + col] -= l_row_step * l_piv[col * n + step];
+                }
             }
         }
+    }
+
+    if !did_pivot && effective_rank == n {
+        return CorrelationFactor::from_parts(l_piv, n);
     }
 
     // Unpermute: place L_piv columns/rows back in original variable order.

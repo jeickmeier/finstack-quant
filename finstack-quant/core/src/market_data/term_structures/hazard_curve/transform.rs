@@ -108,6 +108,7 @@ impl HazardCurve {
             }
             let next_lambdas: Vec<f64> = surviving.into_iter().map(|(_, lambda)| lambda).collect();
             self.lambdas = next_lambdas.into_boxed_slice();
+            self.cum_hazard = Self::compute_cum_hazard(&self.knots, &self.lambdas);
             if let Some(src_mut) = &mut self.source {
                 src_mut.knot_points = next_src_knots;
             }
@@ -128,6 +129,7 @@ impl HazardCurve {
             next_lambdas.push(shifted);
         }
         self.lambdas = next_lambdas.into_boxed_slice();
+        self.cum_hazard = Self::compute_cum_hazard(&self.knots, &self.lambdas);
         self.hazard_calibration = None;
         Ok(())
     }
@@ -261,6 +263,7 @@ impl HazardCurve {
             }
         }
         next.lambdas = next_lambdas.into_boxed_slice();
+        next.cum_hazard = Self::compute_cum_hazard(&next.knots, &next.lambdas);
         next.hazard_calibration = None;
         Ok(next)
     }

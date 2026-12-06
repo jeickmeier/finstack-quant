@@ -9,7 +9,7 @@ use crate::InputError;
 use crate::currency::Currency;
 use crate::dates::Date;
 use crate::{FxHashMap, recover_lock};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 
 /// Simple FX provider backed by an in-memory quote store.
@@ -43,6 +43,8 @@ use std::sync::{Mutex, RwLock};
 pub struct SimpleFxProvider {
     quotes: RwLock<FxHashMap<(Currency, Currency), f64>>,
     pinned_quotes: RwLock<FxHashMap<(Currency, Currency, Date, FxConversionPolicy), f64>>,
+    has_quotes: AtomicBool,
+    has_pinned: AtomicBool,
     revision: AtomicU64,
     /// Serializes writers so the exhaustion check and the revision advance
     /// cover one mutation at a time.
@@ -110,6 +112,9 @@ impl SimpleFxProvider {
         for (pair, rate) in validated {
             guard.insert(pair, rate);
         }
+        if !guard.is_empty() {
+            self.has_quotes.store(true, Ordering::Release);
+        }
         self.advance_revision();
         Ok(())
     }
@@ -125,6 +130,9 @@ impl SimpleFxProvider {
         self.ensure_revision_available()?;
         let mut quotes = recover_lock(self.pinned_quotes.write());
         quotes.extend(validated);
+        if !quotes.is_empty() {
+            self.has_pinned.store(true, Ordering::Release);
+        }
         self.advance_revision();
         Ok(())
     }
@@ -209,23 +217,24 @@ impl FxProvider for SimpleFxProvider {
         if from == to {
             return Ok(1.0);
         }
-        let scoped = {
+        if self.has_pinned.load(Ordering::Acquire) {
             let pinned = recover_lock(self.pinned_quotes.read());
-            directional_rate(|a, b| pinned.get(&(a, b, on, policy)).copied(), from, to)?
-        };
-        let rate = match scoped {
-            Some(rate) => Some(rate),
-            None => {
-                let quotes = recover_lock(self.quotes.read());
-                directional_rate(|a, b| quotes.get(&(a, b)).copied(), from, to)?
+            if let Some(rate) =
+                directional_rate(|a, b| pinned.get(&(a, b, on, policy)).copied(), from, to)?
+            {
+                return Ok(rate);
             }
-        };
-        rate.ok_or_else(|| {
-            InputError::NotFound {
-                id: format!("FX:{from}->{to}"),
+        }
+        if self.has_quotes.load(Ordering::Acquire) {
+            let quotes = recover_lock(self.quotes.read());
+            if let Some(rate) = directional_rate(|a, b| quotes.get(&(a, b)).copied(), from, to)? {
+                return Ok(rate);
             }
-            .into()
-        })
+        }
+        Err(InputError::NotFound {
+            id: format!("FX:{from}->{to}"),
+        }
+        .into())
     }
 
     fn snapshot(&self) -> crate::Result<Option<FxProviderSnapshot>> {

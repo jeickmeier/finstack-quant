@@ -350,7 +350,7 @@ impl MarketContext {
                 "MarketContext curve id cannot be empty or blank".to_string(),
             ));
         }
-        if let Some(existing) = self.curves.get(id.as_str())
+        if let Some(existing) = self.get_curve_opt(id.as_str())
             && existing.curve_type() != curve.curve_type()
         {
             return Err(crate::Error::Validation(format!(
@@ -360,9 +360,9 @@ impl MarketContext {
             )));
         }
         let affects_credit_indices = self.curve_affects_credit_indices(&id);
-        let previous = Arc::make_mut(&mut self.curves).insert(id.clone(), curve);
+        let previous = self.materialize_curves_mut().insert(id.clone(), curve);
         if affects_credit_indices && let Err(err) = self.rebind_all_credit_indices() {
-            let curves = Arc::make_mut(&mut self.curves);
+            let curves = self.materialize_curves_mut();
             match previous {
                 Some(prev) => {
                     curves.insert(id, prev);
@@ -386,7 +386,8 @@ impl MarketContext {
     /// * `surface` - Owned or shared volatility surface stored under `surface.id()`.
     pub fn insert_surface_mut(&mut self, surface: impl Into<Arc<VolSurface>>) -> &mut Self {
         let surface = surface.into();
-        Arc::make_mut(&mut self.surfaces).insert(surface.id().to_owned(), surface);
+        super::market_context::opt_map_mut(&mut self.surfaces)
+            .insert(surface.id().to_owned(), surface);
         self.invalidate_scratch_tokens();
         self
     }
@@ -428,7 +429,8 @@ impl MarketContext {
         surface: impl Into<Arc<FxDeltaVolSurface>>,
     ) -> &mut Self {
         let surface = surface.into();
-        Arc::make_mut(&mut self.fx_delta_vol_surfaces).insert(surface.id().to_owned(), surface);
+        super::market_context::opt_map_mut(&mut self.fx_delta_vol_surfaces)
+            .insert(surface.id().to_owned(), surface);
         self.invalidate_scratch_tokens();
         self
     }
@@ -442,7 +444,7 @@ impl MarketContext {
     /// * `cube` - Owned or shared SABR vol cube stored under `cube.id()`.
     pub fn insert_vol_cube_mut(&mut self, cube: impl Into<Arc<VolCube>>) -> &mut Self {
         let cube = cube.into();
-        Arc::make_mut(&mut self.vol_cubes).insert(cube.id().to_owned(), cube);
+        super::market_context::opt_map_mut(&mut self.vol_cubes).insert(cube.id().to_owned(), cube);
         self.invalidate_scratch_tokens();
         self
     }
@@ -460,7 +462,7 @@ impl MarketContext {
     ) -> &mut Self {
         let arc_schedule = schedule.into();
         let id = arc_schedule.get_id().to_owned();
-        Arc::make_mut(&mut self.dividends).insert(id, arc_schedule);
+        super::market_context::opt_map_mut(&mut self.dividends).insert(id, arc_schedule);
         self.invalidate_scratch_tokens();
         self
     }
@@ -475,7 +477,7 @@ impl MarketContext {
     /// * `price` - Scalar observable such as a spot price, spread, or unitless parameter.
     pub fn insert_price_mut(&mut self, id: impl AsRef<str>, price: MarketScalar) -> &mut Self {
         let id = CurveId::from(id.as_ref());
-        Arc::make_mut(&mut self.prices).insert(id, price);
+        super::market_context::opt_map_mut(&mut self.prices).insert(id, price);
         self.invalidate_scratch_tokens();
         self
     }
@@ -489,7 +491,7 @@ impl MarketContext {
     /// * `series` - Dated scalar series stored under `series.id()`.
     pub fn insert_series_mut(&mut self, series: ScalarTimeSeries) -> &mut Self {
         let id = series.id().to_owned();
-        Arc::make_mut(&mut self.series).insert(id, series);
+        super::market_context::opt_map_mut(&mut self.series).insert(id, series);
         self.invalidate_scratch_tokens();
         self
     }
@@ -529,7 +531,7 @@ impl MarketContext {
     ) -> &mut Self {
         let index = index.into();
         let key = CurveId::from(index.id());
-        Arc::make_mut(&mut self.inflation_indices).insert(key, index);
+        super::market_context::opt_map_mut(&mut self.inflation_indices).insert(key, index);
         self.invalidate_scratch_tokens();
         self
     }
@@ -563,7 +565,7 @@ impl MarketContext {
         }
         let data = self.rebind_credit_index_data(&data)?;
         let key = CurveId::from(key);
-        Arc::make_mut(&mut self.credit_indices).insert(key, Arc::new(data));
+        super::market_context::opt_map_mut(&mut self.credit_indices).insert(key, Arc::new(data));
         self.invalidate_scratch_tokens();
         Ok(self)
     }
@@ -578,7 +580,13 @@ impl MarketContext {
     ///
     /// The removed shared [`CreditIndexData`] if present, or `None` when absent.
     pub fn remove_credit_index_mut(&mut self, id: impl AsRef<str>) -> Option<Arc<CreditIndexData>> {
-        let removed = Arc::make_mut(&mut self.credit_indices).remove(id.as_ref());
+        let removed = self
+            .credit_indices
+            .as_mut()
+            .and_then(|map| Arc::make_mut(map).remove(id.as_ref()));
+        if self.credit_indices.as_ref().is_some_and(|m| m.is_empty()) {
+            self.credit_indices = None;
+        }
         self.invalidate_scratch_tokens();
         removed
     }
@@ -638,7 +646,7 @@ impl MarketContext {
         // The curves were resolved above; insert directly rather than rebinding
         // them a second time through `insert_credit_index_mut`.
         let data = builder.build()?;
-        Arc::make_mut(&mut self.credit_indices)
+        super::market_context::opt_map_mut(&mut self.credit_indices)
             .insert(CurveId::from(state.id.as_str()), Arc::new(data));
         self.invalidate_scratch_tokens();
         Ok(())

@@ -24,21 +24,23 @@ pub(super) fn parse_range(s: &str, context: IdContext) -> crate::Result<(PeriodI
         return Err(invalid_period(s, "range has more than one '..' separator"));
     }
     let start = parse_id(lhs, context)?;
-    let rhs = rhs_raw.trim().to_ascii_uppercase();
+    let rhs = rhs_raw.trim();
+    let rhs_bytes = rhs.as_bytes();
     // A relative end is exactly one designator of the start's kind followed by
     // an unsigned index; anything else is an absolute identifier.
-    let relative = rhs
-        .chars()
-        .next()
-        .and_then(designator_kind)
-        .filter(|_| rhs.len() > 1 && rhs[1..].bytes().all(|b| b.is_ascii_digit()));
+    let relative = rhs_bytes
+        .first()
+        .copied()
+        .and_then(designator_kind_byte)
+        .filter(|_| rhs_bytes.len() > 1 && rhs_bytes[1..].iter().all(u8::is_ascii_digit));
     let end = match relative {
         Some(kind) => {
             if kind != start.kind {
                 return Err(invalid_period(
                     s,
                     &format!(
-                        "relative range end '{rhs}' must use the start's {} designator",
+                        "relative range end '{}' must use the start's {} designator",
+                        rhs.to_ascii_uppercase(),
                         start.kind
                     ),
                 ));
@@ -49,15 +51,15 @@ pub(super) fn parse_range(s: &str, context: IdContext) -> crate::Result<(PeriodI
             end
         }
         None if start.kind == PeriodKind::Annual
-            && rhs.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            && !rhs.starts_with("FY") =>
+            && rhs_bytes.first().is_some_and(u8::is_ascii_alphabetic)
+            && !matches!(rhs_bytes, [b'F' | b'f', b'Y' | b'y', ..]) =>
         {
             return Err(invalid_period(
                 s,
                 "annual ranges need an absolute end year (for example 2024..2026)",
             ));
         }
-        None => parse_id(&rhs, context)?,
+        None => parse_id(rhs, context)?,
     };
     if start.kind != end.kind {
         return Err(invalid_period(
@@ -83,14 +85,15 @@ pub(super) fn parse_range(s: &str, context: IdContext) -> crate::Result<(PeriodI
     Ok((start, end))
 }
 
-/// Kind named by a period designator letter.
-fn designator_kind(c: char) -> Option<PeriodKind> {
-    match c {
-        'D' => Some(PeriodKind::Daily),
-        'W' => Some(PeriodKind::Weekly),
-        'M' => Some(PeriodKind::Monthly),
-        'Q' => Some(PeriodKind::Quarterly),
-        'H' => Some(PeriodKind::SemiAnnual),
+/// Kind named by an ASCII period designator byte (case-insensitive).
+#[inline]
+fn designator_kind_byte(b: u8) -> Option<PeriodKind> {
+    match b.to_ascii_uppercase() {
+        b'D' => Some(PeriodKind::Daily),
+        b'W' => Some(PeriodKind::Weekly),
+        b'M' => Some(PeriodKind::Monthly),
+        b'Q' => Some(PeriodKind::Quarterly),
+        b'H' => Some(PeriodKind::SemiAnnual),
         _ => None,
     }
 }
@@ -144,13 +147,16 @@ fn validate_in_context(id: PeriodId, context: IdContext, whole: &str) -> crate::
 /// of at least 1 (record CORE-CONVENTIONS-014 #5).
 pub(super) fn parse_id(s: &str, context: IdContext) -> crate::Result<PeriodId> {
     let whole = s.trim();
-    let upper = whole.to_ascii_uppercase();
-    let (prefixed, rest) = match upper.strip_prefix("FY") {
-        Some(rest) => (true, rest),
-        None => (false, upper.as_str()),
+    let (prefixed, rest) = match whole.as_bytes() {
+        [b'F' | b'f', b'Y' | b'y', ..] => (true, &whole[2..]),
+        _ => (false, whole),
     };
-    let sign = usize::from(rest.starts_with(['+', '-']));
-    let digits = rest[sign..].bytes().take_while(u8::is_ascii_digit).count();
+    let rest_bytes = rest.as_bytes();
+    let sign = usize::from(matches!(rest_bytes.first(), Some(b'+' | b'-')));
+    let digits = rest_bytes[sign..]
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
     if digits == 0 {
         return Err(invalid_period(
             whole,
@@ -161,11 +167,12 @@ pub(super) fn parse_id(s: &str, context: IdContext) -> crate::Result<PeriodId> {
         .parse()
         .map_err(|_| invalid_period(whole, "year does not fit a 32-bit integer"))?;
     let tail = &rest[sign + digits..];
-    let (kind, index) = match tail.chars().next() {
+    let (kind, index) = match tail.as_bytes().first().copied() {
         None => (PeriodKind::Annual, 1),
-        Some(c) => {
-            let kind = designator_kind(c)
+        Some(b) => {
+            let kind = designator_kind_byte(b)
                 .ok_or_else(|| invalid_period(whole, "unrecognized period designator"))?;
+            // Every matched designator is a single ASCII byte, so index 1 is a valid UTF-8 boundary.
             (kind, parse_index(&tail[1..], whole)?)
         }
     };

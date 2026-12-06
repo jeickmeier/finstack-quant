@@ -11,13 +11,21 @@ use finstack_quant_core::math::linalg::CorrelationFactor;
 use finstack_quant_core::math::linalg::cholesky_correlation;
 use std::hint::black_box;
 
-/// Equicorrelated matrix with off-diagonal `rho` — positive definite for the
-/// values used here. Complete pivoting fills the unpermuted upper triangle.
-fn equicorrelation(n: usize, rho: f64) -> Vec<f64> {
+/// Equicorrelated covariance matrix with strictly increasing variances
+/// (`sigma_i = 1.0 + 0.01 * i`) and off-diagonal correlation `rho`.
+///
+/// Strictly increasing diagonals ensure `cholesky_correlation` performs
+/// non-trivial complete diagonal pivoting (even under smallest-index tie
+/// breaking and at `n = 2`), producing a non-triangular factor matrix that
+/// exercises the pivoted-dense path in `CorrelationFactor::apply`.
+fn scaled_equicovariance(n: usize, rho: f64) -> Vec<f64> {
     (0..n * n)
         .map(|k| {
             let (i, j) = (k / n, k % n);
-            if i == j { 1.0 } else { rho }
+            let si = 1.0 + 0.01 * i as f64;
+            let sj = 1.0 + 0.01 * j as f64;
+            let corr = if i == j { 1.0 } else { rho };
+            si * sj * corr
         })
         .collect()
 }
@@ -79,16 +87,16 @@ fn bench_correlation_apply(c: &mut Criterion) {
 
         group.bench_with_input(BenchmarkId::new("pivoted_dense", n), &n, |b, _| {
             let z: Vec<f64> = (0..n).map(|i| ((i % 13) as f64 * 0.07) - 0.4).collect();
-            let correlation = equicorrelation(n, 0.5);
+            let covariance = scaled_equicovariance(n, 0.5);
             let pivoted =
-                cholesky_correlation(&correlation, n, 1e-10).expect("valid correlation matrix");
+                cholesky_correlation(&covariance, n, 1e-10).expect("valid covariance matrix");
             let matrix = pivoted.factor_matrix();
             assert!((0..n).any(|i| (i + 1..n).any(|j| matrix[i * n + j] != 0.0)));
             for i in 0..n {
                 for j in 0..n {
                     let reconstructed: f64 =
                         (0..n).map(|k| matrix[i * n + k] * matrix[j * n + k]).sum();
-                    assert!((reconstructed - correlation[i * n + j]).abs() <= 1e-12);
+                    assert!((reconstructed - covariance[i * n + j]).abs() <= 1e-12);
                 }
             }
             check_apply(&pivoted, &z);

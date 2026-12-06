@@ -208,14 +208,14 @@ impl DiscountCurve {
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.core.knots.len()
+        self.core.knots().len()
     }
 
     /// Returns `true` if the curve has no knot points.
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.core.knots.is_empty()
+        self.core.knots().is_empty()
     }
 
     /// Continuously-compounded forward rate between `t1` and `t2`.
@@ -241,14 +241,14 @@ impl DiscountCurve {
                 "forward interval must be finite with t2 > t1, got [{t1}, {t2}]"
             )));
         }
-        let df1 = self.df(t1)?;
-        let df2 = self.df(t2)?;
         let dt = t2 - t1;
         if !dt.is_finite() || dt <= 0.0 {
             return Err(crate::Error::Validation(format!(
                 "forward interval width must be finite and positive, got {dt}"
             )));
         }
+        let df1 = self.df(t1)?;
+        let df2 = self.df(t2)?;
         let neg_log_ratio = stable_positive_log_ratio(df1, df2)?;
         let rate = neg_log_ratio / dt;
         if !rate.is_finite() || (!exact_f64_eq(neg_log_ratio, 0.0) && exact_f64_eq(rate, 0.0)) {
@@ -403,13 +403,13 @@ impl DiscountCurve {
     /// Knot times (t) in **years** stored on this curve.
     #[inline]
     pub fn knots(&self) -> &[f64] {
-        &self.core.knots
+        self.core.knots()
     }
 
     /// Discount factors corresponding to each knot.
     #[inline]
     pub fn dfs(&self) -> &[f64] {
-        &self.core.values
+        self.core.values()
     }
 
     /// Create a builder for a [`DiscountCurve`] with explicit required choices.
@@ -432,7 +432,7 @@ impl DiscountCurve {
     /// Create a builder pre-populated with this curve's data under a new ID.
     pub fn to_builder_with_id(&self, new_id: impl Into<CurveId>) -> DiscountCurveBuilder {
         let mut builder = self.metadata_builder(new_id).knots(self.core.knot_points());
-        builder.transform = self.core.transform.clone();
+        builder.transform = self.core.transform_for_builder();
         builder
     }
 

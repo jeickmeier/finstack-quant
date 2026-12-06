@@ -1,17 +1,19 @@
-//! A fork of `serde_json::value::Serializer` (serde_json 1.x) that rejects
-//! non-finite floats instead of serializing them as `null`.
+//! Direct flat-arena canonical JSON byte serializer that rejects non-finite
+//! floats instead of serializing them as `null`.
 //!
-//! The upstream value serializer cannot be reused because its `null` output
-//! for NaN and infinities is indistinguishable from a genuine `None`, so
-//! canonical hashing could not detect the corruption afterwards. Keep this
-//! module in step with the upstream serializer when serde_json is upgraded.
+//! Serializes any `Serialize` value in a single pass into compact, UTF-8,
+//! recursively key-sorted JSON bytes (or streams the root object directly into
+//! a SHA-256 hasher) without building an intermediate `serde_json::Value` DOM.
+
+use std::fmt::Write as _;
+use std::ops::Range;
 
 use serde::ser::{
     self, Impossible, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant,
     SerializeTuple, SerializeTupleStruct, SerializeTupleVariant,
 };
 use serde::{Serialize, Serializer};
-use serde_json::{Map, Number, Value};
+use sha2::{Digest, Sha256};
 
 use crate::NonFiniteKind;
 
@@ -20,8 +22,32 @@ use crate::NonFiniteKind;
 // than this module, owns the embedded-JSON decoding behavior.
 const SERDE_JSON_RAW_VALUE_TOKEN: &str = "$serde_json::private::RawValue";
 
-pub(super) fn to_value<T: ?Sized + Serialize>(value: &T) -> Result<Value, CanonicalValueError> {
-    value.serialize(ValueSerializer)
+pub(super) fn to_canonical_bytes<T: ?Sized + Serialize>(
+    value: &T,
+) -> Result<Vec<u8>, CanonicalValueError> {
+    let mut state = CanonicalState::new(None);
+    value.serialize(CanonicalSerializer {
+        state: &mut state,
+        is_root: true,
+    })?;
+    Ok(state.buf)
+}
+
+pub(super) fn hash_canonical<T: ?Sized + Serialize>(
+    value: &T,
+    hasher: &mut Sha256,
+) -> Result<(), CanonicalValueError> {
+    let mut state = CanonicalState::new(Some(hasher));
+    value.serialize(CanonicalSerializer {
+        state: &mut state,
+        is_root: true,
+    })?;
+    if !state.root_hashed
+        && let Some(hasher) = state.root_hasher.take()
+    {
+        hasher.update(&state.buf);
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -47,40 +73,138 @@ impl ser::Error for CanonicalValueError {
     }
 }
 
-struct ValueSerializer;
+#[derive(Clone)]
+enum KeyRef {
+    Static(&'static str),
+    Arena(Range<usize>),
+}
 
-impl Serializer for ValueSerializer {
-    type Ok = Value;
+impl KeyRef {
+    #[inline]
+    fn as_str<'a>(&'a self, key_buf: &'a str) -> &'a str {
+        match self {
+            Self::Static(s) => s,
+            Self::Arena(range) => &key_buf[range.start..range.end],
+        }
+    }
+}
+
+struct CanonicalState<'h> {
+    buf: Vec<u8>,
+    tmp: Vec<u8>,
+    entries: Vec<(KeyRef, Range<usize>)>,
+    key_buf: String,
+    str_scratch: String,
+    root_hasher: Option<&'h mut Sha256>,
+    root_hashed: bool,
+}
+
+impl<'h> CanonicalState<'h> {
+    fn new(root_hasher: Option<&'h mut Sha256>) -> Self {
+        Self {
+            buf: Vec::with_capacity(256),
+            tmp: Vec::new(),
+            entries: Vec::new(),
+            key_buf: String::new(),
+            str_scratch: String::new(),
+            root_hasher,
+            root_hashed: false,
+        }
+    }
+}
+
+struct Sha256Writer<'a>(&'a mut Sha256);
+
+impl std::io::Write for Sha256Writer<'_> {
+    #[inline]
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+
+    #[inline]
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[inline]
+fn write_json_str_vec(buf: &mut Vec<u8>, s: &str) -> Result<(), CanonicalValueError> {
+    if !s
+        .as_bytes()
+        .iter()
+        .any(|&b| b < 0x20 || b == b'"' || b == b'\\')
+    {
+        buf.reserve(s.len() + 2);
+        buf.push(b'"');
+        buf.extend_from_slice(s.as_bytes());
+        buf.push(b'"');
+        Ok(())
+    } else {
+        serde_json::to_writer(buf, s)
+            .map_err(|error| CanonicalValueError::Custom(error.to_string()))
+    }
+}
+
+#[inline]
+fn write_json_str_hasher(hasher: &mut Sha256, s: &str) -> Result<(), CanonicalValueError> {
+    if !s
+        .as_bytes()
+        .iter()
+        .any(|&b| b < 0x20 || b == b'"' || b == b'\\')
+    {
+        hasher.update(b"\"");
+        hasher.update(s.as_bytes());
+        hasher.update(b"\"");
+        Ok(())
+    } else {
+        let mut writer = Sha256Writer(hasher);
+        serde_json::to_writer(&mut writer, s)
+            .map_err(|error| CanonicalValueError::Custom(error.to_string()))
+    }
+}
+
+struct CanonicalSerializer<'a, 'h> {
+    state: &'a mut CanonicalState<'h>,
+    is_root: bool,
+}
+
+impl<'a, 'h> Serializer for CanonicalSerializer<'a, 'h> {
+    type Ok = ();
     type Error = CanonicalValueError;
-    type SerializeSeq = SequenceSerializer;
-    type SerializeTuple = SequenceSerializer;
-    type SerializeTupleStruct = SequenceSerializer;
-    type SerializeTupleVariant = TupleVariantSerializer;
-    type SerializeMap = MapSerializer;
-    type SerializeStruct = StructSerializer;
-    type SerializeStructVariant = StructVariantSerializer;
+    type SerializeSeq = SequenceSerializer<'a, 'h>;
+    type SerializeTuple = SequenceSerializer<'a, 'h>;
+    type SerializeTupleStruct = SequenceSerializer<'a, 'h>;
+    type SerializeTupleVariant = TupleVariantSerializer<'a, 'h>;
+    type SerializeMap = MapSerializer<'a, 'h>;
+    type SerializeStruct = StructSerializer<'a, 'h>;
+    type SerializeStructVariant = StructVariantSerializer<'a, 'h>;
 
-    fn serialize_bool(self, value: bool) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::Bool(value))
+    fn serialize_bool(self, value: bool) -> Result<(), Self::Error> {
+        self.state
+            .buf
+            .extend_from_slice(if value { b"true" } else { b"false" });
+        Ok(())
     }
 
-    fn serialize_i8(self, value: i8) -> Result<Self::Ok, Self::Error> {
+    fn serialize_i8(self, value: i8) -> Result<(), Self::Error> {
         self.serialize_i64(i64::from(value))
     }
 
-    fn serialize_i16(self, value: i16) -> Result<Self::Ok, Self::Error> {
+    fn serialize_i16(self, value: i16) -> Result<(), Self::Error> {
         self.serialize_i64(i64::from(value))
     }
 
-    fn serialize_i32(self, value: i32) -> Result<Self::Ok, Self::Error> {
+    fn serialize_i32(self, value: i32) -> Result<(), Self::Error> {
         self.serialize_i64(i64::from(value))
     }
 
-    fn serialize_i64(self, value: i64) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::Number(Number::from(value)))
+    fn serialize_i64(self, value: i64) -> Result<(), Self::Error> {
+        serde_json::to_writer(&mut self.state.buf, &value)
+            .map_err(|error| CanonicalValueError::Custom(error.to_string()))
     }
 
-    fn serialize_i128(self, value: i128) -> Result<Self::Ok, Self::Error> {
+    fn serialize_i128(self, value: i128) -> Result<(), Self::Error> {
         if let Ok(unsigned) = u64::try_from(value) {
             self.serialize_u64(unsigned)
         } else if let Ok(signed) = i64::try_from(value) {
@@ -92,23 +216,24 @@ impl Serializer for ValueSerializer {
         }
     }
 
-    fn serialize_u8(self, value: u8) -> Result<Self::Ok, Self::Error> {
+    fn serialize_u8(self, value: u8) -> Result<(), Self::Error> {
         self.serialize_u64(u64::from(value))
     }
 
-    fn serialize_u16(self, value: u16) -> Result<Self::Ok, Self::Error> {
+    fn serialize_u16(self, value: u16) -> Result<(), Self::Error> {
         self.serialize_u64(u64::from(value))
     }
 
-    fn serialize_u32(self, value: u32) -> Result<Self::Ok, Self::Error> {
+    fn serialize_u32(self, value: u32) -> Result<(), Self::Error> {
         self.serialize_u64(u64::from(value))
     }
 
-    fn serialize_u64(self, value: u64) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::Number(Number::from(value)))
+    fn serialize_u64(self, value: u64) -> Result<(), Self::Error> {
+        serde_json::to_writer(&mut self.state.buf, &value)
+            .map_err(|error| CanonicalValueError::Custom(error.to_string()))
     }
 
-    fn serialize_u128(self, value: u128) -> Result<Self::Ok, Self::Error> {
+    fn serialize_u128(self, value: u128) -> Result<(), Self::Error> {
         u64::try_from(value).map_or_else(
             |_| {
                 Err(CanonicalValueError::Custom(
@@ -119,44 +244,57 @@ impl Serializer for ValueSerializer {
         )
     }
 
-    fn serialize_f32(self, value: f32) -> Result<Self::Ok, Self::Error> {
-        finite_number(f64::from(value), NonFiniteKind::classify(f64::from(value)))
+    fn serialize_f32(self, value: f32) -> Result<(), Self::Error> {
+        // Widen to f64 first to preserve identical formatting to serde_json::Number::from_f64.
+        self.serialize_f64(f64::from(value))
     }
 
-    fn serialize_f64(self, value: f64) -> Result<Self::Ok, Self::Error> {
-        finite_number(value, NonFiniteKind::classify(value))
+    fn serialize_f64(self, value: f64) -> Result<(), Self::Error> {
+        if !value.is_finite() {
+            return Err(CanonicalValueError::NonFinite(NonFiniteKind::classify(
+                value,
+            )));
+        }
+        serde_json::to_writer(&mut self.state.buf, &value)
+            .map_err(|error| CanonicalValueError::Custom(error.to_string()))
     }
 
-    fn serialize_char(self, value: char) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::String(value.to_string()))
+    fn serialize_char(self, value: char) -> Result<(), Self::Error> {
+        let mut tmp = [0u8; 4];
+        write_json_str_vec(&mut self.state.buf, value.encode_utf8(&mut tmp))
     }
 
-    fn serialize_str(self, value: &str) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::String(value.to_string()))
+    fn serialize_str(self, value: &str) -> Result<(), Self::Error> {
+        write_json_str_vec(&mut self.state.buf, value)
     }
 
-    fn serialize_bytes(self, value: &[u8]) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::Array(
-            value
-                .iter()
-                .map(|byte| Value::Number(Number::from(*byte)))
-                .collect(),
-        ))
+    fn serialize_bytes(self, value: &[u8]) -> Result<(), Self::Error> {
+        self.state.buf.push(b'[');
+        for (i, &byte) in value.iter().enumerate() {
+            if i > 0 {
+                self.state.buf.push(b',');
+            }
+            serde_json::to_writer(&mut self.state.buf, &byte)
+                .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
+        }
+        self.state.buf.push(b']');
+        Ok(())
     }
 
-    fn serialize_none(self) -> Result<Self::Ok, Self::Error> {
+    fn serialize_none(self) -> Result<(), Self::Error> {
         self.serialize_unit()
     }
 
-    fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<Self::Ok, Self::Error> {
+    fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<(), Self::Error> {
         value.serialize(self)
     }
 
-    fn serialize_unit(self) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::Null)
+    fn serialize_unit(self) -> Result<(), Self::Error> {
+        self.state.buf.extend_from_slice(b"null");
+        Ok(())
     }
 
-    fn serialize_unit_struct(self, _name: &'static str) -> Result<Self::Ok, Self::Error> {
+    fn serialize_unit_struct(self, _name: &'static str) -> Result<(), Self::Error> {
         self.serialize_unit()
     }
 
@@ -165,7 +303,7 @@ impl Serializer for ValueSerializer {
         _name: &'static str,
         _variant_index: u32,
         variant: &'static str,
-    ) -> Result<Self::Ok, Self::Error> {
+    ) -> Result<(), Self::Error> {
         self.serialize_str(variant)
     }
 
@@ -173,7 +311,7 @@ impl Serializer for ValueSerializer {
         self,
         _name: &'static str,
         value: &T,
-    ) -> Result<Self::Ok, Self::Error> {
+    ) -> Result<(), Self::Error> {
         value.serialize(self)
     }
 
@@ -183,15 +321,23 @@ impl Serializer for ValueSerializer {
         _variant_index: u32,
         variant: &'static str,
         value: &T,
-    ) -> Result<Self::Ok, Self::Error> {
-        let mut object = Map::new();
-        object.insert(variant.to_string(), to_value(value)?);
-        Ok(Value::Object(object))
+    ) -> Result<(), Self::Error> {
+        self.state.buf.push(b'{');
+        write_json_str_vec(&mut self.state.buf, variant)?;
+        self.state.buf.push(b':');
+        value.serialize(CanonicalSerializer {
+            state: self.state,
+            is_root: false,
+        })?;
+        self.state.buf.push(b'}');
+        Ok(())
     }
 
-    fn serialize_seq(self, len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
+    fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
+        self.state.buf.push(b'[');
         Ok(SequenceSerializer {
-            values: Vec::with_capacity(len.unwrap_or(0)),
+            state: self.state,
+            first: true,
         })
     }
 
@@ -212,19 +358,19 @@ impl Serializer for ValueSerializer {
         _name: &'static str,
         _variant_index: u32,
         variant: &'static str,
-        len: usize,
+        _len: usize,
     ) -> Result<Self::SerializeTupleVariant, Self::Error> {
+        self.state.buf.push(b'{');
+        write_json_str_vec(&mut self.state.buf, variant)?;
+        self.state.buf.extend_from_slice(b":[");
         Ok(TupleVariantSerializer {
-            variant: variant.to_string(),
-            values: Vec::with_capacity(len),
+            state: self.state,
+            first: true,
         })
     }
 
-    fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
-        Ok(MapSerializer {
-            values: Map::with_capacity(len.unwrap_or(0)),
-            next_key: None,
-        })
+    fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
+        Ok(MapSerializer::new(self.state, self.is_root))
     }
 
     fn serialize_struct(
@@ -233,13 +379,18 @@ impl Serializer for ValueSerializer {
         len: usize,
     ) -> Result<Self::SerializeStruct, Self::Error> {
         if name == SERDE_JSON_RAW_VALUE_TOKEN {
-            serde_json::value::Serializer
+            let inner = serde_json::value::Serializer
                 .serialize_struct(name, len)
-                .map(StructSerializer::SerdeJson)
-                .map_err(|error| CanonicalValueError::Custom(error.to_string()))
+                .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
+            Ok(StructSerializer::RawValue {
+                state: self.state,
+                inner,
+            })
         } else {
-            self.serialize_map(Some(len))
-                .map(StructSerializer::Canonical)
+            Ok(StructSerializer::Canonical(MapSerializer::new(
+                self.state,
+                self.is_root,
+            )))
         }
     }
 
@@ -248,19 +399,21 @@ impl Serializer for ValueSerializer {
         _name: &'static str,
         _variant_index: u32,
         variant: &'static str,
-        len: usize,
+        _len: usize,
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
+        self.state.buf.push(b'{');
+        write_json_str_vec(&mut self.state.buf, variant)?;
+        self.state.buf.push(b':');
         Ok(StructVariantSerializer {
-            variant: variant.to_string(),
-            values: Map::with_capacity(len),
+            map: MapSerializer::new(self.state, false),
         })
     }
 
-    fn collect_str<T: ?Sized + std::fmt::Display>(
-        self,
-        value: &T,
-    ) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::String(value.to_string()))
+    fn collect_str<T: ?Sized + std::fmt::Display>(self, value: &T) -> Result<(), Self::Error> {
+        self.state.str_scratch.clear();
+        write!(self.state.str_scratch, "{value}")
+            .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
+        write_json_str_vec(&mut self.state.buf, &self.state.str_scratch)
     }
 
     fn is_human_readable(&self) -> bool {
@@ -268,85 +421,214 @@ impl Serializer for ValueSerializer {
     }
 }
 
-struct SequenceSerializer {
-    values: Vec<Value>,
+struct SequenceSerializer<'a, 'h> {
+    state: &'a mut CanonicalState<'h>,
+    first: bool,
 }
 
-impl SerializeSeq for SequenceSerializer {
-    type Ok = Value;
+impl SerializeSeq for SequenceSerializer<'_, '_> {
+    type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
-        self.values.push(to_value(value)?);
-        Ok(())
+        if !self.first {
+            self.state.buf.push(b',');
+        }
+        self.first = false;
+        value.serialize(CanonicalSerializer {
+            state: self.state,
+            is_root: false,
+        })
     }
 
-    fn end(self) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::Array(self.values))
+    fn end(self) -> Result<(), Self::Error> {
+        self.state.buf.push(b']');
+        Ok(())
     }
 }
 
-impl SerializeTuple for SequenceSerializer {
-    type Ok = Value;
+impl SerializeTuple for SequenceSerializer<'_, '_> {
+    type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
         SerializeSeq::serialize_element(self, value)
     }
 
-    fn end(self) -> Result<Self::Ok, Self::Error> {
+    fn end(self) -> Result<(), Self::Error> {
         SerializeSeq::end(self)
     }
 }
 
-impl SerializeTupleStruct for SequenceSerializer {
-    type Ok = Value;
+impl SerializeTupleStruct for SequenceSerializer<'_, '_> {
+    type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
         SerializeSeq::serialize_element(self, value)
     }
 
-    fn end(self) -> Result<Self::Ok, Self::Error> {
+    fn end(self) -> Result<(), Self::Error> {
         SerializeSeq::end(self)
     }
 }
 
-struct TupleVariantSerializer {
-    variant: String,
-    values: Vec<Value>,
+struct TupleVariantSerializer<'a, 'h> {
+    state: &'a mut CanonicalState<'h>,
+    first: bool,
 }
 
-impl SerializeTupleVariant for TupleVariantSerializer {
-    type Ok = Value;
+impl SerializeTupleVariant for TupleVariantSerializer<'_, '_> {
+    type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
-        self.values.push(to_value(value)?);
-        Ok(())
+        if !self.first {
+            self.state.buf.push(b',');
+        }
+        self.first = false;
+        value.serialize(CanonicalSerializer {
+            state: self.state,
+            is_root: false,
+        })
     }
 
-    fn end(self) -> Result<Self::Ok, Self::Error> {
-        let mut object = Map::new();
-        object.insert(self.variant, Value::Array(self.values));
-        Ok(Value::Object(object))
+    fn end(self) -> Result<(), Self::Error> {
+        self.state.buf.extend_from_slice(b"]}");
+        Ok(())
     }
 }
 
-struct MapSerializer {
-    values: Map<String, Value>,
-    next_key: Option<String>,
+struct MapSerializer<'a, 'h> {
+    state: &'a mut CanonicalState<'h>,
+    buf_mark: usize,
+    entries_mark: usize,
+    key_mark: usize,
+    is_root: bool,
+    next_key: Option<KeyRef>,
+}
+
+impl<'a, 'h> MapSerializer<'a, 'h> {
+    fn new(state: &'a mut CanonicalState<'h>, is_root: bool) -> Self {
+        let buf_mark = state.buf.len();
+        let entries_mark = state.entries.len();
+        let key_mark = state.key_buf.len();
+        Self {
+            state,
+            buf_mark,
+            entries_mark,
+            key_mark,
+            is_root,
+            next_key: None,
+        }
+    }
+
+    fn finish(self) -> Result<&'a mut CanonicalState<'h>, CanonicalValueError> {
+        let state = self.state;
+        let entries_mark = self.entries_mark;
+        let key_mark = self.key_mark;
+        let buf_mark = self.buf_mark;
+        let entries = &mut state.entries[entries_mark..];
+
+        if entries.is_empty() {
+            if self.is_root
+                && let Some(hasher) = state.root_hasher.take()
+            {
+                hasher.update(b"{}");
+                state.root_hashed = true;
+            } else {
+                state.buf.extend_from_slice(b"{}");
+            }
+            state.entries.truncate(entries_mark);
+            state.key_buf.truncate(key_mark);
+            return Ok(state);
+        }
+
+        let key_buf = &state.key_buf;
+        if entries.len() > 1
+            && entries
+                .windows(2)
+                .any(|w| w[0].0.as_str(key_buf) > w[1].0.as_str(key_buf))
+        {
+            // Stable sort preserves emission order so last-wins deduplication matches BTreeMap::insert.
+            entries.sort_by(|a, b| a.0.as_str(key_buf).cmp(b.0.as_str(key_buf)));
+        }
+
+        let len = entries.len();
+        if self.is_root
+            && let Some(hasher) = state.root_hasher.take()
+        {
+            debug_assert_eq!(buf_mark, 0);
+            hasher.update(b"{");
+            let mut emitted = false;
+            for i in 0..len {
+                let key = entries[i].0.as_str(key_buf);
+                if i + 1 < len && key == entries[i + 1].0.as_str(key_buf) {
+                    continue;
+                }
+                if emitted {
+                    hasher.update(b",");
+                }
+                emitted = true;
+                write_json_str_hasher(hasher, key)?;
+                hasher.update(b":");
+                let range = &entries[i].1;
+                hasher.update(&state.buf[range.start..range.end]);
+            }
+            hasher.update(b"}");
+            state.root_hashed = true;
+            state.buf.truncate(buf_mark);
+        } else {
+            state.tmp.clear();
+            let val_bytes = state.buf.len().saturating_sub(buf_mark);
+            state.tmp.reserve(val_bytes + len * 16 + 2);
+            state.tmp.push(b'{');
+            let mut emitted = false;
+            for i in 0..len {
+                let key = entries[i].0.as_str(key_buf);
+                if i + 1 < len && key == entries[i + 1].0.as_str(key_buf) {
+                    continue;
+                }
+                if emitted {
+                    state.tmp.push(b',');
+                }
+                emitted = true;
+                write_json_str_vec(&mut state.tmp, key)?;
+                state.tmp.push(b':');
+                let range = &entries[i].1;
+                state
+                    .tmp
+                    .extend_from_slice(&state.buf[range.start..range.end]);
+            }
+            state.tmp.push(b'}');
+
+            if self.is_root {
+                debug_assert_eq!(buf_mark, 0);
+                std::mem::swap(&mut state.buf, &mut state.tmp);
+            } else {
+                state.buf.truncate(buf_mark);
+                state.buf.extend_from_slice(&state.tmp);
+            }
+        }
+
+        state.entries.truncate(entries_mark);
+        state.key_buf.truncate(key_mark);
+        Ok(state)
+    }
 }
 
 type SerdeJsonStructSerializer = <serde_json::value::Serializer as Serializer>::SerializeStruct;
 
-enum StructSerializer {
-    Canonical(MapSerializer),
-    SerdeJson(SerdeJsonStructSerializer),
+enum StructSerializer<'a, 'h> {
+    Canonical(MapSerializer<'a, 'h>),
+    RawValue {
+        state: &'a mut CanonicalState<'h>,
+        inner: SerdeJsonStructSerializer,
+    },
 }
 
-impl SerializeStruct for StructSerializer {
-    type Ok = Value;
+impl SerializeStruct for StructSerializer<'_, '_> {
+    type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_field<T: ?Sized + Serialize>(
@@ -356,27 +638,35 @@ impl SerializeStruct for StructSerializer {
     ) -> Result<(), Self::Error> {
         match self {
             Self::Canonical(serializer) => serializer.serialize_field(key, value),
-            Self::SerdeJson(serializer) => serializer
+            Self::RawValue { inner, .. } => inner
                 .serialize_field(key, value)
                 .map_err(|error| CanonicalValueError::Custom(error.to_string())),
         }
     }
 
-    fn end(self) -> Result<Self::Ok, Self::Error> {
+    fn end(self) -> Result<(), Self::Error> {
         match self {
             Self::Canonical(serializer) => SerializeStruct::end(serializer),
-            Self::SerdeJson(serializer) => SerializeStruct::end(serializer)
-                .map_err(|error| CanonicalValueError::Custom(error.to_string())),
+            Self::RawValue { state, inner } => {
+                let mut val = SerializeStruct::end(inner)
+                    .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
+                val.sort_all_objects();
+                serde_json::to_writer(&mut state.buf, &val)
+                    .map_err(|error| CanonicalValueError::Custom(error.to_string()))
+            }
         }
     }
 }
 
-impl SerializeMap for MapSerializer {
-    type Ok = Value;
+impl SerializeMap for MapSerializer<'_, '_> {
+    type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), Self::Error> {
-        self.next_key = Some(key.serialize(MapKeySerializer)?);
+        let key_ref = key.serialize(MapKeySerializer {
+            key_buf: &mut self.state.key_buf,
+        })?;
+        self.next_key = Some(key_ref);
         Ok(())
     }
 
@@ -386,22 +676,29 @@ impl SerializeMap for MapSerializer {
                 "serialize_value was called before serialize_key".to_string(),
             )
         })?;
-        self.values.insert(key, to_value(value)?);
+        let val_start = self.state.buf.len();
+        value.serialize(CanonicalSerializer {
+            state: self.state,
+            is_root: false,
+        })?;
+        let val_end = self.state.buf.len();
+        self.state.entries.push((key, val_start..val_end));
         Ok(())
     }
 
-    fn end(self) -> Result<Self::Ok, Self::Error> {
+    fn end(self) -> Result<(), Self::Error> {
         if self.next_key.is_some() {
             return Err(CanonicalValueError::Custom(
                 "serialize_map ended before serializing a value".to_string(),
             ));
         }
-        Ok(Value::Object(self.values))
+        let _ = self.finish()?;
+        Ok(())
     }
 }
 
-impl SerializeStruct for MapSerializer {
-    type Ok = Value;
+impl SerializeStruct for MapSerializer<'_, '_> {
+    type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_field<T: ?Sized + Serialize>(
@@ -409,22 +706,30 @@ impl SerializeStruct for MapSerializer {
         key: &'static str,
         value: &T,
     ) -> Result<(), Self::Error> {
-        self.values.insert(key.to_string(), to_value(value)?);
+        let val_start = self.state.buf.len();
+        value.serialize(CanonicalSerializer {
+            state: self.state,
+            is_root: false,
+        })?;
+        let val_end = self.state.buf.len();
+        self.state
+            .entries
+            .push((KeyRef::Static(key), val_start..val_end));
         Ok(())
     }
 
-    fn end(self) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::Object(self.values))
+    fn end(self) -> Result<(), Self::Error> {
+        let _ = self.finish()?;
+        Ok(())
     }
 }
 
-struct StructVariantSerializer {
-    variant: String,
-    values: Map<String, Value>,
+struct StructVariantSerializer<'a, 'h> {
+    map: MapSerializer<'a, 'h>,
 }
 
-impl SerializeStructVariant for StructVariantSerializer {
-    type Ok = Value;
+impl SerializeStructVariant for StructVariantSerializer<'_, '_> {
+    type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_field<T: ?Sized + Serialize>(
@@ -432,77 +737,91 @@ impl SerializeStructVariant for StructVariantSerializer {
         key: &'static str,
         value: &T,
     ) -> Result<(), Self::Error> {
-        self.values.insert(key.to_string(), to_value(value)?);
-        Ok(())
+        self.map.serialize_field(key, value)
     }
 
-    fn end(self) -> Result<Self::Ok, Self::Error> {
-        let mut object = Map::new();
-        object.insert(self.variant, Value::Object(self.values));
-        Ok(Value::Object(object))
+    fn end(self) -> Result<(), Self::Error> {
+        let state = self.map.finish()?;
+        state.buf.push(b'}');
+        Ok(())
     }
 }
 
-struct MapKeySerializer;
+struct MapKeySerializer<'a> {
+    key_buf: &'a mut String,
+}
 
-impl Serializer for MapKeySerializer {
-    type Ok = String;
+impl MapKeySerializer<'_> {
+    fn write_display<T: ?Sized + std::fmt::Display>(
+        self,
+        value: &T,
+    ) -> Result<KeyRef, CanonicalValueError> {
+        let start = self.key_buf.len();
+        write!(self.key_buf, "{value}")
+            .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
+        let end = self.key_buf.len();
+        Ok(KeyRef::Arena(start..end))
+    }
+}
+
+impl Serializer for MapKeySerializer<'_> {
+    type Ok = KeyRef;
     type Error = CanonicalValueError;
-    type SerializeSeq = Impossible<String, CanonicalValueError>;
-    type SerializeTuple = Impossible<String, CanonicalValueError>;
-    type SerializeTupleStruct = Impossible<String, CanonicalValueError>;
-    type SerializeTupleVariant = Impossible<String, CanonicalValueError>;
-    type SerializeMap = Impossible<String, CanonicalValueError>;
-    type SerializeStruct = Impossible<String, CanonicalValueError>;
-    type SerializeStructVariant = Impossible<String, CanonicalValueError>;
+    type SerializeSeq = Impossible<KeyRef, CanonicalValueError>;
+    type SerializeTuple = Impossible<KeyRef, CanonicalValueError>;
+    type SerializeTupleStruct = Impossible<KeyRef, CanonicalValueError>;
+    type SerializeTupleVariant = Impossible<KeyRef, CanonicalValueError>;
+    type SerializeMap = Impossible<KeyRef, CanonicalValueError>;
+    type SerializeStruct = Impossible<KeyRef, CanonicalValueError>;
+    type SerializeStructVariant = Impossible<KeyRef, CanonicalValueError>;
 
     fn serialize_bool(self, value: bool) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        Ok(KeyRef::Static(if value { "true" } else { "false" }))
     }
 
     fn serialize_i8(self, value: i8) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_i16(self, value: i16) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_i32(self, value: i32) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_i64(self, value: i64) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_i128(self, value: i128) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_u8(self, value: u8) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_u16(self, value: u16) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_u32(self, value: u32) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_u64(self, value: u64) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_u128(self, value: u128) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(&value)
     }
 
     fn serialize_f32(self, value: f32) -> Result<Self::Ok, Self::Error> {
         if value.is_finite() {
-            Ok(value.to_string())
+            self.write_display(&value)
         } else {
             Err(CanonicalValueError::NonFinite(NonFiniteKind::classify(
                 f64::from(value),
@@ -512,7 +831,7 @@ impl Serializer for MapKeySerializer {
 
     fn serialize_f64(self, value: f64) -> Result<Self::Ok, Self::Error> {
         if value.is_finite() {
-            Ok(value.to_string())
+            self.write_display(&value)
         } else {
             Err(CanonicalValueError::NonFinite(NonFiniteKind::classify(
                 value,
@@ -521,11 +840,17 @@ impl Serializer for MapKeySerializer {
     }
 
     fn serialize_char(self, value: char) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        let start = self.key_buf.len();
+        self.key_buf.push(value);
+        let end = self.key_buf.len();
+        Ok(KeyRef::Arena(start..end))
     }
 
     fn serialize_str(self, value: &str) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        let start = self.key_buf.len();
+        self.key_buf.push_str(value);
+        let end = self.key_buf.len();
+        Ok(KeyRef::Arena(start..end))
     }
 
     fn serialize_bytes(self, _value: &[u8]) -> Result<Self::Ok, Self::Error> {
@@ -554,7 +879,7 @@ impl Serializer for MapKeySerializer {
         _variant_index: u32,
         variant: &'static str,
     ) -> Result<Self::Ok, Self::Error> {
-        Ok(variant.to_string())
+        Ok(KeyRef::Static(variant))
     }
 
     fn serialize_newtype_struct<T: ?Sized + Serialize>(
@@ -627,18 +952,12 @@ impl Serializer for MapKeySerializer {
         self,
         value: &T,
     ) -> Result<Self::Ok, Self::Error> {
-        Ok(value.to_string())
+        self.write_display(value)
     }
 
     fn is_human_readable(&self) -> bool {
         true
     }
-}
-
-fn finite_number(value: f64, non_finite_kind: NonFiniteKind) -> Result<Value, CanonicalValueError> {
-    Number::from_f64(value)
-        .map(Value::Number)
-        .ok_or(CanonicalValueError::NonFinite(non_finite_kind))
 }
 
 fn key_must_be_string() -> CanonicalValueError {

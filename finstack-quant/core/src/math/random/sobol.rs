@@ -29,6 +29,9 @@ pub const MAX_SOBOL_DIMENSION: usize = 40;
 /// Distinct points in one Sobol period given 32-bit direction numbers.
 pub const SOBOL_PERIOD: u64 = 1 << 32;
 
+/// Exact reciprocal of `SOBOL_PERIOD` (`2^-32`), bit-identical to `/ SOBOL_PERIOD as f64`.
+const INV_SOBOL_PERIOD: f64 = 1.0 / (SOBOL_PERIOD as f64);
+
 /// Combine two values into a deterministic hash.
 ///
 /// Uses a variant of the Boost hash_combine approach with improved mixing.
@@ -44,14 +47,36 @@ fn hash_combine(seed: u64, value: u64) -> u32 {
     h as u32
 }
 
+#[inline]
+fn flip_bit_mask(hash_input: u32) -> u32 {
+    let mixed = hash_input
+        .wrapping_mul(0x9e3779b9) // Golden ratio fractional part
+        .wrapping_add(0x6a09e667); // SHA-256 initial hash value H0
+    let mixed = mixed ^ (mixed >> 16);
+    let mixed = mixed.wrapping_mul(0x85ebca6b); // MurmurHash3 constant
+    let mixed = mixed ^ (mixed >> 13);
+    mixed & 1
+}
+
+/// Precomputed Joe-Kuo direction numbers and transposed carry prefix-XORs for dimensions 1..=40.
+const SOBOL_TABLES: (
+    [[u32; 32]; MAX_SOBOL_DIMENSION],
+    [[u32; MAX_SOBOL_DIMENSION]; 32],
+) = build_sobol_tables();
+
+const DIRECTION_NUMBERS: &[[u32; 32]; MAX_SOBOL_DIMENSION] = &SOBOL_TABLES.0;
+const PREFIX_XOR: &[[u32; MAX_SOBOL_DIMENSION]; 32] = &SOBOL_TABLES.1;
+
 /// Low-discrepancy vector sequence with up to 40 dimensions and 2^32 points per run.
 /// The cursor selects the next point. Cloning copies that position and all digit permutations.
 #[derive(Clone, Debug)]
 pub struct SobolRng {
     index: u64,
     dimension: usize,
-    bit_seeds: Vec<[u32; 32]>,
-    direction_numbers: Vec<[u32; 32]>,
+    /// Transposed per-bit scramble seeds for bits 8..32 (`seeds[bit - 8][d]`), empty if unscrambled.
+    bit_seeds_low: Vec<[u32; MAX_SOBOL_DIMENSION]>,
+    /// Precomputed 8-bit MSB scrambling lookup table per dimension (`msb8_lut[d][top8]`).
+    msb8_lut: Vec<[u8; 256]>,
     state: [u32; MAX_SOBOL_DIMENSION],
 }
 
@@ -69,24 +94,42 @@ impl SobolRng {
                 "Sobol dimension must be 1-{MAX_SOBOL_DIMENSION}, got {dimension}"
             )));
         }
-        let direction_numbers = initialize_direction_numbers(dimension)?;
-        let mut bit_seeds = Vec::new();
+        let mut bit_seeds_low = Vec::new();
+        let mut msb8_lut = Vec::new();
         if let Some(seed) = scramble_seed {
-            bit_seeds
-                .try_reserve_exact(dimension)
+            bit_seeds_low
+                .try_reserve_exact(24)
                 .map_err(|e| crate::Error::Internal(format!("Sobol digit seed allocation: {e}")))?;
-            for d in 0..dimension {
+            bit_seeds_low.resize(24, [0u32; MAX_SOBOL_DIMENSION]);
+            msb8_lut
+                .try_reserve_exact(dimension)
+                .map_err(|e| crate::Error::Internal(format!("Sobol LUT allocation: {e}")))?;
+            msb8_lut.resize(dimension, [0u8; 256]);
+            for (d, lut) in msb8_lut.iter_mut().enumerate() {
                 let base = hash_combine(seed, d as u64);
-                bit_seeds.push(std::array::from_fn(|bit| {
-                    hash_combine(u64::from(base), bit as u64)
-                }));
+                let top_seeds: [u32; 8] =
+                    std::array::from_fn(|bit| hash_combine(u64::from(base), bit as u64));
+                for (bit_offset, row) in bit_seeds_low.iter_mut().enumerate() {
+                    row[d] = hash_combine(u64::from(base), (bit_offset + 8) as u64);
+                }
+                for (prefix, slot) in lut.iter_mut().enumerate() {
+                    let mut s = prefix as u32;
+                    // Bit 0: higher_bits == 0
+                    s ^= flip_bit_mask(top_seeds[0]) << 7;
+                    for (bit, &bit_seed) in top_seeds.iter().enumerate().skip(1) {
+                        let shift = 7 - bit;
+                        let higher = s >> (shift + 1);
+                        s ^= flip_bit_mask(higher ^ bit_seed) << shift;
+                    }
+                    *slot = s as u8;
+                }
             }
         }
         Ok(Self {
             index: 0,
             dimension,
-            bit_seeds,
-            direction_numbers,
+            bit_seeds_low,
+            msb8_lut,
             state: [0; MAX_SOBOL_DIMENSION],
         })
     }
@@ -97,13 +140,14 @@ impl SobolRng {
     /// selected by the set bits of `index`. Used by [`Self::skip`] and by the
     /// equivalence tests that pin the incremental cache to this definition.
     fn value_at(&self, index: u64, d: usize) -> u32 {
+        let dirs = &DIRECTION_NUMBERS[d];
         let mut value = 0u32;
         let mut index = index;
         let mut bit = 0;
 
         while index > 0 {
             if (index & 1) == 1 {
-                value ^= self.direction_numbers[d][bit];
+                value ^= dirs[bit];
             }
             index >>= 1;
             bit += 1;
@@ -112,62 +156,57 @@ impl SobolRng {
         value
     }
 
-    /// Apply the seeded prefix hash from the most significant digit down.
-    fn permute_digits(&self, value: u32, d: usize) -> u32 {
-        let Some(matrix) = self.bit_seeds.get(d) else {
-            return value;
-        };
-        let mut scrambled = value;
-
-        // Process from most significant bit to least significant
-        // Each bit's flip depends on all higher-order bits
-        for (bit, &seed) in matrix.iter().enumerate() {
-            let bit_pos = 31 - bit; // Process from MSB to LSB
-
-            // Extract higher-order bits (more significant than current bit)
-            let higher_bits = if bit == 0 {
-                0u32
-            } else {
-                scrambled >> (bit_pos + 1)
-            };
-
-            // Hash the higher bits with the per-bit seed to determine flip
-            let hash_input = higher_bits ^ seed;
-            let flip = Self::should_flip_bit(hash_input);
-
-            // Conditionally flip the current bit
-            if flip {
-                scrambled ^= 1u32 << bit_pos;
-            }
+    /// Apply the seeded prefix hash from bit 8 down to 0 after applying the MSB-8 LUT.
+    #[inline]
+    fn permute_scalar(&self, value: u32, d: usize) -> u32 {
+        let mut scrambled =
+            (u32::from(self.msb8_lut[d][(value >> 24) as usize]) << 24) | (value & 0x00ff_ffff);
+        for (idx, seeds_row) in self.bit_seeds_low.iter().enumerate() {
+            let bit_pos = 23 - idx;
+            let higher = scrambled >> (bit_pos + 1);
+            scrambled ^= flip_bit_mask(higher ^ seeds_row[d]) << bit_pos;
         }
-
         scrambled
     }
 
-    /// Determine if a bit should be flipped based on hash input.
-    ///
-    /// Uses a simple but effective mixing function (MurmurHash-inspired) to convert
-    /// the hash input into a binary decision (flip or not).
+    /// Vectorization-friendly 8-lane digit permutation across dimensions `d0..d0+8`.
     #[inline]
-    fn should_flip_bit(hash_input: u32) -> bool {
-        // Mix the input bits thoroughly using multiplicative hashing
-        let mixed = hash_input
-            .wrapping_mul(0x9e3779b9) // Golden ratio fractional part
-            .wrapping_add(0x6a09e667); // SHA-256 initial hash value H0
-        let mixed = mixed ^ (mixed >> 16);
-        let mixed = mixed.wrapping_mul(0x85ebca6b); // MurmurHash3 constant
-        let mixed = mixed ^ (mixed >> 13);
+    fn permute_chunk8(&self, vals: [u32; 8], d0: usize) -> [u32; 8] {
+        let mut s = [0u32; 8];
+        for lane in 0..8 {
+            let v = vals[lane];
+            s[lane] =
+                (u32::from(self.msb8_lut[d0 + lane][(v >> 24) as usize]) << 24) | (v & 0x00ff_ffff);
+        }
+        for (idx, seeds_row) in self.bit_seeds_low.iter().enumerate() {
+            let bit_pos = 23 - idx;
+            let shift_hi = bit_pos + 1;
+            let sr = &seeds_row[d0..d0 + 8];
+            for lane in 0..8 {
+                let higher = s[lane] >> shift_hi;
+                s[lane] ^= flip_bit_mask(higher ^ sr[lane]) << bit_pos;
+            }
+        }
+        s
+    }
 
-        // Use the LSB of the mixed value to determine flip
-        (mixed & 1) == 1
+    #[inline]
+    fn advance_state(state: &mut [u32; MAX_SOBOL_DIMENSION], dim: usize, next: u64) {
+        if next == SOBOL_PERIOD {
+            state[..dim].fill(0);
+        } else {
+            let carry = next.trailing_zeros() as usize;
+            let px = &PREFIX_XOR[carry][..dim];
+            for (slot, &delta) in state[..dim].iter_mut().zip(px) {
+                *slot ^= delta;
+            }
+        }
     }
 
     /// Reset to beginning of sequence.
     pub fn reset(&mut self) {
         self.index = 0;
-        for slot in &mut self.state {
-            *slot = 0;
-        }
+        self.state[..self.dimension].fill(0);
     }
 
     /// Skip whole points relative to the current cursor.
@@ -202,6 +241,39 @@ impl SobolRng {
         Ok(self.index + count)
     }
 
+    #[cfg(test)]
+    fn fill(
+        &mut self,
+        out: &mut [f64],
+        mut transform: impl FnMut(f64) -> crate::Result<f64>,
+    ) -> crate::Result<()> {
+        let dim = self.dimension;
+        if !out.len().is_multiple_of(dim) {
+            return Err(crate::Error::Validation(format!(
+                "Sobol output length {} is not a multiple of dimension {dim}",
+                out.len()
+            )));
+        }
+        let count = (out.len() / dim) as u64;
+        let target = self.target_index(count)?;
+        let mut state = self.state;
+        let scrambled = !self.msb8_lut.is_empty();
+        for (index, row) in (self.index..target).zip(out.chunks_exact_mut(dim)) {
+            for (d, slot) in row.iter_mut().enumerate() {
+                let k = if scrambled {
+                    self.permute_scalar(state[d], d)
+                } else {
+                    state[d]
+                };
+                *slot = transform((f64::from(k) + 0.5) * INV_SOBOL_PERIOD)?;
+            }
+            Self::advance_state(&mut state, dim, index + 1);
+        }
+        self.index = target;
+        self.state = state;
+        Ok(())
+    }
+
     /// Emit complete consecutive points on the interior grid `(k + 0.5)/2^32`.
     ///
     /// # Arguments
@@ -209,7 +281,56 @@ impl SobolRng {
     /// * `out` - Row-major buffer, one coordinate per dimension per point.
     ///   Its length must be a multiple of the dimension within the remaining period.
     pub fn fill_u01(&mut self, out: &mut [f64]) -> crate::Result<()> {
-        self.fill(out, Ok)
+        let dim = self.dimension;
+        if !out.len().is_multiple_of(dim) {
+            return Err(crate::Error::Validation(format!(
+                "Sobol output length {} is not a multiple of dimension {dim}",
+                out.len()
+            )));
+        }
+        let count = (out.len() / dim) as u64;
+        let target = self.target_index(count)?;
+        let mut state = self.state;
+        if self.msb8_lut.is_empty() {
+            for (index, row) in (self.index..target).zip(out.chunks_exact_mut(dim)) {
+                for (slot, &raw) in row.iter_mut().zip(&state[..dim]) {
+                    *slot = (f64::from(raw) + 0.5) * INV_SOBOL_PERIOD;
+                }
+                Self::advance_state(&mut state, dim, index + 1);
+            }
+        } else {
+            let chunks8 = dim / 8;
+            let rem_start = chunks8 * 8;
+            for (index, row) in (self.index..target).zip(out.chunks_exact_mut(dim)) {
+                for c in 0..chunks8 {
+                    let d0 = c * 8;
+                    let vals = [
+                        state[d0],
+                        state[d0 + 1],
+                        state[d0 + 2],
+                        state[d0 + 3],
+                        state[d0 + 4],
+                        state[d0 + 5],
+                        state[d0 + 6],
+                        state[d0 + 7],
+                    ];
+                    let scrambled = self.permute_chunk8(vals, d0);
+                    let dst = &mut row[d0..d0 + 8];
+                    for lane in 0..8 {
+                        dst[lane] = (f64::from(scrambled[lane]) + 0.5) * INV_SOBOL_PERIOD;
+                    }
+                }
+                for (offset, slot) in row[rem_start..].iter_mut().enumerate() {
+                    let d = rem_start + offset;
+                    let k = self.permute_scalar(state[d], d);
+                    *slot = (f64::from(k) + 0.5) * INV_SOBOL_PERIOD;
+                }
+                Self::advance_state(&mut state, dim, index + 1);
+            }
+        }
+        self.index = target;
+        self.state = state;
+        Ok(())
     }
 
     /// Emit inverse-normal quantiles of complete consecutive interior-grid points.
@@ -219,42 +340,67 @@ impl SobolRng {
     /// * `out` - Row-major buffer of standard normal coordinates. Its length
     ///   must be a multiple of the dimension within the remaining period.
     pub fn fill_std_normals(&mut self, out: &mut [f64]) -> crate::Result<()> {
-        self.fill(out, standard_normal_inv_cdf)
-    }
-
-    fn fill(
-        &mut self,
-        out: &mut [f64],
-        transform: impl Fn(f64) -> crate::Result<f64>,
-    ) -> crate::Result<()> {
-        if !out.len().is_multiple_of(self.dimension) {
+        let dim = self.dimension;
+        if !out.len().is_multiple_of(dim) {
             return Err(crate::Error::Validation(format!(
-                "Sobol output length {} is not a multiple of dimension {}",
-                out.len(),
-                self.dimension
+                "Sobol output length {} is not a multiple of dimension {dim}",
+                out.len()
             )));
         }
-        let count = (out.len() / self.dimension) as u64;
+        let count = (out.len() / dim) as u64;
         let target = self.target_index(count)?;
         let mut state = self.state;
-        for (index, row) in (self.index..target).zip(out.chunks_exact_mut(self.dimension)) {
-            for (d, slot) in row.iter_mut().enumerate() {
-                let k = self.permute_digits(state[d], d);
-                *slot = transform((f64::from(k) + 0.5) / SOBOL_PERIOD as f64)?;
-                if !slot.is_finite() {
-                    return Err(crate::Error::Internal("non-finite Sobol transform".into()));
+        if self.msb8_lut.is_empty() {
+            for (index, row) in (self.index..target).zip(out.chunks_exact_mut(dim)) {
+                for (slot, &raw) in row.iter_mut().zip(&state[..dim]) {
+                    let z = standard_normal_inv_cdf((f64::from(raw) + 0.5) * INV_SOBOL_PERIOD)?;
+                    if !z.is_finite() {
+                        return Err(crate::Error::Internal("non-finite Sobol transform".into()));
+                    }
+                    *slot = z;
                 }
+                Self::advance_state(&mut state, dim, index + 1);
             }
-            let next = index + 1;
-            if next == SOBOL_PERIOD {
-                state.fill(0);
-            } else {
-                let carry = next.trailing_zeros() as usize;
-                for (slot, directions) in state.iter_mut().zip(&self.direction_numbers) {
-                    for direction in &directions[..=carry] {
-                        *slot ^= direction;
+        } else {
+            let chunks8 = dim / 8;
+            let rem_start = chunks8 * 8;
+            for (index, row) in (self.index..target).zip(out.chunks_exact_mut(dim)) {
+                for c in 0..chunks8 {
+                    let d0 = c * 8;
+                    let vals = [
+                        state[d0],
+                        state[d0 + 1],
+                        state[d0 + 2],
+                        state[d0 + 3],
+                        state[d0 + 4],
+                        state[d0 + 5],
+                        state[d0 + 6],
+                        state[d0 + 7],
+                    ];
+                    let scrambled = self.permute_chunk8(vals, d0);
+                    let dst = &mut row[d0..d0 + 8];
+                    for lane in 0..8 {
+                        let z = standard_normal_inv_cdf(
+                            (f64::from(scrambled[lane]) + 0.5) * INV_SOBOL_PERIOD,
+                        )?;
+                        if !z.is_finite() {
+                            return Err(crate::Error::Internal(
+                                "non-finite Sobol transform".into(),
+                            ));
+                        }
+                        dst[lane] = z;
                     }
                 }
+                for (offset, slot) in row[rem_start..].iter_mut().enumerate() {
+                    let d = rem_start + offset;
+                    let k = self.permute_scalar(state[d], d);
+                    let z = standard_normal_inv_cdf((f64::from(k) + 0.5) * INV_SOBOL_PERIOD)?;
+                    if !z.is_finite() {
+                        return Err(crate::Error::Internal("non-finite Sobol transform".into()));
+                    }
+                    *slot = z;
+                }
+                Self::advance_state(&mut state, dim, index + 1);
             }
         }
         self.index = target;
@@ -263,139 +409,101 @@ impl SobolRng {
     }
 }
 
-/// Initialize direction numbers for Sobol sequence.
-///
-/// Uses direction numbers from Joe & Kuo (2008) for up to 40 dimensions.
-/// These are the "new-joe-kuo-6.21201" direction numbers.
-///
-/// For more dimensions, download the full table from:
-/// <https://web.maths.unsw.edu.au/~fkuo/sobol/>
-fn initialize_direction_numbers(max_dim: usize) -> crate::Result<Vec<[u32; 32]>> {
-    let mut all_directions = Vec::new();
-    all_directions
-        .try_reserve_exact(max_dim)
-        .map_err(|e| crate::Error::Internal(format!("Sobol direction table allocation: {e}")))?;
-    all_directions.push(std::array::from_fn(|i| 1u32 << (31 - i)));
+/// Build compile-time direction numbers and transposed carry prefix-XORs from Joe & Kuo (2008).
+const fn build_sobol_tables() -> (
+    [[u32; 32]; MAX_SOBOL_DIMENSION],
+    [[u32; MAX_SOBOL_DIMENSION]; 32],
+) {
+    let mut dirs = [[0u32; 32]; MAX_SOBOL_DIMENSION];
+    let mut i = 0;
+    while i < 32 {
+        dirs[0][i] = 1u32 << (31 - i);
+        i += 1;
+    }
 
-    // Direction numbers from Joe & Kuo (2008) for dimensions 2-40
-    // Format: (degree s, polynomial a, [m_1, m_2, ..., m_s])
-    // The polynomial representation is: x^s + a_1*x^(s-1) + ... + a_s
-    // where a is the binary representation of coefficients
+    // Direction numbers from Joe & Kuo (2008) "new-joe-kuo-6.21201" for dimensions 2-40.
     let joe_kuo_data: &[(usize, u32, &[u32])] = &[
-        // Dimension 2: s=1, a=0, m=[1]
         (1, 0, &[1]),
-        // Dimension 3: s=2, a=1, m=[1,3]
         (2, 1, &[1, 3]),
-        // Dimension 4: s=3, a=1, m=[1,3,1]
         (3, 1, &[1, 3, 1]),
-        // Dimension 5: s=3, a=2, m=[1,1,1]
         (3, 2, &[1, 1, 1]),
-        // Dimension 6: s=4, a=1, m=[1,1,3,3]
         (4, 1, &[1, 1, 3, 3]),
-        // Dimension 7: s=4, a=4, m=[1,3,5,13]
         (4, 4, &[1, 3, 5, 13]),
-        // Dimension 8: s=5, a=2, m=[1,1,5,5,17]
         (5, 2, &[1, 1, 5, 5, 17]),
-        // Dimension 9: s=5, a=4, m=[1,1,5,5,5]
         (5, 4, &[1, 1, 5, 5, 5]),
-        // Dimension 10: s=5, a=7, m=[1,1,7,11,19]
         (5, 7, &[1, 1, 7, 11, 19]),
-        // Dimension 11: s=5, a=11, m=[1,1,5,1,1]
         (5, 11, &[1, 1, 5, 1, 1]),
-        // Dimension 12: s=5, a=13, m=[1,1,1,3,11]
         (5, 13, &[1, 1, 1, 3, 11]),
-        // Dimension 13: s=5, a=14, m=[1,3,5,5,31]
         (5, 14, &[1, 3, 5, 5, 31]),
-        // Dimension 14: s=6, a=1, m=[1,3,3,9,7,49]
         (6, 1, &[1, 3, 3, 9, 7, 49]),
-        // Dimension 15: s=6, a=13, m=[1,1,1,15,21,21]
         (6, 13, &[1, 1, 1, 15, 21, 21]),
-        // Dimension 16: s=6, a=16, m=[1,3,1,13,27,49]
         (6, 16, &[1, 3, 1, 13, 27, 49]),
-        // Dimension 17: s=6, a=19, m=[1,1,1,15,7,5]
         (6, 19, &[1, 1, 1, 15, 7, 5]),
-        // Dimensions 18-40: values below are taken verbatim from the published
-        // Joe & Kuo "new-joe-kuo-6.21201" table
-        // (<https://web.maths.unsw.edu.au/~fkuo/sobol/new-joe-kuo-6.21201>,
-        // retrieved 2026-06-11; golden copy at
-        // `finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt`). A previous
-        // revision embedded incorrect m_i values for d=18-39 and was missing
-        // d=40 entirely (out-of-bounds panic for 40-dimensional sequences);
-        // validated by `tests/sobol_golden.rs`.
-        // Dimension 18: s=6, a=22, m=[1,3,1,15,13,25]
         (6, 22, &[1, 3, 1, 15, 13, 25]),
-        // Dimension 19: s=6, a=25, m=[1,1,5,5,19,61]
         (6, 25, &[1, 1, 5, 5, 19, 61]),
-        // Dimension 20: s=7, a=1, m=[1,3,7,11,23,15,103]
         (7, 1, &[1, 3, 7, 11, 23, 15, 103]),
-        // Dimension 21
         (7, 4, &[1, 3, 7, 13, 13, 15, 69]),
-        // Dimension 22
         (7, 7, &[1, 1, 3, 13, 7, 35, 63]),
-        // Dimension 23
         (7, 8, &[1, 3, 5, 9, 1, 25, 53]),
-        // Dimension 24
         (7, 14, &[1, 3, 1, 13, 9, 35, 107]),
-        // Dimension 25
         (7, 19, &[1, 3, 1, 5, 27, 61, 31]),
-        // Dimension 26
         (7, 21, &[1, 1, 5, 11, 19, 41, 61]),
-        // Dimension 27
         (7, 28, &[1, 3, 5, 3, 3, 13, 69]),
-        // Dimension 28
         (7, 31, &[1, 1, 7, 13, 1, 19, 1]),
-        // Dimension 29
         (7, 32, &[1, 3, 7, 5, 13, 19, 59]),
-        // Dimension 30
         (7, 37, &[1, 1, 3, 9, 25, 29, 41]),
-        // Dimension 31
         (7, 41, &[1, 3, 5, 13, 23, 1, 55]),
-        // Dimension 32
         (7, 42, &[1, 3, 7, 3, 13, 59, 17]),
-        // Dimension 33
         (7, 50, &[1, 3, 1, 3, 5, 53, 69]),
-        // Dimension 34
         (7, 55, &[1, 1, 5, 5, 23, 33, 13]),
-        // Dimension 35
         (7, 56, &[1, 1, 7, 7, 1, 61, 123]),
-        // Dimension 36
         (7, 59, &[1, 1, 7, 9, 13, 61, 49]),
-        // Dimension 37
         (7, 62, &[1, 3, 3, 5, 3, 55, 33]),
-        // Dimension 38
         (8, 14, &[1, 3, 1, 15, 31, 13, 49, 245]),
-        // Dimension 39
         (8, 21, &[1, 3, 5, 15, 31, 59, 63, 97]),
-        // Dimension 40
         (8, 22, &[1, 3, 1, 11, 11, 11, 77, 249]),
     ];
 
-    for &(s, a, initial_m) in joe_kuo_data.iter().take(max_dim - 1) {
-        let mut directions = [0; 32];
-
-        // Set initial direction numbers (scaled to 32 bits)
-        for (i, &m) in initial_m.iter().enumerate() {
-            directions[i] = m << (31 - i);
+    let mut d = 1;
+    while d < MAX_SOBOL_DIMENSION {
+        let (s, a, initial_m) = joe_kuo_data[d - 1];
+        let mut bit = 0;
+        while bit < initial_m.len() {
+            dirs[d][bit] = initial_m[bit] << (31 - bit);
+            bit += 1;
         }
-
-        // Generate remaining direction numbers using recurrence relation:
-        // v_i = a_1*v_{i-1} XOR a_2*v_{i-2} XOR ... XOR a_{s-1}*v_{i-s+1} XOR v_{i-s} XOR (v_{i-s}/2^s)
-        for i in s..32 {
-            let mut v = directions[i - s] >> s;
-            for k in 1..s {
+        let mut idx = s;
+        while idx < 32 {
+            let mut v = dirs[d][idx - s] >> s;
+            let mut k = 1;
+            while k < s {
                 let coeff = (a >> (s - 1 - k)) & 1;
                 if coeff == 1 {
-                    v ^= directions[i - k];
+                    v ^= dirs[d][idx - k];
                 }
+                k += 1;
             }
-            v ^= directions[i - s];
-            directions[i] = v;
+            v ^= dirs[d][idx - s];
+            dirs[d][idx] = v;
+            idx += 1;
         }
-
-        all_directions.push(directions);
+        d += 1;
     }
 
-    Ok(all_directions)
+    let mut prefix = [[0u32; MAX_SOBOL_DIMENSION]; 32];
+    let mut dim = 0;
+    while dim < MAX_SOBOL_DIMENSION {
+        let mut acc = 0u32;
+        let mut bit = 0;
+        while bit < 32 {
+            acc ^= dirs[dim][bit];
+            prefix[bit][dim] = acc;
+            bit += 1;
+        }
+        dim += 1;
+    }
+
+    (dirs, prefix)
 }
 
 #[cfg(test)]

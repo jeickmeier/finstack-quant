@@ -25,10 +25,6 @@ pub const ZERO_TOLERANCE: f64 = 1e-10;
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn round_half_away(x: f64, digits: i32) -> crate::Result<f64> {
-    use num_bigint::BigInt;
-    use num_rational::BigRational;
-    use num_traits::ToPrimitive;
-
     if !x.is_finite() {
         return Err(crate::Error::Validation(
             "round requires a finite value".into(),
@@ -37,12 +33,52 @@ pub fn round_half_away(x: f64, digits: i32) -> crate::Result<f64> {
     if digits == 0 {
         return Ok(x.round());
     }
-    if digits >= 324 || (digits > 0 && x.fract() == 0.0) {
+    if x == 0.0 || digits >= 324 || (digits > 0 && x.fract() == 0.0) {
         return Ok(x);
     }
     if digits <= -309 {
         return Ok(0.0_f64.copysign(x));
     }
+    // Exact TwoProd + Clinger division fast path for 1 <= digits <= 22:
+    // Every 10^d for 0 <= d <= 22 is exact in binary64. When `ax >= 1e-290`
+    // and `hi = ax * 10^d < 2^52`, `(hi, lo)` represents `ax * 10^d` exactly
+    // with `ulp(hi) <= 0.5` and `|lo| <= 0.25`, so the half-away decision is
+    // exact and `rounded_int / 10^d` is correctly rounded to nearest binary64.
+    const POW10_EXACT: [f64; 23] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+        1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    ];
+    let ax = x.abs();
+    if (1..=22).contains(&digits) {
+        let scale = POW10_EXACT[digits as usize];
+        if ax < 0.25 / scale {
+            return Ok(0.0_f64.copysign(x));
+        }
+        if ax >= 1e-290 {
+            let hi = ax * scale;
+            if hi < 4_503_599_627_370_496.0 {
+                let lo = ax.mul_add(scale, -hi);
+                let n = hi.trunc();
+                let frac = hi - n;
+                let rounded_int =
+                    if frac > 0.5 || (frac.to_bits() == 0.5_f64.to_bits() && lo >= 0.0) {
+                        n + 1.0
+                    } else {
+                        n
+                    };
+                return Ok((rounded_int / scale).copysign(x));
+            }
+        }
+    }
+    round_half_away_slow(x, digits)
+}
+
+#[cold]
+fn round_half_away_slow(x: f64, digits: i32) -> crate::Result<f64> {
+    use num_bigint::BigInt;
+    use num_rational::BigRational;
+    use num_traits::ToPrimitive;
+
     let magnitude = BigRational::from_float(x.abs())
         .ok_or_else(|| crate::Error::Validation("round requires a finite value".into()))?;
     let power = BigInt::from(10u8).pow(digits.unsigned_abs());

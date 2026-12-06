@@ -48,6 +48,8 @@ use crate::dates::Date;
 use crate::math::solver::BrentSolver;
 use crate::math::summation::NeumaierAccumulator;
 
+use smallvec::SmallVec;
+
 /// Absolute root tolerance in log-growth coordinates, `log1p(r)`.
 const LOG_RATE_TOLERANCE: f64 = 1e-12;
 
@@ -97,22 +99,18 @@ const XIRR_DAYS_PER_YEAR: f64 = 365.0;
 /// ```
 pub fn irr(cashflows: &[f64]) -> crate::Result<f64> {
     validate_amounts(cashflows.iter().copied())?;
-    let nonzero: Vec<(usize, f64)> = cashflows
-        .iter()
-        .copied()
-        .enumerate()
-        .filter(|&(_, amount)| amount != 0.0)
-        .collect();
-    let Some(&(first, _)) = nonzero.first() else {
-        return Err(InputError::TooFewPoints.into());
-    };
-    let mut stream = Vec::with_capacity(nonzero.len());
-    for (index, amount) in nonzero {
+    let mut terms: SmallVec<[(f64, f64, f64); 32]> = SmallVec::new();
+    let mut first: Option<usize> = None;
+    for (index, &amount) in cashflows.iter().enumerate() {
+        if amount == 0.0 {
+            continue;
+        }
+        let origin = *first.get_or_insert(index);
         // Shift in integer space, then require an exact f64 offset.
-        let offset = u64::try_from(index - first).map_err(|_| period_offset_error())?;
-        stream.push((exact_time(offset)?, amount));
+        let offset = u64::try_from(index - origin).map_err(|_| period_offset_error())?;
+        terms.push((exact_time(offset)?, amount.abs().ln(), amount.signum()));
     }
-    solve(&stream)
+    solve_terms(&terms)
 }
 
 /// Calculate XIRR for dated cashflows on the fixed ACT/365F clock.
@@ -163,41 +161,75 @@ pub fn irr(cashflows: &[f64]) -> crate::Result<f64> {
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn xirr(flows: &[(Date, f64)]) -> crate::Result<f64> {
-    validate_amounts(flows.iter().map(|&(_, amount)| amount))?;
-    let mut dated = flows.to_vec();
+    // Single validation + strictly-increasing-nonzero check.
+    let mut strictly_sorted_nonzero = true;
+    let mut prev_date: Option<Date> = None;
+    for &(date, amount) in flows {
+        if !amount.is_finite() {
+            return Err(crate::Error::Validation(
+                "IRR cashflow amounts must be finite".into(),
+            ));
+        }
+        if amount == 0.0 || prev_date.is_some_and(|prev| date <= prev) {
+            strictly_sorted_nonzero = false;
+        }
+        prev_date = Some(date);
+    }
+
+    let mut terms: SmallVec<[(f64, f64, f64); 32]> = SmallVec::with_capacity(flows.len().min(64));
+    if strictly_sorted_nonzero {
+        let Some(&(origin, _)) = flows.first() else {
+            return Err(InputError::TooFewPoints.into());
+        };
+        let origin_jdn = origin.to_julian_day();
+        for &(date, amount) in flows {
+            let days = u64::try_from(date.to_julian_day() - origin_jdn)
+                .map_err(|_| period_offset_error())?;
+            terms.push((
+                exact_time(days)? / XIRR_DAYS_PER_YEAR,
+                amount.abs().ln(),
+                amount.signum(),
+            ));
+        }
+        return solve_terms(&terms);
+    }
+
+    let mut dated: SmallVec<[(Date, f64); 32]> = SmallVec::from_slice(flows);
     dated.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then_with(|| a.1.abs().total_cmp(&b.1.abs()))
             .then_with(|| a.1.total_cmp(&b.1))
     });
 
-    let mut nets: Vec<(Date, f64)> = Vec::new();
+    let mut origin_jdn: Option<i32> = None;
     let mut start = 0;
     while start < dated.len() {
         let date = dated[start].0;
-        let mut sum = NeumaierAccumulator::new();
-        let mut end = start;
-        while end < dated.len() && dated[end].0 == date {
-            sum.add(dated[end].1)?;
-            end += 1;
-        }
-        let net = sum.get_total()?;
+        let mut end = start + 1;
+        let net = if end < dated.len() && dated[end].0 == date {
+            let mut sum = NeumaierAccumulator::new();
+            sum.add(dated[start].1)?;
+            while end < dated.len() && dated[end].0 == date {
+                sum.add(dated[end].1)?;
+                end += 1;
+            }
+            sum.get_total()?
+        } else {
+            dated[start].1
+        };
         if net != 0.0 {
-            nets.push((date, net));
+            let orig = *origin_jdn.get_or_insert_with(|| date.to_julian_day());
+            let days =
+                u64::try_from(date.to_julian_day() - orig).map_err(|_| period_offset_error())?;
+            terms.push((
+                exact_time(days)? / XIRR_DAYS_PER_YEAR,
+                net.abs().ln(),
+                net.signum(),
+            ));
         }
         start = end;
     }
-    let Some(&(origin, _)) = nets.first() else {
-        return Err(InputError::TooFewPoints.into());
-    };
-
-    let mut stream = Vec::with_capacity(nets.len());
-    for (date, amount) in nets {
-        let days =
-            u64::try_from((date - origin).whole_days()).map_err(|_| period_offset_error())?;
-        stream.push((exact_time(days)? / XIRR_DAYS_PER_YEAR, amount));
-    }
-    solve(&stream)
+    solve_terms(&terms)
 }
 
 /// Reject non-finite amounts before any shortcut.
@@ -223,28 +255,88 @@ fn period_offset_error() -> crate::Error {
     crate::Error::Validation("IRR time offset is not exactly representable as f64".into())
 }
 
+/// Overflow-safe `ln(Σ exp(log_amount))` over a non-empty slice of terms.
+fn log_sum_exp(terms: &[(f64, f64, f64)]) -> f64 {
+    let mut max_l = f64::NEG_INFINITY;
+    for &(_, l, _) in terms {
+        max_l = max_l.max(l);
+    }
+    let mut s = 0.0;
+    for &(_, l, _) in terms {
+        s += (l - max_l).exp();
+    }
+    max_l + s.ln()
+}
+
 /// Solve the prepared stream: strictly increasing times from zero, nonzero
-/// finite amounts.
-fn solve(stream: &[(f64, f64)]) -> crate::Result<f64> {
-    if stream.len() < 2 {
+/// finite amounts encoded as `(time, ln|amount|, sign)`.
+fn solve_terms(terms: &[(f64, f64, f64)]) -> crate::Result<f64> {
+    if terms.len() < 2 {
         return Err(InputError::TooFewPoints.into());
     }
-    let sign_changes = count_sign_changes(stream.iter().map(|&(_, amount)| amount));
+    let mut sign_changes = 0usize;
+    let mut split_idx = 0usize;
+    let mut prev_sign = terms[0].2;
+    for (idx, &(_, _, sign)) in terms.iter().enumerate().skip(1) {
+        if sign.to_bits() != prev_sign.to_bits() {
+            sign_changes += 1;
+            split_idx = idx;
+            prev_sign = sign;
+        }
+    }
     if sign_changes != 1 {
         return Err(crate::Error::Validation(format!(
             "IRR requires exactly one sign change after netting; found {sign_changes}"
         )));
     }
-    let terms: Vec<(f64, f64, f64)> = stream
-        .iter()
-        .map(|&(time, amount)| (time, amount.abs().ln(), amount.signum()))
-        .collect();
-    let rho = |log_growth: f64| scaled_residual(&terms, log_growth);
+    let rho = |log_growth: f64| scaled_residual(terms, log_growth);
 
     let min_rate = (-1.0_f64).next_up();
     let max_rate = f64::MAX;
     let lower = min_rate.ln_1p();
     let upper = max_rate.ln_1p();
+
+    // Closed-form exact candidate for 2-flow streams (still gated by `accept`).
+    if terms.len() == 2 {
+        let x_exact = (terms[1].1 - terms[0].1) / (terms[1].0 - terms[0].0);
+        if x_exact.is_finite()
+            && (lower..=upper).contains(&x_exact)
+            && let Ok(rate) = accept(terms, x_exact, (lower, min_rate), (upper, max_rate))
+        {
+            return Ok(rate);
+        }
+    }
+
+    // Tight analytical monotone bracket for single-sign-change streams:
+    // Group A (0..split_idx) has times in [t_a_min, t_a_max], Group B
+    // (split_idx..) has times in [t_b_min, t_b_max] with t_a_max < t_b_min.
+    // The unique root always lies in [min(d/dt_max, d/dt_min), max(d/dt_max, d/dt_min)].
+    let group_a = &terms[..split_idx];
+    let group_b = &terms[split_idx..];
+    let diff_log = log_sum_exp(group_b) - log_sum_exp(group_a);
+    let dt_min = group_b[0].0 - group_a[group_a.len() - 1].0;
+    let dt_max = group_b[group_b.len() - 1].0 - group_a[0].0;
+
+    if diff_log.is_finite() && dt_min > 0.0 && dt_max > 0.0 {
+        let x1 = diff_log / dt_max;
+        let x2 = diff_log / dt_min;
+        if x1.is_finite() && x2.is_finite() {
+            let raw_lo = x1.min(x2);
+            let raw_hi = x1.max(x2);
+            let pad = 1e-9 * (raw_hi - raw_lo).max(1.0);
+            let lo = (raw_lo - pad).clamp(lower, upper);
+            let hi = (raw_hi + pad).clamp(lower, upper);
+            if lo < hi
+                && let (Ok(flo), Ok(fhi)) = (rho(lo), rho(hi))
+                && (flo == 0.0 || fhi == 0.0 || flo.signum() != fhi.signum())
+            {
+                let candidate = BrentSolver::new(LOG_RATE_TOLERANCE, MAX_ITERATIONS)?
+                    .solve_with_evaluated_bracket(rho, lo, flo, hi, fhi)?;
+                return accept(terms, candidate, (lower, min_rate), (upper, max_rate));
+            }
+        }
+    }
+
     let at_lower = rho(lower)?;
     let at_upper = rho(upper)?;
     if at_lower != 0.0 && at_upper != 0.0 && at_lower.signum() == at_upper.signum() {
@@ -254,8 +346,8 @@ fn solve(stream: &[(f64, f64)]) -> crate::Result<f64> {
     }
 
     let candidate = BrentSolver::new(LOG_RATE_TOLERANCE, MAX_ITERATIONS)?
-        .solve_in_bracket(rho, lower, upper)?;
-    accept(&terms, candidate, (lower, min_rate), (upper, max_rate))
+        .solve_with_evaluated_bracket(rho, lower, at_lower, upper, at_upper)?;
+    accept(terms, candidate, (lower, min_rate), (upper, max_rate))
 }
 
 /// The single acceptance gate for every success path (record 017 #9/#10).
@@ -330,6 +422,7 @@ fn scaled_residual(terms: &[(f64, f64, f64)], log_growth: f64) -> crate::Result<
 /// Count the number of sign changes in a numeric sequence.
 ///
 /// Zero values are skipped.
+#[cfg(test)]
 pub(crate) fn count_sign_changes<I>(iter: I) -> usize
 where
     I: IntoIterator<Item = f64>,

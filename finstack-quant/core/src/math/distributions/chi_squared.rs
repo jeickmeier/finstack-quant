@@ -43,8 +43,9 @@ pub fn chi_squared_quantile(p: f64, df: f64) -> Result<f64> {
     }
     let lower = p <= 0.5;
     let log_probability = if lower { p.ln() } else { (-p).ln_1p() };
+    let shape_cache = ShapeCache::new(shape)?;
     let residual = |log_x: f64| {
-        let log_tail = gamma_log_tail(shape, log_x - LN_2, lower)?;
+        let log_tail = gamma_log_tail(&shape_cache, log_x - LN_2, lower)?;
         Ok(if lower {
             log_tail - log_probability
         } else {
@@ -55,11 +56,13 @@ pub fn chi_squared_quantile(p: f64, df: f64) -> Result<f64> {
     let smallest = f64::from_bits(1);
     let log_min = smallest.ln();
     let log_max = (df + 64.0 * df.sqrt() + 128.0).ln();
-    let quantile = if residual(log_min)? >= 0.0 {
+    let f_min = residual(log_min)?;
+    let quantile = if f_min >= 0.0 {
         smallest
     } else {
+        let f_max = residual(log_max)?;
         BrentSolver::new(1e-13, 256)?
-            .solve_in_bracket(residual, log_min, log_max)?
+            .solve_with_evaluated_bracket(residual, log_min, f_min, log_max, f_max)?
             .exp()
     };
     if quantile <= 0.0 || !quantile.is_finite() || residual(quantile.ln())?.abs() > 1e-8 {
@@ -74,23 +77,56 @@ fn tail_error(message: &str) -> Error {
     Error::Internal(format!("Chi-squared quantile: {message}"))
 }
 
-fn gamma_log_tail(shape: f64, log_x: f64, lower: bool) -> Result<f64> {
+struct ShapeCache {
+    shape: f64,
+    ln_shape: f64,
+    log_gamma_one_plus: f64,
+    stirling_offset: f64,
+}
+
+impl ShapeCache {
+    fn new(shape: f64) -> Result<Self> {
+        let ln_shape = shape.ln();
+        let (log_gamma_one_plus, stirling_offset) = if shape < 16.0 {
+            (log_gamma_one_plus(shape)?, 0.0)
+        } else {
+            let inverse = shape.recip();
+            let inverse_squared = inverse * inverse;
+            let correction = inverse
+                * (1.0_f64 / 1188.0)
+                    .mul_add(inverse_squared, -1.0 / 1680.0)
+                    .mul_add(inverse_squared, 1.0 / 1260.0)
+                    .mul_add(inverse_squared, -1.0 / 360.0)
+                    .mul_add(inverse_squared, 1.0 / 12.0);
+            (0.0, 0.5 * (TAU.ln() + ln_shape) + correction)
+        };
+        Ok(Self {
+            shape,
+            ln_shape,
+            log_gamma_one_plus,
+            stirling_offset,
+        })
+    }
+}
+
+fn gamma_log_tail(cache: &ShapeCache, log_x: f64, lower: bool) -> Result<f64> {
+    let shape = cache.shape;
     let x = log_x.exp();
     let (log_mass, computed_lower) = if shape <= 1.0 && x <= 1.0 {
         let correction = small_gamma_correction(shape, x)?;
         (
-            shape.mul_add(log_x, -log_gamma_one_plus(shape)?) + correction,
+            shape.mul_add(log_x, -cache.log_gamma_one_plus) + correction,
             true,
         )
     } else if x <= shape {
         (
-            log_gamma_prefactor(shape, x, log_x)? + lower_gamma_series(shape, x)?.ln(),
+            log_gamma_prefactor(cache, x, log_x)? + lower_gamma_series(shape, x)?.ln(),
             true,
         )
     } else {
         (
-            log_gamma_prefactor(shape, x, log_x)?
-                + shape.ln()
+            log_gamma_prefactor(cache, x, log_x)?
+                + cache.ln_shape
                 + upper_gamma_fraction(shape, x)?.ln(),
             false,
         )
@@ -212,18 +248,11 @@ fn log_gamma_one_plus(shape: f64) -> Result<f64> {
     Ok(shape * polynomial.mul_add(shape, -0.577_215_664_901_532_9))
 }
 
-fn log_gamma_prefactor(shape: f64, x: f64, log_x: f64) -> Result<f64> {
+fn log_gamma_prefactor(cache: &ShapeCache, x: f64, log_x: f64) -> Result<f64> {
+    let shape = cache.shape;
     if shape < 16.0 {
-        return Ok(shape.mul_add(log_x, -x) - log_gamma_one_plus(shape)?);
+        return Ok(shape.mul_add(log_x, -x) - cache.log_gamma_one_plus);
     }
-    let inverse = shape.recip();
-    let inverse_squared = inverse * inverse;
-    let correction = inverse
-        * (1.0_f64 / 1188.0)
-            .mul_add(inverse_squared, -1.0 / 1680.0)
-            .mul_add(inverse_squared, 1.0 / 1260.0)
-            .mul_add(inverse_squared, -1.0 / 360.0)
-            .mul_add(inverse_squared, 1.0 / 12.0);
     let r = (x - shape) / shape;
     let scaled_geometry = if r.abs() <= 0.5 {
         let mut sum = NeumaierAccumulator::new();
@@ -234,7 +263,7 @@ fn log_gamma_prefactor(shape: f64, x: f64, log_x: f64) -> Result<f64> {
         }
         -(shape * r) * r * sum.get_total()?
     } else {
-        shape.mul_add(log_x - shape.ln(), shape - x)
+        shape.mul_add(log_x - cache.ln_shape, shape - x)
     };
-    Ok(scaled_geometry - 0.5 * (TAU.ln() + shape.ln()) - correction)
+    Ok(scaled_geometry - cache.stirling_offset)
 }

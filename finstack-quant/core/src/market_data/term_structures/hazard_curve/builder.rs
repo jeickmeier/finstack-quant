@@ -318,11 +318,14 @@ impl HazardCurveBuilder {
             }
         }
 
+        let knots = kvec.into_boxed_slice();
+        let lambdas = lvec.into_boxed_slice();
+        let cum_hazard = HazardCurve::compute_cum_hazard(&knots, &lambdas);
         Ok(HazardCurve {
             id: self.id,
             base,
-            knots: kvec.into_boxed_slice(),
-            lambdas: lvec.into_boxed_slice(),
+            knots,
+            lambdas,
             recovery_rate,
             issuer: self.issuer,
             seniority: self.seniority,
@@ -332,6 +335,7 @@ impl HazardCurveBuilder {
             hazard_calibration: self.hazard_calibration,
             fx_policy: self.fx_policy,
             source,
+            cum_hazard,
         })
     }
 }

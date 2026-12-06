@@ -40,6 +40,14 @@ pub(super) struct RawDiscountCurve {
 
 impl From<DiscountCurve> for RawDiscountCurve {
     fn from(curve: DiscountCurve) -> Self {
+        let knot_points = curve.core.knot_points();
+        let transform = curve.core.transform.as_ref().map(|tr| {
+            DiscountCurveTransformWire::from_parts(
+                tr.source_base_date,
+                curve.core.source_knot_points(),
+                tr.adjustment.clone(),
+            )
+        });
         RawDiscountCurve {
             id: curve.id.to_string(),
             base: curve.core.base,
@@ -49,12 +57,12 @@ impl From<DiscountCurve> for RawDiscountCurve {
                 .calendar
                 .as_ref()
                 .map(|calendar| calendar.id.clone()),
-            knot_points: curve.core.knot_points(),
+            knot_points,
             interp_style: curve.core.interp.style(),
             extrapolation: curve.core.interp.extrapolation(),
             rate_calibration: curve.rate_calibration,
             fx_policy: curve.fx_policy,
-            transform: curve.core.transform.map(DiscountCurveTransformWire::from),
+            transform,
         }
     }
 }

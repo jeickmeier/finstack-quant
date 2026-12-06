@@ -198,15 +198,15 @@ pub struct MarketContextState {
     pub hierarchy: Option<MarketDataHierarchy>,
 }
 
-fn duplicate_id_diagnostics(
+fn duplicate_id_diagnostics<'a>(
     report: &mut ValidationReport,
     limits: &LoadLimits,
     field: &str,
-    ids: impl IntoIterator<Item = String>,
+    ids: impl IntoIterator<Item = &'a str>,
 ) {
     let mut seen = FxHashSet::default();
     for (index, id) in ids.into_iter().enumerate() {
-        if !seen.insert(id.clone()) {
+        if !seen.insert(id) {
             report.push_bounded(
                 limits,
                 Diagnostic::new(
@@ -227,120 +227,135 @@ fn validate_restore_references(
     limits: &LoadLimits,
 ) -> ValidationReport {
     let mut report = ValidationReport::default();
-    duplicate_id_diagnostics(
-        &mut report,
-        limits,
-        "curves",
-        state.curves.iter().map(|entry| entry.id().to_string()),
-    );
-    duplicate_id_diagnostics(
-        &mut report,
-        limits,
-        "surfaces",
-        state.surfaces.iter().map(|entry| entry.id().to_string()),
-    );
-    duplicate_id_diagnostics(
-        &mut report,
-        limits,
-        "series",
-        state.series.iter().map(|entry| entry.id().to_string()),
-    );
-    duplicate_id_diagnostics(
-        &mut report,
-        limits,
-        "inflation_indices",
-        state
-            .inflation_indices
-            .iter()
-            .map(|entry| entry.id().to_owned()),
-    );
-    duplicate_id_diagnostics(
-        &mut report,
-        limits,
-        "dividends",
-        state
-            .dividends
-            .iter()
-            .map(|entry| entry.get_id().to_string()),
-    );
-    duplicate_id_diagnostics(
-        &mut report,
-        limits,
-        "credit_indices",
-        state.credit_indices.iter().map(|entry| entry.id.clone()),
-    );
-    duplicate_id_diagnostics(
-        &mut report,
-        limits,
-        "fx_delta_vol_surfaces",
-        state
-            .fx_delta_vol_surfaces
-            .iter()
-            .map(|entry| entry.id().to_string()),
-    );
-    duplicate_id_diagnostics(
-        &mut report,
-        limits,
-        "vol_cubes",
-        state.vol_cubes.iter().map(|entry| entry.id().to_string()),
-    );
-
-    let hazard_ids: FxHashSet<&str> = state
-        .curves
-        .iter()
-        .filter_map(|entry| match entry {
-            CurveState::Hazard(curve) => Some(curve.id().as_str()),
-            _ => None,
-        })
-        .collect();
-    let base_correlation_ids: FxHashSet<&str> = state
-        .curves
-        .iter()
-        .filter_map(|entry| match entry {
-            CurveState::BaseCorrelation(curve) => Some(curve.id().as_str()),
-            _ => None,
-        })
-        .collect();
-
-    for (index, credit_index) in state.credit_indices.iter().enumerate() {
-        let mut check_reference = |curve_id: &str, expected: &str, suffix: &str, present: bool| {
-            if !present {
-                report.push_bounded(
-                    limits,
-                    Diagnostic::new(
-                        "market-context/missing-credit-index-reference",
-                        LoadPhase::Semantic,
-                        Severity::Error,
-                        format!(
-                            "credit index '{}' references missing {expected} curve '{curve_id}'",
-                            credit_index.id
-                        ),
-                    )
-                    .with_pointer(format!("/credit_indices/{index}/{suffix}"))
-                    .with_contract(MARKET_CONTEXT_STATE_CONTRACT.id),
-                );
-            }
-        };
-        check_reference(
-            &credit_index.index_credit_curve_id,
-            "hazard",
-            "index_credit_curve_id",
-            hazard_ids.contains(credit_index.index_credit_curve_id.as_str()),
+    if state.curves.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            limits,
+            "curves",
+            state.curves.iter().map(|entry| entry.id().as_str()),
         );
-        check_reference(
-            &credit_index.base_correlation_curve_id,
-            "base-correlation",
-            "base_correlation_curve_id",
-            base_correlation_ids.contains(credit_index.base_correlation_curve_id.as_str()),
+    }
+    if state.surfaces.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            limits,
+            "surfaces",
+            state.surfaces.iter().map(|entry| entry.id().as_str()),
         );
-        if let Some(issuer_ids) = &credit_index.issuer_credit_curve_ids {
-            for (issuer, curve_id) in issuer_ids {
-                check_reference(
-                    curve_id,
-                    "issuer hazard",
-                    &format!("issuer_credit_curve_ids/{}", escape_json_pointer(issuer)),
-                    hazard_ids.contains(curve_id.as_str()),
-                );
+    }
+    if state.series.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            limits,
+            "series",
+            state.series.iter().map(|entry| entry.id().as_str()),
+        );
+    }
+    if state.inflation_indices.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            limits,
+            "inflation_indices",
+            state.inflation_indices.iter().map(|entry| entry.id()),
+        );
+    }
+    if state.dividends.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            limits,
+            "dividends",
+            state.dividends.iter().map(|entry| entry.get_id().as_str()),
+        );
+    }
+    if state.credit_indices.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            limits,
+            "credit_indices",
+            state.credit_indices.iter().map(|entry| entry.id.as_str()),
+        );
+    }
+    if state.fx_delta_vol_surfaces.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            limits,
+            "fx_delta_vol_surfaces",
+            state
+                .fx_delta_vol_surfaces
+                .iter()
+                .map(|entry| entry.id().as_str()),
+        );
+    }
+    if state.vol_cubes.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            limits,
+            "vol_cubes",
+            state.vol_cubes.iter().map(|entry| entry.id().as_str()),
+        );
+    }
+
+    if !state.credit_indices.is_empty() {
+        let hazard_ids: FxHashSet<&str> = state
+            .curves
+            .iter()
+            .filter_map(|entry| match entry {
+                CurveState::Hazard(curve) => Some(curve.id().as_str()),
+                _ => None,
+            })
+            .collect();
+        let base_correlation_ids: FxHashSet<&str> = state
+            .curves
+            .iter()
+            .filter_map(|entry| match entry {
+                CurveState::BaseCorrelation(curve) => Some(curve.id().as_str()),
+                _ => None,
+            })
+            .collect();
+
+        for (index, credit_index) in state.credit_indices.iter().enumerate() {
+            let mut check_reference = |curve_id: &str,
+                                       expected: &str,
+                                       suffix: &str,
+                                       present: bool| {
+                if !present {
+                    report.push_bounded(
+                            limits,
+                            Diagnostic::new(
+                                "market-context/missing-credit-index-reference",
+                                LoadPhase::Semantic,
+                                Severity::Error,
+                                format!(
+                                    "credit index '{}' references missing {expected} curve '{curve_id}'",
+                                    credit_index.id
+                                ),
+                            )
+                            .with_pointer(format!("/credit_indices/{index}/{suffix}"))
+                            .with_contract(MARKET_CONTEXT_STATE_CONTRACT.id),
+                        );
+                }
+            };
+            check_reference(
+                &credit_index.index_credit_curve_id,
+                "hazard",
+                "index_credit_curve_id",
+                hazard_ids.contains(credit_index.index_credit_curve_id.as_str()),
+            );
+            check_reference(
+                &credit_index.base_correlation_curve_id,
+                "base-correlation",
+                "base_correlation_curve_id",
+                base_correlation_ids.contains(credit_index.base_correlation_curve_id.as_str()),
+            );
+            if let Some(issuer_ids) = &credit_index.issuer_credit_curve_ids {
+                for (issuer, curve_id) in issuer_ids {
+                    check_reference(
+                        curve_id,
+                        "issuer hazard",
+                        &format!("issuer_credit_curve_ids/{}", escape_json_pointer(issuer)),
+                        hazard_ids.contains(curve_id.as_str()),
+                    );
+                }
             }
         }
     }
@@ -354,10 +369,19 @@ fn escape_json_pointer(segment: &str) -> String {
 /// Values of `map` in ascending key order, each mapped through `f`.
 ///
 /// Persisted snapshots must not depend on hash-map iteration order.
-fn sorted_by_id<V, T>(map: &crate::FxHashMap<CurveId, V>, f: impl Fn(&CurveId, &V) -> T) -> Vec<T> {
-    let mut keys: Vec<&CurveId> = map.keys().collect();
-    keys.sort();
-    keys.into_iter().map(|id| f(id, &map[id])).collect()
+fn sorted_by_id<V, T>(
+    map: Option<&Arc<crate::FxHashMap<CurveId, V>>>,
+    f: impl Fn(&CurveId, &V) -> T,
+) -> Vec<T> {
+    let Some(map) = map else {
+        return Vec::new();
+    };
+    if map.is_empty() {
+        return Vec::new();
+    }
+    let mut entries: Vec<(&CurveId, &V)> = map.iter().collect();
+    entries.sort_unstable_by_key(|(a, _)| *a);
+    entries.into_iter().map(|(id, v)| f(id, v)).collect()
 }
 
 impl TryFrom<&MarketContext> for MarketContextState {
@@ -374,7 +398,9 @@ impl TryFrom<&MarketContext> for MarketContextState {
     ///
     /// Returns an error when the FX provider cannot supply a coherent snapshot.
     fn try_from(ctx: &MarketContext) -> crate::Result<Self> {
-        let curves = sorted_by_id(&ctx.curves, |_, storage| storage.to_state());
+        let curves = sorted_by_id(ctx.curves.as_ref(), |id, storage| {
+            ctx.resolve_curve(id, storage).to_state()
+        });
 
         let fx = ctx
             .fx
@@ -382,19 +408,22 @@ impl TryFrom<&MarketContext> for MarketContextState {
             .map(|fx| fx.get_serializable_state())
             .transpose()?;
 
-        let surfaces = sorted_by_id(&ctx.surfaces, |_, surf| (**surf).clone());
+        let surfaces = sorted_by_id(ctx.surfaces.as_ref(), |_, surf| (**surf).clone());
 
         let prices: std::collections::BTreeMap<String, _> = ctx
             .prices
-            .iter()
+            .as_deref()
+            .into_iter()
+            .flat_map(|m| m.iter())
             .map(|(id, scalar)| (id.to_string(), scalar.clone()))
             .collect();
 
-        let series = sorted_by_id(&ctx.series, |_, series| series.clone());
+        let series = sorted_by_id(ctx.series.as_ref(), |_, series| series.clone());
 
-        let inflation_indices = sorted_by_id(&ctx.inflation_indices, |_, idx| (**idx).clone());
+        let inflation_indices =
+            sorted_by_id(ctx.inflation_indices.as_ref(), |_, idx| (**idx).clone());
 
-        let credit_indices = sorted_by_id(&ctx.credit_indices, |id, data| {
+        let credit_indices = sorted_by_id(ctx.credit_indices.as_ref(), |id, data| {
             let issuer_ids: Option<std::collections::BTreeMap<String, String>> =
                 data.issuer_credit_curves.as_ref().map(|map| {
                     map.iter()
@@ -422,12 +451,13 @@ impl TryFrom<&MarketContext> for MarketContextState {
             }
         });
 
-        let dividends = sorted_by_id(&ctx.dividends, |_, divs| (**divs).clone());
+        let dividends = sorted_by_id(ctx.dividends.as_ref(), |_, divs| (**divs).clone());
 
-        let fx_delta_vol_surfaces =
-            sorted_by_id(&ctx.fx_delta_vol_surfaces, |_, surf| (**surf).clone());
+        let fx_delta_vol_surfaces = sorted_by_id(ctx.fx_delta_vol_surfaces.as_ref(), |_, surf| {
+            (**surf).clone()
+        });
 
-        let vol_cubes = sorted_by_id(&ctx.vol_cubes, |_, cube| (**cube).clone());
+        let vol_cubes = sorted_by_id(ctx.vol_cubes.as_ref(), |_, cube| (**cube).clone());
 
         Ok(MarketContextState {
             schema_version: SchemaVersion::CURRENT,
@@ -456,10 +486,22 @@ fn restore_market_context(
     }
     let mut ctx = MarketContext::new();
 
+    if !state.curves.is_empty() {
+        ctx.curves = Some(Arc::new(crate::FxHashMap::with_capacity_and_hasher(
+            state.curves.len(),
+            Default::default(),
+        )));
+    }
     for curve_state in state.curves {
         ctx.insert_mut(CurveStorage::from_state(curve_state))?;
     }
 
+    if !state.surfaces.is_empty() {
+        ctx.surfaces = Some(Arc::new(crate::FxHashMap::with_capacity_and_hasher(
+            state.surfaces.len(),
+            Default::default(),
+        )));
+    }
     for surface in state.surfaces {
         ctx.insert_surface_mut(surface);
     }
@@ -474,10 +516,22 @@ fn restore_market_context(
         ctx.insert_fx_mut(FxMatrix::from_state(&fx_state)?);
     }
 
+    if !state.prices.is_empty() {
+        ctx.prices = Some(Arc::new(crate::FxHashMap::with_capacity_and_hasher(
+            state.prices.len(),
+            Default::default(),
+        )));
+    }
     for (id_str, scalar) in state.prices {
         ctx.insert_price_mut(id_str, scalar);
     }
 
+    if !state.series.is_empty() {
+        ctx.series = Some(Arc::new(crate::FxHashMap::with_capacity_and_hasher(
+            state.series.len(),
+            Default::default(),
+        )));
+    }
     for series in state.series {
         ctx.insert_series_mut(series);
     }

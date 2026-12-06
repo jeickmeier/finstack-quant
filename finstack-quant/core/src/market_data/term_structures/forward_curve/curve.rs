@@ -254,13 +254,13 @@ impl ForwardCurve {
     /// Knot times in **years** from [`base_date`](Self::base_date).
     #[inline]
     pub fn knots(&self) -> &[f64] {
-        &self.core.knots
+        self.core.knots()
     }
 
     /// Normalized positive projection factors at each knot.
     #[inline]
     pub fn factors(&self) -> &[f64] {
-        &self.core.values
+        self.core.values()
     }
 
     /// Interpolation style configured for this curve.
@@ -294,14 +294,14 @@ impl ForwardCurve {
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.core.knots.len()
+        self.core.knots().len()
     }
 
     /// Returns `true` if the curve has no knot points.
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.core.knots.is_empty()
+        self.core.knots().is_empty()
     }
 
     /// Projection factor `P_x(t)` at time `t` in years from [`base_date`](Self::base_date).

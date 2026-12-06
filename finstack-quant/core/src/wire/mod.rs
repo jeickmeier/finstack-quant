@@ -20,6 +20,9 @@ pub use codec::{
     SchemaVersion, default_true, merge_json, parse_json, serde_label, serde_parse,
     serde_parse_with_context, serde_tag, stub_short_front,
 };
+pub(crate) use codec::{
+    serde_parse_ascii_lowercase, serde_parse_ascii_lowercase_with_context, write_serde_label,
+};
 pub use counts_wire::{count, counts, signed_count};
 pub use date_wire::DateWire;
 pub use decimal_wire::{DecimalWire, decimal, optional_decimal};

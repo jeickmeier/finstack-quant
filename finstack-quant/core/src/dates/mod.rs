@@ -71,7 +71,7 @@
 //! ## Supported Dates
 //!
 //! Each market calendar admits exact inclusive date intervals exposed by
-//! [`HolidayCalendar::supported_periods`]. A market calendar can have gaps.
+//! [`HolidayCalendar::supported_periods`](crate::dates::HolidayCalendar::supported_periods). A market calendar can have gaps.
 //! A point query, roll or business-day count returns a validation error when
 //! it needs an uncovered date. Joint calendar coverage is the intersection of
 //! all member intervals. Market purpose, sources and exceptions are maintained
