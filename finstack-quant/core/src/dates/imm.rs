@@ -103,7 +103,9 @@ where
         Scan::Before => candidate < date,
         Scan::OnOrBefore => candidate <= date,
     };
-    let mut year = date.year();
+    let (start_year, start_month, _) = date.to_calendar_date();
+    let start_m = start_month as u8;
+    let mut year = start_year;
     loop {
         for index in 0..months.len() {
             let month = months[if forward {
@@ -111,6 +113,11 @@ where
             } else {
                 months.len() - 1 - index
             }];
+            if year == start_year
+                && ((forward && (month as u8) < start_m) || (!forward && (month as u8) > start_m))
+            {
+                continue;
+            }
             let candidate = candidate_fn(month, year)?;
             if hit(candidate) {
                 return Ok(candidate);
@@ -174,9 +181,15 @@ pub fn next_imm(date: Date) -> crate::Result<Date> {
 ///
 /// * `date` - Calendar date to test against the standard quarterly CDS roll
 ///   convention.
+#[inline]
 #[must_use]
 pub fn is_cds_date(date: Date) -> bool {
-    date.day() == 20 && QUARTERLY_MONTHS.contains(&date.month())
+    let (_, month, day) = date.to_calendar_date();
+    day == 20
+        && matches!(
+            month,
+            Month::March | Month::June | Month::September | Month::December
+        )
 }
 
 /// Check if a date is a standard IMM date (third Wednesday of Mar/Jun/Sep/Dec).
@@ -201,19 +214,19 @@ pub fn is_cds_date(date: Date) -> bool {
 ///
 /// * `date` - Calendar date to test against the quarterly third-Wednesday IMM
 ///   convention.
+#[inline]
 #[must_use]
 pub fn is_imm_date(date: Date) -> bool {
-    // Must be a quarterly month
-    if !QUARTERLY_MONTHS.contains(&date.month()) {
-        return false;
-    }
-    // Must be a Wednesday
+    // Reject 6/7 dates before decoding calendar month/day.
     if date.weekday() != Weekday::Wednesday {
         return false;
     }
-    // Must be the third Wednesday (day 15-21)
-    let day = date.day();
+    let (_, month, day) = date.to_calendar_date();
     (15..=21).contains(&day)
+        && matches!(
+            month,
+            Month::March | Month::June | Month::September | Month::December
+        )
 }
 
 /// Return the **next CDS roll date** (20-Mar/20-Jun/20-Sep/20-Dec) **strictly
@@ -355,22 +368,21 @@ pub fn third_friday(month: Month, year: i32) -> crate::Result<Date> {
 /// # Errors
 /// Returns `Error::Validation` when no later third Friday is representable.
 pub fn next_third_friday(date: Date) -> crate::Result<Date> {
-    const ALL_MONTHS: [Month; 12] = [
-        Month::January,
-        Month::February,
-        Month::March,
-        Month::April,
-        Month::May,
-        Month::June,
-        Month::July,
-        Month::August,
-        Month::September,
-        Month::October,
-        Month::November,
-        Month::December,
-    ];
-
-    scan_months(date, &ALL_MONTHS, Scan::After, third_friday)
+    let (year, month, _) = date.to_calendar_date();
+    let candidate = third_friday(month, year)?;
+    if candidate > date {
+        return Ok(candidate);
+    }
+    if month == Month::December {
+        if year == Date::MAX.year() {
+            return Err(crate::Error::Validation(format!(
+                "no matching roll date after {date} within the supported date range"
+            )));
+        }
+        third_friday(Month::January, year + 1)
+    } else {
+        third_friday(month.next(), year)
+    }
 }
 
 /// SIFMA MBS settlement class.
@@ -395,7 +407,7 @@ pub enum SifmaSettlementClass {
 impl std::fmt::Display for SifmaSettlementClass {
     /// Writes the serde label (`a` through `d`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 
@@ -404,7 +416,7 @@ impl std::str::FromStr for SifmaSettlementClass {
 
     /// Parses the serde label, ignoring surrounding whitespace and ASCII case.
     fn from_str(s: &str) -> crate::Result<Self> {
-        crate::wire::serde_parse(&s.trim().to_ascii_lowercase())
+        crate::wire::serde_parse_ascii_lowercase(s)
     }
 }
 

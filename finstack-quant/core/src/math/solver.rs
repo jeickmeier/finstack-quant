@@ -291,6 +291,29 @@ impl BrentSolver {
             }
             .into());
         }
+        self.solve_with_evaluated_bracket(f, lo, flo, hi, fhi)
+    }
+
+    /// Run Brent's method on an already-validated and evaluated finite bracket
+    /// `(lo, flo)`, `(hi, fhi)` without re-evaluating `f(lo)` or `f(hi)`.
+    pub(crate) fn solve_with_evaluated_bracket<Func>(
+        &self,
+        f: Func,
+        lo: f64,
+        flo: f64,
+        hi: f64,
+        fhi: f64,
+    ) -> Result<f64>
+    where
+        Func: FnMut(f64) -> Result<f64>,
+    {
+        use crate::InputError;
+
+        let (lo, flo, hi, fhi) = if lo <= hi {
+            (norm_zero(lo), flo, norm_zero(hi), fhi)
+        } else {
+            (norm_zero(hi), fhi, norm_zero(lo), flo)
+        };
         if flo == 0.0 {
             return Ok(lo);
         }

@@ -9,7 +9,7 @@ impl ForwardCurve {
     /// Create a builder pre-populated with this curve's data under a new ID.
     pub fn to_builder_with_id(&self, new_id: impl Into<CurveId>) -> ForwardCurveBuilder {
         let mut builder = self.metadata_builder(new_id).knots(self.core.knot_points());
-        builder.transform = self.core.transform.clone();
+        builder.transform = self.core.transform_for_builder();
         builder
     }
 

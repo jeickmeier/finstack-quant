@@ -46,21 +46,20 @@ impl ContractDescriptor {
     /// or names another contract, and [`ContractError::UnsupportedVersion`]
     /// when its parsed version is not v1.
     pub fn parse_schema(&self, s: &str) -> Result<u32, ContractError> {
-        let expected = self.id.to_string();
         let Some(version_text) = s
             .strip_prefix(self.id)
             .and_then(|rest| rest.strip_prefix('/'))
         else {
             return Err(ContractError::MalformedSchema {
                 value: s.to_string(),
-                expected,
+                expected: self.id.to_string(),
             });
         };
 
         if version_text.is_empty() || version_text.contains('/') {
             return Err(ContractError::MalformedSchema {
                 value: s.to_string(),
-                expected,
+                expected: self.id.to_string(),
             });
         }
 
@@ -68,7 +67,7 @@ impl ContractDescriptor {
             .parse::<u32>()
             .map_err(|_| ContractError::MalformedSchema {
                 value: s.to_string(),
-                expected,
+                expected: self.id.to_string(),
             })?;
         self.validate_version(version)
     }
@@ -168,10 +167,14 @@ impl ContractDescriptor {
     {
         let value = parse_json_value(bytes, limits)?;
         let schema = match value.get("schema") {
-            Some(schema) => Some(deserialize_json_value::<String>(schema.clone(), limits)?),
+            Some(serde_json::Value::String(schema)) => Some(schema.as_str()),
+            Some(other) => {
+                let _ = deserialize_json_value::<String>(other.clone(), limits)?;
+                None
+            }
             None => None,
         };
-        self.parse_schema_strict(schema.as_deref(), "/schema", limits)?;
+        self.parse_schema_strict(schema, "/schema", limits)?;
         deserialize_json_value(value, limits)
     }
 
@@ -202,6 +205,11 @@ impl ContractDescriptor {
     {
         let value = parse_json_value(bytes, limits)?;
         let version = match value.get("schema_version") {
+            Some(serde_json::Value::Number(num))
+                if num.as_u64().and_then(|v| u32::try_from(v).ok()).is_some() =>
+            {
+                num.as_u64().and_then(|v| u32::try_from(v).ok())
+            }
             Some(version) => Some(
                 deserialize_json_value::<u32>(version.clone(), limits).map_err(
                     |error| match error {

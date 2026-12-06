@@ -44,7 +44,7 @@ pub enum PeriodKind {
 impl fmt::Display for PeriodKind {
     /// Writes the serde label (`daily`, `semi_annual`, ...).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 

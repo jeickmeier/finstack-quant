@@ -88,6 +88,18 @@ impl PeriodCalendar {
                 &format!("{kind} index must be in 1..={count}"),
             ));
         }
+        if matches!(self, Self::Gregorian) {
+            let step = 12 / count;
+            let start_month = Month::January.nth_next(((index - 1) * step) as u8);
+            let start = crate::dates::create_date(year, start_month, 1)?;
+            let end = if index == count {
+                crate::dates::create_date(checked_year_offset(year, 1)?, Month::January, 1)?
+            } else {
+                let end_month = Month::January.nth_next((index * step) as u8);
+                crate::dates::create_date(year, end_month, 1)?
+            };
+            return Ok((start, end));
+        }
         let months = i32::from(12 / count);
         let year_start = self.year_start(year)?;
         let start = year_start.add_months((i32::from(index) - 1) * months)?;
@@ -108,20 +120,16 @@ pub(super) fn build_periods_with_calendar(
 ) -> crate::Result<PeriodPlan> {
     let context = IdContext::Builder(calendar);
     let (start, end) = parse_range(range, context)?;
-    // Reject unsupported dates and excessive work before allocating any periods.
-    calendar.bounds(start.year, start.kind, start.index)?;
-    calendar.bounds(end.year, end.kind, end.index)?;
     let actual_cut = actuals_until
         .map(|value| parse_id(value, context))
         .transpose()?;
-    if let Some(cut) = actual_cut {
-        if cut.kind != start.kind || cut.fiscal != start.fiscal {
-            return Err(invalid_period(
-                actuals_until.unwrap_or_default(),
-                "actuals cutoff must use the same period kind and calendar as the range",
-            ));
-        }
-        calendar.bounds(cut.year, cut.kind, cut.index)?;
+    if let Some(cut) = actual_cut
+        && (cut.kind != start.kind || cut.fiscal != start.fiscal)
+    {
+        return Err(invalid_period(
+            actuals_until.unwrap_or_default(),
+            "actuals cutoff must use the same period kind and calendar as the range",
+        ));
     }
     let mut count = 0usize;
     for year in start.year..=end.year {
@@ -140,18 +148,27 @@ pub(super) fn build_periods_with_calendar(
         }
     }
     let mut periods = Vec::with_capacity(count);
-    let mut current = start;
-    for index in 0..count {
-        let (period_start, period_end) =
-            calendar.bounds(current.year, current.kind, current.index)?;
-        periods.push(Period {
-            id: current,
-            start: period_start,
-            end: period_end,
-            is_actual: actual_cut.is_some_and(|cut| current <= cut),
-        });
-        if index + 1 < count {
-            current = current.shift(1, calendar)?;
+    for year in start.year..=end.year {
+        let first = if year == start.year { start.index } else { 1 };
+        let last = if year == end.year {
+            end.index
+        } else {
+            calendar.max_index(year, start.kind)?
+        };
+        for idx in first..=last {
+            let current = PeriodId {
+                year,
+                index: idx,
+                kind: start.kind,
+                fiscal: start.fiscal,
+            };
+            let (period_start, period_end) = calendar.bounds(year, start.kind, idx)?;
+            periods.push(Period {
+                id: current,
+                start: period_start,
+                end: period_end,
+                is_actual: actual_cut.is_some_and(|cut| current <= cut),
+            });
         }
     }
     Ok(PeriodPlan { calendar, periods })

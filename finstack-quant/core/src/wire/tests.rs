@@ -237,6 +237,32 @@ fn serde_tag_rejects_untagged_forms() {
 }
 
 #[test]
+fn serde_label_handles_raw_value_strings_and_128bit_integers() {
+    let raw_str =
+        serde_json::value::RawValue::from_string("\"hello\"".to_string()).expect("valid json");
+    assert_eq!(serde_label(&raw_str).expect("raw json string"), "hello");
+
+    let raw_num = serde_json::value::RawValue::from_string("123".to_string()).expect("valid json");
+    assert!(matches!(
+        serde_label(&raw_num),
+        Err(crate::Error::Internal(ref msg)) if msg == "expected a string serde form, got 123"
+    ));
+
+    assert!(matches!(
+        serde_label(&123_i128),
+        Err(crate::Error::Internal(ref msg)) if msg == "expected a string serde form, got 123"
+    ));
+    assert!(matches!(
+        serde_label(&123_u128),
+        Err(crate::Error::Internal(ref msg)) if msg == "expected a string serde form, got 123"
+    ));
+    assert!(matches!(
+        serde_label(&i128::MAX),
+        Err(crate::Error::Internal(ref msg)) if msg == "number out of range"
+    ));
+}
+
+#[test]
 fn finite_or_nan_json_round_trips_exactly_numbers_and_lowercase_nan() {
     for value in [
         json!(-f64::MAX),

@@ -166,27 +166,39 @@ impl PiecewiseConstantCurve {
             return Ok(0.0);
         }
         let first = self.times.partition_point(|&knot| knot <= start) - 1;
-        let segments = self.times[first..]
-            .iter()
-            .enumerate()
-            .take_while(|(_, knot)| **knot < end)
-            .filter_map(|(offset, &knot)| {
-                let i = first + offset;
-                let sigma = self.values[i];
-                if sigma == 0.0 {
-                    return None;
-                }
-                let left = start.max(knot);
-                let right = self.times.get(i + 1).copied().unwrap_or(end).min(end);
-                Some(segment_log2(sigma, kappa, anchor, left, right))
-            });
-        let Some(largest) = segments.clone().reduce(f64::max) else {
+        let abs_kappa = kappa.abs();
+        let log2_abs_kappa = if kappa == 0.0 { 0.0 } else { abs_kappa.log2() };
+        let mut logs = smallvec::SmallVec::<[f64; 32]>::new();
+        let mut largest = f64::NEG_INFINITY;
+        for (offset, &knot) in self.times[first..].iter().enumerate() {
+            if knot >= end {
+                break;
+            }
+            let i = first + offset;
+            let sigma = self.values[i];
+            if sigma == 0.0 {
+                continue;
+            }
+            let left = start.max(knot);
+            let right = self.times.get(i + 1).copied().unwrap_or(end).min(end);
+            let log = segment_log2(sigma, kappa, abs_kappa, log2_abs_kappa, anchor, left, right);
+            if log > largest {
+                largest = log;
+            }
+            logs.push(log);
+        }
+        if logs.is_empty() {
             return Ok(0.0);
-        };
+        }
         if largest.is_finite() {
-            let sum =
-                crate::math::summation::neumaier_sum(segments.map(|log| (log - largest).exp2()))?;
-            let total = (largest + sum.log2()).exp2();
+            let total = if logs.len() == 1 {
+                largest.exp2()
+            } else {
+                let sum = crate::math::summation::neumaier_sum(
+                    logs.iter().map(|&log| (log - largest).exp2()),
+                )?;
+                (largest + sum.log2()).exp2()
+            };
             if total.is_finite() && total > 0.0 {
                 return Ok(total);
             }
@@ -199,7 +211,16 @@ impl PiecewiseConstantCurve {
 
 // Work in log2 so a squared coefficient, segment or damping factor need not
 // be individually representable. Choose the hotter endpoint for either sign.
-fn segment_log2(sigma: f64, kappa: f64, anchor: f64, left: f64, right: f64) -> f64 {
+#[inline]
+fn segment_log2(
+    sigma: f64,
+    kappa: f64,
+    abs_kappa: f64,
+    log2_abs_kappa: f64,
+    anchor: f64,
+    left: f64,
+    right: f64,
+) -> f64 {
     let d = right - left;
     let scale = 2.0 * sigma.log2();
     if kappa == 0.0 {
@@ -207,13 +228,13 @@ fn segment_log2(sigma: f64, kappa: f64, anchor: f64, left: f64, right: f64) -> f
     }
     let hot = if kappa > 0.0 { right } else { left };
     let damping = -2.0 * (kappa * (anchor - hot));
-    let x = 2.0 * (kappa.abs() * d);
+    let x = 2.0 * (abs_kappa * d);
     let log_length = if x == 0.0 {
         d.log2()
     } else if x < 1.0 {
         d.log2() + (-(-x).exp_m1() / x).log2()
     } else {
-        (-(-x).exp_m1()).log2() - 1.0 - kappa.abs().log2()
+        (-(-x).exp_m1()).log2() - 1.0 - log2_abs_kappa
     };
     damping.mul_add(std::f64::consts::LOG2_E, scale + log_length)
 }

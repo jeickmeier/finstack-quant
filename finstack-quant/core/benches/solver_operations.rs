@@ -105,6 +105,48 @@ impl DenseSystem {
                     .sum::<f64>();
         }
     }
+
+    fn jacobian(&self, params: &[f64], jac: &mut [f64]) {
+        assert_eq!(params.len(), self.n_params);
+        assert_eq!(jac.len(), self.n_residuals * self.n_params);
+        for i in 0..self.n_residuals {
+            let coeff_row = &self.coeffs[i * self.n_params..(i + 1) * self.n_params];
+            let jac_row = &mut jac[i * self.n_params..(i + 1) * self.n_params];
+            for j in 0..self.n_params {
+                let deriv = if self.nonlinear {
+                    1.0 + 0.5 * params[j]
+                } else {
+                    1.0
+                };
+                jac_row[j] = coeff_row[j] * deriv;
+            }
+        }
+    }
+}
+
+fn check_analytical_jacobian(system: &DenseSystem, params: &[f64]) {
+    let mut jac = vec![0.0; system.n_residuals * system.n_params];
+    system.jacobian(params, &mut jac);
+    let h = 1e-7_f64;
+    let mut p_work = params.to_vec();
+    let mut r_plus = vec![0.0; system.n_residuals];
+    let mut r_minus = vec![0.0; system.n_residuals];
+    for j in 0..system.n_params {
+        let orig = params[j];
+        p_work[j] = orig + h;
+        system.residuals(&p_work, &mut r_plus);
+        p_work[j] = orig - h;
+        system.residuals(&p_work, &mut r_minus);
+        p_work[j] = orig;
+        for i in 0..system.n_residuals {
+            let fd = (r_plus[i] - r_minus[i]) / (2.0 * h);
+            let actual = jac[i * system.n_params + j];
+            assert!(
+                (actual - fd).abs() <= 1e-8,
+                "Jacobian mismatch at ({i}, {j}): analytic={actual}, fd={fd}"
+            );
+        }
+    }
 }
 
 fn date(year: i32, month: Month, day: u8) -> Date {
@@ -164,7 +206,12 @@ fn check_root(root: f64, expected: f64, residual: f64, scale: f64) {
     assert!(residual.is_finite() && residual.abs() <= scale * 1e-9);
 }
 
-fn checked_lm(system: &DenseSystem, solution: &LmSolution, expected: LmTerminationReason) {
+fn checked_lm(
+    system: &DenseSystem,
+    solution: &LmSolution,
+    expected: LmTerminationReason,
+    numerical_jacobian: bool,
+) {
     assert_eq!(solution.params.len(), system.n_params);
     assert!(solution.params.iter().all(|value| value.is_finite()));
     assert_eq!(solution.stats.termination_reason, expected);
@@ -178,15 +225,45 @@ fn checked_lm(system: &DenseSystem, solution: &LmSolution, expected: LmTerminati
     );
     assert!(solution.stats.iterations > 0);
     assert!(solution.stats.jacobian_evals > 0);
-    assert!(
-        solution.stats.residual_evals
-            >= 1 + 2 * system.n_params * solution.stats.jacobian_evals + solution.stats.iterations
-    );
+    if numerical_jacobian {
+        assert!(
+            solution.stats.residual_evals
+                >= 1 + 2 * system.n_params * solution.stats.jacobian_evals
+                    + solution.stats.iterations
+        );
+    } else {
+        assert_eq!(solution.stats.residual_evals, 1 + solution.stats.iterations);
+    }
     let mut residuals = vec![0.0; system.n_residuals];
     system.residuals(&solution.params, &mut residuals);
     let norm = residuals.iter().map(|r| r * r).sum::<f64>().sqrt();
     assert!(norm.is_finite());
     assert!((norm - solution.stats.final_residual_norm).abs() <= 1e-12);
+}
+
+fn large_xirr_flows(n: usize) -> Vec<(Date, f64)> {
+    let start = date(2025, Month::January, 1);
+    let step_days = if n <= 60 { 91i64 } else { 30i64 };
+    let coupon = if n <= 60 { 2_000.0 } else { 700.0 };
+    let mut flows = Vec::with_capacity(n);
+    flows.push((start, -100_000.0));
+    for i in 1..n {
+        let amt = if i + 1 == n {
+            100_000.0 + coupon
+        } else {
+            coupon
+        };
+        flows.push((start + time::Duration::days(i as i64 * step_days), amt));
+    }
+    flows
+}
+
+fn permute_flows(sorted: &[(Date, f64)]) -> Vec<(Date, f64)> {
+    let n = sorted.len();
+    // Stride 37 is coprime to both 60 and 120, yielding a deterministic bijection.
+    let permuted: Vec<(Date, f64)> = (0..n).map(|i| sorted[(i * 37 + 13) % n]).collect();
+    assert!(!permuted.windows(2).all(|w| w[0].0 <= w[1].0));
+    permuted
 }
 
 fn benchmark_xirr_performance(c: &mut Criterion) {
@@ -212,6 +289,47 @@ fn benchmark_xirr_performance(c: &mut Criterion) {
             });
         });
     }
+
+    for n in [60usize, 120] {
+        let flow_label = format!("{n}_flows");
+        group.bench_function(BenchmarkId::new("sorted", &flow_label), |b| {
+            let flows = large_xirr_flows(n);
+            let objective = |rate| dated_npv(&flows, 365.0, rate);
+            let expected = reference_root(objective);
+            let checked = xirr(&flows).expect("large sorted XIRR preflight");
+            check_root(
+                checked,
+                expected,
+                objective(checked),
+                flows.iter().map(|(_, amount)| amount.abs()).sum(),
+            );
+            b.iter(|| {
+                let root = xirr(black_box(&flows)).expect("XIRR converges");
+                black_box(root)
+            });
+        });
+
+        group.bench_function(BenchmarkId::new("unsorted", &flow_label), |b| {
+            let sorted = large_xirr_flows(n);
+            let unsorted = permute_flows(&sorted);
+            let objective = |rate| dated_npv(&sorted, 365.0, rate);
+            let expected = reference_root(objective);
+            let sorted_root = xirr(&sorted).expect("sorted ref");
+            let checked = xirr(&unsorted).expect("large unsorted XIRR preflight");
+            check_root(
+                checked,
+                expected,
+                objective(checked),
+                sorted.iter().map(|(_, amount)| amount.abs()).sum(),
+            );
+            assert!((checked - sorted_root).abs() <= 1e-12);
+            b.iter(|| {
+                let root = xirr(black_box(&unsorted)).expect("XIRR converges");
+                black_box(root)
+            });
+        });
+    }
+
     group.finish();
 }
 
@@ -232,6 +350,22 @@ fn benchmark_brent(c: &mut Criterion) {
             black_box(root)
         });
     });
+
+    group.bench_function("brent_in_bracket", |b| {
+        let f = |x: f64| x * x - 2.0;
+        let solver = BrentSolver::new(1e-12, 100).expect("valid Brent solver");
+        let checked = solver
+            .solve_in_bracket(|x| Ok(f(x)), 0.0, 2.0)
+            .expect("Brent bracket preflight converges");
+        check_root(checked, 2.0_f64.sqrt(), f(checked), 2.0);
+        b.iter(|| {
+            let root = solver
+                .solve_in_bracket(|x| Ok(f(x)), black_box(0.0), black_box(2.0))
+                .expect("Brent in bracket converges");
+            black_box(root)
+        });
+    });
+
     group.finish();
 }
 
@@ -297,6 +431,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
             &system,
             &checked,
             LmTerminationReason::ConvergedResidualNorm,
+            true,
         );
         assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
         for (actual, expected) in checked.params.iter().zip(&expected) {
@@ -335,7 +470,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
                     .expect("rank-one termination control returns diagnostics")
             };
             let checked = solve();
-            checked_lm(&system, &checked, LmTerminationReason::MaxIterations);
+            checked_lm(&system, &checked, LmTerminationReason::MaxIterations, true);
             assert_eq!(checked.stats.iterations, 1);
             assert_eq!(checked.stats.jacobian_evals, 1);
             assert_eq!(checked.stats.residual_evals, 102);
@@ -352,6 +487,90 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
             });
         },
     );
+
+    for (label, n_params, n_residuals) in [("10x4", 4usize, 10usize), ("20x15", 15, 20)] {
+        group.bench_function(BenchmarkId::new("nonlinear_fd", label), |b| {
+            let (system, expected) = DenseSystem::full_rank(n_params, n_residuals);
+            let initial = vec![0.01; system.n_params];
+            let solver =
+                LevenbergMarquardtSolver::new(LM_TOLERANCE, 1e-12, 200).expect("valid LM solver");
+            let solve = || {
+                solver
+                    .solve_least_squares(
+                        |p, r| {
+                            system.residuals(p, r);
+                            Ok(())
+                        },
+                        black_box(&initial),
+                        system.n_residuals,
+                    )
+                    .expect("calibration-sized FD LM solve succeeds")
+            };
+            let checked = solve();
+            checked_lm(
+                &system,
+                &checked,
+                LmTerminationReason::ConvergedResidualNorm,
+                true,
+            );
+            assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
+            for (actual, exp) in checked.params.iter().zip(&expected) {
+                assert!((actual - exp).abs() < 1e-8);
+            }
+            drop(checked);
+            b.iter(|| {
+                let solution = solve();
+                black_box(solution)
+            });
+        });
+    }
+
+    for (label, n_params, n_residuals) in [
+        ("10x4", 4usize, 10usize),
+        ("20x15", 15, 20),
+        ("100x50", 50, 100),
+    ] {
+        group.bench_function(BenchmarkId::new("nonlinear_analytic_jac", label), |b| {
+            let (system, expected) = DenseSystem::full_rank(n_params, n_residuals);
+            let initial = vec![0.01; system.n_params];
+            check_analytical_jacobian(&system, &initial);
+            let solver =
+                LevenbergMarquardtSolver::new(LM_TOLERANCE, 1e-12, 200).expect("valid LM solver");
+            let solve = || {
+                solver
+                    .solve_least_squares_with_jacobian(
+                        |p, r| {
+                            system.residuals(p, r);
+                            Ok(())
+                        },
+                        |p, j| {
+                            system.jacobian(p, j);
+                            Ok(())
+                        },
+                        black_box(&initial),
+                        system.n_residuals,
+                    )
+                    .expect("analytic-Jacobian LM solve succeeds")
+            };
+            let checked = solve();
+            checked_lm(
+                &system,
+                &checked,
+                LmTerminationReason::ConvergedResidualNorm,
+                false,
+            );
+            assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
+            for (actual, exp) in checked.params.iter().zip(&expected) {
+                assert!((actual - exp).abs() < 1e-8);
+            }
+            drop(checked);
+            b.iter(|| {
+                let solution = solve();
+                black_box(solution)
+            });
+        });
+    }
+
     group.finish();
 }
 

@@ -43,6 +43,14 @@ pub(super) struct RawForwardCurve {
 
 impl From<ForwardCurve> for RawForwardCurve {
     fn from(curve: ForwardCurve) -> Self {
+        let knot_points = curve.core.knot_points();
+        let transform = curve.core.transform.as_ref().map(|tr| {
+            ForwardCurveTransformWire::from_parts(
+                tr.source_base_date,
+                curve.core.source_knot_points(),
+                tr.adjustment.clone(),
+            )
+        });
         RawForwardCurve {
             id: curve.id.to_string(),
             base: curve.core.base,
@@ -53,12 +61,12 @@ impl From<ForwardCurve> for RawForwardCurve {
                 .as_ref()
                 .map(|calendar| calendar.id.clone()),
             index_tenor: curve.index_tenor,
-            knot_points: curve.core.knot_points(),
+            knot_points,
             interp_style: curve.core.interp.style(),
             extrapolation: curve.core.interp.extrapolation(),
             rate_calibration: curve.rate_calibration,
             fx_policy: curve.fx_policy,
-            transform: curve.core.transform.map(ForwardCurveTransformWire::from),
+            transform,
         }
     }
 }

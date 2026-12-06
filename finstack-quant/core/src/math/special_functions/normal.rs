@@ -1,19 +1,9 @@
 //! Error function, log-Gamma, and Gaussian distribution functions.
 
-use std::sync::LazyLock;
-
 use statrs::distribution::Normal;
 
-/// Static standard normal distribution N(0, 1) for performance.
-///
-/// Creating `Normal::new(0.0, 1.0)` on every call to `norm_cdf`, `norm_pdf`, etc.
-/// is wasteful in hot paths (Black-Scholes pricing, Monte Carlo, copula models).
-/// This static instance is initialized once and reused across all calls.
-///
-/// # Safety Justification for `expect`
-///
-/// Built with `statrs`'s infallible `Normal::standard()`.
-static STANDARD_NORMAL: LazyLock<Normal> = LazyLock::new(Normal::standard);
+/// Precomputed `0.5 * ln(2 * pi)` for log-density and asymptotic tail evaluation.
+const HALF_LN_2PI: f64 = 0.918_938_533_204_672_7;
 
 /// Error function.
 ///
@@ -152,7 +142,8 @@ pub fn ln_gamma(x: f64) -> crate::Result<f64> {
 ///
 /// # Implementation
 ///
-/// Uses a static standard normal distribution instance for performance in hot paths.
+/// Delegates directly to `statrs::distribution::Normal::standard()` without
+/// atomic synchronization overhead.
 ///
 /// # Errors
 /// Returns a validation error if `x` is NaN.
@@ -170,7 +161,7 @@ pub fn norm_cdf(x: f64) -> crate::Result<f64> {
 #[inline]
 pub fn norm_cdf_unchecked(x: f64) -> f64 {
     use statrs::distribution::ContinuousCDF;
-    STANDARD_NORMAL.cdf(x)
+    Normal::standard().cdf(x)
 }
 
 /// Natural logarithm of the standard normal cumulative probability.
@@ -232,7 +223,7 @@ pub fn log_norm_cdf(x: f64) -> crate::Result<f64> {
             }
             term = next;
         }
-        -0.5 * x * x - (-x).ln() - 0.5 * (2.0 * std::f64::consts::PI).ln() + sum.ln()
+        -0.5 * x * x - (-x).ln() - HALF_LN_2PI + sum.ln()
     };
     if x.is_finite() && !value.is_finite() {
         return Err(crate::Error::Internal(
@@ -399,7 +390,7 @@ pub fn norm_pdf_with_params(x: f64, mean: f64, std_dev: f64) -> crate::Result<f6
     if standard_density.is_normal() && direct.is_normal() {
         return Ok(direct);
     }
-    let log_density = -0.5 * (2.0 * std::f64::consts::PI).ln() - std_dev.ln() - 0.5 * z * z;
+    let log_density = -HALF_LN_2PI - std_dev.ln() - 0.5 * z * z;
     let density = log_density.exp();
     if density.is_finite() {
         Ok(density)
@@ -454,12 +445,12 @@ pub fn norm_pdf_with_params(x: f64, mean: f64, std_dev: f64) -> crate::Result<f6
 ///
 /// # Implementation
 ///
-/// Uses a static standard normal distribution instance for performance in hot
-/// paths. statrs 0.18 evaluates the quantile via a Boost-Math-derived
-/// `erfc_inv` rational approximation (not Wichura's AS 241). Delivered
-/// accuracy: CDF–quantile round trips agree to
-/// ~5e-12 absolute in the central region, and the quantile itself is accurate
-/// to ~1e-6 relative in the far tails (p down to ~1e-300).
+/// Delegates directly to `statrs::distribution::Normal::standard()` without
+/// atomic synchronization overhead. statrs 0.18 evaluates the quantile via a
+/// Boost-Math-derived `erfc_inv` rational approximation (not Wichura's AS 241).
+/// Delivered accuracy: CDF–quantile round trips agree to ~5e-12 absolute in the
+/// central region, and the quantile itself is accurate to ~1e-6 relative in the
+/// far tails (p down to ~1e-300).
 #[inline]
 pub fn standard_normal_inv_cdf(p: f64) -> crate::Result<f64> {
     use statrs::distribution::ContinuousCDF;
@@ -476,7 +467,7 @@ pub fn standard_normal_inv_cdf(p: f64) -> crate::Result<f64> {
     if p == 1.0 {
         return Ok(f64::INFINITY);
     }
-    let quantile = STANDARD_NORMAL.inverse_cdf(p);
+    let quantile = Normal::standard().inverse_cdf(p);
     if !quantile.is_finite() || (quantile == 0.0 && p.to_bits() != 0.5_f64.to_bits()) {
         return Err(crate::Error::Internal(
             "normal quantile cannot be resolved in the finite output range".into(),

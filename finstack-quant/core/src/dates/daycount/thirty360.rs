@@ -9,8 +9,6 @@
 
 use time::{Date, Month};
 
-use crate::dates::date_extensions::DateExt;
-
 /// Day adjustments of the 30/360 conventions without a termination input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Thirty360Variant {
@@ -24,29 +22,33 @@ pub(super) enum Thirty360Variant {
     Italian,
 }
 
-/// `N = 360(Y₂-Y₁) + 30(M₂-M₁) + (D₂' - D₁')` over the original years and
-/// months of a forward interval.
-fn synthetic_days(start: Date, end: Date, d1_adj: u8, d2_adj: u8) -> i64 {
-    360 * (i64::from(end.year()) - i64::from(start.year()))
-        + 30 * (i64::from(end.month() as u8) - i64::from(start.month() as u8))
+/// `N = 360(Y₂-Y₁) + 30(M₂-M₁) + (D₂' - D₁')` from already-decoded calendar fields.
+#[inline]
+fn synthetic_days_ymd(y1: i32, m1: Month, d1_adj: u8, y2: i32, m2: Month, d2_adj: u8) -> i64 {
+    360 * (i64::from(y2) - i64::from(y1))
+        + 30 * (i64::from(m2 as u8) - i64::from(m1 as u8))
         + (i64::from(d2_adj) - i64::from(d1_adj))
+}
+
+/// Whether `(y, m, d)` is the last day of February (28 or 29).
+#[inline]
+fn is_last_day_of_february(y: i32, m: Month, d: u8) -> bool {
+    m == Month::February && d == m.length(y)
 }
 
 /// Synthetic day count of the forward interval `[start, end)` under `variant`.
 pub(super) fn thirty_360_days(start: Date, end: Date, variant: Thirty360Variant) -> i64 {
-    let (d1, d2) = (start.day(), end.day());
+    let (y1, m1, d1) = start.to_calendar_date();
+    let (y2, m2, d2) = end.to_calendar_date();
     let (d1_adj, d2_adj) = match variant {
         Thirty360Variant::UsEom => {
             // Day 31 or February month-end start becomes 30; day 31 end becomes
             // 30 after an adjusted-30 start; February month-end end becomes 30
             // when the start is also February month-end.
-            let d1_adj = if d1 == 31 || is_last_day_of_february(start) {
-                30
-            } else {
-                d1
-            };
+            let start_feb_eom = is_last_day_of_february(y1, m1, d1);
+            let d1_adj = if d1 == 31 || start_feb_eom { 30 } else { d1 };
             let d2_adj = if (d2 == 31 && d1_adj == 30)
-                || (is_last_day_of_february(end) && is_last_day_of_february(start))
+                || (start_feb_eom && is_last_day_of_february(y2, m2, d2))
             {
                 30
             } else {
@@ -61,17 +63,20 @@ pub(super) fn thirty_360_days(start: Date, end: Date, variant: Thirty360Variant)
         }
         Thirty360Variant::European => (d1.min(30), d2.min(30)),
         Thirty360Variant::Italian => {
-            let italian = |date: Date, day: u8| {
-                if day == 31 || (date.month() == Month::February && day > 27) {
-                    30
-                } else {
-                    day
-                }
+            let d1_adj = if d1 == 31 || (m1 == Month::February && d1 > 27) {
+                30
+            } else {
+                d1
             };
-            (italian(start, d1), italian(end, d2))
+            let d2_adj = if d2 == 31 || (m2 == Month::February && d2 > 27) {
+                30
+            } else {
+                d2
+            };
+            (d1_adj, d2_adj)
         }
     };
-    synthetic_days(start, end, d1_adj, d2_adj)
+    synthetic_days_ymd(y1, m1, d1_adj, y2, m2, d2_adj)
 }
 
 /// Synthetic day count of the forward interval `[start, end)` under 30E/360
@@ -81,21 +86,13 @@ pub(super) fn thirty_360_days(start: Date, end: Date, variant: Thirty360Variant)
 /// 30 when it is day 31, or the last day of February unless
 /// `end_is_termination_date` (the end is the contractual termination date).
 pub(super) fn thirty_e_360_isda_days(start: Date, end: Date, end_is_termination_date: bool) -> i64 {
-    let d1_adj = if start == start.end_of_month() {
-        30
-    } else {
-        start.day()
-    };
-    let d2 = end.day();
-    let d2_adj = if d2 == 31 || (is_last_day_of_february(end) && !end_is_termination_date) {
+    let (y1, m1, d1) = start.to_calendar_date();
+    let (y2, m2, d2) = end.to_calendar_date();
+    let d1_adj = if d1 == m1.length(y1) { 30 } else { d1 };
+    let d2_adj = if d2 == 31 || (!end_is_termination_date && is_last_day_of_february(y2, m2, d2)) {
         30
     } else {
         d2
     };
-    synthetic_days(start, end, d1_adj, d2_adj)
-}
-
-/// Whether `date` is the last day of February (28 or 29).
-fn is_last_day_of_february(date: Date) -> bool {
-    date.month() == Month::February && date == date.end_of_month()
+    synthetic_days_ymd(y1, m1, d1_adj, y2, m2, d2_adj)
 }

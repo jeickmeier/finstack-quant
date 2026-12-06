@@ -32,32 +32,68 @@ use super::rounding::{
     validate_rounding_scale,
 };
 
-/// Format an integer string (optionally prefixed by `-`) with thousands
-/// separator `sep`.
-pub(super) fn group_thousands(int_str: &str, sep: char) -> String {
-    let (is_neg, digits) = match int_str.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, int_str),
-    };
-
-    let bytes = digits.as_bytes();
-    let mut rev: Vec<char> = Vec::with_capacity(bytes.len() + bytes.len() / 3 + 1);
-    for (i, &b) in bytes.iter().rev().enumerate() {
-        if i > 0 && i % 3 == 0 {
-            rev.push(sep);
+/// Stream an integer digit string (optionally prefixed by `-`) with thousands
+/// separator `sep` into `w` in a single forward pass with zero intermediate allocation.
+fn write_grouped_int(w: &mut impl fmt::Write, int_str: &str, sep: char) -> fmt::Result {
+    let digits = match int_str.strip_prefix('-') {
+        Some(rest) => {
+            w.write_char('-')?;
+            rest
         }
-        rev.push(b as char);
+        None => int_str,
+    };
+    let len = digits.len();
+    if len <= 3 {
+        return w.write_str(digits);
     }
-    rev.reverse();
+    let first = match len % 3 {
+        0 => 3,
+        r => r,
+    };
+    w.write_str(&digits[..first])?;
+    let mut pos = first;
+    while pos < len {
+        w.write_char(sep)?;
+        w.write_str(&digits[pos..pos + 3])?;
+        pos += 3;
+    }
+    Ok(())
+}
 
-    let mut out = String::with_capacity(rev.len() + usize::from(is_neg));
-    if is_neg {
-        out.push('-');
+/// Fixed-capacity stack buffer implementing `fmt::Write` for zero-alloc Money formatting.
+struct StackFmtBuf {
+    buf: [u8; 64],
+    len: usize,
+}
+
+impl StackFmtBuf {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            buf: [0; 64],
+            len: 0,
+        }
     }
-    for c in rev {
-        out.push(c);
+
+    #[inline]
+    fn as_str(&self) -> &str {
+        // Only valid UTF-8 written via `fmt::Write::write_str`.
+        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
     }
-    out
+}
+
+impl fmt::Write for StackFmtBuf {
+    #[inline]
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let bytes = s.as_bytes();
+        let next = self.len + bytes.len();
+        if next > self.buf.len() {
+            return Err(fmt::Error);
+        }
+        self.buf[self.len..next].copy_from_slice(bytes);
+        self.len = next;
+        Ok(())
+    }
 }
 
 /// Formatting options for [`Money::format_with`].
@@ -203,6 +239,15 @@ impl Money {
     ///
     /// * `opts` - Display precision (currency minor units when omitted), currency-prefix flag, optional thousands separator, and rounding mode; does not change the stored amount.
     pub fn format_with(&self, opts: FormatOpts) -> String {
+        let mut out = String::with_capacity(48);
+        let _ = self.write_formatted(&mut out, opts);
+        out
+    }
+
+    /// Stream formatted money directly into `w` with zero heap allocations.
+    fn write_formatted(&self, w: &mut impl fmt::Write, opts: FormatOpts) -> fmt::Result {
+        use core::fmt::Write as _;
+
         let dp = opts
             .decimals
             .unwrap_or_else(|| usize::from(self.currency.decimals()));
@@ -212,25 +257,35 @@ impl Money {
         if rounded.is_zero() {
             rounded.set_sign_positive(true);
         }
-        let raw = format!("{val:.prec$}", val = rounded, prec = dp);
-        let value = match opts.group {
-            Some(sep) => {
-                let (int_part, frac_part) = match raw.split_once('.') {
-                    Some((i, f)) => (i, Some(f)),
-                    None => (raw.as_str(), None),
-                };
-                let int_fmt = group_thousands(int_part, sep);
-                match frac_part {
-                    Some(frac) => format!("{int_fmt}.{frac}"),
-                    None => int_fmt,
-                }
-            }
-            None => raw,
-        };
         if opts.show_currency {
-            format!("{} {}", self.currency(), value)
+            w.write_str(self.currency.code())?;
+            w.write_char(' ')?;
+        }
+        let Some(sep) = opts.group else {
+            return write!(w, "{rounded:.dp$}");
+        };
+        let mut raw_buf = StackFmtBuf::new();
+        if write!(raw_buf, "{rounded:.dp$}").is_ok() {
+            let raw = raw_buf.as_str();
+            match raw.split_once('.') {
+                Some((int_part, frac_part)) => {
+                    write_grouped_int(w, int_part, sep)?;
+                    w.write_char('.')?;
+                    w.write_str(frac_part)
+                }
+                None => write_grouped_int(w, raw, sep),
+            }
         } else {
-            value
+            // Unreachable for valid Decimal (<= 59 chars), safe fallback.
+            let raw = format!("{rounded:.dp$}");
+            match raw.split_once('.') {
+                Some((int_part, frac_part)) => {
+                    write_grouped_int(w, int_part, sep)?;
+                    w.write_char('.')?;
+                    w.write_str(frac_part)
+                }
+                None => write_grouped_int(w, &raw, sep),
+            }
         }
     }
 
@@ -1041,7 +1096,7 @@ impl fmt::Display for Money {
         // Route through the canonical formatter so `Display` always agrees with
         // `format(currency_decimals, true)` (a raw `{:.prec$}` on the Decimal
         // would truncate instead of round).
-        f.write_str(&self.format_with(FormatOpts::default()))
+        self.write_formatted(f, FormatOpts::default())
     }
 }
 

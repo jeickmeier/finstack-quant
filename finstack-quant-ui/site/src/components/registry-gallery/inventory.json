@@ -1732,7 +1732,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/equity-tranche.json",
-      "sha256": "139eb6577bdd9b0dc13d69a02a9d92ff8b76a5b0ebc8f20ad880b99ddedda9b4"
+      "sha256": "52afcc793cccdf5e77630fe050090c10304fc6740614c82b09e84e446c9c4551"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/cashflows/cases.json",
@@ -1740,7 +1740,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/loan-yield/cases.json",
-      "sha256": "1e17e2a498116b168ba6045981f342bc225459447b82ad3b26dbd39c28622a29"
+      "sha256": "4b1ba243c04f9907b69bb74e19ef7bb8bf9b878dbf6f8e76444c9d8c2425613e"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/bond-credit/cases.json",
@@ -1848,7 +1848,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/returns/cases.json",
-      "sha256": "56a5384b8e12812a5afd343937d2f60e14e3a8d954b1fd8c9ad8ea0b287926bc"
+      "sha256": "07cd35b6231132ed61fab7514d5e580194db8f65a9a9b4c3506127b5fad92464"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/brinson/cases.json",
@@ -1908,7 +1908,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-lbo.json",
-      "sha256": "1b06b99510b5039cf672df7131cf8731cb97af813ef348622eda001dd24990b3"
+      "sha256": "379eee9063e48d220a00d1f3543676af0e949ccfdf58877b7a76e5f3436f27af"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-sensitivity-run.json",

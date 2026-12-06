@@ -235,12 +235,6 @@ impl NeumaierAccumulator {
     /// ```
     #[inline]
     pub fn add(&mut self, x: f64) -> crate::Result<()> {
-        if !x.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(x),
-            }
-            .into());
-        }
         let t = self.sum + x;
         let delta_c = if self.sum.abs() >= x.abs() {
             (self.sum - t) + x
@@ -249,9 +243,7 @@ impl NeumaierAccumulator {
         };
         let next_c = self.c + delta_c;
         if !(t.is_finite() && next_c.is_finite()) {
-            return Err(crate::Error::Internal(
-                "compensated sum overflowed".to_string(),
-            ));
+            return Err(neumaier_add_error(x));
         }
         self.sum = t;
         self.c = next_c;
@@ -281,4 +273,16 @@ impl NeumaierAccumulator {
         }
         Ok(if total == 0.0 { 0.0 } else { total })
     }
+}
+
+#[cold]
+#[inline(never)]
+fn neumaier_add_error(x: f64) -> crate::Error {
+    if !x.is_finite() {
+        return crate::InputError::NonFiniteValue {
+            kind: crate::NonFiniteKind::classify(x),
+        }
+        .into();
+    }
+    crate::Error::Internal("compensated sum overflowed".to_string())
 }

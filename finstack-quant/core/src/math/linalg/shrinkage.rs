@@ -2,7 +2,7 @@
 
 use super::square_len;
 use crate::math::stats::{MAX_EXACT_COUNT, frexp_exp, ldexp};
-use crate::math::summation::{NeumaierAccumulator, neumaier_sum};
+use crate::math::summation::NeumaierAccumulator;
 use crate::{Error, Result};
 
 /// Two-term expansions retain the leading rounding residual when a Frobenius
@@ -246,29 +246,59 @@ pub fn ledoit_wolf_shrinkage(
         ));
     }
     let tf = t as f64;
-    let mut x = Vec::new();
-    x.try_reserve_exact(observations.len())
+    // Compute per-column min/max in one contiguous row-major pass and transpose
+    // into column-major `x_cols` so all subsequent operations are unit-stride.
+    let mut col_lo = vec![f64::INFINITY; n];
+    let mut col_hi = vec![f64::NEG_INFINITY; n];
+    let mut x_cols = Vec::new();
+    x_cols
+        .try_reserve_exact(observations.len())
         .map_err(|_| Error::Validation("Ledoit-Wolf panel exceeds available storage".into()))?;
-    x.extend_from_slice(observations);
+    x_cols.resize(observations.len(), 0.0);
+    for (row_idx, row) in observations.chunks_exact(n).enumerate() {
+        for (col, &v) in row.iter().enumerate() {
+            if v < col_lo[col] {
+                col_lo[col] = v;
+            }
+            if v > col_hi[col] {
+                col_hi[col] = v;
+            }
+            x_cols[col * t + row_idx] = v;
+        }
+    }
+
     let mut exponents = vec![0; n];
     for (col, column_exp) in exponents.iter_mut().enumerate() {
-        let values = || observations.iter().skip(col).step_by(n).copied();
-        let lo = values().fold(f64::INFINITY, f64::min);
-        let hi = values().fold(f64::NEG_INFINITY, f64::max);
+        let lo = col_lo[col];
+        let hi = col_hi[col];
+        let col_slice = &mut x_cols[col * t..(col + 1) * t];
         // Shift clustered values toward zero before taking their mean; a column
         // spanning zero already has a suitable origin for its binary scaling.
         let origin = 0.0_f64.clamp(lo, hi);
         let spread = (lo - origin).abs().max((hi - origin).abs());
         if spread == 0.0 {
-            x.iter_mut().skip(col).step_by(n).for_each(|v| *v = 0.0);
+            col_slice.fill(0.0);
             continue;
         }
         let exp = frexp_exp(spread);
         *column_exp = exp;
-        let shifted = |v: f64| ldexp(v - origin, -exp);
-        let center = neumaier_sum(values().map(shifted))? / tf;
-        for value in x.iter_mut().skip(col).step_by(n) {
-            *value = shifted(*value) - center;
+        let inv_scale = crate::math::stats::pow2_normal(-exp);
+        let mut sum_acc = NeumaierAccumulator::new();
+        for slot in col_slice.iter_mut() {
+            let shifted = match inv_scale {
+                Some(inv) => {
+                    let diff = *slot - origin;
+                    let y = diff * inv;
+                    if y == 0.0 && diff != 0.0 { 0.0 } else { y }
+                }
+                None => ldexp(*slot - origin, -exp),
+            };
+            *slot = shifted;
+            sum_acc.add(shifted)?;
+        }
+        let center = sum_acc.get_total()? / tf;
+        for slot in col_slice.iter_mut() {
+            *slot -= center;
         }
     }
 
@@ -278,12 +308,21 @@ pub fn ledoit_wolf_shrinkage(
         Error::Validation("Ledoit-Wolf covariance exceeds available storage".into())
     })?;
     s.resize(n * n, Pair::default());
+    let mut prod_buf = Vec::new();
+    prod_buf
+        .try_reserve_exact(t)
+        .map_err(|_| Error::Validation("Ledoit-Wolf scratch exceeds available storage".into()))?;
+    prod_buf.resize(t, Pair::default());
+
     let mut b = ScaledSquares::default();
     for i in 0..n {
+        let col_i = &x_cols[i * t..(i + 1) * t];
         for j in i..n {
-            let products = || x.chunks_exact(n).map(|row| Pair::product(row[i], row[j]));
+            let col_j = &x_cols[j * t..(j + 1) * t];
             let mut sum = NeumaierAccumulator::new();
-            for product in products() {
+            for ((slot, &xi), &xj) in prod_buf.iter_mut().zip(col_i).zip(col_j) {
+                let product = Pair::product(xi, xj);
+                *slot = product;
                 sum.add(product.hi)?;
                 sum.add(product.lo)?;
             }
@@ -291,9 +330,10 @@ pub fn ledoit_wolf_shrinkage(
             s[i * n + j] = mean;
             s[j * n + i] = mean;
             let multiplicity = if i == j { 1.0 } else { 2.0 };
-            for prod in products() {
+            let pair_exp = exponents[i] + exponents[j];
+            for &prod in &prod_buf {
                 let deviation = prod.sub(mean);
-                b.add(deviation, exponents[i] + exponents[j], multiplicity)?;
+                b.add(deviation, pair_exp, multiplicity)?;
             }
         }
     }

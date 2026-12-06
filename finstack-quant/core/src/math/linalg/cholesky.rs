@@ -238,40 +238,59 @@ pub fn cholesky_decomposition(
         });
     }
 
+    let scale_is_one = matrix_scale.to_bits() == 1.0_f64.to_bits();
     let mut l = vec![0.0; matrix.len()];
     for i in 0..n {
-        for j in 0..=i {
-            let mut sum = 0.0;
-            for k in 0..j {
-                sum += l[i * n + k] * l[j * n + k];
+        let (prev_rows, rest) = l.split_at_mut(i * n);
+        let row_i = &mut rest[..n];
+        let m_row = &matrix[i * n..(i + 1) * n];
+        for j in 0..i {
+            let row_j = &prev_rows[j * n..=j * n + j];
+            let mut sum = 0.0_f64;
+            for (&lik, &ljk) in row_i[..j].iter().zip(&row_j[..j]) {
+                sum += lik * ljk;
             }
-
-            if i == j {
-                let diag = matrix[i * n + i] / matrix_scale - sum;
-                if diag < 0.0 {
-                    return Err(CholeskyError::NotPositiveDefinite {
-                        diag: diag * matrix_scale,
-                        row: i,
-                    });
-                }
-                l[i * n + j] = diag.sqrt();
-                if l[i * n + j] < SINGULAR_THRESHOLD {
-                    return Err(CholeskyError::Singular {
-                        value: l[i * n + j] * factor_scale,
-                        row: i,
-                        col: j,
-                        threshold: SINGULAR_THRESHOLD * factor_scale,
-                    });
-                }
+            let scaled = if scale_is_one {
+                m_row[j]
             } else {
-                // This diagonal was checked when its row was factorized.
-                l[i * n + j] = (matrix[i * n + j] / matrix_scale - sum) / l[j * n + j];
-            }
+                m_row[j] / matrix_scale
+            };
+            row_i[j] = (scaled - sum) / row_j[j];
+        }
+        let mut diag_sum = 0.0_f64;
+        for &lik in &row_i[..i] {
+            diag_sum += lik * lik;
+        }
+        let scaled_diag = if scale_is_one {
+            m_row[i]
+        } else {
+            m_row[i] / matrix_scale
+        };
+        let diag = scaled_diag - diag_sum;
+        if diag < 0.0 {
+            return Err(CholeskyError::NotPositiveDefinite {
+                diag: diag * matrix_scale,
+                row: i,
+            });
+        }
+        let l_ii = diag.sqrt();
+        row_i[i] = l_ii;
+        if l_ii < SINGULAR_THRESHOLD {
+            return Err(CholeskyError::Singular {
+                value: l_ii * factor_scale,
+                row: i,
+                col: i,
+                threshold: SINGULAR_THRESHOLD * factor_scale,
+            });
         }
     }
 
-    for value in &mut l {
-        *value *= factor_scale;
+    if !scale_is_one {
+        for i in 0..n {
+            for value in &mut l[i * n..=i * n + i] {
+                *value *= factor_scale;
+            }
+        }
     }
 
     Ok(l)
@@ -420,14 +439,55 @@ pub(super) fn apply_lower_row(l: &[f64], n: usize, z: &[f64], out: &mut [f64]) -
 }
 
 /// `out = L z` for a row-major `n × n` lower-triangular `l`, reading only the
-/// lower half. Callers have checked `l.len() == n * n` and `z.len() == out.len() == n`.
+/// lower half with 4-row ILP tiling (bit-identical left-to-right per row).
 pub(super) fn lower_triangular_mul(
     l: &[f64],
     n: usize,
     z: &[f64],
     out: &mut [f64],
 ) -> std::result::Result<(), (usize, f64)> {
-    for (i, slot) in out.iter_mut().enumerate() {
+    let mut i = 0;
+    while i + 4 <= n {
+        let r0 = &l[i * n..i * n + i + 1];
+        let r1 = &l[(i + 1) * n..(i + 1) * n + i + 2];
+        let r2 = &l[(i + 2) * n..(i + 2) * n + i + 3];
+        let r3 = &l[(i + 3) * n..(i + 3) * n + i + 4];
+        let mut s0 = 0.0_f64;
+        let mut s1 = 0.0_f64;
+        let mut s2 = 0.0_f64;
+        let mut s3 = 0.0_f64;
+        for j in 0..=i {
+            let zj = z[j];
+            s0 += r0[j] * zj;
+            s1 += r1[j] * zj;
+            s2 += r2[j] * zj;
+            s3 += r3[j] * zj;
+        }
+        let z1 = z[i + 1];
+        s1 += r1[i + 1] * z1;
+        s2 += r2[i + 1] * z1;
+        s3 += r3[i + 1] * z1;
+
+        let z2 = z[i + 2];
+        s2 += r2[i + 2] * z2;
+        s3 += r3[i + 2] * z2;
+
+        s3 += r3[i + 3] * z[i + 3];
+
+        if !(s0.is_finite() && s1.is_finite() && s2.is_finite() && s3.is_finite()) {
+            for (k, val) in [s0, s1, s2, s3].into_iter().enumerate() {
+                if !val.is_finite() {
+                    return Err((i + k, val));
+                }
+            }
+        }
+        out[i] = s0;
+        out[i + 1] = s1;
+        out[i + 2] = s2;
+        out[i + 3] = s3;
+        i += 4;
+    }
+    while i < n {
         let row = i * n;
         let mut sum = 0.0;
         for (&l_j, &z_j) in l[row..=row + i].iter().zip(z[..=i].iter()) {
@@ -436,7 +496,8 @@ pub(super) fn lower_triangular_mul(
         if !sum.is_finite() {
             return Err((i, sum));
         }
-        *slot = sum;
+        out[i] = sum;
+        i += 1;
     }
     Ok(())
 }
@@ -487,8 +548,10 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
             .into());
         }
     }
+    let mut diagonal_scale = 0.0_f64;
     for i in 0..n {
-        for &value in &chol[i * n..=i * n + i] {
+        let row = &chol[i * n..=i * n + i];
+        for &value in row {
             if !value.is_finite() {
                 return Err(crate::InputError::NonFiniteValue {
                     kind: crate::NonFiniteKind::classify(value),
@@ -496,49 +559,46 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
                 .into());
             }
         }
+        diagonal_scale = diagonal_scale.max(row[i].abs());
     }
-    let diagonal_scale = (0..n)
-        .map(|i| chol[i * n + i].abs())
-        .fold(0.0_f64, f64::max)
-        .max(f64::MIN_POSITIVE);
-    let singular_threshold = SINGULAR_THRESHOLD * diagonal_scale;
+    let singular_threshold = SINGULAR_THRESHOLD * diagonal_scale.max(f64::MIN_POSITIVE);
 
-    // Forward substitution: Solve L y = b
+    // Forward substitution: Solve L y = b (contiguous row dot product).
     for i in 0..n {
-        let mut sum = 0.0;
-        for j in 0..i {
-            sum += chol[i * n + j] * x[j];
+        let row = &chol[i * n..=i * n + i];
+        let mut sum = 0.0_f64;
+        for (&l_ij, &x_j) in row[..i].iter().zip(&x[..i]) {
+            sum += l_ij * x_j;
         }
-        let diag = chol[i * n + i];
+        let diag = row[i];
         if diag.abs() < singular_threshold {
             return Err(crate::Error::Validation(
                 "Cholesky factor has a near-zero diagonal; the matrix is singular".to_string(),
             ));
         }
-        x[i] = (b[i] - sum) / diag;
-        if !x[i].is_finite() {
+        let yi = (b[i] - sum) / diag;
+        if !yi.is_finite() {
             return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(x[i]),
+                kind: crate::NonFiniteKind::classify(yi),
             }
             .into());
         }
+        x[i] = yi;
     }
 
-    // Backward substitution: Solve L^T x = y
-    // x currently holds y
+    // Backward substitution: Solve L^T x = y using unit-stride row-oriented axpy.
     for i in (0..n).rev() {
-        let mut sum = 0.0;
-        for j in (i + 1)..n {
-            sum += chol[j * n + i] * x[j]; // L[j][i] is L^T[i][j]
-        }
-        // diag is the same L[i][i]
-        let diag = chol[i * n + i];
-        x[i] = (x[i] - sum) / diag;
-        if !x[i].is_finite() {
+        let row = &chol[i * n..=i * n + i];
+        let xi = x[i] / row[i];
+        if !xi.is_finite() {
             return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(x[i]),
+                kind: crate::NonFiniteKind::classify(xi),
             }
             .into());
+        }
+        x[i] = xi;
+        for (xj, &l_ij) in x[..i].iter_mut().zip(&row[..i]) {
+            *xj -= l_ij * xi;
         }
     }
 

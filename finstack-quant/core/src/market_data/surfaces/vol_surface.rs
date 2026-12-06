@@ -555,9 +555,8 @@ impl VolSurface {
         }
         let expiry_idx = self
             .expiries
-            .iter()
-            .position(|v| v.total_cmp(&expiry).is_eq())
-            .ok_or_else(|| {
+            .binary_search_by(|v| v.total_cmp(&expiry))
+            .map_err(|_| {
                 Error::Validation(format!(
                     "volatility point ({expiry}, {secondary_value}) on '{}' does not match any stored expiry coordinate",
                     self.id
@@ -565,9 +564,8 @@ impl VolSurface {
             })?;
         let secondary_idx = self
             .secondary_values
-            .iter()
-            .position(|v| v.total_cmp(&secondary_value).is_eq())
-            .ok_or_else(|| {
+            .binary_search_by(|v| v.total_cmp(&secondary_value))
+            .map_err(|_| {
                 Error::Validation(format!(
                     "volatility point ({expiry}, {secondary_value}) on '{}' does not match any stored secondary coordinate",
                     self.id
@@ -624,16 +622,42 @@ fn resolve_native_surface_shock(spec: BumpSpec) -> crate::Result<NativeSurfaceSh
     }
 }
 
+#[inline]
+fn apply_shock_to_vol(
+    prev: f64,
+    shock: NativeSurfaceShock,
+    surface_id: &CurveId,
+) -> crate::Result<f64> {
+    let next = match shock {
+        NativeSurfaceShock::Additive(delta) => prev + delta,
+        NativeSurfaceShock::Multiplicative(factor) => {
+            let scaled = prev * factor;
+            if prev > 0.0 && factor > 0.0 && scaled == 0.0 {
+                return Err(Error::Validation(format!(
+                    "multiplicative volatility shock by {factor} on '{surface_id}' underflowed positive quote {prev} to zero",
+                )));
+            }
+            scaled
+        }
+    };
+    if !next.is_finite() || next < 0.0 {
+        return Err(Error::Validation(format!(
+            "bumped volatility must be finite and non-negative, got {next}"
+        )));
+    }
+    Ok(next)
+}
+
 fn resolve_exact_axis_mask(
     axis: &[f64],
     filter: Option<&[f64]>,
     axis_label: &str,
     surface_id: &CurveId,
-) -> crate::Result<Vec<bool>> {
+) -> crate::Result<smallvec::SmallVec<[bool; 32]>> {
     let Some(targets) = filter else {
-        return Ok(vec![true; axis.len()]);
+        return Ok(smallvec::smallvec![true; axis.len()]);
     };
-    let mut selected = vec![false; axis.len()];
+    let mut selected = smallvec::smallvec![false; axis.len()];
     for &target in targets {
         if !target.is_finite() {
             return Err(Error::Validation(format!(
@@ -641,9 +665,8 @@ fn resolve_exact_axis_mask(
             )));
         }
         let idx = axis
-            .iter()
-            .position(|v| v.total_cmp(&target).is_eq())
-            .ok_or_else(|| {
+            .binary_search_by(|v| v.total_cmp(&target))
+            .map_err(|_| {
                 Error::Validation(format!(
                     "bucket bump {axis_label} coordinate {target} on '{surface_id}' matches no stored grid coordinate"
                 ))
@@ -705,6 +728,36 @@ impl VolSurface {
                 self.id
             )));
         }
+
+        let is_noop_shock = match shock {
+            NativeSurfaceShock::Additive(delta) => delta == 0.0,
+            NativeSurfaceShock::Multiplicative(factor) => factor.total_cmp(&1.0).is_eq(),
+        };
+
+        // Fast path for unfiltered full-grid bumps: no mask allocations, single flat loop,
+        // and no duplicate clone of `self.vols`.
+        if expiries_filter.is_none() && secondary_filter.is_none() {
+            if is_noop_shock {
+                return Ok(self.clone());
+            }
+            let mut next_vols = Vec::with_capacity(self.vols.len());
+            for &prev in &self.vols {
+                next_vols.push(apply_shock_to_vol(prev, shock, &self.id)?);
+            }
+            return Ok(Self {
+                id: self.id.clone(),
+                expiries: self.expiries.clone(),
+                secondary_values: self.secondary_values.clone(),
+                secondary_axis: self.secondary_axis,
+                quote_type: self.quote_type,
+                interpolation_mode: self.interpolation_mode,
+                displacements: self.displacements.clone(),
+                expiry_clock: self.expiry_clock.clone(),
+                flat: self.flat,
+                vols: next_vols.into_boxed_slice(),
+            });
+        }
+
         let exp_mask =
             resolve_exact_axis_mask(&self.expiries, expiries_filter, "expiry", &self.id)?;
         let sec_mask = resolve_exact_axis_mask(
@@ -714,54 +767,38 @@ impl VolSurface {
             &self.id,
         )?;
 
-        if exp_mask.iter().all(|&m| !m) || sec_mask.iter().all(|&m| !m) {
+        if is_noop_shock || exp_mask.iter().all(|&m| !m) || sec_mask.iter().all(|&m| !m) {
             return Ok(self.clone());
-        }
-        match shock {
-            NativeSurfaceShock::Additive(0.0) => return Ok(self.clone()),
-            NativeSurfaceShock::Multiplicative(factor) if factor.total_cmp(&1.0).is_eq() => {
-                return Ok(self.clone());
-            }
-            _ => {}
         }
 
         let (n_expiries, n_secondary) = self.grid_shape();
         let mut next_vols = self.vols.to_vec();
-        for (ei, _) in self.expiries.iter().enumerate().take(n_expiries) {
-            if !exp_mask[ei] {
+        for (ei, &exp_selected) in exp_mask.iter().enumerate().take(n_expiries) {
+            if !exp_selected {
                 continue;
             }
-            for (si, _) in self.secondary_values.iter().enumerate().take(n_secondary) {
-                if !sec_mask[si] {
+            let row_off = ei * n_secondary;
+            for (si, &sec_selected) in sec_mask.iter().enumerate().take(n_secondary) {
+                if !sec_selected {
                     continue;
                 }
-                let index = ei * n_secondary + si;
-                let prev = self.vols[index];
-                let next = match shock {
-                    NativeSurfaceShock::Additive(delta) => prev + delta,
-                    NativeSurfaceShock::Multiplicative(factor) => {
-                        let scaled = prev * factor;
-                        if prev > 0.0 && factor > 0.0 && scaled == 0.0 {
-                            return Err(Error::Validation(format!(
-                                "multiplicative volatility shock by {factor} on '{}' underflowed positive quote {prev} to zero",
-                                self.id
-                            )));
-                        }
-                        scaled
-                    }
-                };
-                if !next.is_finite() || next < 0.0 {
-                    return Err(Error::Validation(format!(
-                        "bumped volatility must be finite and non-negative, got {next}"
-                    )));
-                }
-                next_vols[index] = next;
+                let index = row_off + si;
+                next_vols[index] = apply_shock_to_vol(self.vols[index], shock, &self.id)?;
             }
         }
 
-        let mut bumped = self.clone();
-        bumped.vols = next_vols.into_boxed_slice();
-        Ok(bumped)
+        Ok(Self {
+            id: self.id.clone(),
+            expiries: self.expiries.clone(),
+            secondary_values: self.secondary_values.clone(),
+            secondary_axis: self.secondary_axis,
+            quote_type: self.quote_type,
+            interpolation_mode: self.interpolation_mode,
+            displacements: self.displacements.clone(),
+            expiry_clock: self.expiry_clock.clone(),
+            flat: self.flat,
+            vols: next_vols.into_boxed_slice(),
+        })
     }
 }
 

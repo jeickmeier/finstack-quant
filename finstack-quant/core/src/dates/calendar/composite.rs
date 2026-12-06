@@ -28,14 +28,20 @@
 //! # }
 //! ```
 
-use super::business_days::joint_members;
+use super::algo::{BASE_YEAR, END_YEAR};
+use super::business_days::{count_business_days_by_scan, joint_members};
+use super::types::Calendar;
+use super::year_cache;
 use crate::dates::{CalendarPeriod, HolidayCalendar};
-use time::Date;
+use time::{Date, Duration};
 
 /// A lightweight view combining several holiday calendars (union semantics).
 #[derive(Clone)]
 pub(crate) struct CompositeCalendar<'a> {
     calendars: Vec<&'a dyn HolidayCalendar>,
+    /// Populated when every member is a built-in `Calendar`, enabling static
+    /// dispatch and `O(years)` bitwise-AND business-day counts via `year_cache`.
+    builtin: Option<Vec<&'a Calendar>>,
     periods: Vec<CalendarPeriod>,
 }
 
@@ -97,6 +103,37 @@ impl<'a> CompositeCalendar<'a> {
         }
         Ok(Self {
             calendars: calendars.to_vec(),
+            builtin: None,
+            periods,
+        })
+    }
+
+    /// Construct a composite calendar whose members are concrete built-in [`Calendar`]s.
+    ///
+    /// Preserves identical validation and union semantics to [`Self::try_new`]
+    /// while enabling static dispatch and `O(years)` bitwise-AND business-day counts.
+    pub(crate) fn try_new_builtin(calendars: &[&'a Calendar]) -> crate::Result<Self> {
+        if calendars.is_empty() {
+            return Err(crate::Error::Validation(
+                "composite calendar requires at least one member calendar".to_string(),
+            ));
+        }
+        let mut periods = vec![(None, None)];
+        for calendar in calendars {
+            periods = intersect_periods(&periods, calendar.supported_periods());
+            if periods.is_empty() {
+                return Err(crate::Error::Validation(
+                    "composite calendar members have disjoint coverage periods".into(),
+                ));
+            }
+        }
+        let trait_calendars: Vec<&'a dyn HolidayCalendar> = calendars
+            .iter()
+            .map(|&cal| cal as &'a dyn HolidayCalendar)
+            .collect();
+        Ok(Self {
+            calendars: trait_calendars,
+            builtin: Some(calendars.to_vec()),
             periods,
         })
     }
@@ -106,9 +143,16 @@ impl HolidayCalendar for CompositeCalendar<'_> {
     fn is_holiday(&self, date: Date) -> crate::Result<bool> {
         // Every member is evaluated so a member failure is never hidden by an earlier hit.
         let mut holiday = false;
-        for calendar in &self.calendars {
-            let member = calendar.is_holiday(date)?;
-            holiday |= member;
+        if let Some(ref members) = self.builtin {
+            for calendar in members {
+                let member = calendar.is_holiday(date)?;
+                holiday |= member;
+            }
+        } else {
+            for calendar in &self.calendars {
+                let member = calendar.is_holiday(date)?;
+                holiday |= member;
+            }
         }
         Ok(holiday)
     }
@@ -117,11 +161,42 @@ impl HolidayCalendar for CompositeCalendar<'_> {
     /// so each member's own `is_business_day` (weekends included) is respected.
     fn is_business_day(&self, date: Date) -> crate::Result<bool> {
         let mut business = true;
-        for calendar in &self.calendars {
-            let member = calendar.is_business_day(date)?;
-            business &= member;
+        if let Some(ref members) = self.builtin {
+            for calendar in members {
+                let member = calendar.is_business_day(date)?;
+                business &= member;
+            }
+        } else {
+            for calendar in &self.calendars {
+                let member = calendar.is_business_day(date)?;
+                business &= member;
+            }
         }
         Ok(business)
+    }
+
+    fn count_business_days(&self, start: Date, end: Date) -> crate::Result<i32> {
+        year_cache::reject_reversed(start, end)?;
+        if start == end {
+            self.is_business_day(start)?;
+            return Ok(0);
+        }
+        let Some(ref members) = self.builtin else {
+            return count_business_days_by_scan(self, start, end);
+        };
+        let last = end - Duration::days(1);
+        for member in members {
+            member.check_coverage(start, last)?;
+        }
+        let start_year = start.year();
+        let last_year = last.year();
+        if start_year < BASE_YEAR || last_year > END_YEAR {
+            return count_business_days_by_scan(self, start, end);
+        }
+        match year_cache::count_joint_business_days_cached(members, start, end)? {
+            Some(total) => Ok(total),
+            None => count_business_days_by_scan(self, start, end),
+        }
     }
 
     fn supported_periods(&self) -> &[CalendarPeriod] {
@@ -314,5 +389,76 @@ mod tests {
                 .is_err()
         );
         assert!(CompositeCalendar::try_new(&[&history, &gap]).is_err());
+    }
+
+    #[test]
+    fn builtin_composite_bitmask_count_matches_scan_across_edge_cases() {
+        use crate::dates::calendar::{BSE, JPTO, JPX, NSE};
+        use time::macros::date;
+
+        let pairs: [(&str, &[&Calendar], Date, Date); 7] = [
+            (
+                "nyse+gblo leap 10y",
+                &[&NYSE, &GBLO],
+                date!(2020 - 01 - 01),
+                date!(2030 - 01 - 01),
+            ),
+            (
+                "usny+target2+jpto 10y",
+                &[&USNY, &TARGET2, &JPTO],
+                date!(2020 - 01 - 01),
+                date!(2030 - 01 - 01),
+            ),
+            (
+                "single-day open",
+                &[&NYSE, &GBLO],
+                date!(2025 - 06 - 18),
+                date!(2025 - 06 - 19),
+            ),
+            (
+                "single-day empty",
+                &[&NYSE, &GBLO],
+                date!(2025 - 06 - 18),
+                date!(2025 - 06 - 18),
+            ),
+            (
+                "bse+nse weekend exceptions",
+                &[&BSE, &NSE],
+                date!(2024 - 01 - 01),
+                date!(2026 - 03 - 01),
+            ),
+            (
+                "bse+nyse weekend exceptions",
+                &[&BSE, &NYSE],
+                date!(2024 - 01 - 01),
+                date!(2026 - 03 - 01),
+            ),
+            (
+                "jpto+jpx pre-1989 saturdays",
+                &[&JPTO, &JPX],
+                date!(1983 - 01 - 01),
+                date!(1990 - 01 - 01),
+            ),
+        ];
+
+        for (label, members, start, end) in pairs {
+            let fast = CompositeCalendar::try_new_builtin(members).expect("builtin composite");
+            let trait_members: Vec<&dyn HolidayCalendar> =
+                members.iter().map(|&c| c as &dyn HolidayCalendar).collect();
+            let scan = CompositeCalendar::try_new(&trait_members).expect("trait composite");
+            assert_eq!(
+                fast.count_business_days(start, end).expect("fast count"),
+                scan.count_business_days(start, end).expect("scan count"),
+                "{label}"
+            );
+        }
+
+        // Coverage boundary rejection on nyse+jpto crossing 2150 -> 2151.
+        let nyse_jpto = CompositeCalendar::try_new_builtin(&[&NYSE, &JPTO]).expect("composite");
+        assert!(
+            nyse_jpto
+                .count_business_days(date!(2150 - 12 - 20), date!(2151 - 01 - 10))
+                .is_err()
+        );
     }
 }

@@ -861,9 +861,8 @@ impl Bumpable for ScalarTimeSeries {
             }
         };
 
-        let observations = self.observations();
-        let mut bumped_obs = Vec::with_capacity(observations.len());
-        for (d, v) in observations {
+        let mut bumped_values = Vec::with_capacity(self.data.values.len());
+        for &v in &self.data.values {
             let bumped = if is_multiplicative {
                 let scaled = v * spec.value;
                 if v != 0.0 && spec.value != 0.0 && scaled == 0.0 {
@@ -878,16 +877,19 @@ impl Bumpable for ScalarTimeSeries {
                     "time series bump must produce finite values".into(),
                 ));
             }
-            bumped_obs.push((d, if bumped == 0.0 { 0.0 } else { bumped }));
+            bumped_values.push(if bumped == 0.0 { 0.0 } else { bumped });
         }
 
-        ScalarTimeSeries::new(
-            self.id().as_str(),
-            bumped_obs,
-            self.currency(),
-            self.interpolation(),
-            self.extrapolation(),
-        )
+        Ok(ScalarTimeSeries {
+            id: self.id.clone(),
+            currency: self.currency,
+            data: TimeSeriesStorage {
+                dates: self.data.dates.clone(),
+                values: bumped_values.into_boxed_slice(),
+            },
+            interpolation: self.interpolation,
+            extrapolation: self.extrapolation,
+        })
     }
 }
 

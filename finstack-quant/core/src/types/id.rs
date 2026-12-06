@@ -183,92 +183,112 @@ impl<T> Id<T> {
     /// let id = CurveId::new("USD-OIS");
     /// assert_eq!(id.as_str(), "USD-OIS");
     /// ```
+    #[inline]
     pub fn as_str(&self) -> &str {
         &self.value
     }
 }
 
 impl<T> PartialEq for Id<T> {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
-        self.value == other.value
+        Arc::ptr_eq(&self.value, &other.value) || *self.value == *other.value
     }
 }
 
 impl<T> Eq for Id<T> {}
 
 impl<T> PartialEq<str> for Id<T> {
+    #[inline]
     fn eq(&self, other: &str) -> bool {
         self.as_str() == other
     }
 }
 
 impl<T> PartialEq<&str> for Id<T> {
+    #[inline]
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
     }
 }
 
 impl<T> PartialEq<String> for Id<T> {
+    #[inline]
     fn eq(&self, other: &String) -> bool {
         self.as_str() == other.as_str()
     }
 }
 
 impl<T> PartialEq<Id<T>> for str {
+    #[inline]
     fn eq(&self, other: &Id<T>) -> bool {
         other.as_str() == self
     }
 }
 
 impl<T> PartialEq<Id<T>> for &str {
+    #[inline]
     fn eq(&self, other: &Id<T>) -> bool {
         other.as_str() == *self
     }
 }
 
 impl<T> PartialEq<Id<T>> for String {
+    #[inline]
     fn eq(&self, other: &Id<T>) -> bool {
         other.as_str() == self.as_str()
     }
 }
 
 impl<T> Hash for Id<T> {
+    #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.value.hash(state);
     }
 }
 
 impl<T> PartialOrd for Id<T> {
+    #[inline]
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl<T> Ord for Id<T> {
+    #[inline]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        if Arc::ptr_eq(&self.value, &other.value) {
+            return std::cmp::Ordering::Equal;
+        }
         self.value.cmp(&other.value)
     }
 }
 
 impl<T> fmt::Display for Id<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.value)
+        f.write_str(&self.value)
     }
 }
 
 impl<T> From<String> for Id<T> {
+    #[inline]
     fn from(value: String) -> Self {
         Self::new(value)
     }
 }
 
 impl<T> From<&str> for Id<T> {
+    #[inline]
     fn from(value: &str) -> Self {
-        Self::new(value)
+        Self {
+            value: Arc::<str>::from(value),
+            _marker: PhantomData,
+        }
     }
 }
 
 impl<T> AsRef<str> for Id<T> {
+    #[inline]
     fn as_ref(&self) -> &str {
         &self.value
     }
@@ -277,12 +297,14 @@ impl<T> AsRef<str> for Id<T> {
 impl<T> Deref for Id<T> {
     type Target = str;
 
+    #[inline]
     fn deref(&self) -> &Self::Target {
         &self.value
     }
 }
 
 impl<T> std::borrow::Borrow<str> for Id<T> {
+    #[inline]
     fn borrow(&self) -> &str {
         &self.value
     }

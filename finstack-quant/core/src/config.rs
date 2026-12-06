@@ -73,7 +73,7 @@ pub enum RoundingMode {
 impl std::fmt::Display for RoundingMode {
     /// Writes the snake_case serde label (`bankers`, `midpoint_away_from_zero`, ...).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 
@@ -151,20 +151,26 @@ pub struct ConfigExtensions {
 fn is_valid_extension_key(key: &str) -> bool {
     fn is_ident(s: &str) -> bool {
         !s.is_empty()
-            && s.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
     }
-    let segments: Vec<&str> = key.split('.').collect();
-    let Some((version, idents)) = segments.split_last() else {
+    let Some((prefix, version)) = key.rsplit_once('.') else {
         return false;
     };
-    if idents.len() < 2 {
-        return false;
-    }
     let version_ok = version
         .strip_prefix('v')
-        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
-    version_ok && idents.iter().all(|s| is_ident(s))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if !version_ok {
+        return false;
+    }
+    let mut ident_count = 0usize;
+    for segment in prefix.split('.') {
+        if !is_ident(segment) {
+            return false;
+        }
+        ident_count += 1;
+    }
+    ident_count >= 2
 }
 
 impl<'de> Deserialize<'de> for ConfigExtensions {

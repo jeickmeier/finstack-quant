@@ -11,7 +11,7 @@
 //! discount-factor round trip. Batch output allocation remains timed.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_core::math::Compounding;
+use finstack_quant_core::math::{Compounding, z_spread_discount_factor};
 use std::hint::black_box;
 
 fn assert_rate(actual: f64, expected: f64) {
@@ -447,6 +447,112 @@ fn bench_negative_rates(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_rate_from_df(c: &mut Criterion) {
+    let mut group = c.benchmark_group("rate_from_df");
+    let t = 2.5_f64;
+    let df = (-0.05_f64 * t).exp();
+
+    for (name, conv, expected) in [
+        ("simple", Compounding::Simple, (1.0 / df - 1.0) / t),
+        (
+            "periodic_semiannual",
+            Compounding::SEMI_ANNUAL,
+            2.0 * (df.powf(-1.0 / (2.0 * t)) - 1.0),
+        ),
+        ("continuous", Compounding::Continuous, -df.ln() / t),
+    ] {
+        group.bench_function(name, |b| {
+            let actual = conv.rate_from_df(df, t).expect("rate_from_df preflight");
+            assert_rate(actual, expected);
+            let roundtrip = conv.df_from_rate(actual, t).expect("df roundtrip");
+            assert_rate(roundtrip, df);
+            b.iter(|| {
+                black_box(
+                    conv.rate_from_df(black_box(df), black_box(t))
+                        .expect("rate_from_df"),
+                )
+            });
+        });
+    }
+
+    group.finish();
+}
+
+fn bench_df_from_rate(c: &mut Criterion) {
+    let mut group = c.benchmark_group("df_from_rate");
+    let rate = 0.05_f64;
+    let t = 2.5_f64;
+
+    for (name, conv, expected) in [
+        ("simple", Compounding::Simple, 1.0 / (1.0 + rate * t)),
+        (
+            "periodic_semiannual",
+            Compounding::SEMI_ANNUAL,
+            (1.0 + rate / 2.0).powf(-2.0 * t),
+        ),
+        ("continuous", Compounding::Continuous, (-rate * t).exp()),
+    ] {
+        group.bench_function(name, |b| {
+            let actual = conv.df_from_rate(rate, t).expect("df_from_rate preflight");
+            assert!(actual > 0.0 && actual <= 1.0);
+            assert_rate(actual, expected);
+            b.iter(|| {
+                black_box(
+                    conv.df_from_rate(black_box(rate), black_box(t))
+                        .expect("df_from_rate"),
+                )
+            });
+        });
+    }
+
+    group.finish();
+}
+
+fn bench_z_spread_discount_factor(c: &mut Criterion) {
+    let mut group = c.benchmark_group("z_spread_discount_factor");
+    let t = 5.0_f64;
+    let df_base = (-0.04_f64 * t).exp();
+    let z = 0.015_f64;
+
+    for (name, conv, expected) in [
+        (
+            "continuous",
+            Compounding::Continuous,
+            df_base * (-z * t).exp(),
+        ),
+        (
+            "periodic_semiannual",
+            Compounding::SEMI_ANNUAL,
+            (1.0 + (2.0 * (df_base.powf(-1.0 / (2.0 * t)) - 1.0) + z) / 2.0).powf(-2.0 * t),
+        ),
+        (
+            "simple",
+            Compounding::Simple,
+            1.0 / ((1.0 / df_base) + z * t),
+        ),
+    ] {
+        group.bench_function(name, |b| {
+            let actual =
+                z_spread_discount_factor(df_base, t, z, conv).expect("z_spread_df preflight");
+            assert!(actual > 0.0 && actual < df_base);
+            assert_rate(actual, expected);
+            b.iter(|| {
+                black_box(
+                    z_spread_discount_factor(
+                        black_box(df_base),
+                        black_box(t),
+                        black_box(z),
+                        black_box(conv),
+                    )
+                    .expect("z_spread_df"),
+                )
+            });
+        });
+    }
+
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_simple_to_periodic,
@@ -457,5 +563,8 @@ criterion_group!(
     bench_batch_conversions,
     bench_market_scenarios,
     bench_negative_rates,
+    bench_rate_from_df,
+    bench_df_from_rate,
+    bench_z_spread_discount_factor,
 );
 criterion_main!(benches);

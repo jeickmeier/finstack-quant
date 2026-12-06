@@ -36,12 +36,31 @@ pub(crate) fn frexp(x: f64) -> (f64, i32) {
     (ldexp(x, -exp), exp)
 }
 
+/// Return exact binary64 `2^shift` when `shift` lies in the normal exponent range `[-1022, 1023]`.
+#[inline]
+pub(crate) fn pow2_normal(shift: i32) -> Option<f64> {
+    if (-1022..=1023).contains(&shift) {
+        Some(f64::from_bits(((1023 + shift) as u64) << 52))
+    } else {
+        None
+    }
+}
+
 /// Exact power-of-two scaling `x * 2^shift` with a single IEEE-754 rounding.
 #[inline]
 pub(crate) fn ldexp(x: f64, shift: i32) -> f64 {
     if x == 0.0 || !x.is_finite() || shift == 0 {
         return x;
     }
+    if let Some(scale) = pow2_normal(shift) {
+        let y = x * scale;
+        return if y == 0.0 { 0.0 } else { y };
+    }
+    ldexp_slow(x, shift)
+}
+
+#[cold]
+fn ldexp_slow(x: f64, shift: i32) -> f64 {
     let e = frexp_exp(x);
     let Some(target_exp) = e.checked_add(shift) else {
         return if shift > 0 {
@@ -113,16 +132,4 @@ pub(super) fn validate_finite_slice(xs: &[f64]) -> crate::Result<()> {
         }
     }
     Ok(())
-}
-
-pub(super) fn check_constant_slice(xs: &[f64]) -> Option<f64> {
-    let first = *xs.first()?;
-    if xs
-        .iter()
-        .all(|&x| crate::math::interp::exact_f64_eq(x, first))
-    {
-        Some(normalize_zero(first))
-    } else {
-        None
-    }
 }

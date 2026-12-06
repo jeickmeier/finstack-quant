@@ -152,7 +152,7 @@ mod unit_tests {
             .map(|k| if k / n == k % n { 1.0 } else { 0.0 })
             .collect();
         let id_factor = cholesky_correlation(&identity, n, 1e-10).expect("valid");
-        assert!(id_factor.triangular);
+        assert!(id_factor.is_triangular());
         assert_eq!(id_factor.factor_matrix(), identity.as_slice());
 
         let rho = 0.5_f64;
@@ -163,7 +163,7 @@ mod unit_tests {
             })
             .collect();
         let factor = cholesky_correlation(&corr, n, 1e-10).expect("valid");
-        assert!(factor.triangular);
+        assert!(factor.is_triangular());
 
         // When Schur-complement diagonals reorder variables (step 1 has
         // `a[1,1] = 0.19 < a[2,2] = 1.0`), the unpermuted factor is NOT lower
@@ -174,7 +174,7 @@ mod unit_tests {
             0.0, 0.2, 1.0,
         ];
         let reordered_factor = cholesky_correlation(&reordered, 3, 1e-10).expect("valid");
-        assert!(!reordered_factor.triangular);
+        assert!(!reordered_factor.is_triangular());
         let z3 = [0.4, -0.6, 0.2];
         let mut fast3 = vec![0.0; 3];
         reordered_factor.apply(&z3, &mut fast3).expect("matching");
@@ -187,7 +187,7 @@ mod unit_tests {
         // fast path engages.
         let cov = vec![100.0, 1.0, 1.0, 1.0];
         let factor = cholesky_correlation(&cov, 2, 1e-10).expect("valid");
-        assert!(factor.triangular);
+        assert!(factor.is_triangular());
         let z = [0.3, -0.7];
         let mut fast = vec![0.0; 2];
         factor.apply(&z, &mut fast).expect("matching dimensions");
@@ -202,7 +202,7 @@ mod unit_tests {
         let l = lower_triangular_factor(n);
         let factor = CorrelationFactor::from_parts(l, n).expect("finite square factor");
         assert!(
-            factor.triangular,
+            factor.is_triangular(),
             "n=8 lower-triangular factor must enter the half-matrix path"
         );
 
@@ -217,7 +217,7 @@ mod unit_tests {
         // triangular because the diagonals are already in pivot order.
         let cov = mat_mul_lt(factor.factor_matrix(), n);
         let reconstructed = cholesky_correlation(&cov, n, 1e-10).expect("SPD covariance");
-        assert!(reconstructed.triangular);
+        assert!(reconstructed.is_triangular());
         let mut via_chol = vec![0.0; n];
         reconstructed
             .apply(&z, &mut via_chol)
@@ -273,7 +273,7 @@ mod unit_tests {
         factor
             .apply(&z, &mut via_apply)
             .expect("matching dimensions");
-        assert!(!factor.triangular);
+        assert!(!factor.is_triangular());
         // Dense multiply of the raw matrix, computed inline.
         assert_eq!(via_apply[0], corr[0] * z[0] + corr[1] * z[1]);
         assert_eq!(via_apply[1], corr[2] * z[0] + corr[3] * z[1]);

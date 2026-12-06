@@ -423,20 +423,70 @@ fn nth_weekday(year: i32, month: Month, weekday: Weekday, n: i8) -> crate::Resul
 /// to a requested calendar year.
 type Reach = (i64, i64);
 
+const COMMON_MONTH_START: [i64; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+const LEAP_MONTH_LEN: [i64; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 /// Inclusive day-of-year window (0-based, leap-tolerant) of a month.
-fn month_reach(month: Month) -> Reach {
-    let start = i64::from(Date::from_calendar_date(2023, month, 1).map_or(0, |d| d.ordinal())) - 1;
-    let end = start + i64::from(month.length(2024));
-    (start, end)
+#[inline]
+const fn month_reach(month: Month) -> Reach {
+    let idx = (month as u8 - 1) as usize;
+    let start = COMMON_MONTH_START[idx];
+    (start, start + LEAP_MONTH_LEN[idx])
 }
 
 /// Day-of-year window (0-based) of a fixed month/day, with one day of leap
 /// slack after February.
-fn day_reach(month: Month, day: u8) -> Reach {
-    let common = Date::from_calendar_date(2023, month, day)
-        .or_else(|_| Date::from_calendar_date(2024, month, day))
-        .map_or(0, |d| i64::from(d.ordinal()) - 1);
+#[inline]
+const fn day_reach(month: Month, day: u8) -> Reach {
+    let idx = (month as u8 - 1) as usize;
+    let common = if day >= 1 && (day as i64) <= LEAP_MONTH_LEN[idx] {
+        COMMON_MONTH_START[idx] + (day as i64) - 1
+    } else {
+        0
+    };
     (common, common + 1)
+}
+
+/// Pre-decoded calendar components of one date for zero-allocation rule evaluation.
+#[derive(Clone, Copy)]
+pub(super) struct DateParts {
+    pub(super) date: Date,
+    pub(super) year: i32,
+    pub(super) month: Month,
+    pub(super) weekday: Weekday,
+    pub(super) ordinal: u16,
+}
+
+impl DateParts {
+    #[inline]
+    pub(super) fn from_date(date: Date) -> Self {
+        let (year, month, _day) = date.to_calendar_date();
+        Self {
+            date,
+            year,
+            month,
+            weekday: date.weekday(),
+            ordinal: date.ordinal(),
+        }
+    }
+}
+
+#[inline]
+fn intersect_effective(
+    from_a: Option<i32>,
+    to_a: Option<i32>,
+    from_b: Option<i32>,
+    to_b: Option<i32>,
+) -> (Option<i32>, Option<i32>) {
+    let from = match (from_a, from_b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    let to = match (to_a, to_b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    (from, to)
 }
 
 /// Contribution windows of the table-backed lunar festivals, checked against
@@ -599,14 +649,159 @@ impl Rule {
         Ok(())
     }
 
+    /// Fast allocation-free membership check for leaf and `Effective` rules;
+    /// returns `None` to fall back to `dates_in_year` on compound/table/invalid/extreme rules.
+    fn try_applies_parts_gated(
+        &self,
+        p: DateParts,
+        from_year: Option<i32>,
+        to_year: Option<i32>,
+    ) -> Option<crate::Result<bool>> {
+        let interior = p.year > Date::MIN.year() && p.year < Date::MAX.year();
+        match self {
+            Rule::Effective {
+                from_year: f,
+                to_year: t,
+                inner,
+            } => {
+                let (eff_from, eff_to) = intersect_effective(from_year, to_year, *f, *t);
+                inner.try_applies_parts_gated(p, eff_from, eff_to)
+            }
+            Rule::Fixed {
+                month,
+                day,
+                observed,
+            } => {
+                if !interior || *day < 1 || *day > month.length(2024) {
+                    return None;
+                }
+                let prev_nom = *month == Month::December
+                    && *day >= 30
+                    && year_in_effective_range(p.year - 1, from_year, to_year);
+                let curr_nom = year_in_effective_range(p.year, from_year, to_year);
+                let next_nom = *month == Month::January
+                    && *day == 1
+                    && *observed == Observed::FriIfSatMonIfSun
+                    && year_in_effective_range(p.year + 1, from_year, to_year);
+                if !(prev_nom || curr_nom || next_nom) {
+                    return Some(Ok(false));
+                }
+                // Conservative boundary check: all `Observed` shifts are in [-1, +2] days.
+                if p.month != *month
+                    && !(*day <= 3 && p.month == month.previous())
+                    && !(*day >= 26 && p.month == month.next())
+                {
+                    return Some(Ok(false));
+                }
+                let check_year = |nom: i32| {
+                    Date::from_calendar_date(nom, *month, *day)
+                        .ok()
+                        .and_then(|base| apply_observed(base, *observed))
+                        == Some(p.date)
+                };
+                let matched = (curr_nom && check_year(p.year))
+                    || (prev_nom && check_year(p.year - 1))
+                    || (next_nom && check_year(p.year + 1));
+                Some(Ok(matched))
+            }
+            Rule::NthWeekday { n, weekday, month } => {
+                if !interior || (!(1..=5).contains(n) && !(-5..=-1).contains(n)) {
+                    return None;
+                }
+                if !year_in_effective_range(p.year, from_year, to_year) {
+                    return Some(Ok(false));
+                }
+                if p.month != *month || p.weekday != *weekday {
+                    return Some(Ok(false));
+                }
+                Some(Ok(
+                    algo::nth_weekday_of_month(p.year, *month, *weekday, *n) == Some(p.date)
+                ))
+            }
+            Rule::WeekdayShift {
+                weekday,
+                month,
+                day,
+                dir,
+            } => {
+                if !interior || *day < 1 || *day > month.length(2024) {
+                    return None;
+                }
+                let prev_nom = *month == Month::December
+                    && *day >= 26
+                    && *dir == Direction::After
+                    && year_in_effective_range(p.year - 1, from_year, to_year);
+                let curr_nom = year_in_effective_range(p.year, from_year, to_year);
+                let next_nom = *month == Month::January
+                    && *day <= 6
+                    && *dir == Direction::Before
+                    && year_in_effective_range(p.year + 1, from_year, to_year);
+                if !(prev_nom || curr_nom || next_nom) {
+                    return Some(Ok(false));
+                }
+                if p.weekday != *weekday {
+                    return Some(Ok(false));
+                }
+                // WeekdayShift moves at most 6 days.
+                if p.month != *month
+                    && !(*day <= 7 && p.month == month.previous())
+                    && !(*day >= 22 && p.month == month.next())
+                {
+                    return Some(Ok(false));
+                }
+                let check_year = |nom: i32| {
+                    Date::from_calendar_date(nom, *month, *day)
+                        .ok()
+                        .and_then(|base| shift_to_weekday(base, *weekday, *dir))
+                        == Some(p.date)
+                };
+                let matched = (curr_nom && check_year(p.year))
+                    || (prev_nom && check_year(p.year - 1))
+                    || (next_nom && check_year(p.year + 1));
+                Some(Ok(matched))
+            }
+            Rule::EasterOffset(offset) => {
+                if p.year < 1583 || p.year >= Date::MAX.year() || !(-80..=245).contains(offset) {
+                    return None;
+                }
+                if !year_in_effective_range(p.year, from_year, to_year) {
+                    return Some(Ok(false));
+                }
+                let ord = p.ordinal as i16;
+                if !(78 + *offset..=120 + *offset).contains(&ord) {
+                    return Some(Ok(false));
+                }
+                match algo::require_easter_monday(p.year) {
+                    Ok(easter_monday) => {
+                        Some(Ok(shift(easter_monday, i64::from(*offset)) == Some(p.date)))
+                    }
+                    Err(err) => Some(Err(err)),
+                }
+            }
+            Rule::Span { .. }
+            | Rule::ChineseNewYear
+            | Rule::HongKongPublicHolidays
+            | Rule::JapanPublicHolidays => None,
+        }
+    }
+
+    /// Whether `p` is a closure of this rule using pre-decoded date parts.
+    pub(super) fn applies_parts(&self, p: DateParts) -> crate::Result<bool> {
+        if let Some(result) = self.try_applies_parts_gated(p, None, None) {
+            return result;
+        }
+        let mut holidays = smallvec::SmallVec::<[Date; 32]>::new();
+        self.dates_in_year(p.year, &mut holidays)?;
+        Ok(holidays.contains(&p.date))
+    }
+
     /// Whether `date` is a closure of this rule.
     ///
     /// # Errors
     ///
     /// Propagates [`Self::dates_in_year`] errors.
+    #[cfg(test)]
     pub(crate) fn applies(&self, date: Date) -> crate::Result<bool> {
-        let mut holidays = smallvec::SmallVec::<[Date; 32]>::new();
-        self.dates_in_year(date.year(), &mut holidays)?;
-        Ok(holidays.contains(&date))
+        self.applies_parts(DateParts::from_date(date))
     }
 }

@@ -452,6 +452,59 @@ fn accumulate_small_x_terms(
     Ok(())
 }
 
+const LN_2000: f64 = 7.600_902_459_542_082;
+
+/// Add a single scale contribution to integrated forward `K(t)` for `t > 0`.
+#[inline]
+fn add_scale_k(
+    t: f64,
+    tau: f64,
+    b1: f64,
+    b2: f64,
+    k_acc: &mut NeumaierAccumulator,
+) -> crate::Result<()> {
+    if t >= 1e-290 && tau >= 1e-290 {
+        let x = t / tau;
+        if x > 0.5 && x < 700.0 {
+            let exp_neg_x = (-x).exp();
+            let em1 = 1.0 - exp_neg_x;
+            k_acc.add(checked_scaled_product((b1 + b2) * em1, tau)?)?;
+            if !exact_f64_eq(b2, 0.0) {
+                k_acc.add((-b2 * t) * exp_neg_x)?;
+            }
+            return Ok(());
+        }
+    }
+    let mut f_unused = NeumaierAccumulator::new();
+    add_scale_contribution(t, tau, b1, b2, k_acc, &mut f_unused)
+}
+
+/// Add a single scale contribution to instantaneous forward `f(t)` for `t > 0`.
+#[inline]
+fn add_scale_f(
+    t: f64,
+    tau: f64,
+    b1: f64,
+    b2: f64,
+    f_acc: &mut NeumaierAccumulator,
+) -> crate::Result<()> {
+    if t >= 1e-290 && tau >= 1e-290 {
+        let x = t / tau;
+        if x > 0.5 && x < 700.0 {
+            let exp_neg_x = (-x).exp();
+            if !exact_f64_eq(b1, 0.0) {
+                f_acc.add(b1 * exp_neg_x)?;
+            }
+            if !exact_f64_eq(b2, 0.0) {
+                f_acc.add((b2 * x) * exp_neg_x)?;
+            }
+            return Ok(());
+        }
+    }
+    let mut k_unused = NeumaierAccumulator::new();
+    add_scale_contribution(t, tau, b1, b2, &mut k_unused, f_acc)
+}
+
 /// Add a single scale contribution to `(K(t), f(t))` for `t > 0`.
 fn add_scale_contribution(
     t: f64,
@@ -461,6 +514,24 @@ fn add_scale_contribution(
     k_acc: &mut NeumaierAccumulator,
     f_acc: &mut NeumaierAccumulator,
 ) -> crate::Result<()> {
+    if t >= 1e-290 && tau >= 1e-290 {
+        let x = t / tau;
+        if x > 0.5 && x < 700.0 {
+            let exp_neg_x = (-x).exp();
+            let em1 = 1.0 - exp_neg_x;
+            k_acc.add(checked_scaled_product((b1 + b2) * em1, tau)?)?;
+            if !exact_f64_eq(b2, 0.0) {
+                k_acc.add((-b2 * t) * exp_neg_x)?;
+            }
+            if !exact_f64_eq(b1, 0.0) {
+                f_acc.add(b1 * exp_neg_x)?;
+            }
+            if !exact_f64_eq(b2, 0.0) {
+                f_acc.add((b2 * x) * exp_neg_x)?;
+            }
+            return Ok(());
+        }
+    }
     let (m_x, e_x) = scaled_ratio(t, tau);
     // Check whether x = m_x * 2^e_x <= 0.5 without overflowing t/tau:
     // If e_x <= -2: x < 2 * 0.25 = 0.5. If e_x in -1..=0: check ldexp(m_x, e_x) <= 0.5.
@@ -474,7 +545,7 @@ fn add_scale_contribution(
 
     // x > 0.5: compare against x >= 750 or asymptotic regimes via log or bounded ratio.
     let log_x = m_x.ln() + f64::from(e_x) * std::f64::consts::LN_2;
-    if log_x >= 2000.0_f64.ln() {
+    if log_x >= LN_2000 {
         // x >= 2000: e^(-x) and x*e^(-x) are strictly below subnormals even times f64::MAX.
         // K contribution = (b1 + b2) * tau; f contribution = 0.
         k_acc.add(checked_scaled_product(b1 + b2, tau)?)?;
@@ -495,6 +566,108 @@ fn add_scale_contribution(
     f_acc.add(weighted_exp_decay(b1, x))?;
     f_acc.add(weighted_x_exp_decay(b2, x))?;
     Ok(())
+}
+
+/// Evaluate integrated forward `K(t)` only for `t >= 0`.
+#[inline]
+fn eval_source_k(model: &NelsonSiegelModel, t: f64) -> crate::Result<f64> {
+    if exact_f64_eq(t, 0.0) {
+        let short_rate = model.beta0() + model.beta1();
+        if !short_rate.is_finite() {
+            return Err(crate::Error::Validation(
+                "parametric origin short rate overflowed f64".to_string(),
+            ));
+        }
+        return Ok(0.0);
+    }
+
+    let mut k_acc = NeumaierAccumulator::new();
+    match model.0 {
+        RawNelsonSiegelModel::Ns {
+            beta0,
+            beta1,
+            beta2,
+            tau,
+        } => {
+            k_acc.add(checked_scaled_product(beta0, t)?)?;
+            add_scale_k(t, tau, beta1, beta2, &mut k_acc)?;
+        }
+        RawNelsonSiegelModel::Nss {
+            beta0,
+            beta1,
+            beta2,
+            beta3,
+            tau1,
+            tau2,
+        } => {
+            k_acc.add(checked_scaled_product(beta0, t)?)?;
+            if tau1.to_bits() == tau2.to_bits() {
+                add_scale_k(t, tau1, beta1, beta2 + beta3, &mut k_acc)?;
+            } else {
+                add_scale_k(t, tau1, beta1, beta2, &mut k_acc)?;
+                add_scale_k(t, tau2, 0.0, beta3, &mut k_acc)?;
+            }
+        }
+    }
+
+    let k = k_acc.get_total()?;
+    if !k.is_finite() {
+        return Err(crate::Error::Validation(format!(
+            "parametric curve evaluation overflowed f64 at t={t}"
+        )));
+    }
+    Ok(if exact_f64_eq(k, 0.0) { 0.0 } else { k })
+}
+
+/// Evaluate analytic instantaneous forward `f(t)` only for `t >= 0`.
+#[inline]
+fn eval_source_f(model: &NelsonSiegelModel, t: f64) -> crate::Result<f64> {
+    if exact_f64_eq(t, 0.0) {
+        let short_rate = model.beta0() + model.beta1();
+        if !short_rate.is_finite() {
+            return Err(crate::Error::Validation(
+                "parametric origin short rate overflowed f64".to_string(),
+            ));
+        }
+        return Ok(short_rate);
+    }
+
+    let mut f_acc = NeumaierAccumulator::new();
+    match model.0 {
+        RawNelsonSiegelModel::Ns {
+            beta0,
+            beta1,
+            beta2,
+            tau,
+        } => {
+            f_acc.add(beta0)?;
+            add_scale_f(t, tau, beta1, beta2, &mut f_acc)?;
+        }
+        RawNelsonSiegelModel::Nss {
+            beta0,
+            beta1,
+            beta2,
+            beta3,
+            tau1,
+            tau2,
+        } => {
+            f_acc.add(beta0)?;
+            if tau1.to_bits() == tau2.to_bits() {
+                add_scale_f(t, tau1, beta1, beta2 + beta3, &mut f_acc)?;
+            } else {
+                add_scale_f(t, tau1, beta1, beta2, &mut f_acc)?;
+                add_scale_f(t, tau2, 0.0, beta3, &mut f_acc)?;
+            }
+        }
+    }
+
+    let f = f_acc.get_total()?;
+    if !f.is_finite() {
+        return Err(crate::Error::Validation(format!(
+            "parametric curve evaluation overflowed f64 at t={t}"
+        )));
+    }
+    Ok(if exact_f64_eq(f, 0.0) { 0.0 } else { f })
 }
 
 /// Evaluate integrated forward `K(t)` and analytic instantaneous forward `f(t)` for `t >= 0`.
@@ -682,7 +855,7 @@ impl ParametricCurve {
                 "ParametricCurve query time must lie on original source domain t >= 0, got source_time={source_time}"
             )));
         }
-        let (_, f_src) = eval_source_kernel(&self.model, source_time)?;
+        let f_src = eval_source_f(&self.model, source_time)?;
         let adj_deriv = self.adjustment.value_with_left_interior(source_time, 0.0);
         let inst_fwd = f_src - adj_deriv;
         if !inst_fwd.is_finite() {
@@ -697,6 +870,39 @@ impl ParametricCurve {
         })
     }
 
+    #[inline]
+    fn eval_net_k_at_source_time(&self, source_time: f64) -> crate::Result<f64> {
+        if !source_time.is_finite() || source_time < 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "ParametricCurve query time must lie on original source domain t >= 0, got source_time={source_time}"
+            )));
+        }
+        let k_src = eval_source_k(&self.model, source_time)?;
+        let k_orig = if exact_f64_eq(self.offset, 0.0) {
+            0.0
+        } else {
+            eval_source_k(&self.model, self.offset)?
+        };
+        let adj_int = self.adjustment.checked_integral(self.offset, source_time)?;
+        Ok((k_src - k_orig) - adj_int)
+    }
+
+    #[inline]
+    fn eval_df_at_source_time(&self, source_time: f64) -> crate::Result<f64> {
+        let net_k = self.eval_net_k_at_source_time(source_time)?;
+        let df = (-net_k).exp();
+        if !df.is_finite() || df <= 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "ParametricCurve discount factor overflowed or underflowed at source_t={source_time}"
+            )));
+        }
+        Ok(if exact_f64_eq(source_time, self.offset) {
+            1.0
+        } else {
+            df
+        })
+    }
+
     fn eval_at_source_time(&self, source_time: f64) -> crate::Result<(f64, f64)> {
         if !source_time.is_finite() || source_time < 0.0 {
             return Err(crate::Error::Validation(format!(
@@ -704,10 +910,10 @@ impl ParametricCurve {
             )));
         }
         let (k_src, f_src) = eval_source_kernel(&self.model, source_time)?;
-        let (k_orig, _) = if exact_f64_eq(self.offset, 0.0) {
-            (0.0, 0.0)
+        let k_orig = if exact_f64_eq(self.offset, 0.0) {
+            0.0
         } else {
-            eval_source_kernel(&self.model, self.offset)?
+            eval_source_k(&self.model, self.offset)?
         };
         let adj_int = self.adjustment.checked_integral(self.offset, source_time)?;
         let net_k = (k_src - k_orig) - adj_int;
@@ -756,7 +962,7 @@ impl ParametricCurve {
                 "ParametricCurve::df requires finite non-negative time t >= 0, got {t}"
             )));
         }
-        Ok(self.eval_at_source_time(self.offset + t)?.0)
+        self.eval_df_at_source_time(self.offset + t)
     }
 
     /// Discount factor on calendar date `date >= source_base_date()`.
@@ -784,7 +990,7 @@ impl ParametricCurve {
             self.day_count,
             self.calendar.as_ref(),
         )?;
-        Ok(self.eval_at_source_time(source_t)?.0)
+        self.eval_df_at_source_time(source_t)
     }
 
     /// Zero rate at strictly positive horizon `t > 0` under `compounding`.
@@ -807,7 +1013,26 @@ impl ParametricCurve {
                 "ParametricCurve::zero_rate requires finite strictly positive time t > 0, got {t}"
             )));
         }
-        let df = self.df(t)?;
+        let source_t = self.offset + t;
+        let net_k = self.eval_net_k_at_source_time(source_t)?;
+        if matches!(compounding, Compounding::Continuous)
+            && net_k.is_finite()
+            && net_k.abs() <= 700.0
+        {
+            if exact_f64_eq(net_k, 0.0) {
+                return Ok(0.0);
+            }
+            let rate = net_k / t;
+            if rate.is_finite() && rate != 0.0 {
+                return Ok(rate);
+            }
+        }
+        let df = (-net_k).exp();
+        if !df.is_finite() || df <= 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "ParametricCurve discount factor overflowed or underflowed at source_t={source_t}"
+            )));
+        }
         compounding.rate_from_df(df, t)
     }
 
@@ -840,7 +1065,25 @@ impl ParametricCurve {
                 "ParametricCurve::zero_rate_on_date requires mapped horizon t > 0, got {t} at {date}"
             )));
         }
-        let (df, _) = self.eval_at_source_time(source_t)?;
+        let net_k = self.eval_net_k_at_source_time(source_t)?;
+        if matches!(compounding, Compounding::Continuous)
+            && net_k.is_finite()
+            && net_k.abs() <= 700.0
+        {
+            if exact_f64_eq(net_k, 0.0) {
+                return Ok(0.0);
+            }
+            let rate = net_k / t;
+            if rate.is_finite() && rate != 0.0 {
+                return Ok(rate);
+            }
+        }
+        let df = (-net_k).exp();
+        if !df.is_finite() || df <= 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "ParametricCurve discount factor overflowed or underflowed at source_t={source_t}"
+            )));
+        }
         compounding.rate_from_df(df, t)
     }
 
@@ -863,10 +1106,17 @@ impl ParametricCurve {
                 "ParametricCurve::forward requires finite 0 <= t1 < t2, got [{t1}, {t2}]"
             )));
         }
-        let df1 = self.df(t1)?;
-        let df2 = self.df(t2)?;
         let dt = t2 - t1;
-        let neg_log = stable_positive_log_ratio(df1, df2)?;
+        let k1 = self.eval_net_k_at_source_time(self.offset + t1)?;
+        let k2 = self.eval_net_k_at_source_time(self.offset + t2)?;
+        let neg_log = if k1.is_finite() && k2.is_finite() && k1.abs() <= 700.0 && k2.abs() <= 700.0
+        {
+            k2 - k1
+        } else {
+            let df1 = self.df(t1)?;
+            let df2 = self.df(t2)?;
+            stable_positive_log_ratio(df1, df2)?
+        };
         let rate = neg_log / dt;
         if !rate.is_finite() || (!exact_f64_eq(neg_log, 0.0) && exact_f64_eq(rate, 0.0)) {
             return Err(crate::Error::Validation(format!(

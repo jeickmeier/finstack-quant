@@ -45,6 +45,29 @@ impl Discounting for DiscountCurve {
     }
 
     #[inline]
+    fn df_between_dates(&self, from: Date, to: Date) -> crate::Result<f64> {
+        if from == self.core.base {
+            return if to == from {
+                Ok(1.0)
+            } else {
+                self.df_on_date(to)
+            };
+        }
+        let df_from = self.df_on_date(from)?;
+        let df_to = self.df_on_date(to)?;
+        if from == to {
+            return Ok(1.0);
+        }
+        let relative_df = df_to / df_from;
+        if !relative_df.is_finite() || relative_df <= 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "Invalid relative discount factor from {from} to {to}: {relative_df}"
+            )));
+        }
+        Ok(relative_df)
+    }
+
+    #[inline]
     fn instantaneous_forward(&self, t: f64) -> crate::Result<f64> {
         DiscountCurve::instantaneous_forward(self, t)
     }

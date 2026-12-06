@@ -30,15 +30,22 @@ impl SimpleContext {
     ///
     /// * `columns` - Unique column names in the same order as the data arrays.
     pub fn new(columns: impl IntoIterator<Item = impl Into<String>>) -> crate::Result<Self> {
-        let mut column_indices = FxHashMap::default();
-        for (idx, name) in columns.into_iter().enumerate() {
+        let iter = columns.into_iter();
+        let mut column_indices =
+            FxHashMap::with_capacity_and_hasher(iter.size_hint().0, Default::default());
+        for (idx, name) in iter.enumerate() {
             let name = name.into();
-            if column_indices.contains_key(&name) {
-                return Err(crate::Error::Validation(format!(
-                    "duplicate column name: {name}"
-                )));
+            match column_indices.entry(name) {
+                std::collections::hash_map::Entry::Occupied(entry) => {
+                    return Err(crate::Error::Validation(format!(
+                        "duplicate column name: {}",
+                        entry.key()
+                    )));
+                }
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(idx);
+                }
             }
-            column_indices.insert(name, idx);
         }
         Ok(Self { column_indices })
     }

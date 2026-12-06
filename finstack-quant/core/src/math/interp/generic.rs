@@ -68,6 +68,16 @@ impl<S> Interpolator<S> {
     pub fn extrapolation(&self) -> ExtrapolationPolicy {
         self.extrapolation
     }
+
+    #[inline]
+    pub(crate) fn knots(&self) -> &[f64] {
+        &self.knots
+    }
+
+    #[inline]
+    pub(crate) fn values(&self) -> &[f64] {
+        &self.values
+    }
 }
 
 #[allow(clippy::boxed_local)]

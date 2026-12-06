@@ -7,16 +7,20 @@
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump, MarketDataTarget,
 };
-use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
+use finstack_quant_core::market_data::hierarchy::{
+    HierarchyTarget, MarketDataHierarchy, TagFilter, TagPredicate,
+};
 use finstack_quant_core::market_data::scalars::{
     MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
 use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use std::hint::black_box;
@@ -24,7 +28,7 @@ use std::sync::Arc;
 use time::Month;
 
 fn base_date() -> Date {
-    Date::from_calendar_date(2025, Month::January, 1).unwrap()
+    Date::from_calendar_date(2025, Month::January, 1).expect("valid fixture date")
 }
 
 fn discount_curve(id: &str) -> DiscountCurve {
@@ -36,9 +40,12 @@ fn discount_curve(id: &str) -> DiscountCurve {
         .collect();
     DiscountCurve::builder(id)
         .base_date(base_date())
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .knots(knots)
         .build()
-        .unwrap()
+        .expect("valid discount curve fixture")
 }
 
 /// Build a context with `n_curves` discount curves.
@@ -327,5 +334,285 @@ fn benchmark_mixed_bump(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, benchmark_bump, benchmark_mixed_bump);
+fn benchmark_bump_in_place(c: &mut Criterion) {
+    let mut group = c.benchmark_group("context_bump_in_place");
+
+    for &n_curves in &[8usize, 64, 256] {
+        group.bench_with_input(
+            BenchmarkId::from_parameter(format!("{n_curves}_curves")),
+            &n_curves,
+            |b, &n_curves| {
+                let (mut ctx, target) = build_context(n_curves);
+                let spec = BumpSpec::parallel_bp(1.0);
+                let before_ptr = Arc::as_ptr(&ctx.get_discount(target.as_str()).expect("orig"));
+                let tok = ctx
+                    .apply_curve_bump_in_place(&target, spec)
+                    .expect("preflight in-place bump");
+                let expected_bumped = (-0.04_f64 * 2.25).exp() * (-0.0001_f64 * 2.25).exp();
+                let actual_bumped = ctx
+                    .get_discount(target.as_str())
+                    .expect("bumped")
+                    .df(2.25)
+                    .expect("df");
+                assert!((actual_bumped - expected_bumped).abs() <= 2e-13);
+                ctx.revert_scratch_bump(tok).expect("preflight revert");
+                let restored = ctx.get_discount(target.as_str()).expect("restored");
+                assert_eq!(Arc::as_ptr(&restored), before_ptr);
+                assert!((restored.df(2.25).expect("df") - (-0.04_f64 * 2.25).exp()).abs() <= 2e-13);
+                drop(restored);
+
+                b.iter(|| {
+                    let tok = ctx
+                        .apply_curve_bump_in_place(black_box(&target), black_box(spec))
+                        .expect("in-place bump");
+                    black_box(&ctx);
+                    ctx.revert_scratch_bump(tok).expect("revert bump");
+                });
+            },
+        );
+    }
+
+    group.finish();
+}
+
+fn benchmark_condition(c: &mut Criterion) {
+    let mut group = c.benchmark_group("context_condition");
+    let ref_date = Date::from_calendar_date(2025, Month::July, 2).expect("valid ref date");
+    let future_date = Date::from_calendar_date(2028, Month::January, 1).expect("future date");
+
+    for &n_curves in &[8usize, 64] {
+        group.bench_with_input(
+            BenchmarkId::from_parameter(format!("{n_curves}_curves")),
+            &n_curves,
+            |b, &n_curves| {
+                let (ctx, target) = build_context(n_curves);
+                let orig = ctx.get_discount(target.as_str()).expect("orig");
+                let cond = ctx.condition(ref_date).expect("preflight condition");
+                assert_eq!(cond.len(), n_curves);
+                let c_curve = cond.get_discount(target.as_str()).expect("cond curve");
+                assert_eq!(c_curve.base_date(), ref_date);
+                assert_eq!(c_curve.source_base_date(), base_date());
+                let expected = orig.df_on_date(future_date).expect("orig future")
+                    / orig.df_on_date(ref_date).expect("orig ref");
+                let actual = c_curve.df_on_date(future_date).expect("cond future");
+                assert!((actual - expected).abs() <= 2e-13);
+                drop((orig, c_curve, cond));
+
+                b.iter(|| {
+                    let conditioned = black_box(&ctx)
+                        .condition(black_box(ref_date))
+                        .expect("condition");
+                    black_box(conditioned)
+                });
+            },
+        );
+    }
+
+    group.finish();
+}
+
+fn benchmark_lookup(c: &mut Criterion) {
+    let mut group = c.benchmark_group("context_lookup");
+
+    group.bench_function("get_discount", |b| {
+        let ctx = mixed_context(256);
+        let c_ref = ctx.get_discount("CURVE_128").expect("discount lookup");
+        assert_eq!(c_ref.id().as_str(), "CURVE_128");
+        assert_eq!(c_ref.len(), 40);
+        drop(c_ref);
+        b.iter(|| {
+            black_box(
+                black_box(&ctx)
+                    .get_discount(black_box("CURVE_128"))
+                    .expect("discount lookup"),
+            )
+        });
+    });
+
+    group.bench_function("get_surface", |b| {
+        let ctx = mixed_context(256);
+        let s_ref = ctx.get_surface("EQ-VOL").expect("surface lookup");
+        assert_eq!(s_ref.id().as_str(), "EQ-VOL");
+        assert_eq!(s_ref.vols().len(), VOLS.len());
+        drop(s_ref);
+        b.iter(|| {
+            black_box(
+                black_box(&ctx)
+                    .get_surface(black_box("EQ-VOL"))
+                    .expect("surface lookup"),
+            )
+        });
+    });
+
+    group.bench_function("get_price", |b| {
+        let ctx = mixed_context(256);
+        let p_ref = ctx
+            .get_price("SPX-SPOT")
+            .expect("price lookup")
+            .get_price()
+            .expect("Money spot");
+        assert_eq!(p_ref.currency(), Currency::USD);
+        assert_eq!(p_ref.amount(), 100.0);
+        b.iter(|| {
+            black_box(
+                black_box(&ctx)
+                    .get_price(black_box("SPX-SPOT"))
+                    .expect("price lookup"),
+            )
+        });
+    });
+
+    group.finish();
+}
+
+fn benchmark_state_roundtrip(c: &mut Criterion) {
+    let mut group = c.benchmark_group("context_state_roundtrip");
+
+    group.bench_with_input(
+        BenchmarkId::new("to_state", "64_curves"),
+        &64usize,
+        |b, &n| {
+            let ctx = mixed_context(n);
+            let state = MarketContextState::try_from(&ctx).expect("to_state preflight");
+            assert_eq!(state.curves.len(), n);
+            assert_eq!(state.surfaces.len(), 1);
+            assert_eq!(state.prices.len(), 1);
+            assert_eq!(state.series.len(), 1);
+            drop(state);
+
+            b.iter(|| black_box(MarketContextState::try_from(black_box(&ctx)).expect("to_state")));
+        },
+    );
+
+    group.bench_with_input(
+        BenchmarkId::new("json_roundtrip", "64_curves"),
+        &64usize,
+        |b, &n| {
+            let ctx = mixed_context(n);
+            let orig_df = ctx
+                .get_discount("CURVE_0")
+                .expect("c0")
+                .df(2.5)
+                .expect("df");
+            let state = MarketContextState::try_from(&ctx).expect("to_state");
+            let json = serde_json::to_string(&state).expect("serialize state");
+            let parsed: MarketContextState =
+                serde_json::from_str(&json).expect("deserialize state");
+            let restored = MarketContext::try_from(parsed).expect("restore context");
+            assert_eq!(restored.len(), ctx.len());
+            let restored_df = restored
+                .get_discount("CURVE_0")
+                .expect("c0")
+                .df(2.5)
+                .expect("df");
+            assert!((restored_df - orig_df).abs() <= 1e-13);
+            drop((state, json, restored));
+
+            b.iter(|| {
+                let state = MarketContextState::try_from(black_box(&ctx)).expect("to_state");
+                let json = serde_json::to_string(&state).expect("serialize");
+                let parsed: MarketContextState = serde_json::from_str(&json).expect("deserialize");
+                let restored = MarketContext::try_from(parsed).expect("restore");
+                black_box(restored)
+            });
+        },
+    );
+
+    group.finish();
+}
+
+fn build_bench_hierarchy() -> MarketDataHierarchy {
+    let classes = ["Rates", "Credit", "Equity", "FX"];
+    let regions = ["US", "EU", "UK", "APAC"];
+    let sectors = ["Financials", "Industrials", "Energy", "Tech"];
+    let mut builder = MarketDataHierarchy::builder();
+    let mut idx = 0usize;
+    for class in classes {
+        for region in regions {
+            for sector in sectors {
+                let path = format!("{class}/{region}/{sector}");
+                let t0 = MarketDataTarget::DiscountCurve(CurveId::from(format!("H_CURVE_{idx}")));
+                idx += 1;
+                let t1 = MarketDataTarget::DiscountCurve(CurveId::from(format!("H_CURVE_{idx}")));
+                idx += 1;
+                builder = builder
+                    .add_node(&path)
+                    .tag("region", region)
+                    .tag("sector", sector)
+                    .targets([t0, t1]);
+            }
+        }
+    }
+    builder.build().expect("valid bench hierarchy")
+}
+
+fn benchmark_hierarchy_resolve(c: &mut Criterion) {
+    let mut group = c.benchmark_group("context_hierarchy_resolve");
+
+    group.bench_function("unfiltered_subtree", |b| {
+        let hierarchy = build_bench_hierarchy();
+        let target = HierarchyTarget::unfiltered(vec!["Rates".into()]).expect("valid target");
+        let matches = hierarchy
+            .resolve_matches(&target)
+            .expect("resolve unfiltered");
+        // 4 regions * 4 sectors * 2 targets = 32 matches at root depth 1.
+        assert_eq!(matches.len(), 32);
+        assert!(matches.iter().all(|m| m.matched_depth == 1));
+        drop(matches);
+
+        b.iter(|| {
+            black_box(
+                black_box(&hierarchy)
+                    .resolve_matches(black_box(&target))
+                    .expect("resolve unfiltered"),
+            )
+        });
+    });
+
+    group.bench_function("tag_filtered_subtree", |b| {
+        let hierarchy = build_bench_hierarchy();
+        let target = HierarchyTarget::new(
+            vec!["Credit".into()],
+            Some(TagFilter {
+                predicates: vec![TagPredicate::Equals {
+                    key: "sector".into(),
+                    value: "Financials".into(),
+                }],
+            }),
+        )
+        .expect("valid filtered target");
+        let matches = hierarchy
+            .resolve_matches(&target)
+            .expect("resolve filtered");
+        // 4 regions * 1 matching sector * 2 targets = 8 matches at leaf depth 3.
+        assert_eq!(matches.len(), 8);
+        assert!(matches.iter().all(|m| {
+            m.matched_depth == 3
+                && m.matched_path.first().map(String::as_str) == Some("Credit")
+                && m.matched_path.last().map(String::as_str) == Some("Financials")
+        }));
+        drop(matches);
+
+        b.iter(|| {
+            black_box(
+                black_box(&hierarchy)
+                    .resolve_matches(black_box(&target))
+                    .expect("resolve filtered"),
+            )
+        });
+    });
+
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    benchmark_bump,
+    benchmark_mixed_bump,
+    benchmark_bump_in_place,
+    benchmark_condition,
+    benchmark_lookup,
+    benchmark_state_roundtrip,
+    benchmark_hierarchy_resolve,
+);
 criterion_main!(benches);

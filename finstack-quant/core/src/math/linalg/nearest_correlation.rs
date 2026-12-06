@@ -169,24 +169,24 @@ pub fn nearest_correlation(
         return Ok(unit_diagonal);
     }
 
-    // Dykstra-projection iteration. Pre-allocate `prev`, `next`, `r`, `s`
-    // outside the loop; swap `prev` and `next` per iteration to avoid the
-    // per-iteration `clone()`.
+    // Dykstra-projection iteration. Pre-allocate all scratch buffers outside the loop.
     let mut s = vec![0.0_f64; size];
     let mut r = vec![0.0_f64; size];
+    let mut x = vec![0.0_f64; size];
+    let mut w_buf = Vec::with_capacity(size);
     let mut prev_x = unit_diagonal.clone();
     let mut prev = unit_diagonal;
     let mut next = vec![0.0_f64; size];
     for _ in 0..opts.max_iter {
         // Dykstra correction: r = prev - s
-        for k in 0..size {
-            r[k] = prev[k] - s[k];
+        for ((rk, &pk), &sk) in r.iter_mut().zip(&prev).zip(&s) {
+            *rk = pk - sk;
         }
 
-        let x = project_psd(&r, n)?;
+        project_psd_into(&r, n, &mut x, &mut w_buf)?;
 
-        for k in 0..size {
-            s[k] = x[k] - r[k];
+        for ((sk, &xk), &rk) in s.iter_mut().zip(&x).zip(&r) {
+            *sk = xk - rk;
         }
 
         // Project onto unit diagonal into `next`.
@@ -195,18 +195,13 @@ pub fn nearest_correlation(
             next[i * n + i] = 1.0;
         }
 
-        let dx = relative_frobenius_diff(&x, &prev_x, &x);
-        let dy = relative_frobenius_diff(&next, &prev, &next);
-        let dxy = relative_frobenius_diff(&next, &x, &next);
-        if matches!(
-            (dx, dy, dxy),
-            (Some(dx), Some(dy), Some(dxy))
-                if dx <= opts.tol && dy <= opts.tol && dxy <= opts.tol
-        ) && super::validate_correlation_matrix(&next, n).is_ok()
-        {
+        let converged = relative_frobenius_diff(&x, &prev_x, &x).is_some_and(|dx| dx <= opts.tol)
+            && relative_frobenius_diff(&next, &prev, &next).is_some_and(|dy| dy <= opts.tol)
+            && relative_frobenius_diff(&next, &x, &next).is_some_and(|dxy| dxy <= opts.tol);
+        if converged && super::validate_correlation_matrix(&next, n).is_ok() {
             return Ok(next);
         }
-        prev_x = x;
+        std::mem::swap(&mut prev_x, &mut x);
         std::mem::swap(&mut prev, &mut next);
     }
 
@@ -217,41 +212,63 @@ pub fn nearest_correlation(
 }
 
 /// Project a symmetric matrix onto the PSD cone by zeroing negative
-/// eigenvalues (the Higham projection step).
+/// eigenvalues (the Higham projection step), writing into `out`.
 ///
-/// Spectral decomposition delegates to
-/// [`super::symmetric_eigen`] (divide-and-conquer
-/// tridiagonal QR, `O(n³)`), which scales to portfolio-size correlation
-/// matrices without the `O(n⁵)` worst case of a hand-rolled Jacobi
-/// sweep.
-fn project_psd(matrix: &[f64], n: usize) -> Result<Vec<f64>, CorrelationError> {
+/// Pre-scales the `p <= n` strictly positive eigenpairs into contiguous
+/// row-major `W[i, k] = sqrt(λ_k) * V[i, k]` so `X = W Wᵀ` uses branch-free
+/// contiguous dot products.
+fn project_psd_into(
+    matrix: &[f64],
+    n: usize,
+    out: &mut [f64],
+    w_buf: &mut Vec<f64>,
+) -> Result<(), CorrelationError> {
     if n == 0 {
-        return Ok(Vec::new());
+        return Ok(());
     }
 
     let (eigenvalues, eigenvectors) = super::symmetric_eigen(matrix, n)
         .map_err(|_| CorrelationError::EigenDecompositionFailed)?;
 
-    // Reconstruct using only non-negative eigenvalues: X = V · diag(max(λ, 0)) · Vᵀ.
-    // `eigenvectors[i * n + k]` is the `i`-th component of the `k`-th
-    // eigenvector, matching the previous Jacobi layout.
-    let mut out = vec![0.0_f64; n * n];
+    // Collect strictly positive eigenvalues and their square roots once.
+    let mut pos_cols: Vec<(usize, f64)> = Vec::with_capacity(n);
+    for (k, &lam) in eigenvalues.iter().enumerate() {
+        if lam > 0.0 {
+            pos_cols.push((k, lam.sqrt()));
+        }
+    }
+    let p = pos_cols.len();
+    if p == 0 {
+        out.fill(0.0);
+        return Ok(());
+    }
+
+    w_buf.clear();
+    w_buf.reserve(n * p);
     for i in 0..n {
+        let v_row = &eigenvectors[i * n..(i + 1) * n];
+        for &(k, sqrt_lam) in &pos_cols {
+            w_buf.push(v_row[k] * sqrt_lam);
+        }
+    }
+
+    for i in 0..n {
+        let wi = &w_buf[i * p..(i + 1) * p];
         for j in i..n {
-            let sum = crate::math::summation::neumaier_sum((0..n).filter_map(|k| {
-                let lambda = eigenvalues[k].max(0.0);
-                if lambda == 0.0 {
-                    None
-                } else {
-                    Some(lambda * eigenvectors[i * n + k] * eigenvectors[j * n + k])
-                }
-            }))
-            .map_err(|_| CorrelationError::EigenDecompositionFailed)?;
+            let wj = &w_buf[j * p..(j + 1) * p];
+            let mut acc = crate::math::summation::NeumaierAccumulator::new();
+            for (&a, &b) in wi.iter().zip(wj) {
+                acc.add(a * b)
+                    .map_err(|_| CorrelationError::EigenDecompositionFailed)?;
+            }
+            let sum = acc
+                .get_total()
+                .map_err(|_| CorrelationError::EigenDecompositionFailed)?;
             out[i * n + j] = sum;
             out[j * n + i] = sum;
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn symmetrize(matrix: &[f64], n: usize) -> Vec<f64> {

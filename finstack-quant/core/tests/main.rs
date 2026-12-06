@@ -11,6 +11,8 @@ mod cashflow;
 mod contract;
 #[path = "dates.rs"]
 mod dates;
+#[path = "e2e_perf_invariants.rs"]
+mod e2e_perf_invariants;
 #[path = "expr.rs"]
 mod expr;
 #[path = "golden_tests.rs"]

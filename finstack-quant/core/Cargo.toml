@@ -140,3 +140,31 @@ path = "tests/main.rs"
 [[bench]]
 name = "binomial_pmf"
 harness = false
+
+[[bench]]
+name = "money_operations"
+harness = false
+
+[[bench]]
+name = "special_functions"
+harness = false
+
+[[bench]]
+name = "stats_operations"
+harness = false
+
+[[bench]]
+name = "linalg_operations"
+harness = false
+
+[[bench]]
+name = "quadrature"
+harness = false
+
+[[bench]]
+name = "dates_extended"
+harness = false
+
+[[bench]]
+name = "canonical_and_contract"
+harness = false

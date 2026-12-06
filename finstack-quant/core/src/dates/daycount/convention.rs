@@ -4,12 +4,12 @@ use super::context::DayCountContext;
 use time::Date;
 
 use super::act_act::{
-    validate_act_act_isma_context, validate_act_act_isma_interval, year_fraction_act_act_afb,
-    year_fraction_act_act_isda, year_fraction_act_act_isma_with_ctx,
+    validate_act_act_isma_context, year_fraction_act_act_afb, year_fraction_act_act_isda,
+    year_fraction_act_act_isma_checked,
 };
 use super::other::{
-    validate_act_365l_context, validate_act_365l_interval, year_fraction_act_365l,
-    year_fraction_bus252, year_fraction_nl_365,
+    validate_act_365l_context, year_fraction_act_365l_checked, year_fraction_bus252,
+    year_fraction_nl_365,
 };
 use super::thirty360::{Thirty360Variant, thirty_360_days, thirty_e_360_isda_days};
 use crate::InputError;
@@ -453,6 +453,7 @@ impl DayCount {
     /// assert!(yf > 0.0);
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
+    #[inline]
     pub fn year_fraction(
         self,
         start: Date,
@@ -464,21 +465,48 @@ impl DayCount {
         }
         // Structure, then this convention's requirements, then the
         // equal-date zero (CORE-CONVENTIONS-001).
-        self.validate_context(ctx)?;
-        if start == end {
-            match self {
-                DayCount::Bus252 => return year_fraction_bus252(start, end, ctx),
-                DayCount::Act365L => {
-                    validate_act_365l_interval(start, end, ctx)?;
+        ctx.validate_structure()?;
+        match self {
+            DayCount::ActActIsma => year_fraction_act_act_isma_checked(start, end, ctx),
+            DayCount::Act365L => year_fraction_act_365l_checked(start, end, ctx),
+            DayCount::Bus252 => year_fraction_bus252(start, end, ctx),
+            DayCount::ThirtyE360Isda => {
+                let terminal = ctx
+                    .end_is_termination_date
+                    .ok_or_else(missing_termination_status)?;
+                if start == end {
+                    return Ok(0.0);
                 }
-                DayCount::ActActIsma => {
-                    validate_act_act_isma_interval(start, end, ctx)?;
-                }
-                _ => {}
+                Ok(synthetic(thirty_e_360_isda_days(start, end, terminal)))
             }
-            return Ok(0.0);
+            _ if start == end => Ok(0.0),
+            DayCount::OneOne => Ok(1.0),
+            DayCount::Act360 => Ok(f64::from(end.to_julian_day() - start.to_julian_day()) / 360.0),
+            DayCount::Act365F => Ok(f64::from(end.to_julian_day() - start.to_julian_day()) / 365.0),
+            DayCount::Thirty360 => Ok(synthetic(thirty_360_days(
+                start,
+                end,
+                Thirty360Variant::UsEom,
+            ))),
+            DayCount::Thirty360Isda => Ok(synthetic(thirty_360_days(
+                start,
+                end,
+                Thirty360Variant::IsdaBondBasis,
+            ))),
+            DayCount::ThirtyE360 => Ok(synthetic(thirty_360_days(
+                start,
+                end,
+                Thirty360Variant::European,
+            ))),
+            DayCount::Thirty360It => Ok(synthetic(thirty_360_days(
+                start,
+                end,
+                Thirty360Variant::Italian,
+            ))),
+            DayCount::Nl365 => Ok(year_fraction_nl_365(start, end)),
+            DayCount::ActAct => Ok(year_fraction_act_act_isda(start, end)),
+            DayCount::ActActAfb => Ok(year_fraction_act_act_afb(start, end)),
         }
-        self.year_fraction_impl(start, end, ctx)
     }
 
     /// Validate `ctx` for this convention without computing a fraction.
@@ -538,56 +566,6 @@ impl DayCount {
         }
     }
 
-    /// Internal implementation dispatching to convention-specific calculations.
-    ///
-    /// Precondition: `start < end` (validated by `year_fraction`).
-    fn year_fraction_impl(
-        self,
-        start: Date,
-        end: Date,
-        ctx: DayCountContext<'_>,
-    ) -> crate::Result<f64> {
-        let days = (end - start).whole_days() as f64;
-
-        match self {
-            DayCount::OneOne => Ok(1.0),
-            DayCount::Act360 => Ok(days / 360.0),
-            DayCount::Act365F => Ok(days / 365.0),
-            DayCount::Act365L => year_fraction_act_365l(start, end, ctx),
-            DayCount::Thirty360 => Ok(synthetic(thirty_360_days(
-                start,
-                end,
-                Thirty360Variant::UsEom,
-            ))),
-            DayCount::Thirty360Isda => Ok(synthetic(thirty_360_days(
-                start,
-                end,
-                Thirty360Variant::IsdaBondBasis,
-            ))),
-            DayCount::ThirtyE360 => Ok(synthetic(thirty_360_days(
-                start,
-                end,
-                Thirty360Variant::European,
-            ))),
-            DayCount::ThirtyE360Isda => {
-                let terminal = ctx
-                    .end_is_termination_date
-                    .ok_or_else(missing_termination_status)?;
-                Ok(synthetic(thirty_e_360_isda_days(start, end, terminal)))
-            }
-            DayCount::Thirty360It => Ok(synthetic(thirty_360_days(
-                start,
-                end,
-                Thirty360Variant::Italian,
-            ))),
-            DayCount::Nl365 => Ok(year_fraction_nl_365(start, end)),
-            DayCount::ActAct => Ok(year_fraction_act_act_isda(start, end)),
-            DayCount::ActActIsma => year_fraction_act_act_isma_with_ctx(start, end, ctx),
-            DayCount::ActActAfb => Ok(year_fraction_act_act_afb(start, end)),
-            DayCount::Bus252 => year_fraction_bus252(start, end, ctx),
-        }
-    }
-
     /// Calculate signed year fraction between two dates.
     ///
     /// Returns positive if `end > start`, negative if `end < start`, and zero if equal.
@@ -630,6 +608,7 @@ impl DayCount {
     /// assert!(yf_future > 0.0); // Future is positive
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
+    #[inline]
     pub fn signed_year_fraction(
         self,
         start: Date,
@@ -648,11 +627,14 @@ impl DayCount {
 }
 
 /// `N / 360` for an exact synthetic day count.
+#[inline]
 pub(super) fn synthetic(days: i64) -> f64 {
     days as f64 / 360.0
 }
 
 /// 30E/360 ISDA needs the termination status of its later endpoint.
+#[cold]
+#[inline(never)]
 pub(super) fn missing_termination_status() -> crate::Error {
     crate::Error::Validation(
         "30E/360 ISDA requires an explicit end_is_termination_date in DayCountContext".into(),
@@ -662,7 +644,7 @@ pub(super) fn missing_termination_status() -> crate::Error {
 impl std::fmt::Display for DayCount {
     /// Writes the serde label (`act_360`, `30e_360_isda`, ...).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 
@@ -671,10 +653,6 @@ impl std::str::FromStr for DayCount {
 
     /// Parse the canonical wire label, ignoring surrounding whitespace and ASCII case.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        crate::wire::serde_parse_with_context(
-            "unknown day-count convention",
-            s,
-            &s.trim().to_ascii_lowercase(),
-        )
+        crate::wire::serde_parse_ascii_lowercase_with_context("unknown day-count convention", s)
     }
 }

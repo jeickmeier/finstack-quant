@@ -81,7 +81,7 @@ pub enum StubKind {
 impl std::fmt::Display for StubKind {
     /// Writes the serde label (`none`, `short_front`, ...).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 
@@ -89,11 +89,7 @@ impl std::str::FromStr for StubKind {
     type Err = crate::Error;
 
     fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        crate::wire::serde_parse_with_context(
-            "Unknown stub kind",
-            s,
-            &s.trim().to_ascii_lowercase(),
-        )
+        crate::wire::serde_parse_ascii_lowercase_with_context("Unknown stub kind", s)
     }
 }
 
@@ -140,7 +136,7 @@ pub enum GridMode {
 impl std::fmt::Display for GridMode {
     /// Writes the serde label (`natural`, `end_of_month`, `quarterly_imm`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 
@@ -148,11 +144,7 @@ impl std::str::FromStr for GridMode {
     type Err = crate::Error;
 
     fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        crate::wire::serde_parse_with_context(
-            "Unknown schedule grid mode",
-            s,
-            &s.trim().to_ascii_lowercase(),
-        )
+        crate::wire::serde_parse_ascii_lowercase_with_context("Unknown schedule grid mode", s)
     }
 }
 
@@ -204,20 +196,57 @@ impl std::str::FromStr for GridMode {
 /// # See Also
 ///
 /// - [`ScheduleBuilder`] for constructing schedules
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, serde::Deserialize)]
+#[cfg_attr(
+    feature = "json-schema",
+    derive(schemars::JsonSchema),
+    schemars(with = "ScheduleWire")
+)]
 #[serde(try_from = "ScheduleWire")]
 pub struct Schedule {
     /// Unadjusted accrual grid (period start plus each period end).
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
     dates: Vec<Date>,
     /// Payment date for each accrual period (one per period end).
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
-    payment_dates: Vec<Date>,
+    // Stored as `None` when identical to `&dates[1..]` (unadjusted with zero payment lag).
+    payment_dates: Option<Vec<Date>>,
     /// Fixing date for each accrual period, or empty when no fixing lag is
     /// configured.
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
     fixing_dates: Vec<Date>,
+}
+
+impl std::fmt::Debug for Schedule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Schedule")
+            .field("dates", &self.get_dates())
+            .field("payment_dates", &self.get_payment_dates())
+            .field("fixing_dates", &self.get_fixing_dates())
+            .finish()
+    }
+}
+
+impl PartialEq for Schedule {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.dates == other.dates
+            && self.get_payment_dates() == other.get_payment_dates()
+            && self.fixing_dates == other.fixing_dates
+    }
+}
+
+impl Eq for Schedule {}
+
+impl serde::Serialize for Schedule {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("Schedule", 3)?;
+        state.serialize_field("dates", self.get_dates())?;
+        state.serialize_field("payment_dates", self.get_payment_dates())?;
+        state.serialize_field("fixing_dates", self.get_fixing_dates())?;
+        state.end()
+    }
 }
 
 /// Wire form of [`Schedule`]: all three arrays are required (an omitted
@@ -288,13 +317,35 @@ impl Schedule {
                 dates.len()
             )));
         }
+        let stored_payments = if payment_dates.as_slice() == &dates[1..] {
+            None
+        } else {
+            Some(payment_dates)
+        };
+        Self::from_parts(dates, stored_payments, fixing_dates)
+    }
+
+    /// Validate and construct a schedule where `payment_dates = None` borrows `&dates[1..]`.
+    pub(super) fn from_parts(
+        dates: Vec<Date>,
+        payment_dates: Option<Vec<Date>>,
+        fixing_dates: Vec<Date>,
+    ) -> crate::Result<Self> {
+        if dates.len() < 2 {
+            return Err(crate::Error::Validation(format!(
+                "a schedule needs at least two grid dates, got {}",
+                dates.len()
+            )));
+        }
         check_final_count(dates.len())?;
         require_strictly_increasing(&dates)?;
         let periods = dates.len() - 1;
-        if payment_dates.len() != periods {
+        if let Some(ref payments) = payment_dates
+            && payments.len() != periods
+        {
             return Err(crate::Error::Validation(format!(
                 "a schedule with {periods} periods needs {periods} payment dates, got {}",
-                payment_dates.len()
+                payments.len()
             )));
         }
         if !fixing_dates.is_empty() && fixing_dates.len() != periods {
@@ -315,6 +366,7 @@ impl Schedule {
     /// These dates are never business-day adjusted; payment adjustment and
     /// lags live on [`Self::get_payment_dates`] and fixing lags on
     /// [`Self::get_fixing_dates`].
+    #[inline]
     pub fn get_dates(&self) -> &[Date] {
         &self.dates
     }
@@ -322,12 +374,17 @@ impl Schedule {
     /// Payment date for each accrual period, one per period end and in
     /// period order. Collisions are retained so the series stays 1:1 with
     /// period ends.
+    #[inline]
     pub fn get_payment_dates(&self) -> &[Date] {
-        &self.payment_dates
+        match self.payment_dates.as_deref() {
+            Some(payments) => payments,
+            None => self.dates.get(1..).unwrap_or(&[]),
+        }
     }
 
     /// Fixing date for each accrual period, or an empty slice when no fixing
     /// lag was configured.
+    #[inline]
     pub fn get_fixing_dates(&self) -> &[Date] {
         &self.fixing_dates
     }
@@ -336,7 +393,50 @@ impl Schedule {
 impl IntoIterator for Schedule {
     type Item = Date;
     type IntoIter = std::vec::IntoIter<Date>;
+
+    #[inline]
     fn into_iter(self) -> Self::IntoIter {
         self.dates.into_iter()
+    }
+}
+
+#[cfg(all(test, feature = "json-schema"))]
+mod schema_tests {
+    use super::Schedule;
+    use schemars::JsonSchema;
+    use schemars::generate::{SchemaGenerator, SchemaSettings};
+
+    #[test]
+    fn schedule_schema_delegates_to_wire_for_serialize_and_deserialize() {
+        assert_eq!(Schedule::schema_name(), "Schedule");
+
+        let de_schema =
+            serde_json::to_value(schemars::schema_for!(Schedule)).expect("deserialize schema json");
+        let ser_draft2020 = serde_json::to_value(
+            SchemaGenerator::new(SchemaSettings::draft2020_12().for_serialize())
+                .into_root_schema_for::<Schedule>(),
+        )
+        .expect("serialize draft2020-12 schema json");
+        let ser_draft07 = serde_json::to_value(
+            SchemaGenerator::new(SchemaSettings::draft07().for_serialize())
+                .into_root_schema_for::<Schedule>(),
+        )
+        .expect("serialize draft07 schema json");
+
+        for schema in [&de_schema, &ser_draft2020, &ser_draft07] {
+            assert_eq!(
+                schema["properties"]["payment_dates"]["description"],
+                "Payment date for each accrual period (one per period end)."
+            );
+            assert_eq!(schema["additionalProperties"], false);
+            let required = schema["required"].as_array().expect("required array");
+            assert!(required.iter().any(|k| k == "payment_dates"));
+            let payment_rendered = schema["properties"]["payment_dates"].to_string();
+            assert!(!payment_rendered.contains("None"));
+            assert!(!payment_rendered.contains("Option"));
+            assert!(!payment_rendered.contains("null"));
+        }
+        assert_eq!(de_schema["properties"], ser_draft2020["properties"]);
+        assert_eq!(de_schema["required"], ser_draft2020["required"]);
     }
 }

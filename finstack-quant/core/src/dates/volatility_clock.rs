@@ -1,6 +1,6 @@
 //! Volatility clock tying option expiry year fractions to a valuation reference date and day-count convention.
 
-use crate::dates::{Date, DayCount, DayCountContextState};
+use crate::dates::{Date, DayCount, DayCountContext, DayCountContextState, HolidayCalendar};
 
 /// Explicit day-count clock translating calendar expiry dates into year fractions
 /// relative to a surface or cube reference date.
@@ -25,7 +25,7 @@ use crate::dates::{Date, DayCount, DayCountContextState};
 /// assert!((t - 1.0).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields, try_from = "VolatilityClockFields")]
 #[cfg_attr(
     feature = "json-schema",
@@ -41,7 +41,32 @@ pub struct VolatilityClock {
     /// Owned, canonicalized day-count context parameters.
     #[serde(default)]
     context: DayCountContextState,
+    /// Cached calendar handle resolved once during [`VolatilityClock::new`]
+    /// (which also backs `Deserialize` via `TryFrom<VolatilityClockFields>`).
+    #[serde(skip)]
+    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    resolved_calendar: Option<&'static dyn HolidayCalendar>,
 }
+
+impl core::fmt::Debug for VolatilityClock {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("VolatilityClock")
+            .field("reference_date", &self.reference_date)
+            .field("day_count", &self.day_count)
+            .field("context", &self.context)
+            .finish()
+    }
+}
+
+impl PartialEq for VolatilityClock {
+    fn eq(&self, other: &Self) -> bool {
+        self.reference_date == other.reference_date
+            && self.day_count == other.day_count
+            && self.context == other.context
+    }
+}
+
+impl Eq for VolatilityClock {}
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -92,6 +117,7 @@ impl VolatilityClock {
             reference_date,
             day_count,
             context: canonical_context,
+            resolved_calendar: ctx.calendar,
         })
     }
 
@@ -125,7 +151,13 @@ impl VolatilityClock {
     /// when `expiry_date < self.get_reference_date()`, or a validation error when
     /// the stored context cannot evaluate `day_count.year_fraction`.
     pub fn expiry_time(&self, expiry_date: Date) -> crate::Result<f64> {
-        let ctx = self.context.to_ctx()?;
+        let ctx = DayCountContext {
+            calendar: self.resolved_calendar,
+            frequency: self.context.get_frequency(),
+            bus_basis: self.context.get_bus_basis(),
+            coupon_period: self.context.get_coupon_period(),
+            end_is_termination_date: self.context.get_end_is_termination_date(),
+        };
         self.day_count
             .year_fraction(self.reference_date, expiry_date, ctx)
     }
@@ -237,6 +269,28 @@ mod tests {
             "extra": true
         });
         assert!(serde_json::from_value::<VolatilityClock>(unknown_field).is_err());
+    }
+
+    #[test]
+    fn deserialized_bus252_joint_clock_populates_cached_calendar_and_preserves_wire() {
+        let state =
+            DayCountContextState::new(Some("nyse+gblo".to_string()), None, None, None, None)
+                .expect("valid joint calendar");
+        let original = VolatilityClock::new(date!(2025 - 01 - 15), DayCount::Bus252, state)
+            .expect("valid clock");
+        let serialized = serde_json::to_string(&original).expect("serialize");
+        let restored: VolatilityClock = serde_json::from_str(&serialized).expect("deserialize");
+        assert!(restored.resolved_calendar.is_some());
+        assert_eq!(restored, original);
+        assert_eq!(
+            serde_json::to_string(&restored).expect("reserialize"),
+            serialized
+        );
+        let expiry = date!(2026 - 01 - 15);
+        assert_eq!(
+            restored.expiry_time(expiry).expect("restored").to_bits(),
+            original.expiry_time(expiry).expect("original").to_bits()
+        );
     }
 
     #[test]

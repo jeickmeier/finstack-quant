@@ -75,7 +75,11 @@ impl Calendar {
         )))
     }
 
+    #[inline]
     pub(super) fn exception(&self, date: Date) -> Option<bool> {
+        if self.exceptions.is_empty() {
+            return None;
+        }
         self.exceptions
             .binary_search_by_key(&date, |&(day, _)| day)
             .ok()
@@ -83,6 +87,7 @@ impl Calendar {
     }
 
     /// The venue's normal weekend state before dated exceptions and holidays.
+    #[inline]
     pub(super) fn is_closed_weekend(&self, date: Date) -> bool {
         match date.weekday() {
             time::Weekday::Sunday => true,
@@ -97,9 +102,10 @@ impl Calendar {
     ///
     /// Every rule is evaluated, so a failure is never hidden by an earlier hit.
     pub(super) fn holiday_from_rules(&self, date: Date) -> crate::Result<bool> {
+        let parts = super::rule::DateParts::from_date(date);
         let mut holiday = false;
         for rule in self.rules {
-            holiday |= rule.applies(date)?;
+            holiday |= rule.applies_parts(parts)?;
         }
         Ok(holiday)
     }

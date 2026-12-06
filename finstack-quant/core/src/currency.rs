@@ -143,18 +143,28 @@ impl AsRef<str> for Currency {
 impl std::str::FromStr for Currency {
     type Err = crate::Error;
 
+    #[inline]
     fn from_str(s: &str) -> crate::Result<Self> {
-        ALL_CURRENCIES
-            .iter()
-            .copied()
-            .find(|currency| currency.code().eq_ignore_ascii_case(s))
-            .ok_or_else(|| unknown_currency_code(s))
+        let bytes = s.as_bytes();
+        if bytes.len() != 3 {
+            return Err(unknown_currency_code(s));
+        }
+        let key = [
+            bytes[0].to_ascii_uppercase(),
+            bytes[1].to_ascii_uppercase(),
+            bytes[2].to_ascii_uppercase(),
+        ];
+        METADATA
+            .binary_search_by(|&(code, _, _)| code.as_bytes().cmp(&key[..]))
+            .map(|idx| ALL_CURRENCIES[idx])
+            .map_err(|_| unknown_currency_code(s))
     }
 }
 
 impl TryFrom<&str> for Currency {
     type Error = crate::Error;
 
+    #[inline]
     fn try_from(code: &str) -> crate::Result<Self> {
         code.parse()
     }
@@ -171,12 +181,15 @@ impl strum::IntoEnumIterator for Currency {
 /// Alphabetic code order (record CORE-CONVENTIONS-012 #12, resolution O10),
 /// independent of ISO numeric codes.
 impl Ord for Currency {
+    #[inline]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.code().cmp(other.code())
+        // Discriminants are strictly ordered by alphabetic code (asserted in tests).
+        (*self as u8).cmp(&(*other as u8))
     }
 }
 
 impl PartialOrd for Currency {
+    #[inline]
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }

@@ -283,8 +283,12 @@ pub fn validate_source_metadata(
     source: &str,
     source_version: &str,
 ) -> crate::Result<()> {
-    validate_non_blank(source, &format!("{label} source"))?;
-    validate_non_blank(source_version, &format!("{label} source version"))
+    require_with(!source.trim().is_empty(), || {
+        format!("Invalid {label} source: must not be blank")
+    })?;
+    require_with(!source_version.trim().is_empty(), || {
+        format!("Invalid {label} source version: must not be blank")
+    })
 }
 
 /// Validate non-empty, non-blank, globally unique alias lists.
@@ -305,7 +309,7 @@ pub fn validate_unique_ids<'a>(
     kind: &str,
     records: impl Iterator<Item = &'a [String]>,
 ) -> crate::Result<()> {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = crate::FxHashSet::<&'a str>::default();
     for ids in records {
         require_with(!ids.is_empty(), || {
             format!("{registry} contains {kind} without an id")
@@ -315,7 +319,7 @@ pub fn validate_unique_ids<'a>(
             require_with(!trimmed.is_empty(), || {
                 format!("{registry} contains blank {kind} id")
             })?;
-            require_with(seen.insert(trimmed.to_string()), || {
+            require_with(seen.insert(trimmed), || {
                 format!("{registry} contains duplicate {kind} id '{trimmed}'")
             })?;
         }

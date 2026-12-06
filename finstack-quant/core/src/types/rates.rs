@@ -366,20 +366,58 @@ impl QuoteUnit {
     }
 }
 
-/// Split an ASCII-lowercased trimmed quote into its numeric token and unit.
+#[inline]
+fn strip_ascii_suffix_ignore_case<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
+    let split = s.len().checked_sub(suffix.len())?;
+    if s.as_bytes()
+        .get(split..)?
+        .eq_ignore_ascii_case(suffix.as_bytes())
+    {
+        s.get(..split)
+    } else {
+        None
+    }
+}
+
+/// Split a trimmed quote into its numeric token and unit without allocating.
 ///
 /// Whitespace is allowed only between the numeric token and its suffix.
-fn split_unit(lower: &str) -> (&str, QuoteUnit) {
-    if let Some(num) = lower
-        .strip_suffix("bps")
-        .or_else(|| lower.strip_suffix("bp"))
+fn split_unit(trimmed: &str) -> (&str, QuoteUnit) {
+    if let Some(num) = strip_ascii_suffix_ignore_case(trimmed, "bps")
+        .or_else(|| strip_ascii_suffix_ignore_case(trimmed, "bp"))
     {
         (num.trim_end(), QuoteUnit::BasisPoints)
-    } else if let Some(num) = lower.strip_suffix('%') {
+    } else if let Some(num) = trimmed.strip_suffix('%') {
         (num.trim_end(), QuoteUnit::Percent)
     } else {
-        (lower, QuoteUnit::Decimal)
+        (trimmed, QuoteUnit::Decimal)
     }
+}
+
+fn write_i128_ascii(value: i128, dst: &mut [u8]) -> Option<usize> {
+    let mut pos = 0usize;
+    if value < 0 {
+        *dst.get_mut(pos)? = b'-';
+        pos += 1;
+    }
+    let mut mag = value.unsigned_abs();
+    let mut digits = [0u8; 40];
+    let mut n = 0usize;
+    loop {
+        digits[n] = b'0' + (mag % 10) as u8;
+        n += 1;
+        mag /= 10;
+        if mag == 0 {
+            break;
+        }
+    }
+    if pos + n > dst.len() {
+        return None;
+    }
+    for i in 0..n {
+        dst[pos + i] = digits[n - 1 - i];
+    }
+    Some(pos + n)
 }
 
 /// Parse a numeric token of grammar
@@ -395,16 +433,22 @@ fn parse_quote_number(token: &str, unit: QuoteUnit) -> Option<std::result::Resul
         frac_digits,
         exponent,
     } = crate::decimal::scan_decimal_literal(token)?;
-    let digits = format!("{int_digits}{frac_digits}");
-    let significant = digits.trim_start_matches('0');
-    if significant.is_empty() {
-        return Some(Ok(0.0));
-    }
+    let int_sig = int_digits.trim_start_matches('0');
+    let (sig_head, sig_tail) = if int_sig.is_empty() {
+        let frac_sig = frac_digits.trim_start_matches('0');
+        if frac_sig.is_empty() {
+            return Some(Ok(0.0));
+        }
+        (frac_sig, "")
+    } else {
+        (int_sig, frac_digits)
+    };
+    let sig_len = sig_head.len().checked_add(sig_tail.len())?;
     // value = significant * 10^scaled, then the unit shift.
     let frac_len = i64::try_from(frac_digits.len()).ok()?;
     let scaled = i128::from(exponent) - i128::from(frac_len) + i128::from(unit.shift());
     // Order of magnitude of the most significant digit.
-    let magnitude = scaled + i128::try_from(significant.len()).ok()? - 1;
+    let magnitude = scaled + i128::try_from(sig_len).ok()? - 1;
     if magnitude > 400 {
         return Some(Err(InputError::NonFiniteValue {
             kind: if negative {
@@ -418,10 +462,33 @@ fn parse_quote_number(token: &str, unit: QuoteUnit) -> Option<std::result::Resul
     if magnitude < -400 {
         return Some(Err(underflow("rate quote")));
     }
-    let sign = if negative { "-" } else { "" };
-    let value = format!("{sign}{significant}e{scaled}")
-        .parse::<f64>()
-        .ok()?;
+    let value = if matches!(unit, QuoteUnit::Decimal) {
+        token.parse::<f64>().ok()?
+    } else {
+        let mut buf = [0u8; 128];
+        let sign_len = usize::from(negative);
+        if sign_len + sig_len + 1 + 40 <= buf.len() {
+            let mut pos = 0usize;
+            if negative {
+                buf[pos] = b'-';
+                pos += 1;
+            }
+            buf[pos..pos + sig_head.len()].copy_from_slice(sig_head.as_bytes());
+            pos += sig_head.len();
+            buf[pos..pos + sig_tail.len()].copy_from_slice(sig_tail.as_bytes());
+            pos += sig_tail.len();
+            buf[pos] = b'e';
+            pos += 1;
+            let exp_len = write_i128_ascii(scaled, &mut buf[pos..])?;
+            pos += exp_len;
+            std::str::from_utf8(&buf[..pos]).ok()?.parse::<f64>().ok()?
+        } else {
+            let sign = if negative { "-" } else { "" };
+            format!("{sign}{sig_head}{sig_tail}e{scaled}")
+                .parse::<f64>()
+                .ok()?
+        }
+    };
     Some(admit(value, true, "rate quote"))
 }
 
@@ -451,8 +518,7 @@ impl std::str::FromStr for Rate {
                 "invalid rate {s:?}: expected a decimal (\"0.05\"), percent (\"5%\") or basis-point (\"25bp\") quote"
             ))
         };
-        let lower = s.trim().to_ascii_lowercase();
-        let (token, unit) = split_unit(&lower);
+        let (token, unit) = split_unit(s.trim());
         let value = parse_quote_number(token, unit).ok_or_else(invalid)??;
         Ok(Self(value))
     }

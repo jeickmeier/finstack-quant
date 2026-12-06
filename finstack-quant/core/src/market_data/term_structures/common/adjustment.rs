@@ -71,21 +71,37 @@ impl PiecewiseLinearAdjustment {
         Ok(total)
     }
 
+    #[inline]
     pub(crate) fn integral(&self, from: f64, to: f64) -> f64 {
         if from.total_cmp(&to).is_eq() {
             return 0.0;
         }
+        if self.segments.is_empty() {
+            return (to - from) * self.initial_value;
+        }
         if to < from {
             return -self.integral(to, from);
+        }
+        let first = self
+            .segments
+            .partition_point(|segment| segment.start <= from);
+        let (mut value, mut slope) = if first == 0 {
+            (self.initial_value, 0.0)
+        } else {
+            let segment = &self.segments[first - 1];
+            (
+                segment.value + segment.slope * (from - segment.start),
+                segment.slope,
+            )
+        };
+        if self.segments.get(first).is_none_or(|seg| seg.start >= to) {
+            let width = to - from;
+            return width * (value + 0.5 * slope * width);
         }
         let mut sum = NeumaierAccumulator::new();
         let mut fallback = false;
         let mut raw = 0.0_f64;
         let mut current = from;
-        let (mut value, mut slope) = self.coefficients(from);
-        let first = self
-            .segments
-            .partition_point(|segment| segment.start <= from);
         for segment in &self.segments[first..] {
             if segment.start >= to {
                 break;

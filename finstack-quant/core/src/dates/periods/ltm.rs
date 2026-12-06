@@ -73,14 +73,13 @@ impl LtmWindow {
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn ltm_window(target: PeriodId, plan: &PeriodPlan) -> crate::Result<LtmWindow> {
-    let target_period = plan
+    let target_idx = plan
         .periods
-        .iter()
-        .find(|period| period.id == target)
-        .ok_or_else(|| {
+        .binary_search_by_key(&target, |period| period.id)
+        .map_err(|_| {
             crate::Error::Validation(format!("LTM target {target} is not a period of the plan"))
         })?;
-    let present = |id: &PeriodId| plan.periods.iter().any(|period| period.id == *id);
+    let target_period = &plan.periods[target_idx];
     match target.kind() {
         PeriodKind::Weekly => Err(crate::Error::Validation(format!(
             "LTM is not defined for weekly period {target}: 52 weeks is 364 days and a fiscal \
@@ -89,33 +88,54 @@ pub fn ltm_window(target: PeriodId, plan: &PeriodPlan) -> crate::Result<LtmWindo
         PeriodKind::Daily => {
             let end = target_period.end;
             let start = end.add_months(-12)?;
-            let mut slots = Vec::new();
+            let mut row = plan.partition_point(|period| period.start < start);
+            let expected = (end - start).whole_days().max(0) as usize;
+            let mut slots =
+                Vec::with_capacity(expected.min(plan.periods.len().saturating_sub(row)));
             let mut missing = 0;
             let mut day = start;
-            let mut row = plan.partition_point(|period| period.start < day);
             while day < end {
                 if let Some(period) = plan.get(row).filter(|period| period.start == day) {
                     slots.push(period.id);
                     row += 1;
+                    day = period.end;
                 } else {
                     missing += 1;
+                    day = day.next_day().ok_or_else(|| {
+                        crate::Error::Validation("daily LTM window exceeds supported dates".into())
+                    })?;
                 }
-                day = day.next_day().ok_or_else(|| {
-                    crate::Error::Validation("daily LTM window exceeds supported dates".into())
-                })?;
             }
             Ok(LtmWindow { slots, missing })
         }
         kind => {
             let count = i32::from(kind.capacity());
+            // Validate earliest slot in `plan.calendar` once; every slot between
+            // `first_slot` and `target` lies inside `[first_slot.year, target.year]`.
+            let first_slot = target.shift(-(count - 1), plan.calendar)?;
+            let mut pos =
+                plan.periods[..=target_idx].partition_point(|period| period.id < first_slot);
             let mut window = LtmWindow {
                 slots: Vec::with_capacity(count as usize),
                 missing: 0,
             };
+            let base = i64::from(target.year) * i64::from(count) + i64::from(target.index - 1);
+            let count_i64 = i64::from(count);
             for back in (0..count).rev() {
-                let slot = target.shift(-back, plan.calendar)?;
-                if present(&slot) {
+                let ord = base - i64::from(back);
+                let slot = PeriodId {
+                    year: ord.div_euclid(count_i64) as i32,
+                    index: (ord.rem_euclid(count_i64) + 1) as u16,
+                    kind,
+                    fiscal: target.fiscal,
+                };
+                if plan
+                    .periods
+                    .get(pos)
+                    .is_some_and(|period| period.id == slot)
+                {
                     window.slots.push(slot);
+                    pos += 1;
                 } else {
                     window.missing += 1;
                 }
@@ -264,5 +284,39 @@ mod tests {
         // January and February 2025 are uncovered.
         assert_eq!(window.missing, 59);
         assert_eq!(window.required(), 365);
+    }
+
+    #[test]
+    fn interior_gap_and_mismatched_target_kind_handled_via_binary_search() {
+        let q = |y: i32, idx: u8| -> Period {
+            let id = PeriodId::quarter(y, idx).expect("quarter");
+            let (start, end) = id.bounds().expect("bounds");
+            Period {
+                id,
+                start,
+                end,
+                is_actual: true,
+            }
+        };
+        let plan = PeriodPlan::new(
+            PeriodCalendar::Gregorian,
+            vec![q(2024, 3), q(2025, 1), q(2025, 2)],
+        )
+        .expect("gapped plan");
+
+        let window = ltm_window(PeriodId::quarter(2025, 2).unwrap(), &plan).expect("window");
+        assert_eq!(
+            window.slots,
+            vec![
+                PeriodId::quarter(2024, 3).unwrap(),
+                PeriodId::quarter(2025, 1).unwrap(),
+                PeriodId::quarter(2025, 2).unwrap(),
+            ]
+        );
+        assert_eq!(window.missing, 1);
+        assert_eq!(window.required(), 4);
+
+        // Mismatched target kind is rejected cleanly as absent from the plan.
+        assert!(ltm_window(PeriodId::month(2025, 2).unwrap(), &plan).is_err());
     }
 }

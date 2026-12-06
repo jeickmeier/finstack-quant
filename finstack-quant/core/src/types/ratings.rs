@@ -145,32 +145,6 @@ pub enum CreditRating {
     NR,
 }
 
-/// Every rated variant in ladder order (`AAA` = 0 … `D` = 21).
-const LADDER: [CreditRating; 22] = [
-    CreditRating::AAA,
-    CreditRating::AAPlus,
-    CreditRating::AA,
-    CreditRating::AAMinus,
-    CreditRating::APlus,
-    CreditRating::A,
-    CreditRating::AMinus,
-    CreditRating::BBBPlus,
-    CreditRating::BBB,
-    CreditRating::BBBMinus,
-    CreditRating::BBPlus,
-    CreditRating::BB,
-    CreditRating::BBMinus,
-    CreditRating::BPlus,
-    CreditRating::B,
-    CreditRating::BMinus,
-    CreditRating::CCCPlus,
-    CreditRating::CCC,
-    CreditRating::CCCMinus,
-    CreditRating::CC,
-    CreditRating::C,
-    CreditRating::D,
-];
-
 impl PartialOrd for CreditRating {
     /// Rated values compare by ladder position (smaller is better quality);
     /// `NR` is equal to itself and incomparable with any rated value.
@@ -195,12 +169,34 @@ impl CreditRating {
     /// assert_eq!(CreditRating::D.ladder_position(), Some(21));
     /// assert_eq!(CreditRating::NR.ladder_position(), None);
     /// ```
+    #[inline]
     #[must_use]
     pub fn ladder_position(self) -> Option<u8> {
-        LADDER
-            .iter()
-            .position(|rating| *rating == self)
-            .and_then(|position| u8::try_from(position).ok())
+        match self {
+            Self::AAA => Some(0),
+            Self::AAPlus => Some(1),
+            Self::AA => Some(2),
+            Self::AAMinus => Some(3),
+            Self::APlus => Some(4),
+            Self::A => Some(5),
+            Self::AMinus => Some(6),
+            Self::BBBPlus => Some(7),
+            Self::BBB => Some(8),
+            Self::BBBMinus => Some(9),
+            Self::BBPlus => Some(10),
+            Self::BB => Some(11),
+            Self::BBMinus => Some(12),
+            Self::BPlus => Some(13),
+            Self::B => Some(14),
+            Self::BMinus => Some(15),
+            Self::CCCPlus => Some(16),
+            Self::CCC => Some(17),
+            Self::CCCMinus => Some(18),
+            Self::CC => Some(19),
+            Self::C => Some(20),
+            Self::D => Some(21),
+            Self::NR => None,
+        }
     }
 
     /// Letter bucket of the rating with the `+`/`-` modifier folded away:
@@ -395,43 +391,6 @@ impl core::fmt::Display for CreditRating {
     }
 }
 
-/// Moody's-style long-term spellings accepted by human parsing (compared in
-/// ASCII upper case). Bare `Baa`/`Ba`/`Caa` are not listed: they would invent a
-/// middle notch.
-const MOODYS_ALIASES: [(&str, CreditRating); 21] = [
-    ("AAA", CreditRating::AAA),
-    ("AA1", CreditRating::AAPlus),
-    ("AA2", CreditRating::AA),
-    ("AA3", CreditRating::AAMinus),
-    ("A1", CreditRating::APlus),
-    ("A2", CreditRating::A),
-    ("A3", CreditRating::AMinus),
-    ("BAA1", CreditRating::BBBPlus),
-    ("BAA2", CreditRating::BBB),
-    ("BAA3", CreditRating::BBBMinus),
-    ("BA1", CreditRating::BBPlus),
-    ("BA2", CreditRating::BB),
-    ("BA3", CreditRating::BBMinus),
-    ("B1", CreditRating::BPlus),
-    ("B2", CreditRating::B),
-    ("B3", CreditRating::BMinus),
-    ("CAA1", CreditRating::CCCPlus),
-    ("CAA2", CreditRating::CCC),
-    ("CAA3", CreditRating::CCCMinus),
-    ("CA", CreditRating::CC),
-    ("C", CreditRating::C),
-];
-
-/// Explicit project status aliases (compared in ASCII upper case).
-const STATUS_ALIASES: [(&str, CreditRating); 6] = [
-    ("NR", CreditRating::NR),
-    ("NOTRATED", CreditRating::NR),
-    ("NOT RATED", CreditRating::NR),
-    ("UNRATED", CreditRating::NR),
-    ("D", CreditRating::D),
-    ("DEFAULT", CreditRating::D),
-];
-
 impl core::str::FromStr for CreditRating {
     type Err = crate::Error;
 
@@ -455,25 +414,49 @@ impl CreditRating {
     /// including bare Moody's rating families, internal spaces in rated
     /// labels, or rating modifiers.
     pub fn from_name(name: &str) -> crate::Result<Self> {
-        let upper = name.trim().to_ascii_uppercase();
-        LADDER
-            .iter()
-            .copied()
-            .chain([CreditRating::NR])
-            .find(|rating| rating.to_generic_string() == upper)
-            .or_else(|| {
-                MOODYS_ALIASES
-                    .iter()
-                    .chain(STATUS_ALIASES.iter())
-                    .find(|(alias, _)| *alias == upper)
-                    .map(|(_, rating)| *rating)
-            })
-            .ok_or_else(|| {
-                crate::InputError::InvalidRating {
+        let bytes = name.trim().as_bytes();
+        if bytes.is_empty() || bytes.len() > 9 {
+            return Err(crate::InputError::InvalidRating {
+                value: name.to_string(),
+            }
+            .into());
+        }
+        let mut upper = [0u8; 9];
+        for (dst, &src) in upper.iter_mut().zip(bytes) {
+            *dst = src.to_ascii_uppercase();
+        }
+        let rating = match &upper[..bytes.len()] {
+            b"AAA" => Self::AAA,
+            b"AA+" | b"AA1" => Self::AAPlus,
+            b"AA" | b"AA2" => Self::AA,
+            b"AA-" | b"AA3" => Self::AAMinus,
+            b"A+" | b"A1" => Self::APlus,
+            b"A" | b"A2" => Self::A,
+            b"A-" | b"A3" => Self::AMinus,
+            b"BBB+" | b"BAA1" => Self::BBBPlus,
+            b"BBB" | b"BAA2" => Self::BBB,
+            b"BBB-" | b"BAA3" => Self::BBBMinus,
+            b"BB+" | b"BA1" => Self::BBPlus,
+            b"BB" | b"BA2" => Self::BB,
+            b"BB-" | b"BA3" => Self::BBMinus,
+            b"B+" | b"B1" => Self::BPlus,
+            b"B" | b"B2" => Self::B,
+            b"B-" | b"B3" => Self::BMinus,
+            b"CCC+" | b"CAA1" => Self::CCCPlus,
+            b"CCC" | b"CAA2" => Self::CCC,
+            b"CCC-" | b"CAA3" => Self::CCCMinus,
+            b"CC" | b"CA" => Self::CC,
+            b"C" => Self::C,
+            b"D" | b"DEFAULT" => Self::D,
+            b"NR" | b"NOTRATED" | b"NOT RATED" | b"UNRATED" => Self::NR,
+            _ => {
+                return Err(crate::InputError::InvalidRating {
                     value: name.to_string(),
                 }
-                .into()
-            })
+                .into());
+            }
+        };
+        Ok(rating)
     }
 }
 
@@ -481,6 +464,31 @@ impl CreditRating {
 mod tests {
     use super::*;
     use core::cmp::Ordering;
+
+    const LADDER: [CreditRating; 22] = [
+        CreditRating::AAA,
+        CreditRating::AAPlus,
+        CreditRating::AA,
+        CreditRating::AAMinus,
+        CreditRating::APlus,
+        CreditRating::A,
+        CreditRating::AMinus,
+        CreditRating::BBBPlus,
+        CreditRating::BBB,
+        CreditRating::BBBMinus,
+        CreditRating::BBPlus,
+        CreditRating::BB,
+        CreditRating::BBMinus,
+        CreditRating::BPlus,
+        CreditRating::B,
+        CreditRating::BMinus,
+        CreditRating::CCCPlus,
+        CreditRating::CCC,
+        CreditRating::CCCMinus,
+        CreditRating::CC,
+        CreditRating::C,
+        CreditRating::D,
+    ];
 
     #[test]
     fn notches_are_ladder_distances_and_reject_nr() {

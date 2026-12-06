@@ -61,12 +61,14 @@ impl RateFixingSnapshot {
     /// * `market` - Market whose `FIXING:` series and benchmark release cutoffs
     ///   take the snapshot's values. Other scalar series and curves retain their values.
     pub fn restore(&self, market: &mut MarketContext) {
-        let series = Arc::make_mut(&mut market.series);
-        series.retain(|id, _| {
-            !id.as_str()
-                .starts_with(super::super::fixings::FIXING_PREFIX)
-        });
-        series.extend(self.series.clone());
+        if market.series.is_some() || !self.series.is_empty() {
+            let series = opt_map_mut(&mut market.series);
+            series.retain(|id, _| {
+                !id.as_str()
+                    .starts_with(super::super::fixings::FIXING_PREFIX)
+            });
+            series.extend(self.series.clone());
+        }
         market.published_fixings = Arc::clone(&self.publications);
     }
 }
@@ -91,6 +93,21 @@ impl std::fmt::Debug for ContextScratchBump {
     }
 }
 
+pub(super) const CURVE_OVERLAY_CAPACITY: usize = 4;
+
+pub(super) type CurveOverlay =
+    smallvec::SmallVec<[(CurveId, CurveStorage); CURVE_OVERLAY_CAPACITY]>;
+
+pub(super) fn opt_map_mut<K, V>(slot: &mut Option<Arc<FxHashMap<K, V>>>) -> &mut FxHashMap<K, V>
+where
+    K: Clone,
+    V: Clone,
+{
+    Arc::make_mut(slot.get_or_insert_with(|| Arc::new(FxHashMap::default())))
+}
+
+pub(super) type CreditIndexMap = Option<Arc<FxHashMap<CurveId, Arc<CreditIndexData>>>>;
+
 pub(in super::super) enum ScratchBumpState {
     /// A bumped curve plus the credit-index snapshot needed to restore it.
     Curve {
@@ -98,11 +115,14 @@ pub(in super::super) enum ScratchBumpState {
         id: CurveId,
         /// Pre-bump curve storage.
         previous: CurveStorage,
+        /// Whether this scratch bump inserted a fresh entry into `curve_overlay`
+        /// (meaning revert should remove it from the overlay if still present).
+        was_overlay_insert: bool,
         /// Pre-bump credit-index snapshot, captured only when the bumped curve
         /// actually feeds a credit index. `None` means no credit indices were
         /// rebound, so the snapshot is skipped on the common rates path. The
-        /// snapshot is a cheap `Arc` clone of the whole map (copy-on-write).
-        previous_credit_indices: Option<Arc<FxHashMap<CurveId, Arc<CreditIndexData>>>>,
+        /// snapshot is a cheap `Option<Arc>` clone of the whole map (copy-on-write).
+        previous_credit_indices: Option<CreditIndexMap>,
     },
     /// A bumped volatility surface.
     Surface {
@@ -129,12 +149,19 @@ pub(in super::super) enum ScratchBumpState {
 pub struct MarketContext {
     /// Benchmark releases explicitly available at a given same-day valuation cutoff.
     pub(super) published_fixings: Arc<std::collections::BTreeMap<String, Date>>,
-    // Each map is wrapped in `Arc` so cloning the context (e.g. per finite-
-    // difference greek bump) is a refcount bump rather than re-allocating and
-    // rehashing every map. Mutators use `Arc::make_mut`, so a bump that touches
-    // one map copies only that map (copy-on-write) and leaves the rest shared.
+    // Each map is lazily allocated in `Option<Arc<...>>` so empty contexts do
+    // zero heap allocations, cloning skips atomic refcount traffic on empty
+    // stores, and mutators copy-on-write only the touched store.
     /// All curves stored in unified enum-based map
-    pub(super) curves: Arc<FxHashMap<CurveId, CurveStorage>>,
+    pub(super) curves: Option<Arc<FxHashMap<CurveId, CurveStorage>>>,
+
+    /// Small copy-on-write override layer for bumped curves when `curves` is shared.
+    ///
+    /// Invariant: every key in `curve_overlay` already exists in `self.curves`
+    /// (overrides only, never insertions or deletions), and overlay keys are
+    /// unique. Stored behind `Option<Arc<...>>` so unbumped contexts stay compact
+    /// (8 bytes) and single/few-curve bumps stay O(1) without cloning `curves`.
+    pub(super) curve_overlay: Option<Arc<CurveOverlay>>,
 
     /// Overnight benchmark and alias supplied by each explicitly linked discount source.
     pub(super) overnight_projections: Arc<
@@ -148,10 +175,10 @@ pub struct MarketContext {
     pub(super) fx: Option<Arc<FxMatrix>>,
 
     /// Volatility surfaces
-    pub(super) surfaces: Arc<FxHashMap<CurveId, Arc<VolSurface>>>,
+    pub(super) surfaces: Option<Arc<FxHashMap<CurveId, Arc<VolSurface>>>>,
 
     /// Market scalars and prices
-    pub(super) prices: Arc<FxHashMap<CurveId, MarketScalar>>,
+    pub(super) prices: Option<Arc<FxHashMap<CurveId, MarketScalar>>>,
 
     /// Atomic cap/floor Hull-White model states by exact market roles.
     pub(super) cap_floor_hw1f_models:
@@ -160,22 +187,22 @@ pub struct MarketContext {
     /// Exact, atomic single-tranche Student-t fits by authored ID.
     pub(super) student_t_fits: Arc<std::collections::BTreeMap<String, super::StudentTFit>>,
     /// Generic time series
-    pub(super) series: Arc<FxHashMap<CurveId, ScalarTimeSeries>>,
+    pub(super) series: Option<Arc<FxHashMap<CurveId, ScalarTimeSeries>>>,
 
     /// Inflation indices
-    pub(super) inflation_indices: Arc<FxHashMap<CurveId, Arc<InflationIndex>>>,
+    pub(super) inflation_indices: Option<Arc<FxHashMap<CurveId, Arc<InflationIndex>>>>,
 
     /// Credit index aggregates
-    pub(super) credit_indices: Arc<FxHashMap<CurveId, Arc<CreditIndexData>>>,
+    pub(super) credit_indices: Option<Arc<FxHashMap<CurveId, Arc<CreditIndexData>>>>,
 
     /// Shared dividend schedules keyed by `CurveId` (e.g., "AAPL-DIVS")
-    pub(super) dividends: Arc<FxHashMap<CurveId, Arc<DividendSchedule>>>,
+    pub(super) dividends: Option<Arc<FxHashMap<CurveId, Arc<DividendSchedule>>>>,
 
     /// FX delta-quoted volatility surfaces
-    pub(super) fx_delta_vol_surfaces: Arc<FxHashMap<CurveId, Arc<FxDeltaVolSurface>>>,
+    pub(super) fx_delta_vol_surfaces: Option<Arc<FxHashMap<CurveId, Arc<FxDeltaVolSurface>>>>,
 
     /// SABR volatility cubes (expiry x tenor x strike)
-    pub(super) vol_cubes: Arc<FxHashMap<CurveId, Arc<VolCube>>>,
+    pub(super) vol_cubes: Option<Arc<FxHashMap<CurveId, Arc<VolCube>>>>,
 
     /// Optional market data hierarchy for organizational grouping.
     pub(super) hierarchy: Option<MarketDataHierarchy>,
@@ -194,19 +221,20 @@ impl Default for MarketContext {
     fn default() -> Self {
         Self {
             published_fixings: Arc::default(),
-            curves: Arc::default(),
+            curves: None,
+            curve_overlay: None,
             overnight_projections: Arc::default(),
             fx: None,
-            surfaces: Arc::default(),
-            prices: Arc::default(),
+            surfaces: None,
+            prices: None,
             cap_floor_hw1f_models: Arc::default(),
             student_t_fits: Arc::default(),
-            series: Arc::default(),
-            inflation_indices: Arc::default(),
-            credit_indices: Arc::default(),
-            dividends: Arc::default(),
-            fx_delta_vol_surfaces: Arc::default(),
-            vol_cubes: Arc::default(),
+            series: None,
+            inflation_indices: None,
+            credit_indices: None,
+            dividends: None,
+            fx_delta_vol_surfaces: None,
+            vol_cubes: None,
             hierarchy: None,
             context_id: next_context_id(),
             next_scratch_token: 0,
@@ -219,19 +247,20 @@ impl Clone for MarketContext {
     fn clone(&self) -> Self {
         Self {
             published_fixings: Arc::clone(&self.published_fixings),
-            curves: Arc::clone(&self.curves),
+            curves: self.curves.clone(),
+            curve_overlay: self.curve_overlay.clone(),
             overnight_projections: Arc::clone(&self.overnight_projections),
             fx: self.fx.clone(),
-            surfaces: Arc::clone(&self.surfaces),
-            prices: Arc::clone(&self.prices),
+            surfaces: self.surfaces.clone(),
+            prices: self.prices.clone(),
             cap_floor_hw1f_models: Arc::clone(&self.cap_floor_hw1f_models),
             student_t_fits: Arc::clone(&self.student_t_fits),
-            series: Arc::clone(&self.series),
-            inflation_indices: Arc::clone(&self.inflation_indices),
-            credit_indices: Arc::clone(&self.credit_indices),
-            dividends: Arc::clone(&self.dividends),
-            fx_delta_vol_surfaces: Arc::clone(&self.fx_delta_vol_surfaces),
-            vol_cubes: Arc::clone(&self.vol_cubes),
+            series: self.series.clone(),
+            inflation_indices: self.inflation_indices.clone(),
+            credit_indices: self.credit_indices.clone(),
+            dividends: self.dividends.clone(),
+            fx_delta_vol_surfaces: self.fx_delta_vol_surfaces.clone(),
+            vol_cubes: self.vol_cubes.clone(),
             hierarchy: self.hierarchy.clone(),
             context_id: next_context_id(),
             next_scratch_token: 0,
@@ -322,6 +351,99 @@ impl MarketContext {
             }
         }
         rolled
+    }
+
+    #[inline]
+    pub(super) fn curves_len(&self) -> usize {
+        self.curves.as_ref().map_or(0, |m| m.len())
+    }
+
+    #[inline]
+    pub(super) fn curve_overlay_len(&self) -> usize {
+        self.curve_overlay.as_ref().map_or(0, |o| o.len())
+    }
+
+    #[inline]
+    pub(super) fn curve_overlay_pos(&self, id: &str) -> Option<usize> {
+        self.curve_overlay
+            .as_deref()?
+            .iter()
+            .position(|(key, _)| key.as_str() == id)
+    }
+
+    #[inline]
+    pub(super) fn curve_overlay_mut(&mut self) -> &mut CurveOverlay {
+        Arc::make_mut(
+            self.curve_overlay
+                .get_or_insert_with(|| Arc::new(CurveOverlay::new())),
+        )
+    }
+
+    #[inline]
+    pub(super) fn get_curve_opt(&self, id: &str) -> Option<&CurveStorage> {
+        if let Some(overlay) = self.curve_overlay.as_deref()
+            && let Some((_, storage)) = overlay.iter().find(|(key, _)| key.as_str() == id)
+        {
+            return Some(storage);
+        }
+        self.curves.as_deref()?.get(id)
+    }
+
+    #[inline]
+    pub(super) fn resolve_curve<'a>(
+        &'a self,
+        id: &CurveId,
+        base: &'a CurveStorage,
+    ) -> &'a CurveStorage {
+        if let Some(overlay) = self.curve_overlay.as_deref()
+            && let Some((_, storage)) = overlay.iter().find(|(key, _)| key.as_str() == id.as_str())
+        {
+            return storage;
+        }
+        base
+    }
+
+    pub(super) fn materialize_curves_mut(&mut self) -> &mut FxHashMap<CurveId, CurveStorage> {
+        let map = opt_map_mut(&mut self.curves);
+        if let Some(overlay_arc) = self.curve_overlay.take() {
+            match Arc::try_unwrap(overlay_arc) {
+                Ok(mut overlay) => {
+                    for (id, storage) in overlay.drain(..) {
+                        map.insert(id, storage);
+                    }
+                }
+                Err(shared) => {
+                    for (id, storage) in shared.iter() {
+                        map.insert(id.clone(), storage.clone());
+                    }
+                }
+            }
+        }
+        map
+    }
+
+    pub(super) fn clone_without_curves(&self) -> Self {
+        Self {
+            published_fixings: Arc::clone(&self.published_fixings),
+            curves: None,
+            curve_overlay: None,
+            overnight_projections: Arc::clone(&self.overnight_projections),
+            fx: self.fx.clone(),
+            surfaces: self.surfaces.clone(),
+            prices: self.prices.clone(),
+            cap_floor_hw1f_models: Arc::clone(&self.cap_floor_hw1f_models),
+            student_t_fits: Arc::clone(&self.student_t_fits),
+            series: self.series.clone(),
+            inflation_indices: self.inflation_indices.clone(),
+            credit_indices: self.credit_indices.clone(),
+            dividends: self.dividends.clone(),
+            fx_delta_vol_surfaces: self.fx_delta_vol_surfaces.clone(),
+            vol_cubes: self.vol_cubes.clone(),
+            hierarchy: self.hierarchy.clone(),
+            context_id: next_context_id(),
+            next_scratch_token: 0,
+            active_scratch_tokens: Vec::new(),
+        }
     }
 
     /// Copy the context for independent market updates. Immutable market data
@@ -484,8 +606,11 @@ impl MarketContext {
     /// Returns `true` if any credit index references the given curve ID
     /// as its hazard curve, base correlation curve, or issuer curve.
     pub(super) fn curve_affects_credit_indices(&self, curve_id: &CurveId) -> bool {
+        let Some(credit_indices) = self.credit_indices.as_ref() else {
+            return false;
+        };
         let id_str = curve_id.as_str();
-        self.credit_indices.values().any(|data| {
+        credit_indices.values().any(|data| {
             data.index_credit_curve.id().as_str() == id_str
                 || data.base_correlation_curve.id().as_str() == id_str
                 || data
@@ -506,15 +631,19 @@ impl MarketContext {
         id: &str,
         operation: &str,
     ) -> Option<crate::Error> {
-        if self.surfaces.contains_key(id) {
+        if self.surfaces.as_ref().is_some_and(|m| m.contains_key(id)) {
             return None;
         }
-        if self.vol_cubes.contains_key(id) {
+        if self.vol_cubes.as_ref().is_some_and(|m| m.contains_key(id)) {
             return Some(crate::Error::Validation(format!(
                 "Cannot apply {operation} to '{id}': registered as VolCube, which does not support VolSurface grid bumps"
             )));
         }
-        if self.fx_delta_vol_surfaces.contains_key(id) {
+        if self
+            .fx_delta_vol_surfaces
+            .as_ref()
+            .is_some_and(|m| m.contains_key(id))
+        {
             return Some(crate::Error::Validation(format!(
                 "Cannot apply {operation} to '{id}': registered as FxDeltaVolSurface, which does not support VolSurface grid bumps"
             )));
@@ -527,20 +656,23 @@ impl MarketContext {
     /// Returns an error without mutating `self.credit_indices` if any credit
     /// index fails to rebind against the updated curves.
     pub(crate) fn rebind_all_credit_indices(&mut self) -> crate::Result<()> {
-        if self.credit_indices.is_empty() {
+        let Some(credit_indices) = self.credit_indices.as_ref() else {
+            return Ok(());
+        };
+        if credit_indices.is_empty() {
             return Ok(());
         }
-        let mut rebuilt = FxHashMap::default();
-        rebuilt.reserve(self.credit_indices.len());
+        let mut rebuilt =
+            FxHashMap::with_capacity_and_hasher(credit_indices.len(), Default::default());
 
-        for (id, data) in self.credit_indices.iter() {
+        for (id, data) in credit_indices.iter() {
             let index = self.rebind_credit_index_data(data).map_err(|err| {
                 crate::Error::Validation(format!("Failed to rebind credit index '{id}': {err}"))
             })?;
             rebuilt.insert(id.clone(), Arc::new(index));
         }
 
-        self.credit_indices = Arc::new(rebuilt);
+        self.credit_indices = Some(Arc::new(rebuilt));
         Ok(())
     }
 }

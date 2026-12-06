@@ -74,9 +74,9 @@ pub(super) fn record_generic_curves_make_mut(context: &MarketContext, target_id:
         if let Some(events) = slot.borrow_mut().as_mut() {
             events.push(CurveMapEvent {
                 target_id: target_id.to_owned(),
-                map_len_before: context.curves.len(),
-                strong_count_before: Arc::strong_count(&context.curves),
-                weak_count_before: Arc::weak_count(&context.curves),
+                map_len_before: context.curves_len(),
+                strong_count_before: context.curves.as_ref().map_or(0, Arc::strong_count),
+                weak_count_before: context.curves.as_ref().map_or(0, Arc::weak_count),
             });
         }
     });
@@ -321,9 +321,9 @@ fn cases() -> Vec<WorkCase> {
             base: curve_fixture(256),
             expected_curve_count: 256,
             bumps: vec![discount_bump("CURVE_0", BumpSpec::parallel_bp(1.0))],
-            changed_stores: &["curves"],
+            changed_stores: &[],
             c0_targets: &["CURVE_0"],
-            candidate_targets: &["CURVE_0"],
+            candidate_targets: &[],
             expected_missing_id: None,
         },
         WorkCase {
@@ -349,9 +349,9 @@ fn cases() -> Vec<WorkCase> {
                 discount_bump("CURVE_0", BumpSpec::parallel_bp(1.0)),
                 discount_bump("CURVE_0", BumpSpec::parallel_bp(2.0)),
             ],
-            changed_stores: &["curves"],
+            changed_stores: &[],
             c0_targets: &["CURVE_0", "CURVE_0"],
-            candidate_targets: &["CURVE_0", "CURVE_0"],
+            candidate_targets: &[],
             expected_missing_id: None,
         },
         WorkCase {
@@ -364,9 +364,9 @@ fn cases() -> Vec<WorkCase> {
                 base_corr_bump("CDX-BC", additive(0.01)),
                 hazard_bump("CDX-HZD", BumpSpec::parallel_bp(3.0)),
             ],
-            changed_stores: &["curves", "credit_indices"],
+            changed_stores: &["credit_indices"],
             c0_targets: &["CDX-HZD", "ISSUER-HZD", "CDX-BC", "CDX-HZD"],
-            candidate_targets: &["CDX-HZD", "ISSUER-HZD", "CDX-BC", "CDX-HZD"],
+            candidate_targets: &[],
             expected_missing_id: None,
         },
         WorkCase {
@@ -400,26 +400,40 @@ fn cases() -> Vec<WorkCase> {
     cases
 }
 
+fn opt_arc_ptr_eq<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        _ => false,
+    }
+}
+
 fn store_sharing(base: &MarketContext, bumped: &MarketContext) -> BTreeMap<&'static str, bool> {
     BTreeMap::from([
-        ("curves", Arc::ptr_eq(&base.curves, &bumped.curves)),
-        ("surfaces", Arc::ptr_eq(&base.surfaces, &bumped.surfaces)),
-        ("prices", Arc::ptr_eq(&base.prices, &bumped.prices)),
-        ("series", Arc::ptr_eq(&base.series, &bumped.series)),
+        ("curves", opt_arc_ptr_eq(&base.curves, &bumped.curves)),
+        ("surfaces", opt_arc_ptr_eq(&base.surfaces, &bumped.surfaces)),
+        ("prices", opt_arc_ptr_eq(&base.prices, &bumped.prices)),
+        ("series", opt_arc_ptr_eq(&base.series, &bumped.series)),
         (
             "credit_indices",
-            Arc::ptr_eq(&base.credit_indices, &bumped.credit_indices),
+            opt_arc_ptr_eq(&base.credit_indices, &bumped.credit_indices),
         ),
         (
             "inflation_indices",
-            Arc::ptr_eq(&base.inflation_indices, &bumped.inflation_indices),
+            opt_arc_ptr_eq(&base.inflation_indices, &bumped.inflation_indices),
         ),
-        ("dividends", Arc::ptr_eq(&base.dividends, &bumped.dividends)),
+        (
+            "dividends",
+            opt_arc_ptr_eq(&base.dividends, &bumped.dividends),
+        ),
         (
             "fx_delta_vol_surfaces",
-            Arc::ptr_eq(&base.fx_delta_vol_surfaces, &bumped.fx_delta_vol_surfaces),
+            opt_arc_ptr_eq(&base.fx_delta_vol_surfaces, &bumped.fx_delta_vol_surfaces),
         ),
-        ("vol_cubes", Arc::ptr_eq(&base.vol_cubes, &bumped.vol_cubes)),
+        (
+            "vol_cubes",
+            opt_arc_ptr_eq(&base.vol_cubes, &bumped.vol_cubes),
+        ),
     ])
 }
 
@@ -530,7 +544,7 @@ fn ordered_bumps(bumps: &[MarketBump]) -> Vec<Value> {
 
 fn record(case: &WorkCase) -> Value {
     assert_eq!(
-        case.base.curves.len(),
+        case.base.curves_len(),
         case.expected_curve_count,
         "{}",
         case.id
@@ -598,9 +612,11 @@ fn record(case: &WorkCase) -> Value {
     };
     json!({
         "case_id": case.id, "selected_public_bump_operations": 1,
-        "curve_count": case.base.curves.len(), "unrelated_discount_curve_knots": 40,
-        "surface_count": case.base.surfaces.len(), "price_count": case.base.prices.len(),
-        "series_count": case.base.series.len(), "credit_index_count": case.base.credit_indices.len(),
+        "curve_count": case.base.curves_len(), "unrelated_discount_curve_knots": 40,
+        "surface_count": case.base.surfaces.as_ref().map_or(0, |m| m.len()),
+        "price_count": case.base.prices.as_ref().map_or(0, |m| m.len()),
+        "series_count": case.base.series.as_ref().map_or(0, |m| m.len()),
+        "credit_index_count": case.base.credit_indices.as_ref().map_or(0, |m| m.len()),
         "ordered_bumps": inputs, "source_state_unchanged": true,
         "generic_curves_map_make_mut_calls": events.len(),
         "generic_curves_map_make_mut_shared_calls": shared_calls,

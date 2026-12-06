@@ -108,7 +108,8 @@ impl Schedule {
     /// Returns an error if the spec cannot generate a schedule, including
     /// invalid dates, inconsistent conventions, or an unknown calendar.
     pub fn from_spec(spec: ScheduleSpec) -> crate::Result<Self> {
-        ScheduleBuilder::from(spec).build()
+        spec.validate()?;
+        build_spec(&spec)
     }
 
     /// Start a [`ScheduleBuilder`] for the range `start..end`.
@@ -315,25 +316,13 @@ impl ScheduleBuilder {
     /// stub, grid, payment convention), or the [`ScheduleSpec::validate`]
     /// error for an inconsistent combination.
     pub fn to_spec(&self) -> crate::Result<ScheduleSpec> {
-        let missing: Vec<&str> = [
-            ("frequency", self.frequency.is_none()),
-            ("stub", self.stub.is_none()),
-            ("grid", self.grid.is_none()),
-            ("payment convention", self.business_day_convention.is_none()),
-        ]
-        .into_iter()
-        .filter_map(|(name, absent)| absent.then_some(name))
-        .collect();
         let (Some(frequency), Some(stub), Some(grid), Some(business_day_convention)) = (
             self.frequency,
             self.stub,
             self.grid,
             self.business_day_convention,
         ) else {
-            return Err(crate::Error::Validation(format!(
-                "schedule specification is incomplete: choose {}",
-                missing.join(", ")
-            )));
+            return Err(self.missing_choices_error());
         };
         let spec = ScheduleSpec {
             start: self.start,
@@ -343,6 +332,46 @@ impl ScheduleBuilder {
             grid,
             business_day_convention,
             calendar_id: self.calendar_id.clone(),
+            payment_lag_days: self.payment_lag_days,
+            fixing_lag_business_days: self.fixing_lag_business_days,
+        };
+        spec.validate()?;
+        Ok(spec)
+    }
+
+    fn missing_choices_error(&self) -> crate::Error {
+        let missing: Vec<&str> = [
+            ("frequency", self.frequency.is_none()),
+            ("stub", self.stub.is_none()),
+            ("grid", self.grid.is_none()),
+            ("payment convention", self.business_day_convention.is_none()),
+        ]
+        .into_iter()
+        .filter_map(|(name, absent)| absent.then_some(name))
+        .collect();
+        crate::Error::Validation(format!(
+            "schedule specification is incomplete: choose {}",
+            missing.join(", ")
+        ))
+    }
+
+    fn into_spec(self) -> crate::Result<ScheduleSpec> {
+        let (Some(frequency), Some(stub), Some(grid), Some(business_day_convention)) = (
+            self.frequency,
+            self.stub,
+            self.grid,
+            self.business_day_convention,
+        ) else {
+            return Err(self.missing_choices_error());
+        };
+        let spec = ScheduleSpec {
+            start: self.start,
+            end: self.end,
+            frequency,
+            stub,
+            grid,
+            business_day_convention,
+            calendar_id: self.calendar_id,
             payment_lag_days: self.payment_lag_days,
             fixing_lag_business_days: self.fixing_lag_business_days,
         };
@@ -369,7 +398,8 @@ impl ScheduleBuilder {
     /// - the generated grid is not strictly increasing or exceeds 100,000
     ///   dates
     pub fn build(self) -> crate::Result<Schedule> {
-        build_spec(&self.to_spec()?)
+        let spec = self.into_spec()?;
+        build_spec(&spec)
     }
 }
 
@@ -393,7 +423,7 @@ fn build_spec(spec: &ScheduleSpec) -> crate::Result<Schedule> {
         spec.payment_lag_days,
         spec.fixing_lag_business_days,
     )?;
-    Schedule::new(dates, payment_dates, fixing_dates)
+    Schedule::from_parts(dates, payment_dates, fixing_dates)
 }
 
 /// Build the payment and fixing series from an unadjusted accrual grid.
@@ -409,33 +439,38 @@ fn build_payment_and_fixing_dates(
     cal: Option<&dyn HolidayCalendar>,
     payment_lag: i32,
     fixing_lag: Option<i32>,
-) -> crate::Result<(Vec<Date>, Vec<Date>)> {
+) -> crate::Result<(Option<Vec<Date>>, Vec<Date>)> {
     let n_periods = dates.len() - 1;
-    let mut payment_dates = Vec::with_capacity(n_periods);
-    for end in dates.windows(2).map(|window| window[1]) {
-        let pay = match cal {
-            Some(cal) => {
-                let adjusted = adjust(end, conv, cal)?;
-                if payment_lag == 0 {
-                    adjusted
-                } else {
-                    adjusted.add_business_days(payment_lag, cal)?
-                }
+    let payment_dates = match cal {
+        None => None,
+        Some(_) if conv == BusinessDayConvention::Unadjusted && payment_lag == 0 => None,
+        Some(cal) if payment_lag == 0 => {
+            let mut out = Vec::with_capacity(n_periods);
+            for &end in &dates[1..] {
+                out.push(adjust(end, conv, cal)?);
             }
-            None => end,
-        };
-        payment_dates.push(pay);
-    }
+            Some(out)
+        }
+        Some(cal) => {
+            let mut out = Vec::with_capacity(n_periods);
+            for &end in &dates[1..] {
+                let adjusted = adjust(end, conv, cal)?;
+                out.push(adjusted.add_business_days(payment_lag, cal)?);
+            }
+            Some(out)
+        }
+    };
 
-    let fixing_dates = match fixing_lag {
-        Some(lag) => dates
-            .windows(2)
-            .map(|window| match cal {
-                Some(cal) if lag != 0 => window[0].add_business_days(-lag, cal),
-                _ => Ok(window[0]),
-            })
-            .collect::<crate::Result<Vec<_>>>()?,
-        None => Vec::new(),
+    let fixing_dates = match (fixing_lag, cal) {
+        (None, _) => Vec::new(),
+        (Some(0), _) | (Some(_), None) => dates[..n_periods].to_vec(),
+        (Some(lag), Some(cal)) => {
+            let mut out = Vec::with_capacity(n_periods);
+            for &start in &dates[..n_periods] {
+                out.push(start.add_business_days(-lag, cal)?);
+            }
+            out
+        }
     };
 
     Ok((payment_dates, fixing_dates))

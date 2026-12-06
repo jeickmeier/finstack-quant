@@ -1,8 +1,21 @@
 //! Single-pass mergeable accumulators for moments and covariance.
 
+use super::numerics::pow2_normal;
 use super::{MAX_EXACT_COUNT, frexp_exp, ldexp, normalize_zero};
 use crate::math::interp::exact_f64_eq;
 use crate::math::special_functions::student_t_inv_cdf;
+
+/// Precompute `(2^exp, 2^-exp)` when both lie in the normal `f64` range
+/// `[-1022, 1022]`; otherwise return `(0.0, 0.0)` so updates take the slow path.
+#[inline]
+fn scale_cache(exp: i32) -> (f64, f64) {
+    if (-1022..=1022).contains(&exp)
+        && let (Some(limit), Some(inv)) = (pow2_normal(exp), pow2_normal(-exp))
+    {
+        return (limit, inv);
+    }
+    (0.0, 0.0)
+}
 
 /// Internal shifted and power-of-two scaled per-axis state shared by
 /// [`OnlineStats`] and [`OnlineCovariance`].
@@ -13,6 +26,8 @@ struct AxisState {
     is_constant: bool,
     origin: f64,
     exp: i32,
+    scale_limit: f64,
+    inv_scale: f64,
     mean_s: f64,
     m2_s: f64,
 }
@@ -20,6 +35,7 @@ struct AxisState {
 impl AxisState {
     /// Advance `self` with finite `x` into a candidate `(next_state, delta_in_new_frame,
     /// delta2_in_new_frame, exp_shift_from_old)` without mutating `self`.
+    #[inline]
     fn step_candidate(self, x: f64, next_count: usize) -> (Self, f64, f64, i32) {
         if self.count == 0 {
             let first = normalize_zero(x);
@@ -30,6 +46,8 @@ impl AxisState {
                     is_constant: true,
                     origin: first,
                     exp: 0,
+                    scale_limit: 0.0,
+                    inv_scale: 0.0,
                     mean_s: 0.0,
                     m2_s: 0.0,
                 },
@@ -38,6 +56,33 @@ impl AxisState {
                 0,
             );
         }
+
+        // Fast path: non-constant normal-range observation within current 2^exp frame.
+        // Note: `d.abs() < self.scale_limit` is false for NaN, Infinity, or when scale_limit == 0.0.
+        if !self.is_constant {
+            let d = x - self.origin;
+            if d.abs() < self.scale_limit {
+                let raw_z = d * self.inv_scale;
+                let z = if raw_z == 0.0 && d != 0.0 { 0.0 } else { raw_z };
+                let delta = z - self.mean_s;
+                let new_mean_s = self.mean_s + delta / (next_count as f64);
+                let delta2 = z - new_mean_s;
+                let new_m2_s = self.m2_s + delta * delta2;
+                let next = Self {
+                    count: next_count,
+                    mean_s: new_mean_s,
+                    m2_s: new_m2_s,
+                    ..self
+                };
+                return (next, delta, delta2, 0);
+            }
+        }
+
+        self.step_candidate_slow(x, next_count)
+    }
+
+    #[cold]
+    fn step_candidate_slow(self, x: f64, next_count: usize) -> (Self, f64, f64, i32) {
         if self.is_constant && exact_f64_eq(x, self.first) {
             return (
                 Self {
@@ -98,6 +143,7 @@ impl AxisState {
         let delta2 = z - new_mean_s;
         let new_m2_s = m2_s + delta * delta2;
         let total_shift = if self.is_constant { 0 } else { self.exp - exp };
+        let (scale_limit, inv_scale) = scale_cache(exp);
 
         let next = Self {
             count: next_count,
@@ -105,6 +151,8 @@ impl AxisState {
             is_constant: false,
             origin,
             exp,
+            scale_limit,
+            inv_scale,
             mean_s: new_mean_s,
             m2_s: new_m2_s,
         };
@@ -190,6 +238,7 @@ impl AxisState {
         let delta = mean_b_c - mean_a_c;
         let merged_mean_s = mean_a_c + delta * w_b;
         let merged_m2_s = m2_a_c + m2_b_c + delta * delta * eff_n;
+        let (scale_limit, inv_scale) = scale_cache(common_exp);
 
         let merged = Self {
             count: total_count,
@@ -197,6 +246,8 @@ impl AxisState {
             is_constant: false,
             origin: common_origin,
             exp: common_exp,
+            scale_limit,
+            inv_scale,
             mean_s: merged_mean_s,
             m2_s: merged_m2_s,
         };
@@ -302,6 +353,7 @@ impl OnlineStats {
     ///   when `value` is `NaN` or infinite.
     /// * Returns [`crate::Error::Validation`] if adding the observation would
     ///   exceed the exact binary64 count limit (`2^53`).
+    #[inline]
     pub fn update(&mut self, value: f64) -> crate::Result<()> {
         if !value.is_finite() {
             return Err(crate::InputError::NonFiniteValue {
@@ -309,19 +361,35 @@ impl OnlineStats {
             }
             .into());
         }
-        let next_count = self
-            .state
-            .count
-            .checked_add(1)
-            .filter(|&n| n <= MAX_EXACT_COUNT)
-            .ok_or_else(|| {
-                crate::Error::Validation(format!(
-                    "OnlineStats observation count exceeds maximum exact count {MAX_EXACT_COUNT}"
-                ))
-            })?;
+        let next_count = self.state.count + 1;
+        if next_count > MAX_EXACT_COUNT {
+            return Err(crate::Error::Validation(format!(
+                "OnlineStats observation count exceeds maximum exact count {MAX_EXACT_COUNT}"
+            )));
+        }
+        if !self.state.is_constant {
+            let d = value - self.state.origin;
+            if d.abs() < self.state.scale_limit {
+                let raw_z = d * self.state.inv_scale;
+                let z = if raw_z == 0.0 && d != 0.0 { 0.0 } else { raw_z };
+                let delta = z - self.state.mean_s;
+                let new_mean_s = self.state.mean_s + delta / (next_count as f64);
+                let delta2 = z - new_mean_s;
+                self.state.count = next_count;
+                self.state.mean_s = new_mean_s;
+                self.state.m2_s += delta * delta2;
+                return Ok(());
+            }
+        }
+        self.update_slow(value, next_count);
+        Ok(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn update_slow(&mut self, value: f64, next_count: usize) {
         let (next, _, _, _) = self.state.step_candidate(value, next_count);
         self.state = next;
-        Ok(())
     }
 
     /// Merge another statistics accumulator into `self` atomically using

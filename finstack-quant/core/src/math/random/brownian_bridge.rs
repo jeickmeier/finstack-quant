@@ -17,9 +17,9 @@ use crate::{Error, Result};
 
 /// One midpoint and its already populated neighbours in bridge order.
 struct BridgeStep {
-    index: usize,
-    left: usize,
-    right: usize,
+    index: u32,
+    left: u32,
+    right: u32,
 }
 
 /// Brownian bridge construction order.
@@ -56,12 +56,12 @@ impl BrownianBridge {
             .map_err(|e| {
                 Error::Internal(format!("could not reserve Brownian bridge topology: {e}"))
             })?;
-        Self::build_bridge_recursive(0, num_steps, &mut steps);
+        Self::build_bridge_recursive(0, num_steps as u32, &mut steps);
         Ok(Self { num_steps, steps })
     }
 
     /// Emit midpoints with their known bracketing neighbours.
-    fn build_bridge_recursive(left: usize, right: usize, steps: &mut Vec<BridgeStep>) {
+    fn build_bridge_recursive(left: u32, right: u32, steps: &mut Vec<BridgeStep>) {
         if right - left <= 1 {
             return;
         }
@@ -74,7 +74,7 @@ impl BrownianBridge {
     /// Construction order, exposed to the unit tests that pin the bridge layout.
     #[cfg(test)]
     fn order(&self) -> Vec<usize> {
-        self.steps.iter().map(|step| step.index).collect()
+        self.steps.iter().map(|step| step.index as usize).collect()
     }
 
     /// Apply bridge construction to generate a Brownian path from independent
@@ -138,29 +138,91 @@ impl BrownianBridge {
                 "Brownian bridge terminal level overflow".into(),
             ));
         }
+        let Some(first) = self.steps.first() else {
+            return Ok(());
+        };
 
-        // Midpoints and brackets are precomputed; this loop is allocation-free.
-        for (
-            i,
-            &BridgeStep {
-                index: idx,
-                left,
-                right,
-            },
-        ) in self.steps.iter().enumerate()
-        {
-            let left_time = times[left];
-            let idx_time = times[idx];
-            let right_time = times[right];
+        // Check step 0 once: uniform/dyadic grids enter the dyadic fast path;
+        // irregular grids run a clean general loop without dyadic branch overhead.
+        let f_left = times[first.left as usize];
+        let f_idx = times[first.index as usize];
+        let f_right = times[first.right as usize];
+        let f_a = f_idx - f_left;
+        let f_b = f_right - f_idx;
+        let f_span = f_right - f_left;
+        if f_a.to_bits() == f_b.to_bits() && f_span.to_bits() == (f_a + f_a).to_bits() {
+            for (
+                &BridgeStep {
+                    index: idx_u,
+                    left: left_u,
+                    right: right_u,
+                },
+                &z_step,
+            ) in self.steps.iter().zip(&z[1..])
+            {
+                let idx = idx_u as usize;
+                let left = left_u as usize;
+                let right = right_u as usize;
 
-            let a = idx_time - left_time;
-            let b = right_time - idx_time;
-            let span = right_time - left_time;
-            let mean = conditional_mean(w_out[left], w_out[right], a, b, span);
-            let sd = a.min(b).sqrt() * (a.max(b) / span).sqrt();
-            w_out[idx] = sd.mul_add(z[i + 1], mean);
-            if !w_out[idx].is_finite() {
-                return Err(Error::Internal("Brownian bridge path overflow".into()));
+                let left_time = times[left];
+                let idx_time = times[idx];
+                let right_time = times[right];
+
+                let a = idx_time - left_time;
+                let b = right_time - idx_time;
+                let span = right_time - left_time;
+                let w_left = w_out[left];
+                let w_right = w_out[right];
+
+                let (mean, sd) =
+                    if a.to_bits() == b.to_bits() && span.to_bits() == (a + a).to_bits() {
+                        let m = 0.5 * w_left + 0.5 * w_right;
+                        let mean = if m.is_finite() {
+                            m
+                        } else {
+                            conditional_mean_overflow(w_left, w_right, a, b, span)
+                        };
+                        (mean, a.sqrt() * std::f64::consts::FRAC_1_SQRT_2)
+                    } else {
+                        (
+                            conditional_mean(w_left, w_right, a, b, span),
+                            a.min(b).sqrt() * (a.max(b) / span).sqrt(),
+                        )
+                    };
+                let level = sd.mul_add(z_step, mean);
+                if !level.is_finite() {
+                    return Err(Error::Internal("Brownian bridge path overflow".into()));
+                }
+                w_out[idx] = level;
+            }
+        } else {
+            for (
+                &BridgeStep {
+                    index: idx_u,
+                    left: left_u,
+                    right: right_u,
+                },
+                &z_step,
+            ) in self.steps.iter().zip(&z[1..])
+            {
+                let idx = idx_u as usize;
+                let left = left_u as usize;
+                let right = right_u as usize;
+
+                let left_time = times[left];
+                let idx_time = times[idx];
+                let right_time = times[right];
+
+                let a = idx_time - left_time;
+                let b = right_time - idx_time;
+                let span = right_time - left_time;
+                let mean = conditional_mean(w_out[left], w_out[right], a, b, span);
+                let sd = a.min(b).sqrt() * (a.max(b) / span).sqrt();
+                let level = sd.mul_add(z_step, mean);
+                if !level.is_finite() {
+                    return Err(Error::Internal("Brownian bridge path overflow".into()));
+                }
+                w_out[idx] = level;
             }
         }
         Ok(())
@@ -192,11 +254,18 @@ impl BrownianBridge {
 
 /// A convex combination is bounded by its two endpoints. The rounded
 /// contributions can nevertheless overflow at the largest finite magnitude.
+#[inline]
 fn conditional_mean(left: f64, right: f64, a: f64, b: f64, span: f64) -> f64 {
     let mean = weighted_level(left, b, span) + weighted_level(right, a, span);
     if mean.is_finite() {
         return mean;
     }
+    conditional_mean_overflow(left, right, a, b, span)
+}
+
+#[cold]
+#[inline(never)]
+fn conditional_mean_overflow(left: f64, right: f64, a: f64, b: f64, span: f64) -> f64 {
     // Overflow requires like-signed endpoints, so their difference is finite.
     // Subtract the correction from the endpoint with larger magnitude.
     if left.abs() >= right.abs() {
@@ -207,6 +276,7 @@ fn conditional_mean(left: f64, right: f64, a: f64, b: f64, span: f64) -> f64 {
 }
 
 /// A tiny interpolation fraction can underflow even when its weighted level is normal.
+#[inline]
 fn weighted_level(level: f64, width: f64, span: f64) -> f64 {
     let fraction = width / span;
     if fraction.is_normal() || level == 0.0 {

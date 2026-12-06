@@ -2,10 +2,8 @@
 
 use super::*;
 use crate::dates::imm::is_imm_date;
-use crate::dates::{Date, DateExt, Tenor};
-use smallvec::SmallVec;
-
-pub(super) type Buffer = SmallVec<[Date; 32]>;
+use crate::dates::{Date, DateExt, Tenor, TenorUnit};
+use time::Month;
 
 /// Most final grid dates a schedule may hold, both endpoints included
 /// (record CORE-CONVENTIONS-008 #11). A resource limit, not a financial rule.
@@ -38,6 +36,162 @@ fn next_roll_index(i: i32) -> crate::Result<i32> {
     i.checked_add(1).ok_or_else(schedule_too_large_error)
 }
 
+#[inline]
+const fn month_index(date: Date) -> i64 {
+    (date.year() as i64) * 12 + (date.month() as u8 as i64) - 1
+}
+
+const MIN_MONTH_INDEX: i64 = month_index(Date::MIN);
+const MAX_MONTH_INDEX: i64 = month_index(Date::MAX);
+
+fn tenor_overflow(tenor: Tenor) -> crate::Error {
+    crate::Error::from(crate::InputError::InvalidTenor {
+        tenor: tenor.to_string(),
+        reason: "tenor multiplication overflowed while generating schedule".to_string(),
+    })
+}
+
+/// Precomputed anchor stepper hoisting calendar decode, JDN bounds, and fused
+/// [`GridMode`] date construction out of the per-roll schedule loop.
+#[derive(Clone, Copy)]
+enum RollStepperKind {
+    Months {
+        anchor_month_index: i64,
+        anchor_day: u8,
+        step_months: i32,
+    },
+    Days {
+        anchor_jdn: i64,
+        min_delta: i64,
+        max_delta: i64,
+        step_days: i64,
+    },
+}
+
+#[derive(Clone, Copy)]
+struct RollStepper {
+    anchor: Date,
+    tenor: Tenor,
+    roll: GridMode,
+    kind: RollStepperKind,
+}
+
+impl RollStepper {
+    fn new(anchor: Date, tenor: Tenor, roll: GridMode) -> crate::Result<Self> {
+        // `Tenor::new` bounds the count (at most 73,200 days), so the cast is exact.
+        let count_i32 = tenor.count() as i32;
+        let kind = match tenor.unit() {
+            TenorUnit::Months => {
+                let (y, m, d) = anchor.to_calendar_date();
+                RollStepperKind::Months {
+                    anchor_month_index: i64::from(y) * 12 + (m as u8 as i64) - 1,
+                    anchor_day: d,
+                    step_months: count_i32,
+                }
+            }
+            TenorUnit::Years => {
+                let step_months = count_i32
+                    .checked_mul(12)
+                    .ok_or_else(|| tenor_overflow(tenor))?;
+                let (y, m, d) = anchor.to_calendar_date();
+                RollStepperKind::Months {
+                    anchor_month_index: i64::from(y) * 12 + (m as u8 as i64) - 1,
+                    anchor_day: d,
+                    step_months,
+                }
+            }
+            TenorUnit::Weeks => {
+                let step_days = i64::from(tenor.count())
+                    .checked_mul(7)
+                    .ok_or_else(|| tenor_overflow(tenor))?;
+                let origin = i64::from(anchor.to_julian_day());
+                RollStepperKind::Days {
+                    anchor_jdn: origin,
+                    min_delta: i64::from(Date::MIN.to_julian_day()) - origin,
+                    max_delta: i64::from(Date::MAX.to_julian_day()) - origin,
+                    step_days,
+                }
+            }
+            TenorUnit::Days => {
+                let origin = i64::from(anchor.to_julian_day());
+                RollStepperKind::Days {
+                    anchor_jdn: origin,
+                    min_delta: i64::from(Date::MIN.to_julian_day()) - origin,
+                    max_delta: i64::from(Date::MAX.to_julian_day()) - origin,
+                    step_days: i64::from(tenor.count()),
+                }
+            }
+        };
+        Ok(Self {
+            anchor,
+            tenor,
+            roll,
+            kind,
+        })
+    }
+
+    #[inline]
+    fn nth(&self, n: i32) -> crate::Result<Option<Date>> {
+        if n == 0 {
+            return self.roll.apply(self.anchor).map(Some);
+        }
+        match self.kind {
+            RollStepperKind::Months {
+                anchor_month_index,
+                anchor_day,
+                step_months,
+            } => {
+                let months = n
+                    .checked_mul(step_months)
+                    .ok_or_else(|| tenor_overflow(self.tenor))?;
+                let target = anchor_month_index + i64::from(months);
+                if !(MIN_MONTH_INDEX..=MAX_MONTH_INDEX).contains(&target) {
+                    return Ok(None);
+                }
+                let new_year = target.div_euclid(12) as i32;
+                let new_month = Month::January.nth_next(target.rem_euclid(12) as u8);
+                let date = match self.roll {
+                    GridMode::Natural => {
+                        let day = anchor_day.min(new_month.length(new_year));
+                        Date::from_calendar_date(new_year, new_month, day).map_err(|_| {
+                            crate::Error::Validation(
+                                "month offset exceeds the supported date range".into(),
+                            )
+                        })?
+                    }
+                    GridMode::EndOfMonth => {
+                        Date::from_calendar_date(new_year, new_month, new_month.length(new_year))
+                            .map_err(|_| {
+                                crate::Error::Validation(
+                                    "month offset exceeds the supported date range".into(),
+                                )
+                            })?
+                    }
+                    GridMode::QuarterlyImm => crate::dates::third_wednesday(new_month, new_year)?,
+                };
+                Ok(Some(date))
+            }
+            RollStepperKind::Days {
+                anchor_jdn,
+                min_delta,
+                max_delta,
+                step_days,
+            } => {
+                let days = i64::from(n)
+                    .checked_mul(step_days)
+                    .ok_or_else(|| tenor_overflow(self.tenor))?;
+                if !(min_delta..=max_delta).contains(&days) {
+                    return Ok(None);
+                }
+                let raw = Date::from_julian_day((anchor_jdn + days) as i32).map_err(|_| {
+                    crate::Error::Validation("day offset exceeds the supported date range".into())
+                })?;
+                self.roll.apply(raw).map(Some)
+            }
+        }
+    }
+}
+
 impl GridMode {
     /// Snap a computed roll to this grid.
     fn apply(self, d: Date) -> crate::Result<Date> {
@@ -54,10 +208,7 @@ impl GridMode {
         match self {
             Self::Natural => Ok(()),
             Self::EndOfMonth => {
-                if matches!(
-                    frequency.unit(),
-                    crate::dates::TenorUnit::Months | crate::dates::TenorUnit::Years
-                ) {
+                if matches!(frequency.unit(), TenorUnit::Months | TenorUnit::Years) {
                     Ok(())
                 } else {
                     Err(crate::Error::Validation(
@@ -67,9 +218,9 @@ impl GridMode {
             }
             Self::QuarterlyImm => {
                 let whole_quarters = match frequency.unit() {
-                    crate::dates::TenorUnit::Months => frequency.count().is_multiple_of(3),
-                    crate::dates::TenorUnit::Years => true,
-                    crate::dates::TenorUnit::Weeks | crate::dates::TenorUnit::Days => false,
+                    TenorUnit::Months => frequency.count().is_multiple_of(3),
+                    TenorUnit::Years => true,
+                    TenorUnit::Weeks | TenorUnit::Days => false,
                 };
                 if whole_quarters {
                     Ok(())
@@ -88,9 +239,9 @@ impl GridMode {
 }
 
 #[inline]
-fn push_if_new(buf: &mut Buffer, d: Date) {
+fn push_if_new(buf: &mut Vec<Date>, d: Date) {
     if buf.last().copied() != Some(d) {
-        buf.push(d)
+        buf.push(d);
     }
 }
 
@@ -142,6 +293,29 @@ impl BuilderInternal {
         Ok(dates)
     }
 
+    fn estimated_date_count(self) -> usize {
+        let count = i64::from(self.frequency.count()).max(1);
+        let est = match self.frequency.unit() {
+            TenorUnit::Months => {
+                let years = i64::from(self.end.year() - self.start.year()).max(0);
+                (years * 12 + 12) / count + 2
+            }
+            TenorUnit::Years => {
+                let years = i64::from(self.end.year() - self.start.year()).max(0);
+                years / count + 3
+            }
+            TenorUnit::Weeks => {
+                let days = (self.end - self.start).whole_days().max(0);
+                days / (count * 7) + 3
+            }
+            TenorUnit::Days => {
+                let days = (self.end - self.start).whole_days().max(0);
+                days / count + 3
+            }
+        };
+        usize::try_from(est).unwrap_or(16_384).clamp(4, 16_384)
+    }
+
     /// Whether the stub policy generates backward from `end`.
     fn is_front_stub(self) -> bool {
         matches!(self.stub, StubKind::ShortFront | StubKind::LongFront)
@@ -180,72 +354,6 @@ impl BuilderInternal {
         Ok(())
     }
 
-    /// The `n`-th roll date from a fixed `anchor` (`n` may be negative for
-    /// backward generation).
-    ///
-    /// Every date is computed as `anchor + n·tenor` directly from the anchor
-    /// (QuantLib-style), so month-end clamping in short months never
-    /// propagates: backward semi-annual from Aug 31 yields Feb 28/29 and then
-    /// Aug **31** again, not Aug 28. Chaining `prev + tenor` (the previous
-    /// implementation) drifted the roll day by 1–3 days per short month.
-    /// Returns `None` when the roll lies beyond the finite date range; a stub
-    /// may terminate at its contractual endpoint without constructing that
-    /// comparison anchor. Invalid tenor arithmetic still returns an error.
-    pub(super) fn nth_tenor(self, anchor: Date, n: i32) -> crate::Result<Option<Date>> {
-        let tenor = self.frequency;
-        if n == 0 {
-            return Ok(Some(anchor));
-        }
-        // `Tenor::new` bounds the count (at most 73,200 days), so the cast is exact.
-        let count_i32 = tenor.count() as i32;
-        let checked_mul_i32 = |lhs: i32, rhs: i32| -> crate::Result<i32> {
-            lhs.checked_mul(rhs).ok_or_else(|| {
-                crate::Error::from(crate::InputError::InvalidTenor {
-                    tenor: tenor.to_string(),
-                    reason: "tenor multiplication overflowed while generating schedule".to_string(),
-                })
-            })
-        };
-        let checked_mul_i64 = |lhs: i64, rhs: i64| -> crate::Result<i64> {
-            lhs.checked_mul(rhs).ok_or_else(|| {
-                crate::Error::from(crate::InputError::InvalidTenor {
-                    tenor: tenor.to_string(),
-                    reason: "tenor multiplication overflowed while generating schedule".to_string(),
-                })
-            })
-        };
-        let add_months = |months: i32| -> crate::Result<Option<Date>> {
-            let month_index = |date: Date| i64::from(date.year()) * 12 + date.month() as i64 - 1;
-            let target = month_index(anchor) + i64::from(months);
-            if !(month_index(Date::MIN)..=month_index(Date::MAX)).contains(&target) {
-                return Ok(None);
-            }
-            anchor.add_months(months).map(Some)
-        };
-        let add_days = |days: i64| -> crate::Result<Option<Date>> {
-            let origin = i64::from(anchor.to_julian_day());
-            let minimum = i64::from(Date::MIN.to_julian_day()) - origin;
-            let maximum = i64::from(Date::MAX.to_julian_day()) - origin;
-            if !(minimum..=maximum).contains(&days) {
-                return Ok(None);
-            }
-            anchor.add_days(days).map(Some)
-        };
-        match tenor.unit() {
-            crate::dates::TenorUnit::Months => add_months(checked_mul_i32(n, count_i32)?),
-            crate::dates::TenorUnit::Years => {
-                add_months(checked_mul_i32(n, checked_mul_i32(count_i32, 12)?)?)
-            }
-            crate::dates::TenorUnit::Weeks => add_days(checked_mul_i64(
-                checked_mul_i64(i64::from(n), i64::from(tenor.count()))?,
-                7,
-            )?),
-            crate::dates::TenorUnit::Days => {
-                add_days(checked_mul_i64(i64::from(n), i64::from(tenor.count()))?)
-            }
-        }
-    }
-
     /// The `n`-th roll date from `anchor` with the roll-day rule applied.
     ///
     /// Only these COMPUTED intermediate dates move to month-end or the third
@@ -253,9 +361,10 @@ impl BuilderInternal {
     /// and are emitted verbatim (QuantLib-style); snapping them silently moves
     /// the effective date and maturity.
     pub(super) fn nth_rolled(self, anchor: Date, n: i32) -> crate::Result<Option<Date>> {
-        self.nth_tenor(anchor, n)?
-            .map(|raw| self.roll.apply(raw))
-            .transpose()
+        if n == 0 {
+            return self.roll.apply(anchor).map(Some);
+        }
+        RollStepper::new(anchor, self.frequency, self.roll)?.nth(n)
     }
 
     /// Forward roll grid from `start`, closed by `end`; with `aligned`
@@ -263,114 +372,106 @@ impl BuilderInternal {
     /// an error. Alignment is against the actual roll grid, including EOM; a
     /// contractual maturity between grid points needs an explicit stub.
     fn gen_forward(self, aligned: bool) -> crate::Result<Vec<Date>> {
-        let mut buf: Buffer = Buffer::new();
-        buf.push(self.start);
-        let mut i = 1;
+        let stepper = RollStepper::new(self.start, self.frequency, self.roll)?;
+        let mut dates = Vec::with_capacity(self.estimated_date_count());
+        dates.push(self.start);
+        let mut i = 1_i32;
         loop {
-            let dt = match self.nth_rolled(self.start, i)? {
+            let dt = match stepper.nth(i)? {
                 Some(dt) if dt < self.end => dt,
                 last => {
                     if aligned && last != Some(self.end) {
                         return Err(crate::InputError::NonIntegerScheduleTenor.into());
                     }
-                    push_if_new(&mut buf, self.end);
-                    check_working_count(buf.len())?;
+                    push_if_new(&mut dates, self.end);
+                    check_working_count(dates.len())?;
                     break;
                 }
             };
-            push_if_new(&mut buf, dt);
-            check_working_count(buf.len())?;
+            push_if_new(&mut dates, dt);
+            check_working_count(dates.len())?;
             i = next_roll_index(i)?;
         }
-        Ok(buf.into_vec())
+        Ok(dates)
     }
 
     pub(super) fn gen_short_front(self) -> crate::Result<Vec<Date>> {
-        let mut buf: Buffer = Buffer::new();
-        let anchor = self.end;
-        push_if_new(&mut buf, anchor);
-        let mut i = 1;
+        let stepper = RollStepper::new(self.end, self.frequency, self.roll)?;
+        let mut dates = Vec::with_capacity(self.estimated_date_count());
+        dates.push(self.end);
+        let mut i = 1_i32;
         loop {
-            let dt = match self.nth_rolled(anchor, -i)? {
+            let dt = match stepper.nth(-i)? {
                 Some(dt) if dt > self.start => dt,
                 _ => {
-                    push_if_new(&mut buf, self.start);
-                    check_working_count(buf.len())?;
+                    push_if_new(&mut dates, self.start);
+                    check_working_count(dates.len())?;
                     break;
                 }
             };
             if dt < self.end {
-                push_if_new(&mut buf, dt);
-                check_working_count(buf.len())?;
+                push_if_new(&mut dates, dt);
+                check_working_count(dates.len())?;
             }
             i = next_roll_index(i)?;
         }
-        buf.as_mut_slice().reverse();
-        Ok(buf.into_vec())
+        dates.reverse();
+        Ok(dates)
     }
 
     pub(super) fn gen_long_front(self) -> crate::Result<Vec<Date>> {
-        // Regular anchors backward from `end`; `aligned` records whether the
-        // lowest anchor lands exactly on `start` (no stub at all).
-        let mut anchors: Vec<Date> = vec![self.end];
-        let mut i = 1;
+        // Regular anchors backward from `end` in a single pre-sized Vec;
+        // `aligned` records whether the lowest anchor lands exactly on `start`.
+        let stepper = RollStepper::new(self.end, self.frequency, self.roll)?;
+        let mut dates = Vec::with_capacity(self.estimated_date_count());
+        dates.push(self.end);
+        let mut i = 1_i32;
         let aligned = loop {
-            let Some(dt) = self.nth_rolled(self.end, -i)? else {
+            let Some(dt) = stepper.nth(-i)? else {
                 break false;
             };
             if dt <= self.start {
                 break dt == self.start;
             }
-            anchors.push(dt);
-            check_working_count(anchors.len())?;
+            if dt < self.end {
+                push_if_new(&mut dates, dt);
+                check_working_count(dates.len())?;
+            }
             i = next_roll_index(i)?;
         };
         // Long front stub: merge the residual short stub with the first
-        // regular period by dropping the lowest anchor. Skipping this merge
-        // (the previous behavior) made LongFront identical to ShortFront.
-        if !aligned && anchors.len() > 1 {
-            anchors.pop();
+        // regular period by dropping the lowest anchor.
+        if !aligned && dates.len() > 1 {
+            dates.pop();
         }
-        let mut buf: Buffer = Buffer::new();
-        buf.push(self.start);
-        // anchors[0] is the user-provided end date; the rest are already snapped.
-        for (idx, &dt) in anchors.iter().enumerate().rev() {
-            if dt > self.start && (idx == 0 || dt < self.end) {
-                push_if_new(&mut buf, dt);
-            }
-        }
-        Ok(buf.into_vec())
+        push_if_new(&mut dates, self.start);
+        check_working_count(dates.len())?;
+        dates.reverse();
+        Ok(dates)
     }
 
     pub(super) fn gen_long_back(self) -> crate::Result<Vec<Date>> {
-        let mut buf: Buffer = Buffer::new();
-        let anchor = self.start;
-        buf.push(anchor);
-        let mut i = 1;
-        loop {
-            let Some(next) = self.nth_rolled(anchor, i)? else {
-                push_if_new(&mut buf, self.end);
-                check_working_count(buf.len())?;
-                break;
-            };
-            // An aligned contractual end needs no successor for comparison.
-            if next >= self.end {
-                push_if_new(&mut buf, self.end);
-                check_working_count(buf.len())?;
-                break;
-            }
-            let next_after = self.nth_rolled(anchor, next_roll_index(i)?)?;
-            if next_after.is_none_or(|date| date > self.end) {
-                push_if_new(&mut buf, self.end);
-                check_working_count(buf.len())?;
-                break;
-            }
-            if next < self.end {
-                push_if_new(&mut buf, next);
-                check_working_count(buf.len())?;
+        // Single forward pass from `start`, popping the final interior roll when
+        // the contractual `end` does not align with the roll grid.
+        let stepper = RollStepper::new(self.start, self.frequency, self.roll)?;
+        let mut dates = Vec::with_capacity(self.estimated_date_count());
+        dates.push(self.start);
+        let mut i = 1_i32;
+        let aligned = loop {
+            match stepper.nth(i)? {
+                Some(dt) if dt < self.end => {
+                    push_if_new(&mut dates, dt);
+                    check_working_count(dates.len())?;
+                }
+                last => break last == Some(self.end),
             }
             i = next_roll_index(i)?;
+        };
+        if !aligned && dates.len() > 1 {
+            dates.pop();
         }
-        Ok(buf.into_vec())
+        push_if_new(&mut dates, self.end);
+        check_working_count(dates.len())?;
+        Ok(dates)
     }
 }
