@@ -13,6 +13,22 @@
       ]
     },
     {
+      "path": "pricing/bloomberg/cap_floor/usd_cap_5y_atm_black.json",
+      "description": "Bloomberg SWPM 5Y SOFR cap: the persisted HW1F sigma predates the corrected screen inputs",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "The HW1F sigma 0.0102198114667328 is a historical fixture parameter fitted under the earlier inputs (log-linear curve, usny fixing calendar, 2026-05-02 valuation), not a Bloomberg screen value. #201 corrected the inputs to the screen (Smooth Forward (Cont) curve, Treasury repo fixing days, 2026-05-05 valuation) and kept that sigma. Calibrating sigma to the fixture's Bloomberg-derived normal optionlet strip instead would move the gap to about -4.2%, because Bloomberg's HW1F calibration and VCUB stripping are not exposed.",
+          "evidence": "Pre-#201 code and inputs give 258327.94000, matching the screen. Pre-#201 code on the corrected inputs gives 257784.87 and current code gives 257834.998 (-0.19%), so the residual follows the input correction, not a pricing change. The strip's normal-vol cap price is 247584.02. Screen NPV 258327.94, tolerance USD 1."
+        },
+        {
+          "metric": "hw_sigma_vega",
+          "reason": "Direct sensitivity to the same historical sigma under the corrected inputs; the target is the prior Finstack value at that sigma, not a Bloomberg screen figure (Bloomberg reports market-normal-vol vega, kept in provenance).",
+          "evidence": "Pre-#201 code and inputs give 252165.80991; current code gives 251594.65 (-0.23%). Tolerance 10 absolute, 1e-4 relative."
+        }
+      ]
+    },
+    {
       "path": "pricing/bloomberg/cds_option/cdx_ig_46_payer_atm_jun26.json",
       "description": "CDX IG 46 Bloomberg CDSO reconciliation on the quoted 2031 maturity",
       "metrics": [
