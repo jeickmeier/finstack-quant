@@ -538,14 +538,24 @@ def build_volatility_index_future() -> dict[str, Any]:
     )
 
 
+# Published term SOFR 3M fixing for the period starting on the valuation date.
+FIRST_SOFR_FIXING = 0.0431
+
+
 def build_equity_total_return_swap() -> dict[str, Any]:
     """Build a spot-starting equity total return swap fixture.
 
-    Each quarter the receiver gets the index's total return and pays a simple
-    floating rate plus a spread. With a continuous dividend yield the price
-    return over a future period is the forward ratio less one, and the
-    dividends paid in the period, net of withholding tax, are what the yield
-    takes out of the forward.
+    Each quarter the receiver gets the index's total return and pays term
+    SOFR 3M plus a spread. With a continuous dividend yield the price return
+    over a future period is the forward ratio less one, and the dividends paid
+    in the period, net of withholding tax, are what the yield takes out of the
+    forward.
+
+    The financing leg is a QuantLib ``IborLeg`` on a term SOFR 3M index with
+    its registered two-business-day reset lag, so each period fixes two SOFR
+    business days before it starts and its spot deposit begins on the period
+    start. The first period fixed on 2026-04-28, before the valuation date: its
+    published fixing is loaded into QuantLib and carried by the market.
     """
     notional, spot, dividend_yield, tax_rate = 5_000_000.0, 5300.0, 0.015, 0.15
     discount_rate, projection_rate, spread_bp = 0.04, 0.043, 75.0
@@ -554,15 +564,33 @@ def build_equity_total_return_swap() -> dict[str, Any]:
     ql.Settings.instance().evaluationDate = evaluation_date
     projection = ql.FlatForward(evaluation_date, projection_rate, ql.Actual365Fixed(), ql.Continuous)
     total_return_leg = 0.0
-    financing_leg = 0.0
     for start, end in pairwise(dates):
         growth = _discount(discount_rate, start) / _discount(discount_rate, end)
         carry = math.exp(-dividend_yield * (_year_fraction(end) - _year_fraction(start)))
         period_return = growth * carry - 1.0 + growth * (1.0 - carry) * (1.0 - tax_rate)
         total_return_leg += notional * period_return * _discount(discount_rate, end)
-        accrual = ql.Actual360().yearFraction(ql_date(start), ql_date(end))
-        compound = projection.discount(ql_date(start)) / projection.discount(ql_date(end))
-        financing_leg += notional * (compound - 1.0 + spread_bp * 1e-4 * accrual) * _discount(discount_rate, end)
+    sofr = ql.UnitedStates(ql.UnitedStates.SOFR)
+    ql.IndexManager.instance().clearHistories()
+    index = ql.IborIndex(
+        "USD-SOFR-3M",
+        ql.Period(3, ql.Months),
+        2,
+        ql.USDCurrency(),
+        sofr,
+        ql.ModifiedFollowing,
+        False,
+        ql.Actual360(),
+        ql.YieldTermStructureHandle(projection),
+    )
+    first_fixing = sofr.advance(ql_date(dates[0]), -2, ql.Days)
+    index.addFixing(first_fixing, FIRST_SOFR_FIXING)
+    schedule = ql.Schedule([ql_date(date) for date in dates], ql.WeekendsOnly(), ql.Following)
+    leg = ql.IborLeg([notional], schedule, index, ql.Actual360(), ql.Following, [2], [1.0], [spread_bp * 1e-4])
+    discount = ql.YieldTermStructureHandle(
+        ql.FlatForward(evaluation_date, discount_rate, ql.Actual365Fixed(), ql.Continuous)
+    )
+    financing_leg = ql.CashFlows.npv(leg, discount, False, evaluation_date, evaluation_date)
+    ql.IndexManager.instance().clearHistories()
     return _fixture(
         name="spx_total_return_swap_6m_quantlib",
         domain="equity.equity_total_return_swap",
@@ -571,9 +599,10 @@ def build_equity_total_return_swap() -> dict[str, Any]:
         source_detail=(
             f"QuantLib {ql.__version__} flat Act/365F continuous discount ({discount_rate}) and projection "
             f"({projection_rate}) curves. Per period: total return = forward ratio less one plus the dividends "
-            f"the {dividend_yield} yield removes from the forward, net of {tax_rate} withholding tax; financing = "
-            f"simple projection-curve forward plus {spread_bp} bp on Actual/360. Both paid at period end; value "
-            "is the total-return leg less the financing leg."
+            f"the {dividend_yield} yield removes from the forward, net of {tax_rate} withholding tax. Financing: "
+            f"QuantLib IborLeg on term SOFR 3M (two fixing days, UnitedStates SOFR calendar, indexed coupons) "
+            f"plus {spread_bp} bp on Actual/360, with the published {first_fixing.ISO()} fixing "
+            f"{FIRST_SOFR_FIXING}. Both paid at period end; value is the total-return leg less the financing leg."
         ),
         market=market_snapshot(
             [flat_discount_curve("USD-OIS", discount_rate), flat_forward_curve("USD-SOFR-3M", projection_rate)],
@@ -581,6 +610,15 @@ def build_equity_total_return_swap() -> dict[str, Any]:
                 "SPX-DIVYIELD": {"unitless": dividend_yield},
                 "SPX-SPOT": {"price": {"amount": str(spot), "currency": "USD"}},
             },
+            series=[
+                {
+                    "id": "FIXING:USD-SOFR-3M",
+                    "currency": None,
+                    "observations": [[first_fixing.ISO(), FIRST_SOFR_FIXING]],
+                    "interpolation": "step",
+                    "extrapolation": "error",
+                }
+            ],
         ),
         instrument_type="trs_equity",
         spec={
@@ -619,8 +657,8 @@ def build_equity_total_return_swap() -> dict[str, Any]:
         },
         expected={"npv": total_return_leg - financing_leg},
         reason=(
-            "Both sides evaluate the same carry and simple-forward formulas on the same flat curves; only "
-            "floating-point evaluation order differs."
+            "Both sides evaluate the same carry formula, the same published first fixing and the same term "
+            "SOFR forward on the same flat curves; only floating-point evaluation order differs."
         ),
     )
 

@@ -214,6 +214,7 @@ def market_snapshot(
     fx: dict[str, Any] | None = None,
     prices: dict[str, Any] | None = None,
     surfaces: list[dict[str, Any]] | None = None,
+    series: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a materialized market snapshot accepted by the golden runner."""
     return {
@@ -224,7 +225,7 @@ def market_snapshot(
             "fx": fx,
             "surfaces": surfaces or [],
             "prices": prices or {},
-            "series": [],
+            "series": series or [],
             "inflation_indices": [],
             "dividends": [],
             "credit_indices": [],

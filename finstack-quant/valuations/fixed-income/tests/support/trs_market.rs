@@ -100,7 +100,15 @@ pub fn create_market_context() -> MarketContext {
     context = context.insert_series(
         ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
-            vec![(d(2025, 1, 1), 0.02), (d(2025, 1, 2), 0.02)],
+            // Term SOFR fixes two business days before each financing period.
+            vec![
+                (d(2024, 12, 26), 0.02),
+                (d(2024, 12, 27), 0.02),
+                (d(2024, 12, 30), 0.02),
+                (d(2024, 12, 31), 0.02),
+                (d(2025, 1, 1), 0.02),
+                (d(2025, 1, 2), 0.02),
+            ],
             None,
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,

@@ -1,6 +1,6 @@
 {
   "expected": {
-    "npv": -31865.740017436983
+    "npv": -32442.47617713573
   },
   "instrument": {
     "instrument": {
@@ -120,7 +120,20 @@
         }
       },
       "schema_version": 1,
-      "series": [],
+      "series": [
+        {
+          "currency": null,
+          "extrapolation": "error",
+          "id": "FIXING:USD-SOFR-3M",
+          "interpolation": "step",
+          "observations": [
+            [
+              "2026-04-28",
+              0.0431
+            ]
+          ]
+        }
+      ],
       "surfaces": [],
       "vol_cubes": []
     },
@@ -138,7 +151,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 flat Act/365F continuous discount (0.04) and projection (0.043) curves. Per period: total return = forward ratio less one plus the dividends the 0.015 yield removes from the forward, net of 0.15 withholding tax; financing = simple projection-curve forward plus 75.0 bp on Actual/360. Both paid at period end; value is the total-return leg less the financing leg.",
+    "source_detail": "QuantLib 1.43 flat Act/365F continuous discount (0.04) and projection (0.043) curves. Per period: total return = forward ratio less one plus the dividends the 0.015 yield removes from the forward, net of 0.15 withholding tax. Financing: QuantLib IborLeg on term SOFR 3M (two fixing days, UnitedStates SOFR calendar, indexed coupons) plus 75.0 bp on Actual/360, with the published 2026-04-28 fixing 0.0431. Both paid at period end; value is the total-return leg less the financing leg.",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",
@@ -146,7 +159,7 @@
   "tolerances": {
     "npv": {
       "rel": 1e-09,
-      "tolerance_reason": "Both sides evaluate the same carry and simple-forward formulas on the same flat curves; only floating-point evaluation order differs."
+      "tolerance_reason": "Both sides evaluate the same carry formula, the same published first fixing and the same term SOFR forward on the same flat curves; only floating-point evaluation order differs."
     }
   }
 }

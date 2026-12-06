@@ -772,6 +772,49 @@ fn trs_term_rate_period_resetting_on_valuation_date_uses_published_fixing_or_pro
 }
 
 #[test]
+fn trs_registered_term_financing_fixes_its_reset_lag_early_and_projects_from_period_start() {
+    // USD-SOFR-3M publishes a two-business-day reset lag: a period starting
+    // 2026-07-30 fixes on 2026-07-28, whose spot deposit starts on the period
+    // start. Fixing on the period start would project a deposit two business
+    // days later.
+    let as_of = date(2026, 4, 30);
+    let period_start = date(2026, 7, 30);
+    let period_end = date(2026, 10, 30);
+    let fwd =
+        ForwardCurve::flat("USD-SOFR-3M", as_of, 0.043, DayCount::Act360).expect("forward curve");
+    let financing = FinancingLegSpec {
+        discount_curve_id: CurveId::new("DISC"),
+        forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        spread_bp: Decimal::ZERO,
+        day_count: DayCount::Act360,
+        compounding: FloatingLegCompounding::Simple,
+    };
+    let year_fraction = DayCount::Act360
+        .year_fraction(period_start, period_end, DayCountContext::default())
+        .expect("year fraction");
+    let leg = FinancingLegContext {
+        published_today: false,
+        financing: &financing,
+        fwd: &fwd,
+        fixings: None,
+        coupon_frequency: Tenor::quarterly(),
+        as_of,
+        calendar_id: finstack_quant_core::dates::WEEKENDS_ONLY_ID,
+        accrual_bdc: BusinessDayConvention::ModifiedFollowing,
+        currency: Currency::USD,
+        collect_fixings: true,
+    };
+    let projected = financing_period_projection(&leg, period_start, period_end, year_fraction)
+        .expect("projection");
+    assert_eq!(projected.fixings.len(), 1);
+    assert_eq!(projected.fixings[0].date, date(2026, 7, 28));
+    let expected = fwd
+        .rate_between_dates(period_start, period_end, year_fraction)
+        .expect("forward rate");
+    assert!((projected.rate - expected).abs() < 1e-14);
+}
+
+#[test]
 fn trs_financing_leg_overnight_compounding_exceeds_term_rate_on_upward_curve() {
     // On an upward-sloping forward curve, daily-compounding an OIS financing
     // leg picks up positive convexity that the simple term-rate average

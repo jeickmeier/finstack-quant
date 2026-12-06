@@ -2772,11 +2772,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "-83763.44329981588",
+          "amount": "-83766.11293219455",
           "currency": "USD"
         },
         "edited": {
-          "amount": "-92139.78762979747",
+          "amount": "-92142.72422541399",
           "currency": "USD"
         }
       }
@@ -2808,11 +2808,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "4319.96274655752",
+          "amount": "4317.29311417887",
           "currency": "USD"
         },
         "edited": {
-          "amount": "4751.95902121326",
+          "amount": "4749.0224255968",
           "currency": "USD"
         }
       }

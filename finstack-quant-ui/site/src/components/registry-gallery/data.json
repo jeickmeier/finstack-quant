@@ -73427,7 +73427,7 @@
     "sources": [
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
-        "sha256": "3d15ab5238678e84bc3bcd4a3f104ae182a4101f56b9bf227c79dadfc58bfff6"
+        "sha256": "39ff29066b555fbd26ee5fb37e582eb5687386079049145d811e7cc1960c6c88"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -73849,7 +73849,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-        "sha256": "badecb225e6209c0491c4ac7954907ab1d45a2f7510dd09fd2329eaac0a75baa"
+        "sha256": "7c5b5c451d6f0faee35b80d5a106d5693de5529cb1f364a57dcd23af0561e333"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75334,7 +75334,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "1353ae2b14a406958f9d0294c36d599a898067301ff3b4ef6a2b8370ec0a7d44"
+        "sha256": "36276b91aeb1bb241b2ae9e507a775acfb6c193e97e4e91f12fa722c6f51c372"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75603,7 +75603,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "1353ae2b14a406958f9d0294c36d599a898067301ff3b4ef6a2b8370ec0a7d44"
+        "sha256": "36276b91aeb1bb241b2ae9e507a775acfb6c193e97e4e91f12fa722c6f51c372"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",

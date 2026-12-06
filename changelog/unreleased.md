@@ -2,6 +2,20 @@
 
 ## Itemized changes
 
+### TRS financing fixes a registered term index with its reset lag
+
+- A `simple` TRS financing leg on a registered term benchmark (for example
+  `USD-SOFR-3M`) now fixes the benchmark's registered reset lag before each
+  period, as a cap or floor on the same index does, so the spot-starting
+  deposit begins on the period start. It previously fixed on the period
+  start, and since #200 projected a deposit starting two business days later.
+  An unregistered series still fixes on the period start.
+- A TRS valued on or after its start now needs the published fixing for its
+  first period. Rust `ConventionRegistry::term_reset_lag_days` resolves the
+  lag.
+- The QuantLib equity TRS golden prices its financing leg with a QuantLib
+  `IborLeg` on term SOFR 3M and carries the 2026-04-28 fixing.
+
 ### QuantLib goldens follow the contractual term coupon and exact-date trees
 
 - The QuantLib golden generator now uses QuantLib indexed coupons: a term

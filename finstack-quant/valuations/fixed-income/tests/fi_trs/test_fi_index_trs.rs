@@ -1061,7 +1061,8 @@ fn test_fi_index_trs_theta_across_a_financing_reset() {
                 .filter(|fixing| fixing.series_id == "FIXING:USD-SOFR-3M")
                 .map(|fixing| fixing.date)
                 .min();
-            assert_eq!(first_reset, Some(time::macros::date!(2025 - 01 - 06)));
+            // Term SOFR fixes two business days before the 2025-01-06 period start.
+            assert_eq!(first_reset, Some(time::macros::date!(2025 - 01 - 02)));
         }
         trs.metric_pricing_overrides.theta_period =
             Some(finstack_quant_core::dates::Tenor::parse("1W").expect("tenor"));

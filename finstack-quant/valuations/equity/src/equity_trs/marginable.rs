@@ -118,7 +118,9 @@ impl Marginable for EquityTotalReturnSwap {
 mod tests {
     use super::*;
     use finstack_quant_core::dates::{Date, DayCount};
-    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::market_data::scalars::{
+        MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_core::math::interp::InterpStyle;
     use time::Month;
@@ -148,6 +150,20 @@ mod tests {
             .expect("fwd")
             .insert_price("SPX-SPOT", MarketScalar::unitless(105.0).expect("spot"))
             .insert_price("SPX-DIV", MarketScalar::unitless(0.02).expect("div"))
+            // Term SOFR fixes two business days before a period starting on `as_of`.
+            .insert_series(
+                ScalarTimeSeries::new(
+                    "FIXING:USD-SOFR-3M",
+                    (1..=7)
+                        .rev()
+                        .map(|days| (as_of - time::Duration::days(days), 0.04))
+                        .collect(),
+                    None,
+                    SeriesInterpolation::Step,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("fixing series"),
+            )
     }
 
     #[test]

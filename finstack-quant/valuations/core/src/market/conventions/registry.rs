@@ -136,6 +136,35 @@ impl ConventionRegistry {
             .ok_or_else(|| Self::not_found(id.to_string()))
     }
 
+    /// Contractual reset lag of a term-rate coupon on `id`, in fixing business days.
+    ///
+    /// A registered benchmark fixes its published `default_reset_lag_days`
+    /// before the accrual start, so its spot-starting deposit begins on the
+    /// accrual start. An unregistered custom series has no published lag and
+    /// fixes on the accrual start itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Exact benchmark identifier of the term coupon's index.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+    /// use finstack_quant_core::types::IndexId;
+    ///
+    /// let registry = ConventionRegistry::try_global()?;
+    /// assert_eq!(registry.term_reset_lag_days(&IndexId::new("USD-SOFR-3M")), 2);
+    /// assert_eq!(registry.term_reset_lag_days(&IndexId::new("CUSTOM-SERIES")), 0);
+    /// # Ok::<(), finstack_quant_core::Error>(())
+    /// ```
+    #[must_use]
+    pub fn term_reset_lag_days(&self, id: &IndexId) -> i32 {
+        self.rate_index
+            .get(id)
+            .map_or(0, |conventions| conventions.default_reset_lag_days)
+    }
+
     /// Resolve CDS schedule conventions for a currency and documentation clause.
     ///
     /// Meta clauses map to their regional family (`Au`/`Nz` use Asia). Exact

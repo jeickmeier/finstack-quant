@@ -98,8 +98,9 @@ pub(super) struct FinancingLegContext<'a> {
 /// and return the equivalent simple rate `(∏(1+rᵢ·dᵢ)−1)/τ`, capturing the
 /// daily-compounding convexity the arithmetic average drops.
 ///
-/// A term reset uses the schedule convention and the benchmark publication
-/// calendar. Earlier releases require exact fixings. Today's release is used
+/// A term reset fixes the benchmark's registered reset lag before the period
+/// (none for an unregistered series), under the schedule convention and the
+/// benchmark publication calendar. Earlier releases require exact fixings. Today's release is used
 /// when the market marks it published. Only projections become fixing exposures.
 ///
 /// For compounded periods that have already started
@@ -137,10 +138,14 @@ pub(super) fn financing_period_projection(
         )),
         FloatingLegCompounding::Simple => {
             let index_id = financing.forward_curve_id.as_str();
+            // Fix the benchmark's contractual lag before the period so its
+            // spot-starting deposit begins on the period start.
+            let reset_lag = crate::market::conventions::ConventionRegistry::try_global()?
+                .term_reset_lag_days(&finstack_quant_core::types::IndexId::new(index_id));
             let fixing = finstack_quant_cashflows::builder::term_reset_date(
                 index_id,
                 period_start,
-                0,
+                reset_lag,
                 Some(accrual_bdc),
                 Some(calendar_id),
             )?;
