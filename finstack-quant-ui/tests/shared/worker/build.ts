@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -8,6 +9,8 @@ declare module "vitest" {
   export interface ProvidedContext {
     /** The bundled production worker service that `startWorker` spawns. */
     workerBundle: string;
+    /** Precompiled web WASM module shared with thread-pool workers. */
+    wasmModule?: WebAssembly.Module;
   }
 }
 
@@ -43,6 +46,23 @@ export default async function setup(project: TestProject) {
         },
       },
     });
+    // `WebAssembly.Module` structured-clones across `worker_threads` (`pool: "threads"`)
+    // in the same OS process, but cannot cross `child_process.fork` IPC (`pool: "forks"`).
+    if (
+      project.config.pool === "threads" ||
+      project.config.pool === "vmThreads"
+    ) {
+      const wasmPath = path.resolve(
+        root,
+        "../finstack-quant-wasm/pkg/finstack_quant_wasm_bg.wasm",
+      );
+      if (existsSync(wasmPath)) {
+        project.provide(
+          "wasmModule",
+          new WebAssembly.Module(readFileSync(wasmPath)),
+        );
+      }
+    }
   } catch (error) {
     await rm(directory, { recursive: true, force: true });
     throw error;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
 from pathlib import Path
 import shutil
@@ -10,6 +11,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from typing import NoReturn
 import warnings
 
 import common
@@ -19,7 +21,9 @@ from common import (
     NOTEBOOKS,
     SITE,
     contained,
+    copy_file_atomic,
     curriculum,
+    default_jobs,
     digest,
     execution_environment,
     fixture_digest,
@@ -143,6 +147,11 @@ def prune_unrecorded_lab_artifacts(entries: list[dict]) -> None:
                 path.rmdir()
 
 
+def _is_exact_int(value: object, expected: int) -> bool:
+    """Return True only when value is a non-boolean int equal to expected."""
+    return isinstance(value, int) and not isinstance(value, bool) and value == expected
+
+
 def _lab_artifact_errors(entry: dict, name: str, publication_execution: dict) -> list[str]:
     """Validate the exact published artifact set recorded for one lab."""
     errors = []
@@ -160,7 +169,8 @@ def _lab_artifact_errors(entry: dict, name: str, publication_execution: dict) ->
     ):
         errors.append(f"Missing or stale learner-facing lab artifacts: {name}")
     download = required_artifacts[2]
-    if not download.is_file() or digest(download) != publication_execution.get("sha256"):
+    publication_sha = publication_execution.get("sha256") if isinstance(publication_execution, dict) else None
+    if not download.is_file() or digest(download) != publication_sha:
         errors.append(f"Missing or stale learner-facing notebook download: {name}")
     return errors
 
@@ -168,8 +178,10 @@ def _lab_artifact_errors(entry: dict, name: str, publication_execution: dict) ->
 def _executed_lab_errors(entry: dict, name: str, should_publish: bool) -> list[str]:
     """Validate canonical and assertion-free execution copies for one lab."""
     errors = []
-    canonical_execution = entry.get("canonical_execution", {})
-    publication_execution = entry.get("publication_execution", {})
+    raw_canonical = entry.get("canonical_execution")
+    canonical_execution = raw_canonical if isinstance(raw_canonical, dict) else {}
+    raw_publication = entry.get("publication_execution")
+    publication_execution = raw_publication if isinstance(raw_publication, dict) else {}
     canonical_copy = BUILD / "canonical-notebooks" / name
     executed = BUILD / "notebooks" / name
     canonical_ok = (
@@ -181,8 +193,8 @@ def _executed_lab_errors(entry: dict, name: str, should_publish: bool) -> list[s
         executed.is_file()
         and publication_execution.get("status") == "passed"
         and publication_execution.get("sha256") == digest(executed)
-        and publication_execution.get("assertions") == 0
-        and publication_execution.get("assertions_executed") == 0
+        and _is_exact_int(publication_execution.get("assertions"), 0)
+        and _is_exact_int(publication_execution.get("assertions_executed"), 0)
     )
     if not canonical_ok:
         errors.append(f"Missing or stale canonical executed notebook copy: {name}")
@@ -215,8 +227,8 @@ def _executed_lab_errors(entry: dict, name: str, should_publish: bool) -> list[s
     executed_sources = [(cell.cell_type, cell.source) for cell in canonical_executed.cells]
     canonical_assertions = notebook_assertion_count(canonical, name)
     if (
-        canonical_execution.get("assertions") != canonical_assertions
-        or canonical_execution.get("assertions_executed") != canonical_assertions
+        not _is_exact_int(canonical_execution.get("assertions"), canonical_assertions)
+        or not _is_exact_int(canonical_execution.get("assertions_executed"), canonical_assertions)
         or canonical_sources != executed_sources
     ):
         errors.append(f"Stale canonical execution evidence: {name}")
@@ -239,14 +251,17 @@ def _lab_entry_errors(
     runtime: dict[str, object],
     provenance: dict,
     should_publish: bool,
+    *,
+    dependencies_sha256: dict[str, str] | None = None,
 ) -> list[str]:
     """Validate source, dependency, runtime and execution evidence for one lab."""
+    expected_deps = notebook_dependencies(name, NOTEBOOKS) if dependencies_sha256 is None else dependencies_sha256
     errors = []
     if (
         entry.get("source_sha256") != source_sha256
         or entry.get("fixtures_sha256") != fixtures_sha256
         or entry.get("runtime") != runtime
-        or entry.get("dependencies_sha256", {}) != notebook_dependencies(name, NOTEBOOKS)
+        or entry.get("dependencies_sha256", {}) != expected_deps
         or any(entry.get(key) != value for key, value in provenance.items())
     ):
         errors.append(f"Stale lab evidence: {name}")
@@ -307,21 +322,59 @@ def lab_report_errors(report: dict, require_complete: bool = True) -> list[str]:
     return errors
 
 
+def _reject_json_constant(token: str) -> NoReturn:
+    """Reject non-standard JSON tokens such as NaN and Infinity."""
+    raise ValueError(f"Non-standard JSON constant: {token}")
+
+
+def _valid_lab_report_lists(entries: object, failed: object) -> bool:
+    """Return True only when report lab entries and failed lists have valid element shapes."""
+    return (
+        isinstance(entries, list)
+        and isinstance(failed, list)
+        and all(isinstance(entry, dict) and isinstance(entry.get("notebook"), str) for entry in entries)
+        and all(isinstance(name, str) for name in failed)
+    )
+
+
+def _load_existing_lab_report(evidence_path: Path) -> dict | None:
+    """Load an existing lab report when readable RFC-8259 JSON, otherwise return None."""
+    if not evidence_path.is_file() or evidence_path.is_symlink():
+        return None
+    try:
+        data = json.loads(evidence_path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def preserved_lab_entries(evidence_path: Path, selected: list[str], all_sources: dict[str, str]) -> list[dict]:
     """Load unrelated current entries for a focused rebuild."""
     selected_names = set(selected)
     if not evidence_path.exists() or selected_names == set(all_sources):
         return []
-    report = json.loads(evidence_path.read_text())
-    preserved = [entry for entry in report.get("labs", []) if entry.get("notebook") not in selected_names]
+    report = _load_existing_lab_report(evidence_path)
+    if report is None:
+        return []
+    report_entries = report.get("labs", [])
+    report_failed = report.get("failed", [])
+    if not _valid_lab_report_lists(report_entries, report_failed):
+        return []
+    if (
+        (report_entries or report_failed)
+        and {entry["notebook"] for entry in report_entries} <= selected_names
+        and not (set(report_failed) - selected_names)
+    ):
+        return []
+    preserved = [entry for entry in report_entries if entry["notebook"] not in selected_names]
     preserved_report = {
         **report,
         "labs": preserved,
-        "failed": [name for name in report.get("failed", []) if name not in selected_names],
+        "failed": [name for name in report_failed if name not in selected_names],
     }
     errors = lab_report_errors(preserved_report, require_complete=False)
     expected = set(all_sources) - selected_names
-    actual = {entry.get("notebook") for entry in preserved}
+    actual = {entry["notebook"] for entry in preserved}
     if actual != expected:
         errors.append(
             "Preserved lab evidence does not cover every unselected notebook: "
@@ -332,6 +385,56 @@ def preserved_lab_entries(evidence_path: Path, selected: list[str], all_sources:
             "Cannot preserve unrelated lab evidence; run a complete lab build first:\n" + "\n".join(errors)
         )
     return preserved
+
+
+def _partition_cached_labs(
+    existing_report: dict | None,
+    selected: list[str],
+    snapshot: dict,
+    *,
+    force: bool,
+) -> tuple[dict[str, dict], list[str]]:
+    """Split selected notebooks into cryptographically verified cache hits and rebuild targets."""
+    if force or existing_report is None:
+        return {}, list(selected)
+    raw_labs = existing_report.get("labs", [])
+    raw_failed = existing_report.get("failed", [])
+    if not _valid_lab_report_lists(raw_labs, raw_failed):
+        return {}, list(selected)
+    if any(existing_report.get(key) != value for key, value in snapshot["provenance"].items()):
+        return {}, list(selected)
+
+    existing_entries = {entry["notebook"]: entry for entry in raw_labs}
+    failed_set = set(raw_failed)
+    cached: dict[str, dict] = {}
+    to_build: list[str] = []
+    for relative in selected:
+        if relative in failed_set or relative not in existing_entries:
+            to_build.append(relative)
+            continue
+        entry = existing_entries[relative]
+        should_publish = relative in snapshot["published_notebooks"]
+        try:
+            errors = _lab_entry_errors(
+                entry,
+                relative,
+                snapshot["selected_sources"][relative],
+                snapshot["fixtures"],
+                snapshot["runtime"],
+                snapshot["provenance"],
+                should_publish,
+                dependencies_sha256=snapshot["dependencies"][relative],
+            )
+            if not should_publish and current_lab_artifacts(relative):
+                errors.append(f"Execution-only notebook still has published artifacts: {relative}")
+        except (AttributeError, OSError, ValueError, TypeError):
+            to_build.append(relative)
+            continue
+        if errors:
+            to_build.append(relative)
+        else:
+            cached[relative] = entry
+    return cached, to_build
 
 
 def require_clean_source(relative: str) -> None:
@@ -528,6 +631,9 @@ def export_notebook(
     canonical_execution: dict,
     *,
     publish: bool = True,
+    fixtures_sha256: str | None = None,
+    dependencies_sha256: dict[str, str] | None = None,
+    runtime: dict[str, object] | None = None,
 ) -> dict:
     """Record a strict assertion-free execution and optionally publish its rich outputs."""
     notebook = _read_executed_notebook(path, relative)
@@ -555,9 +661,11 @@ def export_notebook(
             "assertions": 0,
             "assertions_executed": 0,
         },
-        "fixtures_sha256": fixture_digest(),
-        "dependencies_sha256": notebook_dependencies(relative, NOTEBOOKS),
-        "runtime": runtime_identity(),
+        "fixtures_sha256": fixture_digest() if fixtures_sha256 is None else fixtures_sha256,
+        "dependencies_sha256": (
+            notebook_dependencies(relative, NOTEBOOKS) if dependencies_sha256 is None else dependencies_sha256
+        ),
+        "runtime": runtime_identity() if runtime is None else runtime,
         "published": publish,
         **provenance,
     }
@@ -598,9 +706,15 @@ def export_notebook(
     }
 
 
-def execute_notebook_copy(copies: Path, relative: str, timeout: int) -> subprocess.CompletedProcess[str]:
+def execute_notebook_copy(
+    copies: Path,
+    relative: str,
+    timeout: int,
+    *,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Run one copied notebook through the original strict notebook runner."""
-    env = execution_environment(BUILD)
+    worker_env = execution_environment(BUILD) if env is None else env.copy()
     return subprocess.run(
         [
             sys.executable,
@@ -612,10 +726,12 @@ def execute_notebook_copy(copies: Path, relative: str, timeout: int) -> subproce
             "--save-outputs",
             "--timeout",
             str(timeout),
+            "--jobs",
+            "1",
         ],
         capture_output=True,
         text=True,
-        env=env,
+        env=worker_env,
         check=False,
     )
 
@@ -663,19 +779,23 @@ def build_notebook_copy(
     provenance: dict,
     *,
     publish: bool = True,
+    fixtures_sha256: str | None = None,
+    dependencies_sha256: dict[str, str] | None = None,
+    runtime: dict[str, object] | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[dict | None, subprocess.CompletedProcess[str] | None]:
     """Execute canonical and learner sources, returning evidence or the failed run."""
     visible = notebook_closure([relative], NOTEBOOKS)
     remove_notebook_sources(copies)
     restore_notebook_sources(copies, visible)
     try:
-        result = execute_notebook_copy(copies, relative, timeout)
+        result = execute_notebook_copy(copies, relative, timeout, env=env)
         if result.returncode or result.stderr.strip():
             return None, result
         canonical_path = contained(canonical_root, relative)
         canonical_execution = prepare_publication_notebook(copies / relative, relative, canonical_path)
         strip_notebook_dependencies(copies, visible, relative)
-        result = execute_notebook_copy(copies, relative, timeout)
+        result = execute_notebook_copy(copies, relative, timeout, env=env)
         if result.returncode or result.stderr.strip():
             return None, result
         publication_path = contained(publication_root, relative)
@@ -691,11 +811,59 @@ def build_notebook_copy(
                 provenance,
                 canonical_execution,
                 publish=publish,
+                fixtures_sha256=fixtures_sha256,
+                dependencies_sha256=dependencies_sha256,
+                runtime=runtime,
             ),
             None,
         )
     finally:
         restore_notebook_sources(copies, visible)
+
+
+def _build_lab_worker(
+    relative: str,
+    timeout: int,
+    provenance: dict,
+    *,
+    publish: bool,
+    fixtures_sha256: str,
+    dependencies_sha256: dict[str, str],
+    runtime: dict[str, object],
+    env: dict[str, str],
+) -> tuple[str, dict | None, subprocess.CompletedProcess[str] | None]:
+    """Build one notebook in its own isolated working tree under SITE."""
+    started = time.monotonic()
+    with TemporaryDirectory(prefix=".lab-run-", dir=SITE) as directory:
+        copies = Path(directory) / "notebooks"
+        canonical_root = Path(directory) / "canonical-notebooks"
+        publication_root = Path(directory) / "publication-notebooks"
+        # Copy the full non-notebook tree: notebooks may load sibling data and shared helpers.
+        shutil.copytree(
+            NOTEBOOKS,
+            copies,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("__pycache__", ".ipynb_checkpoints", "*.html", "*.pdf", "*.ipynb"),
+        )
+        entry, failure = build_notebook_copy(
+            copies,
+            canonical_root,
+            publication_root,
+            relative,
+            timeout,
+            provenance,
+            publish=publish,
+            fixtures_sha256=fixtures_sha256,
+            dependencies_sha256=dependencies_sha256,
+            runtime=runtime,
+            env=env,
+        )
+        if failure is not None or entry is None:
+            return relative, None, failure
+        copy_file_atomic(publication_root / relative, BUILD / "notebooks" / relative)
+        copy_file_atomic(canonical_root / relative, BUILD / "canonical-notebooks" / relative)
+        entry["execution_and_export_seconds"] = time.monotonic() - started
+        return relative, entry, None
 
 
 def _finish_lab_build(
@@ -705,30 +873,103 @@ def _finish_lab_build(
     failures: list[str],
     completed_all: bool,
     full_build: bool,
+    *,
+    ran_any: bool = True,
 ) -> None:
     """Verify source stability, prune on full success, and write evidence."""
-    after = source_notebooks()
-    if (
-        snapshot["selected_sources"] != {name: after.get(name) for name in selected}
-        or snapshot["fixtures"] != fixture_digest()
-        or snapshot["runtime"] != runtime_identity()
-        or snapshot["dependencies"] != {name: notebook_dependencies(name, NOTEBOOKS) for name in selected}
-        or snapshot["provenance"] != lab_provenance()
-        or snapshot["published_notebooks"] != published_notebooks()
-    ):
-        raise RuntimeError(
-            "Selected source notebooks or shared fixtures changed during execution; repeat against a stable checkout"
-        )
-    if completed_all and not failures and full_build:
-        prune_unrecorded_lab_artifacts(list(evidence.values()))
-    write_json(
-        BUILD / "labs.json",
-        {
-            **snapshot["provenance"],
-            "labs": list(evidence.values()),
-            "failed": failures,
-        },
-    )
+    if ran_any:
+        after = source_notebooks()
+        if (
+            snapshot["selected_sources"] != {name: after.get(name) for name in selected}
+            or snapshot["fixtures"] != fixture_digest()
+            or snapshot["runtime"] != runtime_identity()
+            or snapshot["dependencies"] != {name: notebook_dependencies(name, NOTEBOOKS) for name in selected}
+            or snapshot["provenance"] != lab_provenance()
+            or snapshot["published_notebooks"] != published_notebooks()
+        ):
+            raise RuntimeError(
+                "Selected source notebooks or shared fixtures changed during execution; repeat against a stable checkout"
+            )
+    sorted_labs = [evidence[name] for name in sorted(evidence)]
+    sorted_failures = sorted(failures)
+    if completed_all and not sorted_failures and full_build:
+        prune_unrecorded_lab_artifacts(sorted_labs)
+    payload = {
+        **snapshot["provenance"],
+        "labs": sorted_labs,
+        "failed": sorted_failures,
+    }
+    evidence_path = BUILD / "labs.json"
+    rendered = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    if not ran_any and evidence_path.is_file():
+        try:
+            if evidence_path.read_text(encoding="utf-8") == rendered:
+                return
+        except (OSError, UnicodeDecodeError):
+            pass
+    write_json(evidence_path, payload)
+
+
+def _record_lab_outcome(
+    relative: str,
+    entry: dict | None,
+    failure: subprocess.CompletedProcess[str] | None,
+    evidence: dict[str, dict],
+    failures: list[str],
+) -> None:
+    """Apply one worker outcome to the parent's evidence and failure collections."""
+    if failure is not None or entry is None:
+        failures.append(relative)
+        if failure is not None:
+            report_execution_failure(relative, failure)
+        return
+    evidence[relative] = entry
+    print(f"Lab passed: {relative}", flush=True)
+
+
+def _run_lab_batch(
+    to_build: list[str],
+    jobs: int,
+    timeout: int,
+    snapshot: dict,
+    env: dict[str, str],
+    evidence: dict[str, dict],
+    failures: list[str],
+) -> None:
+    """Run every uncached lab either in-process or across isolated worker processes."""
+    effective_jobs = min(jobs, len(to_build))
+    if effective_jobs <= 1:
+        for relative in to_build:
+            _, entry, failure = _build_lab_worker(
+                relative,
+                timeout,
+                snapshot["provenance"],
+                publish=relative in snapshot["published_notebooks"],
+                fixtures_sha256=snapshot["fixtures"],
+                dependencies_sha256=snapshot["dependencies"][relative],
+                runtime=snapshot["runtime"],
+                env=env,
+            )
+            _record_lab_outcome(relative, entry, failure, evidence, failures)
+        return
+    with ProcessPoolExecutor(max_workers=effective_jobs) as pool:
+        futures = [
+            pool.submit(
+                _build_lab_worker,
+                relative,
+                timeout,
+                snapshot["provenance"],
+                publish=relative in snapshot["published_notebooks"],
+                fixtures_sha256=snapshot["fixtures"],
+                dependencies_sha256=snapshot["dependencies"][relative],
+                runtime=snapshot["runtime"],
+                env=env,
+            )
+            for relative in to_build
+        ]
+        for future in as_completed(futures):
+            relative, entry, failure = future.result()
+            _record_lab_outcome(relative, entry, failure, evidence, failures)
 
 
 def main() -> int:
@@ -744,9 +985,21 @@ def main() -> int:
         "--curriculum-only", action="store_true", help="Execute the manifest's lab and example mappings"
     )
     parser.add_argument("--timeout", type=int, default=600, help="Per-cell timeout passed to the original runner")
+    parser.add_argument(
+        "--jobs", type=int, default=None, help="Parallel notebook worker processes (default: CPU count)"
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-execute selected notebooks even when verified outputs are current",
+    )
     args = parser.parse_args()
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs must be at least 1")
+    jobs = default_jobs() if args.jobs is None else args.jobs
+
     before = source_notebooks()
-    selected = args.notebook
+    selected = list(dict.fromkeys(args.notebook)) if args.notebook else None
     if not selected and args.curriculum_only:
         selected = sorted({name for lesson in curriculum() for name in lesson_notebook_names(lesson)})
     selected = selected or sorted(before)
@@ -767,51 +1020,32 @@ def main() -> int:
         "provenance": lab_provenance(),
         "published_notebooks": published_notebooks(),
     }
-    # Focused runs use a fresh working tree and preserve unrelated executed copies.
-    with TemporaryDirectory(prefix=".lab-run-", dir=SITE) as directory:
-        copies = Path(directory) / "notebooks"
-        canonical_root = Path(directory) / "canonical-notebooks"
-        publication_root = Path(directory) / "publication-notebooks"
-        # Copy the full tree: notebooks may load sibling data and shared helpers.
-        shutil.copytree(
-            NOTEBOOKS,
-            copies,
-            dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns("__pycache__", ".ipynb_checkpoints", "*.html", "*.pdf", "*.ipynb"),
+    evidence_path = BUILD / "labs.json"
+    existing_report = _load_existing_lab_report(evidence_path)
+    existing = preserved_lab_entries(evidence_path, selected, before)
+    cached_entries, to_build = _partition_cached_labs(existing_report, selected, snapshot, force=args.force)
+    evidence = {entry["notebook"]: entry for entry in existing if entry["notebook"] not in selected}
+    evidence.update(cached_entries)
+    for relative in selected:
+        if relative in cached_entries:
+            print(f"Lab cached: {relative}", flush=True)
+    failures: list[str] = []
+    completed_all = False
+    try:
+        if to_build:
+            env = execution_environment(BUILD)
+            _run_lab_batch(to_build, jobs, args.timeout, snapshot, env, evidence, failures)
+        completed_all = True
+    finally:
+        _finish_lab_build(
+            snapshot,
+            selected,
+            evidence,
+            failures,
+            completed_all,
+            full_build,
+            ran_any=bool(to_build),
         )
-        evidence_path = BUILD / "labs.json"
-        existing = preserved_lab_entries(evidence_path, selected, before)
-        evidence = {entry["notebook"]: entry for entry in existing if entry["notebook"] not in selected}
-        failures = []
-        completed_all = False
-        try:
-            for relative in selected:
-                started = time.monotonic()
-                entry, failure = build_notebook_copy(
-                    copies,
-                    canonical_root,
-                    publication_root,
-                    relative,
-                    args.timeout,
-                    snapshot["provenance"],
-                    publish=relative in snapshot["published_notebooks"],
-                )
-                if failure is not None:
-                    failures.append(relative)
-                    report_execution_failure(relative, failure)
-                    continue
-                evidence[relative] = entry
-                published_copy = BUILD / "notebooks" / relative
-                published_copy.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(publication_root / relative, published_copy)
-                canonical_copy = BUILD / "canonical-notebooks" / relative
-                canonical_copy.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(canonical_root / relative, canonical_copy)
-                evidence[relative]["execution_and_export_seconds"] = time.monotonic() - started
-                print(f"Lab passed: {relative}", flush=True)
-            completed_all = True
-        finally:
-            _finish_lab_build(snapshot, selected, evidence, failures, completed_all, full_build)
     return int(bool(failures))
 
 

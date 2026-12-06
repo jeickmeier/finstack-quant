@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -232,9 +233,32 @@ def lab_entries_by_notebook(report: dict) -> dict[str, dict]:
     return {entry["notebook"]: entry for entry in report.get("labs", [])}
 
 
+def default_jobs() -> int:
+    """Return the default parallel worker count based on available CPUs."""
+    if hasattr(os, "sched_getaffinity"):
+        return max(1, len(os.sched_getaffinity(0)))
+    return max(1, os.cpu_count() or 1)
+
+
+def copy_file_atomic(source: Path, target: Path) -> None:
+    """Copy one file into place via a PID-scoped sibling temporary file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    try:
+        shutil.copy2(source, temp)
+        temp.replace(target)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+
+
 def write_json(path: Path, value: object) -> None:
-    """Write a readable UTF-8 build artifact using a replace operation."""
+    """Write a readable UTF-8 build artifact using a PID-safe atomic replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
-    temp.replace(path)
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        temp.replace(path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise

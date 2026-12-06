@@ -90,7 +90,7 @@ rust_decimal_macros = "1.40.0"
 criterion = { version = "0.8" }
 strum = "0.28"
 rustc-hash = "2.1"
-arrow = { version = "57", default-features = false }
+arrow = { version = "57", default-features = false, features = ["ffi", "ipc"] }
 
 # Build profiles
 #
@@ -103,12 +103,44 @@ arrow = { version = "57", default-features = false }
 # - `release-size` (size): the optimized WASM web package.
 
 [profile.dev]
-# opt-level 1 for every crate: warm `rust-test` reruns take about 37 s versus
-# 136 s at opt-level 0, and the Python and WASM dev builds run at usable speed.
-# The cost is a codegen-bound cold build. Line tables only, for backtraces.
+# Workspace crates compile at opt-level 1 with line-tables-only debug info so
+# warm test suites and Python/WASM dev builds stay fast while keeping local
+# backtraces. Third-party dependencies and proc-macros/build scripts compile
+# once at opt-level 2 without DWARF bloat; thin binding crates use opt-level 0.
+# Every dev override explicitly sets `strip = "none"` so Cargo never injects
+# `-C strip=debuginfo` when `debug = 0` (Xcode 27 post-link `strip` LINKEDIT
+# corruption; Apple targets strip at link time via `.cargo/config.toml`).
 opt-level = 1
 debug = "line-tables-only"
 incremental = true
+strip = "none"
+
+[profile.dev.build-override]
+# Optimize proc-macro crates (serde_derive, schemars_derive, pyo3-macros,
+# wasm-bindgen-macro, valuations-macros) and build scripts (core/build.rs, etc.):
+# Cargo does not inherit `[profile.dev] opt-level` into build-override.
+opt-level = 2
+debug = 0
+strip = "none"
+
+[profile.dev.package."*"]
+# Optimize third-party crates once (nalgebra, rust_decimal, statrs, arrow,
+# serde, jsonschema, regex, rayon, proptest) without DWARF bloat in .rlib files.
+opt-level = 2
+debug = 0
+strip = "none"
+
+[profile.dev.package.finstack-quant-py]
+# Pure thin PyO3 glue; build.rs adds -Wl,-no_compact_unwind on macOS.
+# Explicit `strip = "none"` prevents Cargo 1.97.1 from passing `-C strip=debuginfo`
+# to `finstack-quant-py/build.rs` when inheriting `debug = 0` from build-override.
+opt-level = 0
+strip = "none"
+
+[profile.dev.package.finstack-quant-wasm]
+# Pure thin wasm-bindgen glue; .cargo/config.toml sets -C debuginfo=0 on wasm32.
+opt-level = 0
+strip = "none"
 
 [profile.release]
 opt-level = 3

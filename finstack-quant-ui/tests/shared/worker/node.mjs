@@ -351,7 +351,13 @@ const service = createService({
         report: { wasm: "missing" },
         cause: new Error("fixture cause"),
       });
-    await init({ module_or_path: readFileSync(workerData.wasmPath) });
+    const wasmPath = workerData.wasmPath;
+    await init({
+      module_or_path:
+        workerData.wasmModule instanceof WebAssembly.Module
+          ? workerData.wasmModule
+          : readFileSync(wasmPath),
+    });
   },
   ...facade,
   core: {

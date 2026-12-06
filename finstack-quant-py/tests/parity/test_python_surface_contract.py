@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 
 import pytest
+from tests.stub_helpers import PACKAGE_DIR, iter_stub_files, parse_stub, read_stub_text
 
 from finstack_quant import finstack_quant as native
 from finstack_quant.core.market_data import MarketContext
@@ -19,7 +20,6 @@ from finstack_quant.statements import CheckSuiteSpec, FinancialModelSpec, parse_
 from finstack_quant.statements_analytics import DcfInputs, evaluate_dcf
 
 PYTHON_ROOT = Path(__file__).parents[2]
-PACKAGE_ROOT = PYTHON_ROOT / "finstack_quant"
 
 
 def test_instrument_input_alias_matches_native_dispatch() -> None:
@@ -33,7 +33,7 @@ def test_instrument_input_alias_matches_native_dispatch() -> None:
     support_modules = {"listed", "macros", "pricing"}
     assert sorted(declared_modules) == sorted([*registered_modules, *support_modules])
     native_names = re.findall(r"\bPy(\w+)(?: => Py\w+)?[,;]", dispatches[0])
-    tree = ast.parse((PACKAGE_ROOT / "valuations/instruments/_instrument_input.pyi").read_text())
+    tree = parse_stub(PACKAGE_DIR / "valuations/instruments/_instrument_input.pyi")
     alias = next(
         node
         for node in tree.body
@@ -52,7 +52,7 @@ def test_instrument_input_alias_matches_native_dispatch() -> None:
 def test_portfolio_and_statements_exports_include_registered_functions() -> None:
     """Both consumers can discover the registered functions through ``__all__``."""
     assert "brinson_linked" in native.portfolio.__all__
-    statements = ast.parse((PACKAGE_ROOT / "statements/__init__.pyi").read_text())
+    statements = parse_stub(PACKAGE_DIR / "statements/__init__.pyi")
     exports = next(
         node.value
         for node in statements.body
@@ -64,10 +64,10 @@ def test_portfolio_and_statements_exports_include_registered_functions() -> None
 
 def test_stub_json_builders_are_static() -> None:
     """Reject stub declarations that imply a class argument for ``from_json``."""
-    for path in PACKAGE_ROOT.rglob("*.pyi"):
-        if "_wire" in path.parts:
+    for path in iter_stub_files():
+        if "from_json" not in read_stub_text(path):
             continue
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(parse_stub(path)):
             if isinstance(node, ast.FunctionDef) and node.name == "from_json":
                 assert not any(
                     isinstance(decorator, ast.Name) and decorator.id == "classmethod"

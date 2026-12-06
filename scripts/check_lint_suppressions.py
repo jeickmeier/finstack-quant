@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Iterator
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
 import sys
@@ -42,7 +43,9 @@ FORBIDDEN = (
 )
 # Dev-dependency-only crates: their helpers panic on malformed fixtures by design.
 DEV_ONLY_CRATES = ("finstack-quant/valuations/test-support/", "finstack-quant/test-utils/")
-_SUPPRESSION_NAME = re.compile(r"\b(?:allow|expect)\b")
+# Unqualified leaf lint identifiers (never split by whitespace, comments, or `r#` in valid Rust).
+_FORBIDDEN_LINT_NAMES = tuple(lint.rsplit("::", 1)[-1] for lint in FORBIDDEN)
+_TEST_FILE_SKIPPED_DIRS = frozenset({"target", "tests", "node_modules", "pkg", "pkg-node", "__pycache__"})
 _ATTRIBUTE = re.compile(r"#\s*(?P<inner>!)?\s*\[")
 _IDENTIFIER = r"(?:r#)?[A-Za-z_]\w*"
 _META = re.compile(rf"(?P<name>{_IDENTIFIER}(?:\s*::\s*{_IDENTIFIER})*)(?:\s*\((?P<args>.*)\))?", re.DOTALL)
@@ -179,20 +182,27 @@ def _suppressions(code: str) -> Iterator[tuple[int, set[str]]]:
                     yield attr.start, lints
 
 
-def suppression_findings(root: Path) -> list[str]:
-    """Every forbidden suppression in production Rust, as `path:line: message`."""
+def _suppression_findings_for_files(root: Path, files: list[Path]) -> list[str]:
+    """Scan a list of production Rust files for forbidden lint suppressions."""
     found: list[str] = []
-    for path in iter_rust_sources(root):
+    for path in files:
         rel = path.relative_to(root).as_posix()
         if rel.startswith(DEV_ONLY_CRATES):
             continue
         source = path.read_text(encoding="utf-8")
-        if _SUPPRESSION_NAME.search(source) is None:
+        if not any(name in source for name in _FORBIDDEN_LINT_NAMES):
+            continue
+        if "allow" not in source and "expect" not in source:
             continue
         for offset, lints in _suppressions(mask_non_code(source)):
             number = source.count("\n", 0, offset) + 1
             found.extend(f"{rel}:{number}: suppresses {lint}" for lint in FORBIDDEN if lint in lints)
     return found
+
+
+def suppression_findings(root: Path) -> list[str]:
+    """Every forbidden suppression in production Rust, as `path:line: message`."""
+    return _suppression_findings_for_files(root, iter_rust_sources(root))
 
 
 def test_file_findings(root: Path) -> list[str]:
@@ -202,12 +212,17 @@ def test_file_findings(root: Path) -> list[str]:
         base = root / source_root
         if not base.is_dir():
             continue
-        for path in sorted({*base.rglob("*_tests.rs"), *base.rglob("tests_*.rs")}):
-            parts = path.relative_to(root).parts
-            if "src" in parts and "target" not in parts and "tests" not in parts:
-                found.append(
-                    f"{path.relative_to(root).as_posix()}: rename to the module's tests.rs or move under tests/"
-                )
+        matches: list[Path] = []
+        for current, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in _TEST_FILE_SKIPPED_DIRS]
+            current_path = Path(current)
+            if "src" not in current_path.relative_to(root).parts:
+                continue
+            for filename in filenames:
+                if filename.endswith("_tests.rs") or (filename.startswith("tests_") and filename.endswith(".rs")):
+                    matches.append(current_path / filename)
+        for path in sorted(matches):
+            found.append(f"{path.relative_to(root).as_posix()}: rename to the module's tests.rs or move under tests/")
     return found
 
 

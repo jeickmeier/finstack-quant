@@ -18,7 +18,7 @@
     "generate": "node scripts/run-generators.mjs",
     "fixtures": "node scripts/run-fixtures.mjs",
     "coverage": "node scripts/coverage.mjs",
-    "format": "prettier --write .",
+    "format": "prettier --write --cache --cache-location node_modules/.cache/prettier/.prettiercache --cache-strategy content .",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/require-wasm.mjs pkg pkg-node && vitest run",
     "check": "node scripts/require-wasm.mjs pkg pkg-node && node scripts/check.mjs",

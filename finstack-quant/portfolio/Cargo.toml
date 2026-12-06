@@ -34,7 +34,18 @@ time = { workspace = true, features = ["macros", "serde", "parsing", "formatting
 good_lp = { version = "1.15", default-features = false, features = ["microlp"] }
 
 [features]
-default = ["json-schema"]
+default = [
+    "json-schema",
+    "finstack-quant-models/default",
+    "finstack-quant-core/default",
+    "finstack-quant-attribution/default",
+    "finstack-quant-calibration/default",
+    "finstack-quant-cashflows/default",
+    "finstack-quant-margin/default",
+    "finstack-quant-factor/default",
+    "finstack-quant-valuations/default",
+    "finstack-quant-scenarios/default",
+]
 json-schema = [
     "dep:schemars",
     "finstack-quant-core/json-schema",
@@ -55,6 +66,7 @@ required-features = ["json-schema"]
 test = false
 
 [dev-dependencies]
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 criterion = { workspace = true }
 rust_decimal_macros = { workspace = true }
 jsonschema = { version = "0.28", default-features = false }

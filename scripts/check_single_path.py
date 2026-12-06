@@ -50,6 +50,11 @@ THIRD_PARTY_ALLOWED = {
     "finstack_quant_core::FxHashSet",
     "finstack_quant_core::dates::Date",
 }
+# Internal dev/test-support libraries excluded from the product single-path contract.
+EXCLUDED_CRATES = {
+    "finstack_quant_test_utils",
+    "finstack_quant_valuations_test_support",
+}
 
 DOC = Path(sys.argv[1])
 OUT = Path(sys.argv[2])
@@ -335,9 +340,11 @@ def main():
 
 
 def load(doc_dir):
-    """Parse every workspace crate's rustdoc JSON under `doc_dir`, keyed by crate name."""
+    """Parse every product workspace crate's rustdoc JSON under `doc_dir`, keyed by crate name."""
     crates = {}
     for f in sorted(doc_dir.glob("finstack_quant*.json")):
+        if f.stem in EXCLUDED_CRATES:
+            continue
         c = Crate(f)
         crates[c.name] = c
     return crates

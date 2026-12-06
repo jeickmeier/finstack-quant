@@ -12,28 +12,28 @@ autotests = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
+doctest = false
 
 [dependencies]
-finstack-quant-analytics = { path = "../finstack-quant/analytics", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-attribution = { path = "../finstack-quant/attribution", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-cashflows = { path = "../finstack-quant/cashflows", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-covenants = { path = "../finstack-quant/covenants", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-core = { path = "../finstack-quant/core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-features = { path = "../finstack-quant/features", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-margin = { path = "../finstack-quant/margin", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-statements = { path = "../finstack-quant/statements", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-statements-analytics = { path = "../finstack-quant/statements-analytics", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations = { path = "../finstack-quant/valuations", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-calibration = { path = "../finstack-quant/calibration", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-models = { path = "../finstack-quant/models", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-factor = { path = "../finstack-quant/factor", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-scenarios = { path = "../finstack-quant/scenarios", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-portfolio = { path = "../finstack-quant/portfolio", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-analytics = { path = "../finstack-quant/analytics", version = "0.11.0-dev.202610210600" }
+finstack-quant-attribution = { path = "../finstack-quant/attribution", version = "0.11.0-dev.202610210600" }
+finstack-quant-cashflows = { path = "../finstack-quant/cashflows", version = "0.11.0-dev.202610210600" }
+finstack-quant-covenants = { path = "../finstack-quant/covenants", version = "0.11.0-dev.202610210600" }
+finstack-quant-core = { path = "../finstack-quant/core", version = "0.11.0-dev.202610210600" }
+finstack-quant-features = { path = "../finstack-quant/features", version = "0.11.0-dev.202610210600" }
+finstack-quant-margin = { path = "../finstack-quant/margin", version = "0.11.0-dev.202610210600" }
+finstack-quant-statements = { path = "../finstack-quant/statements", version = "0.11.0-dev.202610210600" }
+finstack-quant-statements-analytics = { path = "../finstack-quant/statements-analytics", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations = { path = "../finstack-quant/valuations", version = "0.11.0-dev.202610210600" }
+finstack-quant-calibration = { path = "../finstack-quant/calibration", version = "0.11.0-dev.202610210600" }
+finstack-quant-models = { path = "../finstack-quant/models", version = "0.11.0-dev.202610210600" }
+finstack-quant-factor = { path = "../finstack-quant/factor", version = "0.11.0-dev.202610210600" }
+finstack-quant-scenarios = { path = "../finstack-quant/scenarios", version = "0.11.0-dev.202610210600" }
+finstack-quant-portfolio = { path = "../finstack-quant/portfolio", version = "0.11.0-dev.202610210600" }
 # The umbrella crate owns the whole-workspace schema registry and the JSON Schema
-# validator behind every `*.schema` namespace. Its `jsonschema-validate` feature
-# also switches on `json-schema` (the per-crate schema registries) in each
-# domain crate above.
-finstack-quant = { path = "../finstack-quant", version = "0.11.0-dev.202610210600", default-features = false, features = ["jsonschema-validate"] }
+# validator behind every `*.schema` namespace. Its `default` feature includes
+# `jsonschema-validate` and forwards `default` to each domain crate above.
+finstack-quant = { path = "../finstack-quant", version = "0.11.0-dev.202610210600" }
 wasm-bindgen = "0.2.130"
 finstack-quant-wasm-macros = { path = "macros" }
 js-sys = "0.3.107"
@@ -70,6 +70,9 @@ num-traits = { version = "0.2", features = ["libm"] }
 # derives recompile. Native builds already resolve these `syn` features.
 [build-dependencies]
 syn = { version = "3", features = ["full", "visit-mut"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+finstack-quant-test-utils = { path = "../finstack-quant/test-utils", version = "0.11.0-dev.202610210600" }
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"

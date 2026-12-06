@@ -330,3 +330,65 @@ def test_credit_factor_hierarchy_notebook_runs_successfully(module: ModuleType) 
     ok, message, _elapsed = module.run_notebook(notebook, timeout=60)
 
     assert ok is True, message
+
+
+def test_resolve_jobs_precedence_and_validation(module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    """CLI --jobs overrides FQ_NOTEBOOK_JOBS, which overrides CPU count; invalid values exit 2."""
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    monkeypatch.delenv("FQ_NOTEBOOK_JOBS", raising=False)
+    monkeypatch.setattr(module, "_available_cpus", lambda: 6)
+    assert module._resolve_jobs(None, parser) == 6
+    assert module._resolve_jobs(3, parser) == 3
+
+    monkeypatch.setenv("FQ_NOTEBOOK_JOBS", "")
+    assert module._resolve_jobs(None, parser) == 6
+
+    monkeypatch.setenv("FQ_NOTEBOOK_JOBS", "2")
+    assert module._resolve_jobs(None, parser) == 2
+    assert module._resolve_jobs(1, parser) == 1
+
+    for bad_cli in (0, -2):
+        with pytest.raises(SystemExit, match="2"):
+            module._resolve_jobs(bad_cli, parser)
+
+    for bad_env in ("0", "-1", "bogus", "   "):
+        monkeypatch.setenv("FQ_NOTEBOOK_JOBS", bad_env)
+        with pytest.raises(SystemExit, match="2"):
+            module._resolve_jobs(None, parser)
+
+
+def test_main_hashes_extension_once_for_multiple_notebooks(
+    module: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """main() computes _extension_sha256 once and forwards the digest to every run_notebook call."""
+    _write_notebook(tmp_path / "a.ipynb", "assert True")
+    _write_notebook(tmp_path / "b.ipynb", "assert True")
+
+    hash_calls = 0
+    received_digests: list[str | None] = []
+
+    def fake_hash() -> str:
+        nonlocal hash_calls
+        hash_calls += 1
+        return "deadbeef" * 8
+
+    def fake_run(
+        notebook_path: Path,
+        timeout: int,
+        save_outputs: bool = False,
+        notebook_root: Path = tmp_path,
+        expected_extension_sha256: str | None = None,
+    ) -> tuple[bool, str, float]:
+        del notebook_path, timeout, save_outputs, notebook_root
+        received_digests.append(expected_extension_sha256)
+        return True, "Executed 1 code cells", 0.01
+
+    monkeypatch.setattr(module, "_extension_sha256", fake_hash)
+    monkeypatch.setattr(module, "run_notebook", fake_run)
+    monkeypatch.setattr("sys.argv", [str(RUNNER_PATH), "--notebook-root", str(tmp_path), "--jobs", "1"])
+
+    assert module.main() == 0
+    assert hash_calls == 1
+    assert received_digests == ["deadbeef" * 8, "deadbeef" * 8]

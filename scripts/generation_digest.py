@@ -81,8 +81,11 @@ def write_manifest(root: Path, paths: list[Path], manifest_path: Path) -> None:
     """Explicitly replace the expected generated-artifact path inventory."""
     inventory = generated_relative_paths(root, paths)
     destination = manifest_path if manifest_path.is_absolute() else root / manifest_path
+    rendered = "".join(f"{path}\n" for path in inventory).encode("utf-8")
+    if destination.is_file() and destination.read_bytes() == rendered:
+        return
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text("".join(f"{path}\n" for path in inventory), encoding="utf-8")
+    destination.write_bytes(rendered)
 
 
 def check_manifest(root: Path, paths: list[Path], manifest_path: Path) -> None:

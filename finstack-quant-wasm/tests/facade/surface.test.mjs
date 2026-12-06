@@ -13,6 +13,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const facade = await import('../../index.js');
@@ -186,11 +187,22 @@ function declaredSurface() {
   return { surface: out, topLevel: topLevel.sort() };
 }
 
-test('the runtime facade matches the checked-in facade-surface.json snapshot', () => {
+test('the runtime facade matches the checked-in facade-surface.json snapshot', async () => {
   const actual = runtimeSurface();
-  const text = `${JSON.stringify(actual, null, 2)}\n`;
   if (process.env.UPDATE_FACADE_SURFACE === '1') {
-    writeFileSync(SNAPSHOT, text);
+    const { format, resolveConfig } = await import('prettier');
+    const filepath = fileURLToPath(SNAPSHOT);
+    const formatted = await format(JSON.stringify(actual, null, 2), {
+      ...(await resolveConfig(filepath)),
+      filepath,
+    });
+    let current = null;
+    try {
+      current = readFileSync(SNAPSHOT, 'utf8');
+    } catch {
+      /* missing */
+    }
+    if (current !== formatted) writeFileSync(SNAPSHOT, formatted);
   }
   const expected = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
   assert.deepEqual(

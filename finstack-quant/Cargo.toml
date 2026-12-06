@@ -30,7 +30,25 @@ serde_json = { workspace = true }
 jsonschema = { version = "0.28", default-features = false, optional = true }
 
 [features]
-default = ["json-schema", "jsonschema-validate"]
+default = [
+    "json-schema",
+    "jsonschema-validate",
+    "finstack_quant_core/default",
+    "finstack_quant_analytics/default",
+    "finstack_quant_attribution/default",
+    "finstack_quant_calibration/default",
+    "finstack_quant_cashflows/default",
+    "finstack_quant_covenants/default",
+    "finstack_quant_features/default",
+    "finstack_quant_margin/default",
+    "finstack_quant_statements/default",
+    "finstack_quant_statements_analytics/default",
+    "finstack_quant_valuations/default",
+    "finstack_quant_portfolio/default",
+    "finstack_quant_scenarios/default",
+    "finstack_quant_models/default",
+    "finstack_quant_factor/default",
+]
 json-schema = [
     "finstack_quant_core/json-schema",
     "finstack_quant_analytics/json-schema",
@@ -55,6 +73,9 @@ jsonschema-validate = [
     "finstack_quant_cashflows/jsonschema-validate",
     "finstack_quant_valuations/jsonschema-validate",
 ]
+
+[dev-dependencies]
+finstack-quant-test-utils = { path = "test-utils", version = "0.11.0-dev.202610210600" }
 
 [lints]
 workspace = true

@@ -81,10 +81,10 @@ const text = await format(JSON.stringify(manifest), {
   filepath: OUTPUT,
 });
 
-if (process.argv.includes('--check')) {
-  if (!existsSync(OUTPUT) || readFileSync(OUTPUT, 'utf8') !== text) {
+const current = existsSync(OUTPUT) ? readFileSync(OUTPUT, 'utf8') : null;
+if (current !== text) {
+  if (process.argv.includes('--check')) {
     throw new Error('The TypeScript wire field manifest is stale. Run mise run gen-write.');
   }
-} else {
   writeFileSync(OUTPUT, text);
 }

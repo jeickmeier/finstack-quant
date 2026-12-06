@@ -35,7 +35,15 @@ rayon = "1.11"
 criterion = { workspace = true }
 
 [features]
-default = ["json-schema"]
+default = [
+    "json-schema",
+    "finstack-quant-cashflows/default",
+    "finstack-quant-core/default",
+    "finstack-quant-models/default",
+    "finstack-quant-valuations-core/default",
+    "finstack-quant-valuations-fixed-income/default",
+    "finstack-quant-valuations-rates/default",
+]
 json-schema = [
     "dep:schemars",
     "finstack-quant-valuations-core/json-schema",

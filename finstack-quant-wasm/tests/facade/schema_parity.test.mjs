@@ -16,6 +16,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import init, * as facade from '../../index.js';
 
 await init({
@@ -98,8 +99,21 @@ function cases() {
   };
 }
 
-if (process.env.UPDATE_SCHEMA_PARITY_GOLDEN === '1')
-  writeFileSync(GOLDEN, `${JSON.stringify(cases(), null, 2)}\n`);
+if (process.env.UPDATE_SCHEMA_PARITY_GOLDEN === '1') {
+  const { format, resolveConfig } = await import('prettier');
+  const filepath = fileURLToPath(GOLDEN);
+  const formatted = await format(JSON.stringify(cases(), null, 2), {
+    ...(await resolveConfig(filepath)),
+    filepath,
+  });
+  let current = null;
+  try {
+    current = readFileSync(GOLDEN, 'utf8');
+  } catch {
+    /* missing */
+  }
+  if (current !== formatted) writeFileSync(GOLDEN, formatted);
+}
 const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
 
 test('WASM matches the cross-host golden', () => {

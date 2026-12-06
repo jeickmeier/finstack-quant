@@ -16,9 +16,10 @@ more than one form: calls the bindings accept in every form named, and calls the
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 import importlib.util
+import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 from types import ModuleType
@@ -37,9 +38,9 @@ from finstack_quant.valuations.instruments import (
     FxOption,
     InterestRateSwap,
 )
+from tests.stub_helpers import iter_stub_files, parse_stub, read_stub_text
 
 REPO = Path(__file__).resolve().parents[2]
-STUBS = REPO / "finstack-quant-py" / "finstack_quant"
 CASES = Path(__file__).parent / "wire_types"
 ACCEPTED = CASES / "accepted_inputs.py"
 REJECTED = CASES / "rejected_inputs.py"
@@ -66,18 +67,101 @@ def _cases(path: Path) -> list[tuple[str, int, int]]:
     ]
 
 
-def _diagnostic_lines(path: Path) -> tuple[int, list[int]]:
-    """Run the type checker on one file; return its exit status and the line of each diagnostic in that file."""
+@dataclass(frozen=True)
+class _TyBatch:
+    diagnostics: dict[Path, list[tuple[int, str]]]
+    setter_path: Path
+    setter_header_len: int
+    setter_lines: list[str]
+
+    def lines_for(self, path: Path) -> list[int]:
+        return [line for line, _ in self.diagnostics.get(path.resolve(), [])]
+
+
+def _render_setter_examples() -> tuple[int, list[str], str]:
+    """Render the temporary module checking every instrument example field under its builder setter annotation."""
+    imports: dict[str, set[tuple[str, str | None]]] = {}
+    lines: list[str] = []
+    for builder, setter, annotation, names, value in SETTER_EXAMPLES:
+        for module, orig_name, asname in names:
+            imports.setdefault(module, set()).add((orig_name, asname))
+        lines.append(f"{builder}_{setter}: {annotation} = {value!r}")
+    header = ["from typing import TYPE_CHECKING", "", "if TYPE_CHECKING:"]
+    for module in sorted(imports):
+        specs = [
+            f"{orig_name} as {asname}" if asname else orig_name
+            for orig_name, asname in sorted(imports[module], key=lambda item: (item[0], item[1] or ""))
+        ]
+        header.append(f"    from {module} import {', '.join(specs)}")
+    source = "\n".join([*header, "", *lines, ""])
+    return len(header), lines, source
+
+
+@pytest.fixture(scope="module")
+def ty_batch(tmp_path_factory: pytest.TempPathFactory) -> _TyBatch:
+    """Run ``ty check`` once over all five wire-type target files and route diagnostics by resolved path."""
+    header_len, setter_lines, setter_source = _render_setter_examples()
+    setter_path = tmp_path_factory.mktemp("wire_types") / "setter_examples.py"
+    setter_path.write_text(setter_source, encoding="utf-8")
+
+    targets = (ACCEPTED, REJECTED, ACCEPTED_CALLS, REJECTED_CALLS, setter_path)
+    by_path: dict[Path, list[tuple[int, str]]] = {target.resolve(): [] for target in targets}
     checker = Path(sys.executable).parent / "ty"
     done = subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [str(checker), "check", "--extra-search-path", str(REPO / "finstack-quant-py"), str(path)],
+        [
+            str(checker),
+            "check",
+            "--output-format",
+            "gitlab",
+            "--extra-search-path",
+            str(REPO / "finstack-quant-py"),
+            *(str(target) for target in targets),
+        ],
         capture_output=True,
         text=True,
         check=False,
         cwd=REPO,
     )
-    lines = [int(match) for match in re.findall(rf"--> [^\n]*{re.escape(path.name)}:(\d+):\d+", done.stdout)]
-    return done.returncode, lines
+    if done.returncode not in (0, 1):
+        pytest.fail(f"ty check failed with exit code {done.returncode}:\n{done.stdout}\n{done.stderr}")
+    try:
+        entries = json.loads(done.stdout)
+    except json.JSONDecodeError as exc:
+        pytest.fail(f"ty check produced invalid JSON ({exc}):\n{done.stdout}\n{done.stderr}")
+    if not isinstance(entries, list):
+        pytest.fail(f"ty check produced unexpected JSON payload: {entries!r}")
+
+    unattributed: list[Any] = []
+    for entry in entries:
+        raw_location = entry.get("location") if isinstance(entry, dict) else None
+        location = raw_location if isinstance(raw_location, dict) else {}
+        raw_path = location.get("path", "")
+        raw_positions = location.get("positions")
+        positions = raw_positions if isinstance(raw_positions, dict) else {}
+        raw_begin = positions.get("begin")
+        begin = raw_begin if isinstance(raw_begin, dict) else {}
+        line = begin.get("line")
+        description = str(entry.get("description", "")) if isinstance(entry, dict) else repr(entry)
+        if not isinstance(raw_path, str) or not raw_path or isinstance(line, bool) or not isinstance(line, int):
+            unattributed.append(entry)
+            continue
+        candidate = Path(raw_path)
+        resolved = (candidate if candidate.is_absolute() else REPO / candidate).resolve()
+        if resolved in by_path:
+            by_path[resolved].append((line, description))
+        else:
+            unattributed.append(entry)
+
+    if unattributed:
+        pytest.fail(f"ty check reported unattributed diagnostics: {unattributed}")
+    if done.returncode != 0 and not any(by_path.values()):
+        pytest.fail(f"ty check exited {done.returncode} with no attributed diagnostics:\n{done.stdout}\n{done.stderr}")
+    return _TyBatch(
+        diagnostics=by_path,
+        setter_path=setter_path,
+        setter_header_len=header_len,
+        setter_lines=setter_lines,
+    )
 
 
 def _use(name: str, value: Any) -> None:
@@ -125,16 +209,15 @@ def _use(name: str, value: Any) -> None:
         builder.cashflow_spec(cashflow).instrument_pricing_overrides(value).build()
 
 
-def test_the_type_checker_accepts_every_accepted_input() -> None:
+def test_the_type_checker_accepts_every_accepted_input(ty_batch: _TyBatch) -> None:
     """A wire type that is narrower than the runtime fails here."""
-    status, lines = _diagnostic_lines(ACCEPTED)
-    assert (status, lines) == (0, [])
+    assert ty_batch.diagnostics[ACCEPTED.resolve()] == []
 
 
-def test_the_type_checker_flags_every_rejected_input() -> None:
+def test_the_type_checker_flags_every_rejected_input(ty_batch: _TyBatch) -> None:
     """A wire type that is wider than the runtime fails here."""
-    status, lines = _diagnostic_lines(REJECTED)
-    assert status != 0
+    lines = ty_batch.lines_for(REJECTED)
+    assert lines
     cases = _cases(REJECTED)
     unflagged = [name for name, first, last in cases if not any(first <= line <= last for line in lines)]
     assert unflagged == []
@@ -161,10 +244,11 @@ def _setter_examples() -> list[tuple[str, str, str, list[tuple[str, str, str | N
     One entry is (builder, setter, annotation, [(module, name, asname), ...], value).
     """
     found = []
-    for stub in sorted(STUBS.rglob("*.pyi")):
-        if "_wire" in stub.parts:
+    for stub in iter_stub_files():
+        text = read_stub_text(stub)
+        if "_wire" not in text or "Builder" not in text:
             continue
-        tree = ast.parse(stub.read_text(encoding="utf-8"))
+        tree = parse_stub(stub)
         all_imports: dict[str, tuple[str, str, str | None]] = {}
         wire_locals: set[str] = set()
         for node in tree.body:
@@ -199,7 +283,7 @@ def _setter_examples() -> list[tuple[str, str, str, list[tuple[str, str, str | N
 SETTER_EXAMPLES = _setter_examples()
 
 
-def test_the_type_checker_accepts_every_example_field_under_its_setter(tmp_path: Path) -> None:
+def test_the_type_checker_accepts_every_example_field_under_its_setter(ty_batch: _TyBatch) -> None:
     """A setter annotation narrower than the field it sets fails here.
 
     Two of the examples hold the shapes the generator widens for: an optional `Tenor` given as its dict, and
@@ -207,24 +291,14 @@ def test_the_type_checker_accepts_every_example_field_under_its_setter(tmp_path:
     """
     covered = {(builder, setter) for builder, setter, _, _, _ in SETTER_EXAMPLES}
     assert {("CallableRangeAccrualBuilder", "range_accrual"), ("LeveredRealEstateEquityBuilder", "asset")} <= covered
-    imports: dict[str, set[tuple[str, str | None]]] = {}
-    lines = []
-    for builder, setter, annotation, names, value in SETTER_EXAMPLES:
-        for module, orig_name, asname in names:
-            imports.setdefault(module, set()).add((orig_name, asname))
-        lines.append(f"{builder}_{setter}: {annotation} = {value!r}")
-    header = ["from typing import TYPE_CHECKING", "", "if TYPE_CHECKING:"]
-    for module in sorted(imports):
-        specs = [
-            f"{orig_name} as {asname}" if asname else orig_name
-            for orig_name, asname in sorted(imports[module], key=lambda item: (item[0], item[1] or ""))
-        ]
-        header.append(f"    from {module} import {', '.join(specs)}")
-    path = tmp_path / "setter_examples.py"
-    path.write_text("\n".join([*header, "", *lines, ""]), encoding="utf-8")
-    status, flagged = _diagnostic_lines(path)
-    rejected = [lines[line - len(header) - 2].split(":", 1)[0] for line in flagged]
-    assert (status, rejected) == (0, [])
+    flagged = ty_batch.lines_for(ty_batch.setter_path)
+    rejected = [
+        ty_batch.setter_lines[idx].split(":", 1)[0]
+        if 0 <= (idx := line - ty_batch.setter_header_len - 2) < len(ty_batch.setter_lines)
+        else f"line {line}"
+        for line in flagged
+    ]
+    assert rejected == []
 
 
 @pytest.mark.parametrize(
@@ -248,10 +322,9 @@ def _calls(path: Path) -> list[tuple[str, int, int]]:
     ]
 
 
-def test_the_type_checker_accepts_every_accepted_call() -> None:
+def test_the_type_checker_accepts_every_accepted_call(ty_batch: _TyBatch) -> None:
     """A parameter annotated narrower than the forms its binding takes fails here."""
-    status, lines = _diagnostic_lines(ACCEPTED_CALLS)
-    assert (status, lines) == (0, [])
+    assert ty_batch.diagnostics[ACCEPTED_CALLS.resolve()] == []
 
 
 @pytest.mark.parametrize("name", [name for name, _, _ in _calls(ACCEPTED_CALLS)])
@@ -260,10 +333,10 @@ def test_the_bindings_accept_every_accepted_call(name: str) -> None:
     getattr(_load(ACCEPTED_CALLS), name)()
 
 
-def test_the_type_checker_flags_every_rejected_call() -> None:
+def test_the_type_checker_flags_every_rejected_call(ty_batch: _TyBatch) -> None:
     """A parameter annotated wider than what its binding takes fails here."""
-    status, lines = _diagnostic_lines(REJECTED_CALLS)
-    assert status != 0
+    lines = ty_batch.lines_for(REJECTED_CALLS)
+    assert lines
     calls = _calls(REJECTED_CALLS)
     unflagged = [name for name, first, last in calls if not any(first <= line <= last for line in lines)]
     assert unflagged == []

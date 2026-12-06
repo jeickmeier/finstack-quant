@@ -976,6 +976,7 @@ mod tests {
     /// (conditioning on M = Z/√W alone) understates this joint probability
     /// and fails the tolerance.
     #[test]
+    #[ignore = "slow: covered by mise run rust-test --slow"]
     fn quadrature_matches_per_name_mc_joint_default_prob() {
         use crate::monte_carlo::rng::philox::PhiloxRng;
         use crate::monte_carlo::traits::RandomStream;

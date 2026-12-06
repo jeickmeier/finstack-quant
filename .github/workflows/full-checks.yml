@@ -268,9 +268,10 @@ jobs:
           shared-key: docs
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
-      # cargo-public-api (scripts/check_public_api_input_docs.py) needs nightly
-      # rustdoc JSON. mise.toml provisions nightly; this step makes the job
-      # self-sufficient when the shared mise cache was primed without it.
+      # `mise run rust-doc` builds nightly rustdoc JSON once into
+      # target/rustdoc-json for both check_public_api_input_docs.py and
+      # check_single_path.py. mise.toml provisions nightly; this step makes the
+      # job self-sufficient when the shared mise cache was primed without it.
       - name: Ensure nightly for rustdoc JSON
         run: rustup toolchain install nightly --profile minimal
 
@@ -302,6 +303,9 @@ jobs:
         run: mise run python-test --doctest
 
       - name: Run WASM documented code samples
+        env:
+          # `mise run all-doc` above already built the development WASM web package.
+          FQ_SKIP_BUILD: "1"
         run: mise run wasm-test --doctest
 
   # ============================================

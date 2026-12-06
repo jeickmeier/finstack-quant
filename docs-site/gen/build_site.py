@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from datetime import UTC, datetime
 import subprocess
 import sys
@@ -12,11 +13,28 @@ from common import BUILD, SITE, write_json
 
 def main() -> int:
     """Execute lessons and labs before checking their publication evidence."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jobs", type=int, default=None, help="Parallel worker processes for lessons and labs")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-execute every lesson and notebook even when verified outputs are current",
+    )
+    args = parser.parse_args()
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs must be at least 1")
+
+    extra: list[str] = []
+    if args.jobs is not None:
+        extra.extend(["--jobs", str(args.jobs)])
+    if args.force:
+        extra.append("--force")
+
     commands = [
         [sys.executable, str(SITE / "gen" / "build_labs.py"), "--check-sources"],
         [sys.executable, str(SITE / "gen" / "build_references.py")],
-        [sys.executable, str(SITE / "gen" / "run_lesson_snippets.py"), "--require-all"],
-        [sys.executable, str(SITE / "gen" / "build_labs.py")],
+        [sys.executable, str(SITE / "gen" / "run_lesson_snippets.py"), "--require-all", *extra],
+        [sys.executable, str(SITE / "gen" / "build_labs.py"), *extra],
         [sys.executable, str(SITE / "gen" / "verify_prerequisites.py")],
         [sys.executable, str(SITE / "gen" / "check_coverage.py")],
         [sys.executable, str(SITE / "gen" / "check_curriculum.py"), "--check-api", "--require-evidence"],

@@ -27,7 +27,7 @@ import copy
 import doctest
 import importlib
 import io
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 import re
 from typing import Any
 
@@ -35,8 +35,8 @@ import pytest
 
 from finstack_quant.models.volatility import SabrCalibrator
 from finstack_quant.statements import Evaluator, ModelBuilder, StatementResult
+from tests.stub_helpers import PACKAGE_DIR as STUBS, iter_stub_files, parse_stub, read_stub_text
 
-STUBS = Path(__file__).resolve().parents[1] / "finstack_quant"
 PROBE = "__probe__"
 
 
@@ -112,10 +112,10 @@ def _in_a_sequence(node: ast.expr) -> bool:
 def _literal_parameters() -> list[tuple[str, str, str, list[str], bool]]:
     """Every public parameter with a string ``Literal``: (stub, owner, parameter, labels, takes a list)."""
     found = []
-    for path in sorted(STUBS.rglob("*.pyi")):
-        if "_wire" in path.parts:
+    for path in iter_stub_files():
+        if "Literal" not in read_stub_text(path):
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = parse_stub(path)
         aliases = _aliases(tree)
         stub = path.relative_to(STUBS).as_posix()
         for owner, function in _functions(tree.body):
@@ -131,7 +131,7 @@ def _literal_parameters() -> list[tuple[str, str, str, list[str], bool]]:
 
 
 def _locate(stub: str, owner: str) -> tuple[ast.FunctionDef, ast.ClassDef | None]:
-    body = ast.parse((STUBS / stub).read_text(encoding="utf-8")).body
+    body = parse_stub(STUBS / stub).body
     parent = None
     *classes, name = owner.split(".")
     for part in classes:

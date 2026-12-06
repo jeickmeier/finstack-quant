@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import ast
 from concurrent.futures import ProcessPoolExecutor, as_completed
+import functools
 import hashlib
 import importlib
 import json
@@ -98,6 +99,41 @@ def _configure_pythonpath(notebook_root: Path = NOTEBOOKS_DIR) -> None:
     os.environ["PYTHONPATH"] = os.pathsep.join([*extra_paths, *pieces])
 
 
+@functools.cache
+def _extension_sha256() -> str:
+    """Compute the SHA-256 digest of the parent process's finstack extension once."""
+    extension = importlib.import_module("finstack_quant.finstack_quant")
+    ext_file = getattr(extension, "__file__", None)
+    if not ext_file:
+        raise RuntimeError("finstack_quant.finstack_quant has no __file__ path")
+    return hashlib.sha256(Path(ext_file).read_bytes()).hexdigest()
+
+
+def _available_cpus() -> int:
+    """Return usable CPU count, respecting Linux affinity masks when available."""
+    if hasattr(os, "sched_getaffinity"):
+        return max(1, len(os.sched_getaffinity(0)))
+    return max(1, os.cpu_count() or 1)
+
+
+def _resolve_jobs(cli_jobs: int | None, parser: argparse.ArgumentParser) -> int:
+    """Resolve worker count from --jobs, FQ_NOTEBOOK_JOBS, or CPU count (fail-closed)."""
+    if cli_jobs is not None:
+        if cli_jobs < 1:
+            parser.error("--jobs must be at least 1")
+        return cli_jobs
+    raw_env = os.environ.get("FQ_NOTEBOOK_JOBS")
+    if raw_env is None or raw_env == "":
+        return _available_cpus()
+    try:
+        jobs = int(raw_env)
+    except ValueError:
+        parser.error(f"FQ_NOTEBOOK_JOBS must be a positive integer, got {raw_env!r}")
+    if jobs < 1:
+        parser.error(f"FQ_NOTEBOOK_JOBS must be at least 1, got {raw_env!r}")
+    return jobs
+
+
 def find_notebooks(base_dir: Path, subdirectory: str | None = None) -> list[Path]:
     """Find notebooks under *base_dir*, optionally filtered to *subdirectory*.
 
@@ -118,6 +154,7 @@ def run_notebook(
     timeout: int,
     save_outputs: bool = False,
     notebook_root: Path = NOTEBOOKS_DIR,
+    expected_extension_sha256: str | None = None,
 ) -> tuple[bool, str, float]:
     """Run a single notebook; return (success, message, elapsed_seconds).
 
@@ -161,10 +198,11 @@ def run_notebook(
                 kernel_env["PYTHONOPTIMIZE"] = "0"
                 kernel_env["FINSTACK_EXPECTED_PYTHON"] = str(Path(sys.executable).resolve())
                 kernel_env["FINSTACK_ALLOWED_NOTEBOOK_ROOT"] = str(notebook_root.resolve())
-                extension = importlib.import_module("finstack_quant.finstack_quant")
-                kernel_env["FINSTACK_EXPECTED_EXTENSION_SHA256"] = hashlib.sha256(
-                    Path(extension.__file__).read_bytes()
-                ).hexdigest()
+                kernel_env["FINSTACK_EXPECTED_EXTENSION_SHA256"] = (
+                    expected_extension_sha256
+                    if expected_extension_sha256 is not None
+                    else _extension_sha256()
+                )
                 # Configure warnings around each authored cell, after Jupyter has
                 # booted and before it shuts down. This keeps kernel lifecycle
                 # deprecations separate from warnings caused by lesson code. The
@@ -343,12 +381,14 @@ def main() -> int:
     parser.add_argument(
         "--jobs",
         type=int,
-        default=1,
-        help="Notebooks to execute at once, each in its own process",
+        default=None,
+        help=(
+            "Notebooks to execute at once, each in its own process "
+            "(default: FQ_NOTEBOOK_JOBS or available CPU count)"
+        ),
     )
     args = parser.parse_args()
-    if args.jobs < 1:
-        parser.error("--jobs must be at least 1")
+    jobs = _resolve_jobs(args.jobs, parser)
 
     base_dir = args.notebook_root.resolve()
     if not base_dir.is_dir():
@@ -361,6 +401,7 @@ def main() -> int:
         print("No notebooks found!")
         return 1
 
+    expected_extension_sha256 = _extension_sha256()
     print(f"Found {len(notebooks)} notebooks to run:\n")
     for nb in notebooks:
         print(f"  - {nb.relative_to(base_dir)}")
@@ -385,17 +426,31 @@ def main() -> int:
         print(f"[{i}/{len(notebooks)}] {rel}: {verdict} ({_fmt(elapsed)})", flush=True)
         return ok
 
-    if args.jobs == 1:
+    effective_jobs = min(jobs, len(notebooks))
+    if effective_jobs == 1:
         for i, nb_path in enumerate(notebooks, 1):
-            outcome = run_notebook(nb_path, timeout_for(nb_path), args.save_outputs, base_dir)
+            outcome = run_notebook(
+                nb_path,
+                timeout_for(nb_path),
+                args.save_outputs,
+                base_dir,
+                expected_extension_sha256,
+            )
             if not record(i, nb_path, outcome) and args.fail_fast:
                 print("\nStopped early (--fail-fast).")
                 break
     else:
         # Processes, not threads: run_notebook sets IPYTHONDIR and sys.path per notebook.
-        with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+        with ProcessPoolExecutor(max_workers=effective_jobs) as pool:
             futures = {
-                pool.submit(run_notebook, nb, timeout_for(nb), args.save_outputs, base_dir): nb
+                pool.submit(
+                    run_notebook,
+                    nb,
+                    timeout_for(nb),
+                    args.save_outputs,
+                    base_dir,
+                    expected_extension_sha256,
+                ): nb
                 for nb in notebooks
             }
             for i, future in enumerate(as_completed(futures), 1):

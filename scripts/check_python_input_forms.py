@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections import deque
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -284,6 +285,29 @@ def _union_levels(annotation: ast.expr, aliases: dict[str, ast.expr]) -> Iterato
                 yield from _union_levels(element, aliases)
 
 
+def _iter_statements(tree: ast.Module) -> Iterator[ast.stmt]:
+    """Yield every statement in ``tree`` in the same BFS order as ``ast.walk``."""
+    queue: deque[ast.stmt | ast.ExceptHandler | ast.match_case] = deque(tree.body)
+    while queue:
+        node = queue.popleft()
+        if isinstance(node, (ast.ExceptHandler, ast.match_case)):
+            queue.extend(node.body)
+            continue
+        yield node
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.With, ast.AsyncWith)):
+            queue.extend(node.body)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.While, ast.If)):
+            queue.extend(node.body)
+            queue.extend(node.orelse)
+        elif isinstance(node, (ast.Try, ast.TryStar)):
+            queue.extend(node.body)
+            queue.extend(node.handlers)
+            queue.extend(node.orelse)
+            queue.extend(node.finalbody)
+        elif isinstance(node, ast.Match):
+            queue.extend(node.cases)
+
+
 def package_classes(trees: dict[Path, ast.Module]) -> set[str]:
     """Collect the names of the classes the stubs define.
 
@@ -297,7 +321,7 @@ def package_classes(trees: dict[Path, ast.Module]) -> set[str]:
     set[str]
         Name of every class defined anywhere in the stubs.
     """
-    return {node.name for tree in trees.values() for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    return {node.name for tree in trees.values() for node in _iter_statements(tree) if isinstance(node, ast.ClassDef)}
 
 
 def _parameters(function: ast.FunctionDef) -> Iterator[ast.arg]:
@@ -330,7 +354,12 @@ def _declared_names(body: Sequence[ast.stmt], owner: tuple[str, ...]) -> Iterato
             yield ".".join((*owner, node.target.id)), node.lineno
 
 
-def find_typed_or_text(trees: dict[Path, ast.Module], classes: set[str]) -> list[Finding]:
+def find_typed_or_text(
+    trees: dict[Path, ast.Module],
+    classes: set[str],
+    *,
+    aliases_by_path: dict[Path, dict[str, ast.expr]] | None = None,
+) -> list[Finding]:
     """List every parameter annotated with ``str`` beside a package class.
 
     Parameters
@@ -339,18 +368,24 @@ def find_typed_or_text(trees: dict[Path, ast.Module], classes: set[str]) -> list
         Parsed stub modules keyed by their path.
     classes : set[str]
         Names of the classes the package defines.
+    aliases_by_path : dict[Path, dict[str, ast.expr]] or None
+        Optional precomputed module-level type aliases per stub path.
 
     Returns:
     -------
     list[Finding]
         One finding per parameter, before any exemption is applied.
     """
+    per_file = (
+        {path: type_aliases(tree) for path, tree in trees.items()} if aliases_by_path is None else aliases_by_path
+    )
     shared: dict[str, ast.expr] = {}
-    for tree in trees.values():
-        shared.update(type_aliases(tree))
+    for local_aliases in per_file.values():
+        shared.update(local_aliases)
     findings: list[Finding] = []
     for path, tree in trees.items():
-        aliases = {**shared, **type_aliases(tree)}
+        local_aliases = per_file[path]
+        aliases = {**shared, **local_aliases} if local_aliases else shared
         for owner, function in _functions(tree.body, ()):
             for parameter in _parameters(function):
                 if parameter.annotation is None:
@@ -408,13 +443,19 @@ def _is_unnamed_dict(node: ast.expr) -> bool:
     return _name(key) == "str" and _name(value) in _UNNAMED_VALUES
 
 
-def find_untyped_dicts(trees: dict[Path, ast.Module]) -> list[tuple[Path, int, str, str]]:
+def find_untyped_dicts(
+    trees: dict[Path, ast.Module],
+    *,
+    aliases_by_path: dict[Path, dict[str, ast.expr]] | None = None,
+) -> list[tuple[Path, int, str, str]]:
     """List every public parameter annotated only as a dict of unnamed shape.
 
     Parameters
     ----------
     trees : dict[Path, ast.Module]
         Parsed stub modules keyed by their path.
+    aliases_by_path : dict[Path, dict[str, ast.expr]] or None
+        Optional precomputed module-level type aliases per stub path.
 
     Returns:
     -------
@@ -426,7 +467,7 @@ def find_untyped_dicts(trees: dict[Path, ast.Module]) -> list[tuple[Path, int, s
     """
     found: list[tuple[Path, int, str, str]] = []
     for path, tree in trees.items():
-        aliases = type_aliases(tree)
+        aliases = type_aliases(tree) if aliases_by_path is None else aliases_by_path[path]
         for owner, function in _functions(tree.body, ()):
             if not _is_public(owner):
                 continue
@@ -461,7 +502,7 @@ def find_typed_dicts(trees: dict[Path, ast.Module]) -> list[tuple[Path, int, str
     found: list[tuple[Path, int, str]] = []
     for path, tree in trees.items():
         declared = {"TypedDict"}
-        for node in ast.walk(tree):
+        for node in _iter_statements(tree):
             if isinstance(node, ast.ClassDef) and any(_name(base) in declared for base in node.bases):
                 declared.add(node.name)
                 found.append((path, node.lineno, node.name))
@@ -476,29 +517,18 @@ def find_typed_dicts(trees: dict[Path, ast.Module]) -> list[tuple[Path, int, str
     return found
 
 
-def check(stub_root: Path) -> list[str]:
-    """Check every stub under ``stub_root`` and return the diagnostics.
+def _collect_stub_paths(stub_root: Path) -> list[Path]:
+    return [path for path in sorted(stub_root.rglob("*.pyi")) if "_wire" not in path.relative_to(stub_root).parts]
 
-    Parameters
-    ----------
-    stub_root : Path
-        Package directory whose ``.pyi`` files are read.
 
-    Returns:
-    -------
-    list[str]
-        One line per violation or stale exemption; empty when the tree is clean.
-    """
+def _check_paths(stub_root: Path, paths: Sequence[Path]) -> list[str]:
     # The generated wire types (scripts/generate_python_wire_types.py) are type shapes with the
     # names of Rust types, not parameters of the public API; they are not inputs to this check.
-    trees = {
-        path: ast.parse(path.read_text(encoding="utf-8"))
-        for path in sorted(stub_root.rglob("*.pyi"))
-        if "_wire" not in path.relative_to(stub_root).parts
-    }
+    trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in paths}
+    per_file_aliases = {path: type_aliases(tree) for path, tree in trees.items()}
     used_labels: set[str] = set()
     diagnostics: list[str] = []
-    for finding in find_typed_or_text(trees, package_classes(trees)):
+    for finding in find_typed_or_text(trees, package_classes(trees), aliases_by_path=per_file_aliases):
         used_labels.update(name for name in finding.classes if name in LABEL_CLASSES)
         documents = tuple(name for name in finding.classes if name not in LABEL_CLASSES)
         if documents:
@@ -523,7 +553,7 @@ def check(stub_root: Path) -> list[str]:
         )
     shown_root = stub_root.parent.parent
     used_untyped: set[tuple[str, str, str]] = set()
-    for path, line, owner, parameter in find_untyped_dicts(trees):
+    for path, line, owner, parameter in find_untyped_dicts(trees, aliases_by_path=per_file_aliases):
         key = (path.relative_to(stub_root).as_posix(), owner, parameter)
         if key in UNTYPED_DICTS:
             used_untyped.add(key)
@@ -562,6 +592,22 @@ def check(stub_root: Path) -> list[str]:
     return diagnostics
 
 
+def check(stub_root: Path) -> list[str]:
+    """Check every stub under ``stub_root`` and return the diagnostics.
+
+    Parameters
+    ----------
+    stub_root : Path
+        Package directory whose ``.pyi`` files are read.
+
+    Returns:
+    -------
+    list[str]
+        One line per violation or stale exemption; empty when the tree is clean.
+    """
+    return _check_paths(stub_root, _collect_stub_paths(stub_root))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the check from the command line.
 
@@ -578,16 +624,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--stub-root", type=Path, default=STUB_ROOT, help="package directory holding the .pyi stubs")
     arguments = parser.parse_args(argv)
-    diagnostics = check(arguments.stub_root)
+    paths = _collect_stub_paths(arguments.stub_root)
+    diagnostics = _check_paths(arguments.stub_root, paths)
     for line in diagnostics:
         print(line, file=sys.stderr)
     if diagnostics:
         print(f"Python input forms: {len(diagnostics)} problem(s)", file=sys.stderr)
         return 1
-    count = sum(
-        1 for path in arguments.stub_root.rglob("*.pyi") if "_wire" not in path.relative_to(arguments.stub_root).parts
-    )
-    print(f"Python input forms: clean ({count} stub files)")
+    print(f"Python input forms: clean ({len(paths)} stub files)")
     return 0
 
 

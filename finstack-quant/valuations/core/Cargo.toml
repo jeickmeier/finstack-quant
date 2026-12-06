@@ -25,11 +25,18 @@ tracing = { version = "0.1", default-features = false, features = ["attributes"]
 thiserror = { workspace = true }
 
 [dev-dependencies]
+finstack-quant-test-utils = { path = "../../test-utils", version = "0.11.0-dev.202610210600" }
 strum = { workspace = true }
 rust_decimal_macros = { workspace = true }
 
 [features]
-default = ["json-schema"]
+default = [
+    "json-schema",
+    "finstack-quant-core/default",
+    "finstack-quant-cashflows/default",
+    "finstack-quant-margin/default",
+    "finstack-quant-models/default",
+]
 json-schema = [
     "dep:schemars",
     "finstack-quant-core/json-schema",

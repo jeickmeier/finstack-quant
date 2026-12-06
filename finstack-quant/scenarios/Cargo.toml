@@ -28,7 +28,16 @@ time = { workspace = true, features = ["macros"] }
 tracing = { version = "0.1", default-features = false }
 
 [features]
-default = ["json-schema"]
+default = [
+    "json-schema",
+    "finstack-quant-cashflows/default",
+    "finstack-quant-attribution/default",
+    "finstack-quant-calibration/default",
+    "finstack-quant-core/default",
+    "finstack-quant-models/default",
+    "finstack-quant-statements/default",
+    "finstack-quant-valuations/default",
+]
 json-schema = [
     "dep:schemars",
     "finstack-quant-attribution/json-schema",
@@ -40,6 +49,7 @@ json-schema = [
 ]
 
 [dev-dependencies]
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 criterion = { workspace = true }
 jsonschema = { version = "0.28", default-features = false }
 

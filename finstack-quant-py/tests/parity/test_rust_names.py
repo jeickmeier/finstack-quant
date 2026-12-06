@@ -23,13 +23,16 @@ that no longer mismatches must be removed.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
+import importlib.util
 import inspect
 import json
 import keyword
 from pathlib import Path
 import re
+import sys
 import tomllib
 from types import ClassMethodDescriptorType
 from typing import Any
@@ -74,75 +77,91 @@ CRATES_BY_DOMAIN = {
 }
 
 
-def _code_only(text: str) -> str:
-    """Blank comments, string literals and char literals, keeping offsets and newlines."""
-    out = list(text)
-    i, n = 0, len(text)
+def _load_mask_non_code() -> Callable[[str], str]:
+    module_name = "_finstack_rust_source"
+    spec = importlib.util.spec_from_file_location(module_name, ROOT / "scripts/rust_source.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(module_name, None)
+    return module.mask_non_code
 
-    def blank(start: int, end: int) -> None:
-        for k in range(start, min(end, n)):
-            if out[k] != "\n":
-                out[k] = " "
 
-    while i < n:
-        c = text[i]
-        if text.startswith("//", i):
-            end = text.find("\n", i)
-            end = n if end == -1 else end
-            blank(i, end)
-            i = end
-        elif text.startswith("/*", i):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if text.startswith("/*", j):
-                    depth, j = depth + 1, j + 2
-                elif text.startswith("*/", j):
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
-            blank(i, j)
-            i = j
-        elif (raw := re.match(r'(?:b|c)?r(#*)"', text[i : i + 260])) and (i == 0 or not text[i - 1].isalnum()):
-            closing = '"' + raw.group(1)
-            end = text.find(closing, i + raw.end())
-            end = n if end == -1 else end + len(closing)
-            blank(i, end)
-            i = end
-        elif c == '"':
-            j = i + 1
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            blank(i, j + 1)
-            i = j + 1
-        elif c == "'" and (char := re.match(r"'(?:\\.[^']*|[^\\'])'", text[i : i + 12])):
-            blank(i, i + char.end())
-            i += char.end()
-        else:
-            i += 1
-    return "".join(out)
+_code_only = _load_mask_non_code()
+_DELIM_RE = {"{": re.compile(r"[{}]"), "(": re.compile(r"[()]")}
+_CFG_TEST = re.compile(r"#\[cfg\(test\)\]")
 
 
 def _block_end(code: str, open_brace: int, opening: str = "{", closing: str = "}") -> int:
     """Offset just past the brace that closes the one at ``open_brace``."""
+    pattern = _DELIM_RE.get(opening) or re.compile(f"[{re.escape(opening)}{re.escape(closing)}]")
     depth = 0
-    for k in range(open_brace, len(code)):
-        if code[k] == opening:
+    for match in pattern.finditer(code, open_brace):
+        if match.group() == opening:
             depth += 1
-        elif code[k] == closing:
+        else:
             depth -= 1
             if depth == 0:
-                return k + 1
+                return match.end()
     return len(code)
 
 
 def _without_test_items(code: str) -> str:
     """Drop every ``#[cfg(test)]`` item (test modules and test-only functions)."""
-    while (match := re.search(r"#\[cfg\(test\)\]", code)) is not None:
+    if "#[cfg(test)]" not in code:
+        return code
+    pieces: list[str] = []
+    pos = 0
+    for match in _CFG_TEST.finditer(code):
+        start = match.start()
+        if start < pos:
+            continue
         brace = code.find("{", match.end())
         semi = code.find(";", match.end())
-        end = semi + 1 if semi != -1 and (brace == -1 or semi < brace) else _block_end(code, brace)
-        code = code[: match.start()] + " " * (end - match.start()) + code[end:]
-    return code
+        if semi != -1 and (brace == -1 or semi < brace):
+            end = semi + 1
+        elif brace != -1:
+            end = _block_end(code, brace)
+        else:
+            end = len(code)
+        pieces.append(code[pos:start])
+        pieces.append(" " * (end - start))
+        pos = end
+    if not pieces:
+        return code
+    pieces.append(code[pos:])
+    return "".join(pieces)
+
+
+def _preceding_attrs_start(code: str, start: int) -> int:
+    """Return the start offset of consecutive ``#[...]`` attributes immediately preceding ``start``."""
+    attr_start = start
+    pos = start
+    while pos > 0:
+        while pos > 0 and code[pos - 1].isspace():
+            pos -= 1
+        if pos == 0 or code[pos - 1] != "]":
+            break
+        depth = 0
+        j = pos - 1
+        while j >= 0:
+            ch = code[j]
+            if ch == "]":
+                depth += 1
+            elif ch == "[":
+                depth -= 1
+                if depth == 0:
+                    break
+            j -= 1
+        if depth != 0 or j == 0 or code[j - 1] != "#":
+            break
+        attr_start = j - 1
+        pos = j - 1
+    return attr_start
 
 
 def _snake(name: str) -> str:
@@ -152,7 +171,7 @@ def _snake(name: str) -> str:
 # Attributes may contain array expressions. Leave one bracket pair inside the
 # attribute for patterns such as `#[builder(default = [a, b])]`.
 _ATTRIBUTE = r"#\[(?:[^\[\]]|\[[^\[\]]*\])*\]"
-_TYPE = re.compile(rf"(?P<attrs>(?:{_ATTRIBUTE}\s*)*)\bpub\s+(?P<kind>struct|enum|trait)\s+(?P<name>\w+)[^{{;]*\{{")
+_TYPE_HEAD = re.compile(r"\bpub\s+(?P<kind>struct|enum|trait)\s+(?P<name>\w+)[^{;]*\{")
 _FIELD = re.compile(
     rf"^\s*(?P<attrs>(?:{_ATTRIBUTE}\s*)*)(?P<visibility>pub(?:[ \t]*\([^)]*\))?[ \t]+)?(?P<name>(?:r#)?\w+)\s*:(?P<type>.*)$",
     re.S,
@@ -162,10 +181,13 @@ _IMPL = re.compile(
     r"(?:(?P<trait>[\w:]+)(?:<[^{};]*?>)?\s+for\s+)?"
     r"(?:\w+::)*(?P<name>\w+)[^{};]*\{"
 )
-_FUNCTION = r"\bpub\s+(?:(?:const|unsafe|async)\s+)*fn\s+((?:r#)?\w+)"
-_METHOD = r"\bfn\s+((?:r#)?\w+)"
-_ASSOCIATED_ITEM = r"\bpub\s+const\s+((?:r#)?\w+)\s*:"
-_ALIAS = r"\bpub\s+type\s+(\w+)(?:<[^;=]*>)?\s*=\s*(?:\w+::)*(\w+)"
+_FUNCTION = re.compile(r"\bpub\s+(?:(?:const|unsafe|async)\s+)*fn\s+((?:r#)?\w+)")
+_METHOD = re.compile(r"\bfn\s+((?:r#)?\w+)")
+_ASSOCIATED_ITEM = re.compile(r"\bpub\s+const\s+((?:r#)?\w+)\s*:")
+_ALIAS = re.compile(r"\bpub\s+type\s+(\w+)(?:<[^;=]*>)?\s*=\s*(?:\w+::)*(\w+)")
+_UNIT_STRUCT = re.compile(r"\bpub\s+struct\s+(\w+)\s*(?:[;(])")
+_DEFINE_FUTURE_OPTION = re.compile(r"\bdefine_future_option!\s*\{(?P<body>[^{}]+)\}")
+_IMPL_OP_ENUM = re.compile(r"\bimpl_op_enum!\(\s*(\w+)\s*,")
 _EXPORT = re.compile(r"\bpub\s+use\s+([^;]+);")
 _RENAME = re.compile(r"\b(\w+)\s+as\s+([A-Za-z]\w*)")
 
@@ -252,7 +274,9 @@ def _future_option_template() -> tuple[str, str]:
 
 
 def _index_future_options(index: _RustNames, code: str) -> None:
-    for invocation in re.finditer(r"\bdefine_future_option!\s*\{(?P<body>[^{}]+)\}", code):
+    if "define_future_option!" not in code:
+        return
+    for invocation in _DEFINE_FUTURE_OPTION.finditer(code):
         members = re.search(r"\bpub struct (\w+)\s*;\s*builder\s*:\s*(\w+)", invocation["body"])
         assert members, "define_future_option! must specify its instrument and builder names"
         name, builder = members.groups()
@@ -270,7 +294,7 @@ def _operation_enum_members() -> set[str]:
     scope = re.search(r"\bmacro_rules! impl_op_enum\s*\{", code)
     assert scope, "the feature operation enum macro must have a declaration"
     body = code[scope.end() : _block_end(code, scope.end() - 1) - 1]
-    return set(re.findall(_FUNCTION, body)) | set(re.findall(_ASSOCIATED_ITEM, body))
+    return set(_FUNCTION.findall(body)) | set(_ASSOCIATED_ITEM.findall(body))
 
 
 def _mask_blocks(code: str, spans: list[tuple[int, int]]) -> str:
@@ -296,46 +320,56 @@ def _scan_crate(crate: str) -> _RustNames:
         source = path.read_text()
         code = _without_test_items(_code_only(source))
         _index_future_options(index, code)
-        if crate == "features":
-            for op in re.findall(r"\bimpl_op_enum!\(\s*(\w+)\s*,", code):
+        if crate == "features" and "impl_op_enum!" in code:
+            for op in _IMPL_OP_ENUM.findall(code):
                 index.members[op].update(_operation_enum_members())
-        scoped_blocks = []
-        for impl in _IMPL.finditer(code):
-            end = _block_end(code, impl.end() - 1)
-            scoped_blocks.append((impl.start(), end))
-            name = impl["name"]
-            trait = impl["trait"]
-            body = code[impl.end() : end - 1]
-            if trait:
-                index.implementations[name].add(trait.rsplit("::", 1)[-1])
-                pattern = _METHOD
-            else:
-                pattern = _FUNCTION
-            index.members[name].update(value.removeprefix("r#") for value in re.findall(pattern, body))
-            index.members[name].update(re.findall(_ASSOCIATED_ITEM, body))
-        for item in _TYPE.finditer(code):
-            end = _block_end(code, item.end() - 1)
-            scoped_blocks.append((item.start(), end))
-            name = item["name"]
-            index.types.add(name)
-            body = code[item.end() : end - 1]
-            if item["kind"] == "trait":
-                methods = set(re.findall(_METHOD, body))
-                index.traits[name].update(methods)
-                index.members[name].update(methods)
-            elif item["kind"] == "struct":
-                _index_struct(index, name, item["attrs"], body)
-            else:
-                attrs = source[item.start("attrs") : item.end("attrs")]
-                _index_enum(index, name, attrs, body)
+        scoped_blocks: list[tuple[int, int]] = []
+        if "impl" in code:
+            for impl in _IMPL.finditer(code):
+                end = _block_end(code, impl.end() - 1)
+                scoped_blocks.append((impl.start(), end))
+                name = impl["name"]
+                trait = impl["trait"]
+                body = code[impl.end() : end - 1]
+                if trait:
+                    index.implementations[name].add(trait.rsplit("::", 1)[-1])
+                    pattern = _METHOD
+                else:
+                    pattern = _FUNCTION
+                if "fn" in body:
+                    index.members[name].update(value.removeprefix("r#") for value in pattern.findall(body))
+                if "const" in body:
+                    index.members[name].update(_ASSOCIATED_ITEM.findall(body))
+        if "pub" in code:
+            for item in _TYPE_HEAD.finditer(code):
+                end = _block_end(code, item.end() - 1)
+                attr_start = _preceding_attrs_start(code, item.start())
+                scoped_blocks.append((attr_start, end))
+                name = item["name"]
+                index.types.add(name)
+                body = code[item.end() : end - 1]
+                if item["kind"] == "trait":
+                    methods = set(_METHOD.findall(body))
+                    index.traits[name].update(methods)
+                    index.members[name].update(methods)
+                elif item["kind"] == "struct":
+                    _index_struct(index, name, code[attr_start : item.start()], body)
+                else:
+                    attrs = source[attr_start : item.start()]
+                    _index_enum(index, name, attrs, body)
         loose = _mask_blocks(code, scoped_blocks)
-        index.types.update(re.findall(r"\bpub\s+struct\s+(\w+)\s*(?:[;(])", loose))
-        index.functions.update(value.removeprefix("r#") for value in re.findall(_FUNCTION, loose))
-        for alias, target in re.findall(_ALIAS, loose):
-            index.types.add(alias)
-            index.aliases.add((target, alias))
-        for export in _EXPORT.findall(loose):
-            index.reexports.update(_RENAME.findall(export))
+        if "pub" in loose:
+            if "struct" in loose:
+                index.types.update(_UNIT_STRUCT.findall(loose))
+            if "fn" in loose:
+                index.functions.update(value.removeprefix("r#") for value in _FUNCTION.findall(loose))
+            if "type" in loose:
+                for alias, target in _ALIAS.findall(loose):
+                    index.types.add(alias)
+                    index.aliases.add((target, alias))
+            if "use" in loose:
+                for export in _EXPORT.findall(loose):
+                    index.reexports.update(_RENAME.findall(export))
     return index
 
 
@@ -506,7 +540,7 @@ def _schema_host_names() -> set[str]:
     )
     scopes = {scope for file in bindings.rglob("schema.rs") for scope in invocation.findall(file.read_text())}
     schema_source = _code_only((RUST_SRC / "src/schema.rs").read_text())
-    rust_names = set(re.findall(_FUNCTION, schema_source))
+    rust_names = set(_FUNCTION.findall(schema_source))
     host_to_rust = {"index": "index_for_domain", "get": "find", "validate": "validate"}
     documented = {f"{scope}.{host}" for scope in scopes for host, rust in host_to_rust.items() if rust in rust_names}
     if "find" in rust_names:

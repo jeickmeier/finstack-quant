@@ -6,10 +6,12 @@ import argparse
 import ast
 from collections import Counter
 from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -19,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NoReturn
 
 import common
 from common import (
@@ -31,6 +34,7 @@ from common import (
     cell_source,
     contained,
     curriculum,
+    default_jobs,
     digest,
     execution_environment,
     fixture_digest,
@@ -48,6 +52,7 @@ from publication_source import (
     remove_notebook_assertions,
     without_assertions,
 )
+import yaml
 
 
 @dataclass(frozen=True)
@@ -58,6 +63,28 @@ class Block:
     role: str
     code: str
     line: int
+
+
+@dataclass(frozen=True)
+class _LessonContext:
+    """Shared precomputed inputs for a batch of lesson snippet runs."""
+
+    fixtures_sha256: str
+    runtime: dict[str, object]
+    provenance: dict
+    env: dict[str, str]
+
+
+_LESSON_RUN_ERRORS = (
+    ValueError,
+    RuntimeError,
+    OSError,
+    SyntaxError,
+    TypeError,
+    KeyError,
+    yaml.YAMLError,
+    subprocess.TimeoutExpired,
+)
 
 
 def snippet_provenance() -> dict:
@@ -250,6 +277,8 @@ def run_process(
     publish_assets: bool = True,
     asset_root: Path | None = None,
     track_assertions: bool = False,
+    expected_runtime: dict[str, object] | None = None,
+    env: dict[str, str] | None = None,
 ) -> list[dict]:
     """Execute one build sequence or exercise replay in a fresh interpreter."""
     notebook_root = NOTEBOOKS if notebook_root is None else notebook_root
@@ -257,7 +286,7 @@ def run_process(
         "lesson_id": lesson_id,
         "blocks": [asdict(block) for block in blocks],
         "capture": capture,
-        "expected_runtime": runtime_identity(),
+        "expected_runtime": runtime_identity() if expected_runtime is None else expected_runtime,
         "publish_assets": publish_assets,
         "allowed_notebook_root": str(notebook_root.resolve()),
     }
@@ -265,9 +294,9 @@ def run_process(
         payload["asset_root"] = str(asset_root)
     if track_assertions:
         payload["assertion_locations"] = canonical_assertion_locations(blocks)
-    env = execution_environment(BUILD)
-    env["PYTHONOPTIMIZE"] = "0"
-    env["PYTHONPATH"] = os.pathsep.join([str(notebook_root), str(REPO / "finstack-quant-py"), str(REPO)])
+    worker_env = execution_environment(BUILD) if env is None else env.copy()
+    worker_env["PYTHONOPTIMIZE"] = "0"
+    worker_env["PYTHONPATH"] = os.pathsep.join([str(notebook_root), str(REPO / "finstack-quant-py"), str(REPO)])
     with tempfile.TemporaryDirectory(prefix="analyst-snippet-") as directory:
         root = Path(directory)
         request = root / "request.json"
@@ -276,7 +305,7 @@ def run_process(
         completed = subprocess.run(
             [sys.executable, str(SITE / "gen" / "snippet_worker.py"), str(request), str(result)],
             cwd=root,
-            env=env,
+            env=worker_env,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -414,110 +443,393 @@ def publish_lesson_assets(identifier: str, staged_root: Path) -> None:
         shutil.rmtree(backup_root, ignore_errors=True)
 
 
-def run_lesson(record: dict, timeout: int = 600, require_blocks: bool = False) -> dict:
-    """Run a lesson and write outputs only after every requested block succeeds."""
+def published_snippet_assets(identifier: str, block_ids: set[str], site: Path) -> tuple[set[str], list[str]]:
+    """Inventory published files and reject lesson roots that escape or outlive evidence."""
+    lesson_directory = site / "public" / "snippet-assets" / identifier
+    if lesson_directory.is_symlink():
+        raise ValueError(f"{identifier}: snippet lesson asset directory must not be a symlink")
+    if not lesson_directory.is_dir():
+        return set(), []
+    actual_assets = {
+        f"/snippet-assets/{identifier}/{path.relative_to(lesson_directory).as_posix()}"
+        for path in lesson_directory.rglob("*")
+        if path.is_file() or path.is_symlink()
+    }
+    unexpected_directories = sorted(
+        path.name
+        for path in lesson_directory.iterdir()
+        if path.name not in block_ids and (path.is_dir() or path.is_symlink())
+    )
+    return actual_assets, unexpected_directories
+
+
+def _validate_block_assets(
+    identifier: str,
+    block: dict,
+    site: Path,
+    recorded_hashes: dict[str, str],
+) -> tuple[str | None, list[str]]:
+    """Validate asset paths and digests for one captured snippet block."""
+    errors: list[str] = []
+    block_id = block.get("id")
+    label = f"{identifier}:{block_id}"
+    if not isinstance(block_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", block_id):
+        return None, [f"{label}: invalid snippet block ID"]
+    assets = block.get("assets", [])
+    hashes = block.get("asset_sha256", {})
+    if not isinstance(assets, list) or not all(isinstance(asset, str) for asset in assets):
+        return block_id, [f"{label}: snippet asset paths must be a list of strings"]
+    if not isinstance(hashes, dict) or not all(
+        isinstance(asset, str) and isinstance(fingerprint, str) for asset, fingerprint in hashes.items()
+    ):
+        return block_id, [f"{label}: asset_sha256 must map asset paths to hashes"]
+    if len(assets) != len(set(assets)) or set(assets) != set(hashes):
+        errors.append(f"{label}: snippet asset paths and asset_sha256 keys differ")
+    recorded_hashes.update(hashes)
+
+    prefix = f"/snippet-assets/{identifier}/{block_id}/"
+    directory = contained(site / "public" / "snippet-assets" / identifier, block_id)
+    for asset in sorted(set(assets) | set(hashes)):
+        relative = asset.removeprefix(prefix) if asset.startswith(prefix) else ""
+        if not relative or "\\" in relative or any(part in {"", ".", ".."} for part in relative.split("/")):
+            errors.append(f"{label}: snippet asset path must remain inside its block directory: {asset}")
+            continue
+        try:
+            path = contained(directory, relative)
+        except (TypeError, ValueError):
+            errors.append(f"{label}: snippet asset path must remain inside its block directory: {asset}")
+            continue
+        if not path.is_file():
+            errors.append(f"{label}: missing snippet asset: {asset}")
+            continue
+        expected = hashes.get(asset)
+        if expected is not None and digest(path) != expected:
+            errors.append(f"{label}: snippet asset hash mismatch: {asset}")
+    return block_id, errors
+
+
+def validate_snippet_assets(identifier: str, captured_blocks: list[dict], site: Path) -> list[str]:
+    """Require captured assets to remain in their block directory and match their digest."""
+    errors: list[str] = []
+    recorded_hashes: dict[str, str] = {}
+    block_ids: set[str] = set()
+    for block in captured_blocks:
+        block_id, block_errors = _validate_block_assets(identifier, block, site, recorded_hashes)
+        if block_id is not None:
+            block_ids.add(block_id)
+        errors.extend(block_errors)
+
+    try:
+        actual_assets, unexpected_directories = published_snippet_assets(identifier, block_ids, site)
+    except ValueError as error:
+        errors.append(str(error))
+        actual_assets, unexpected_directories = set(), []
+    missing = sorted(set(recorded_hashes) - actual_assets)
+    unexpected = sorted(actual_assets - set(recorded_hashes))
+    if missing or unexpected:
+        errors.append(
+            f"{identifier}: snippet asset evidence differs from published lesson files; "
+            f"missing={missing}, unexpected={unexpected}"
+        )
+    if unexpected_directories:
+        errors.append(f"{identifier}: obsolete snippet block asset directories: {unexpected_directories}")
+    return errors
+
+
+def _reject_json_constant(token: str) -> NoReturn:
+    """Reject non-standard JSON tokens such as NaN and Infinity."""
+    raise ValueError(f"Non-standard JSON constant: {token}")
+
+
+def _is_valid_duration(value: object) -> bool:
+    """Return True only for finite, non-negative non-boolean numeric durations."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+
+def _load_cached_lesson_json(output_path: Path) -> dict | None:
+    """Load an existing lesson JSON artifact when readable and RFC-8259 valid, otherwise None."""
+    if not output_path.is_file() or output_path.is_symlink():
+        return None
+    try:
+        captured = json.loads(output_path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return captured if isinstance(captured, dict) else None
+
+
+def _valid_cached_block(block: object, expected: Block) -> bool:
+    """Return True only when a cached block record carries the complete required output schema."""
+    if not isinstance(block, dict):
+        return False
+    assets = block.get("assets")
+    asset_sha256 = block.get("asset_sha256")
+    return (
+        block.get("id") == expected.id
+        and block.get("role") == expected.role
+        and isinstance(block.get("stdout"), str)
+        and isinstance(assets, list)
+        and all(isinstance(asset, str) for asset in assets)
+        and isinstance(asset_sha256, dict)
+        and all(isinstance(k, str) and isinstance(v, str) for k, v in asset_sha256.items())
+        and _is_valid_duration(block.get("duration_seconds"))
+    )
+
+
+def _cached_lesson_result(
+    output_path: Path,
+    lesson_id: str,
+    blocks: list[Block],
+    execution_blocks: list[Block],
+    source_sha256: str,
+    notebooks_sha256: dict[str, str],
+    context: _LessonContext,
+) -> dict | None:
+    """Return existing lesson evidence only when every input and output digest matches."""
+    captured = _load_cached_lesson_json(output_path)
+    if captured is None:
+        return None
+    expected_status = "passed" if blocks else "draft"
+    captured_blocks = captured.get("blocks")
+    expected_validation = {"status": "passed", **canonical_validation_manifest(execution_blocks)}
+    matches = (
+        captured.get("lesson_id") == lesson_id
+        and captured.get("status") == expected_status
+        and captured.get("source_sha256") == source_sha256
+        and captured.get("fixtures_sha256") == context.fixtures_sha256
+        and captured.get("notebooks_sha256") == notebooks_sha256
+        and captured.get("runtime") == context.runtime
+        and all(captured.get(key) == value for key, value in context.provenance.items())
+        and ("duration_seconds" not in captured or _is_valid_duration(captured["duration_seconds"]))
+        and isinstance(captured_blocks, list)
+        and len(captured_blocks) == len(blocks)
+        and all(_valid_cached_block(block, expected) for block, expected in zip(captured_blocks, blocks, strict=True))
+        and captured.get("canonical_validation") == expected_validation
+        and not validate_snippet_assets(lesson_id, captured_blocks, SITE)
+    )
+    return captured if matches else None
+
+
+def _execute_lesson_blocks(
+    record: dict,
+    blocks: list[Block],
+    execution_blocks: list[Block],
+    timeout: int,
+    asset_root: Path,
+    context: _LessonContext,
+) -> tuple[list[dict], list[dict]]:
+    """Run published and canonical snippet processes for one lesson."""
+    displayed_builds = [block for block in blocks if block.role == "build"]
+    with publication_notebook_root(record, NOTEBOOKS) as published_notebooks:
+        output = (
+            run_process(
+                record["id"],
+                displayed_builds,
+                [block.id for block in displayed_builds],
+                timeout,
+                published_notebooks,
+                asset_root=asset_root,
+                expected_runtime=context.runtime,
+                env=context.env,
+            )
+            if displayed_builds
+            else []
+        )
+        for exercise in (block for block in blocks if block.role == "exercise"):
+            output.extend(
+                run_process(
+                    record["id"],
+                    [*displayed_builds, exercise],
+                    [exercise.id],
+                    timeout,
+                    published_notebooks,
+                    asset_root=asset_root,
+                    expected_runtime=context.runtime,
+                    env=context.env,
+                )
+            )
+
+    canonical_output: list[dict] = []
+    canonical_builds = [block for block in execution_blocks if block.role == "build"]
+    with canonical_notebook_root(record, NOTEBOOKS) as canonical_notebooks:
+        if canonical_builds:
+            canonical_output.extend(
+                run_process(
+                    record["id"],
+                    canonical_builds,
+                    [block.id for block in canonical_builds],
+                    timeout,
+                    canonical_notebooks,
+                    publish_assets=False,
+                    track_assertions=True,
+                    expected_runtime=context.runtime,
+                    env=context.env,
+                )
+            )
+        for exercise in (block for block in execution_blocks if block.role == "exercise"):
+            canonical_output.extend(
+                run_process(
+                    record["id"],
+                    [*canonical_builds, exercise],
+                    [exercise.id],
+                    timeout,
+                    canonical_notebooks,
+                    publish_assets=False,
+                    track_assertions=True,
+                    expected_runtime=context.runtime,
+                    env=context.env,
+                )
+            )
+    return output, canonical_output
+
+
+def _run_lesson_with_status(
+    record: dict,
+    timeout: int = 600,
+    require_blocks: bool = False,
+    *,
+    force: bool = False,
+    context: _LessonContext | None = None,
+) -> tuple[dict, bool]:
+    """Run one lesson or reuse verified cached evidence; return ``(result, cached)``."""
     from materialize_notebook_blocks import materialize_lesson
 
     started = time.monotonic()
     output_path = BUILD / "snippets" / f"{record['id']}.json"
-    output_path.unlink(missing_ok=True)
-    materialize_lesson(record, content_root=CONTENT, notebook_root=NOTEBOOKS)
-    path = CONTENT / record["path"]
-    metadata, _ = frontmatter(path)
-    text = path.read_text()
-    blocks = extract_blocks(text, str(path))
-    validate_output_references(text, record["id"], blocks, str(path))
-    execution_blocks = canonical_execution_blocks(record, blocks, NOTEBOOKS)
-    source_before = digest(path)
-    fixtures_before = fixture_digest()
-    notebooks_before = lesson_notebooks(record, NOTEBOOKS)
-    runtime_before = runtime_identity()
-    provenance_before = snippet_provenance()
-    if not blocks and (metadata["status"] == "published" or require_blocks):
-        raise ValueError(f"{record['id']}: no executable proof blocks")
-    displayed_builds = [block for block in blocks if block.role == "build"]
-    with staged_snippet_assets(record["id"]) as asset_root:
-        with publication_notebook_root(record, NOTEBOOKS) as published_notebooks:
-            output = (
-                run_process(
-                    record["id"],
-                    displayed_builds,
-                    [block.id for block in displayed_builds],
-                    timeout,
-                    published_notebooks,
-                    asset_root=asset_root,
-                )
-                if displayed_builds
-                else []
-            )
-            for exercise in (block for block in blocks if block.role == "exercise"):
-                output.extend(
-                    run_process(
-                        record["id"],
-                        [*displayed_builds, exercise],
-                        [exercise.id],
-                        timeout,
-                        published_notebooks,
-                        asset_root=asset_root,
-                    )
-                )
+    succeeded = False
+    try:
+        materialize_lesson(record, content_root=CONTENT, notebook_root=NOTEBOOKS)
+        path = CONTENT / record["path"]
+        metadata, _ = frontmatter(path)
+        text = path.read_text()
+        blocks = extract_blocks(text, str(path))
+        validate_output_references(text, record["id"], blocks, str(path))
+        execution_blocks = canonical_execution_blocks(record, blocks, NOTEBOOKS)
+        if not blocks and (metadata["status"] == "published" or require_blocks):
+            raise ValueError(f"{record['id']}: no executable proof blocks")
 
-        canonical_output = []
-        canonical_builds = [block for block in execution_blocks if block.role == "build"]
-        with canonical_notebook_root(record, NOTEBOOKS) as canonical_notebooks:
-            if canonical_builds:
-                canonical_output.extend(
-                    run_process(
-                        record["id"],
-                        canonical_builds,
-                        [block.id for block in canonical_builds],
-                        timeout,
-                        canonical_notebooks,
-                        publish_assets=False,
-                        track_assertions=True,
-                    )
+        source_before = digest(path)
+        notebooks_before = lesson_notebooks(record, NOTEBOOKS)
+        active = (
+            _LessonContext(
+                fixtures_sha256=fixture_digest(),
+                runtime=runtime_identity(),
+                provenance=snippet_provenance(),
+                env=execution_environment(BUILD),
+            )
+            if context is None
+            else context
+        )
+        if not force:
+            cached = _cached_lesson_result(
+                output_path,
+                record["id"],
+                blocks,
+                execution_blocks,
+                source_before,
+                notebooks_before,
+                active,
+            )
+            if cached is not None:
+                succeeded = True
+                return cached, True
+
+        output_path.unlink(missing_ok=True)
+        with staged_snippet_assets(record["id"]) as asset_root:
+            output, canonical_output = _execute_lesson_blocks(
+                record,
+                blocks,
+                execution_blocks,
+                timeout,
+                asset_root,
+                active,
+            )
+            validate_execution_equivalence(output, canonical_output, record["id"])
+            executed = validate_assertion_coverage(execution_blocks, canonical_output, record["id"])
+            canonical_validation = {
+                "status": "passed",
+                **canonical_validation_manifest(execution_blocks, executed),
+            }
+            sources_changed = digest(path) != source_before or lesson_notebooks(record, NOTEBOOKS) != notebooks_before
+            if context is None:
+                sources_changed = (
+                    sources_changed
+                    or fixture_digest() != active.fixtures_sha256
+                    or runtime_identity() != active.runtime
+                    or snippet_provenance() != active.provenance
                 )
-            for exercise in (block for block in execution_blocks if block.role == "exercise"):
-                canonical_output.extend(
-                    run_process(
-                        record["id"],
-                        [*canonical_builds, exercise],
-                        [exercise.id],
-                        timeout,
-                        canonical_notebooks,
-                        publish_assets=False,
-                        track_assertions=True,
-                    )
+            if sources_changed:
+                raise RuntimeError(
+                    f"{record['id']}: lesson or fixture sources changed during execution; repeat the run"
                 )
-        validate_execution_equivalence(output, canonical_output, record["id"])
-        executed = validate_assertion_coverage(execution_blocks, canonical_output, record["id"])
-        canonical_validation = {
-            "status": "passed",
-            **canonical_validation_manifest(execution_blocks, executed),
-        }
-        if (
-            digest(path) != source_before
-            or fixture_digest() != fixtures_before
-            or lesson_notebooks(record, NOTEBOOKS) != notebooks_before
-            or runtime_identity() != runtime_before
-            or snippet_provenance() != provenance_before
-        ):
-            raise RuntimeError(f"{record['id']}: lesson or fixture sources changed during execution; repeat the run")
-        result = {
-            "lesson_id": record["id"],
-            "source_sha256": source_before,
-            "fixtures_sha256": fixtures_before,
-            "notebooks_sha256": notebooks_before,
-            "runtime": runtime_before,
-            **provenance_before,
-            "status": "passed" if blocks else "draft",
-            "canonical_validation": canonical_validation,
-            "duration_seconds": time.monotonic() - started,
-            "blocks": output,
-        }
-        publish_lesson_assets(record["id"], asset_root)
-    write_json(output_path, result)
+            result = {
+                "lesson_id": record["id"],
+                "source_sha256": source_before,
+                "fixtures_sha256": active.fixtures_sha256,
+                "notebooks_sha256": notebooks_before,
+                "runtime": active.runtime,
+                **active.provenance,
+                "status": "passed" if blocks else "draft",
+                "canonical_validation": canonical_validation,
+                "duration_seconds": time.monotonic() - started,
+                "blocks": output,
+            }
+            publish_lesson_assets(record["id"], asset_root)
+        write_json(output_path, result)
+        succeeded = True
+        return result, False
+    finally:
+        if not succeeded:
+            output_path.unlink(missing_ok=True)
+
+
+def run_lesson(
+    record: dict,
+    timeout: int = 600,
+    require_blocks: bool = False,
+    *,
+    force: bool = False,
+    context: _LessonContext | None = None,
+) -> dict:
+    """Run a lesson and write outputs only after every requested block succeeds."""
+    result, _ = _run_lesson_with_status(record, timeout, require_blocks, force=force, context=context)
     return result
+
+
+def _run_lesson_worker(
+    record: dict,
+    timeout: int,
+    require_blocks: bool,
+    force: bool,
+    context: _LessonContext,
+) -> tuple[str, int | None, str | None, bool, str | None]:
+    """Execute one lesson in a worker process and return a picklable outcome tuple."""
+    try:
+        result, cached = _run_lesson_with_status(
+            record,
+            timeout,
+            require_blocks,
+            force=force,
+            context=context,
+        )
+        return record["id"], len(result["blocks"]), result["status"], cached, None
+    except _LESSON_RUN_ERRORS as error:
+        return record["id"], None, None, False, str(error)
+
+
+def _format_outcome(
+    lesson_id: str,
+    block_count: int | None,
+    status: str | None,
+    cached: bool,
+    error: str | None,
+) -> bool:
+    """Print one lesson outcome and return True when the lesson failed."""
+    if error is not None:
+        print(error, file=sys.stderr, flush=True)
+        return True
+    suffix = " [cached]" if cached else ""
+    print(f"{lesson_id}: {status} ({block_count} blocks){suffix}", flush=True)
+    return False
 
 
 def main() -> int:
@@ -526,21 +838,63 @@ def main() -> int:
     parser.add_argument("--lesson", action="append", help="Stable lesson ID; repeat to select several")
     parser.add_argument("--timeout", type=int, default=600, help="Seconds per isolated lesson or exercise process")
     parser.add_argument("--require-all", action="store_true", help="Require proof blocks even in drafts")
+    parser.add_argument("--jobs", type=int, default=None, help="Parallel lesson worker processes (default: CPU count)")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-execute selected lessons even when verified outputs are current",
+    )
     args = parser.parse_args()
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs must be at least 1")
+    jobs = default_jobs() if args.jobs is None else args.jobs
+
     records = curriculum()
     if args.lesson:
         unknown = set(args.lesson) - {record["id"] for record in records}
         if unknown:
             parser.error(f"Unknown lesson IDs: {sorted(unknown)}")
         records = [record for record in records if record["id"] in args.lesson]
-    failures = []
-    for record in records:
-        try:
-            result = run_lesson(record, args.timeout, args.require_all)
-            print(f"{record['id']}: {result['status']} ({len(result['blocks'])} blocks)", flush=True)
-        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
-            failures.append(record["id"])
-            print(str(error), file=sys.stderr, flush=True)
+    if not records:
+        return 0
+
+    context = _LessonContext(
+        fixtures_sha256=fixture_digest(),
+        runtime=runtime_identity(),
+        provenance=snippet_provenance(),
+        env=execution_environment(BUILD),
+    )
+    outcomes: dict[str, tuple[str, int | None, str | None, bool, str | None]] = {}
+    effective_jobs = min(jobs, len(records))
+    if effective_jobs <= 1:
+        for record in records:
+            outcome = _run_lesson_worker(record, args.timeout, args.require_all, args.force, context)
+            outcomes[record["id"]] = outcome
+            _format_outcome(*outcome)
+    else:
+        with ProcessPoolExecutor(max_workers=effective_jobs) as pool:
+            futures = [
+                pool.submit(_run_lesson_worker, record, args.timeout, args.require_all, args.force, context)
+                for record in records
+            ]
+            for future in futures:
+                outcome = future.result()
+                outcomes[outcome[0]] = outcome
+                _format_outcome(*outcome)
+
+    failures = [record["id"] for record in records if outcomes[record["id"]][4] is not None]
+    executed_ids = [
+        record["id"] for record in records if outcomes[record["id"]][4] is None and not outcomes[record["id"]][3]
+    ]
+    if executed_ids and (
+        fixture_digest() != context.fixtures_sha256
+        or runtime_identity() != context.runtime
+        or snippet_provenance() != context.provenance
+    ):
+        for lesson_id in executed_ids:
+            (BUILD / "snippets" / f"{lesson_id}.json").unlink(missing_ok=True)
+        print("Shared fixtures, runtime or snippet runner changed during execution; repeat the run", file=sys.stderr)
+        return 1
     if failures:
         print(f"Failed lessons: {', '.join(failures)}", file=sys.stderr)
     return int(bool(failures))

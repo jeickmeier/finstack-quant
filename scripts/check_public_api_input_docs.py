@@ -2,15 +2,18 @@
 
 The Rust compiler's ``missing_docs`` lint establishes that public items have a
 doc comment, but it cannot prove that callers know how to supply every input.
-This checker builds rustdoc JSON through ``cargo public-api`` and checks every
-publicly reachable function, associated function, trait method, and constructor
-with non-``self`` inputs. Each must provide a ``# Arguments`` section containing
-a non-trivial Markdown-list entry for every input.
+This checker generates shared rustdoc JSON (``--document-private-items
+--document-hidden-items``) in a single workspace ``cargo +nightly doc --no-deps
+--lib`` pass inside an isolated target directory (``target/rustdoc-json`` by
+default, shared identically with ``scripts/check_single_path.py`` in ``mise run
+rust-doc`` while keeping the default ``target/`` warm) and filters to publicly
+reachable, non-``#[doc(hidden)]`` callables with non-``self`` inputs. Each must
+provide a ``# Arguments`` section containing a non-trivial Markdown-list entry
+for every input.
 
-``cargo public-api`` requires a nightly Rust toolchain (rustdoc JSON is still
-nightly-only). ``mise.toml`` provisions ``nightly`` alongside the active 1.97.1
-toolchain; install with ``mise install`` or
-``rustup toolchain install nightly --profile minimal``.
+Rustdoc JSON requires a nightly Rust toolchain. ``mise.toml`` provisions
+``nightly`` alongside the active 1.97.1 toolchain; install with ``mise install``
+or ``rustup toolchain install nightly --profile minimal``.
 
 Run ``python3 scripts/check_public_api_input_docs.py --help`` for focused
 package checks. ``mise run rust-doc`` runs the full workspace gate.
@@ -29,12 +32,16 @@ import sys
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+RUSTDOC_JSON_FLAGS = "-Z unstable-options --output-format json --document-private-items --document-hidden-items"
 ARGUMENTS_HEADING_RE = re.compile(r"(?mi)^# Arguments\s*$")
 GENERIC_DESCRIPTION_RE = re.compile(
     r"^(?:(?:the )?(?:input|parameter|value)(?: (?:value|parameter|to use|for the operation))?"
     r"|.+ supplied by (?:the )?caller for this operation)[.!]?$",
     re.IGNORECASE,
 )
+QUOTED_STR_RE = re.compile(r'"(?:[^"\\]|\\.)*"')
+DOC_ATTR_PREFIX_RE = re.compile(r"^\s*#\s*!?\s*\[\s*doc\s*\((.*)\)\s*\]\s*$", re.DOTALL)
+HIR_DOC_HIDDEN_RE = re.compile(r"\bDocHidden\b|\bDoc\s*\([^)]*\bHidden\b")
 
 
 class DocumentationError:
@@ -66,7 +73,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--skip-build",
         action="store_true",
-        help="Reuse existing rustdoc JSON in target/doc instead of running cargo public-api.",
+        help="Reuse existing rustdoc JSON in --doc-dir (or target/rustdoc-json/doc) instead of invoking cargo +nightly doc.",
+    )
+    parser.add_argument(
+        "--doc-dir",
+        type=Path,
+        default=None,
+        help="Directory containing <rustdoc_stem>.json files (defaults to <target>/rustdoc-json/doc).",
     )
     parser.add_argument(
         "--max-errors",
@@ -97,18 +110,19 @@ def cargo_executable() -> str:
     return cargo
 
 
-def ensure_nightly_toolchain() -> None:
-    """Require nightly rustc; cargo-public-api builds rustdoc JSON only with nightly.
+def resolve_target_dir(metadata: dict[str, Any]) -> Path:
+    """Honor caller's CARGO_TARGET_DIR; otherwise isolate nightly docs under <target>/rustdoc-json."""
+    if os.environ.get("CARGO_TARGET_DIR"):
+        return Path(metadata["target_directory"])
+    return Path(metadata["target_directory"]) / "rustdoc-json"
 
-    Without this check, a missing nightly surfaces as a confusing
-    ``Cargo.toml is a virtual manifest`` error from cargo-public-api after
-    rustup rejects the toolchain switch.
-    """
+
+def ensure_nightly_toolchain() -> None:
+    """Require a nightly rustc toolchain for rustdoc JSON generation."""
     rustup = shutil.which("rustup")
     if rustup is None:
         raise RuntimeError(
-            "rustup is required to check public API documentation "
-            "(cargo-public-api needs a nightly toolchain for rustdoc JSON)"
+            "rustup is required to check public API documentation (rustdoc JSON requires a nightly toolchain)"
         )
     probe = subprocess.run(  # noqa: S603 -- fixed rustup invocation; no shell is used.
         [rustup, "run", "nightly", "rustc", "--version"],
@@ -152,17 +166,44 @@ def workspace_libraries(metadata: dict[str, Any], requested: list[str] | None) -
     return sorted(libraries)
 
 
-def build_rustdoc_json(package: str) -> None:
-    """Generate current public rustdoc metadata for one package."""
-    # cargo-public-api must be free to select nightly for rustdoc JSON. A pinned
-    # RUSTUP_TOOLCHAIN (mise sets 1.97.1 as the default build toolchain) can block
-    # that switch on some rustup versions, so drop it for this invocation only.
-    env = {key: value for key, value in os.environ.items() if key != "RUSTUP_TOOLCHAIN"}
-    subprocess.run(  # noqa: S603 -- package is constrained to Cargo workspace metadata.
-        [cargo_executable(), "public-api", "-p", package, "-sss", "--color", "never"],
+def non_library_workspace_packages(metadata: dict[str, Any]) -> list[str]:
+    """Return workspace member package names that do not define a ``[lib]`` target."""
+    workspace_members = set(metadata["workspace_members"])
+    excluded: list[str] = []
+    for package in metadata["packages"]:
+        if package["id"] not in workspace_members:
+            continue
+        if not any("lib" in target["kind"] for target in package["targets"]):
+            excluded.append(package["name"])
+    return sorted(excluded)
+
+
+def build_rustdoc_json(
+    metadata: dict[str, Any],
+    libraries: list[tuple[str, str]],
+    requested: list[str] | None,
+    target_dir: Path,
+) -> None:
+    """Generate rustdoc JSON for all selected packages in a single nightly Cargo pass."""
+    env = {
+        key: value for key, value in os.environ.items() if key not in {"RUSTUP_TOOLCHAIN", "CARGO_ENCODED_RUSTDOCFLAGS"}
+    }
+    env["CARGO_TARGET_DIR"] = str(target_dir)
+    env["RUSTDOCFLAGS"] = RUSTDOC_JSON_FLAGS
+
+    cmd = [cargo_executable(), "+nightly", "doc", "--no-deps", "--lib"]
+    if requested is None:
+        cmd.append("--workspace")
+        for excluded in non_library_workspace_packages(metadata):
+            cmd.extend(["--exclude", excluded])
+    else:
+        for package, _ in libraries:
+            cmd.extend(["-p", package])
+
+    subprocess.run(  # noqa: S603 -- package names constrained to Cargo workspace metadata.
+        cmd,
         cwd=REPO_ROOT,
         check=True,
-        stdout=subprocess.DEVNULL,
         env=env,
     )
 
@@ -199,16 +240,311 @@ def is_substantive(description: str) -> bool:
     return len(plain_text) >= 16 and GENERIC_DESCRIPTION_RE.fullmatch(plain_text) is None
 
 
+def _top_level_comma_parts(inner: str) -> list[str]:
+    """Split a Rust meta-item list on commas at nesting depth 0."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for idx, ch in enumerate(inner):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append(inner[start:idx].strip())
+            start = idx + 1
+    parts.append(inner[start:].strip())
+    return parts
+
+
+def _attr_text_is_doc_hidden(text: str) -> bool:
+    """Return True if a rendered Rust attribute string represents ``#[doc(hidden)]``."""
+    stripped = QUOTED_STR_RE.sub('""', text)
+    match = DOC_ATTR_PREFIX_RE.match(stripped)
+    if match is not None:
+        return any(part == "hidden" for part in _top_level_comma_parts(match.group(1)))
+    return HIR_DOC_HIDDEN_RE.search(stripped) is not None
+
+
+def is_doc_hidden(item: dict[str, Any]) -> bool:
+    """Return True when a rustdoc JSON item carries ``#[doc(hidden)]``."""
+    for attr in item.get("attrs") or ():
+        if isinstance(attr, str):
+            if attr == "doc_hidden" or _attr_text_is_doc_hidden(attr):
+                return True
+        elif isinstance(attr, dict):
+            other = attr.get("other")
+            if isinstance(other, str) and _attr_text_is_doc_hidden(other):
+                return True
+            if "doc" in attr:
+                doc_val = attr["doc"]
+                if (
+                    doc_val == "hidden"
+                    or (isinstance(doc_val, list) and "hidden" in doc_val)
+                    or (isinstance(doc_val, dict) and doc_val.get("hidden") is True)
+                ):
+                    return True
+    return False
+
+
+def _is_public_local_ref(ref_obj: object, index: dict[str, Any], module_reachable: set[str]) -> bool:
+    """Return True unless ``ref_obj`` names a local crate item outside ``module_reachable``."""
+    if not isinstance(ref_obj, dict):
+        return True
+    ref_id = ref_obj.get("id")
+    if ref_id is None:
+        return True
+    ref_key = str(ref_id)
+    target = index.get(ref_key)
+    if target is None or target.get("crate_id") != 0:
+        return True
+    return ref_key in module_reachable
+
+
+def _for_type_is_public_local(for_ty: object, index: dict[str, Any], module_reachable: set[str]) -> bool:
+    """Return True unless an ``impl`` target type names an unreachable local item."""
+    if not isinstance(for_ty, dict):
+        return True
+    resolved = for_ty.get("resolved_path")
+    if isinstance(resolved, dict):
+        return _is_public_local_ref(resolved, index, module_reachable)
+    borrowed = for_ty.get("borrowed_ref")
+    if isinstance(borrowed, dict):
+        return _for_type_is_public_local(borrowed.get("type"), index, module_reachable)
+    return True
+
+
+def _collect_module_reachable(index: dict[str, Any], root_id: str) -> tuple[set[str], set[str]]:
+    """Walk public, non-hidden modules and ``pub use`` re-exports from ``root_id``."""
+    module_reachable: set[str] = {root_id}
+    reachable_uses: set[str] = set()
+    walked_modules: set[str] = set()
+
+    def walk_module(mod_id: str) -> None:
+        if mod_id in walked_modules:
+            return
+        walked_modules.add(mod_id)
+        mod_item = index.get(mod_id)
+        if mod_item is None:
+            return
+        mod_inner = (mod_item.get("inner") or {}).get("module")
+        if not isinstance(mod_inner, dict):
+            return
+        for raw_child in mod_inner.get("items") or ():
+            child_id = str(raw_child)
+            child = index.get(child_id)
+            if child is None or child.get("visibility") != "public" or is_doc_hidden(child):
+                continue
+            visit_public_item(child_id, child)
+
+    def visit_use(use_item_id: str, use_inner: dict[str, Any]) -> None:
+        reachable_uses.add(use_item_id)
+        raw_target = use_inner.get("id")
+        if raw_target is None:
+            return
+        target_id = str(raw_target)
+        seen_uses: set[str] = set()
+        while target_id in index and "use" in (index[target_id].get("inner") or {}):
+            if target_id in seen_uses:
+                return
+            seen_uses.add(target_id)
+            target_use = index[target_id]["inner"]["use"]
+            if target_use.get("is_glob"):
+                break
+            nxt = target_use.get("id")
+            if nxt is None:
+                return
+            target_id = str(nxt)
+        target = index.get(target_id)
+        if target is None:
+            return
+        if use_inner.get("is_glob"):
+            if "module" in (target.get("inner") or {}):
+                walk_module(target_id)
+            return
+        if target.get("visibility") != "public" or is_doc_hidden(target):
+            return
+        visit_public_item(target_id, target)
+
+    def visit_public_item(item_id: str, item: dict[str, Any]) -> None:
+        inner = item.get("inner") or {}
+        if "use" in inner:
+            visit_use(item_id, inner["use"])
+            return
+        if "module" in inner:
+            if isinstance(inner["module"], dict) and inner["module"].get("is_stripped"):
+                return
+            module_reachable.add(item_id)
+            walk_module(item_id)
+            return
+        module_reachable.add(item_id)
+
+    walk_module(root_id)
+    return module_reachable, reachable_uses
+
+
+def _collect_public_doc_owners_and_inherent_methods(
+    index: dict[str, Any],
+    module_reachable: set[str],
+    reachable_uses: set[str],
+) -> tuple[set[str], set[str]]:
+    """Collect publicly documented items (for intra-doc links) and reachable inherent methods."""
+    doc_owners: set[str] = set(module_reachable) | reachable_uses
+    inherent_methods: set[str] = set()
+    walked_impls: set[str] = set()
+
+    def collect_fields(field_ids: object, *, require_public: bool) -> None:
+        if not isinstance(field_ids, list):
+            return
+        for fid in field_ids:
+            if fid is None:
+                continue
+            fs = str(fid)
+            field = index.get(fs)
+            if field is None or is_doc_hidden(field):
+                continue
+            if require_public and field.get("visibility") != "public":
+                continue
+            doc_owners.add(fs)
+
+    def collect_struct_kind(kind_obj: object, *, require_public: bool) -> None:
+        if not isinstance(kind_obj, dict):
+            return
+        for key in ("plain", "struct"):
+            if key in kind_obj and isinstance(kind_obj[key], dict):
+                collect_fields(kind_obj[key].get("fields"), require_public=require_public)
+        if "tuple" in kind_obj and isinstance(kind_obj["tuple"], list):
+            collect_fields(kind_obj["tuple"], require_public=require_public)
+
+    def walk_impls(impl_ids: object, *, check_for_type: bool = False) -> None:
+        if not isinstance(impl_ids, list):
+            return
+        for imp_raw in impl_ids:
+            imp_id = str(imp_raw)
+            if imp_id in walked_impls:
+                continue
+            imp_item = index.get(imp_id)
+            if imp_item is None or is_doc_hidden(imp_item):
+                continue
+            imp_inner = (imp_item.get("inner") or {}).get("impl")
+            if not isinstance(imp_inner, dict):
+                continue
+            trait_ref = imp_inner.get("trait")
+            is_trait_impl = trait_ref is not None
+            if is_trait_impl and not _is_public_local_ref(trait_ref, index, module_reachable):
+                continue
+            if check_for_type and not _for_type_is_public_local(imp_inner.get("for"), index, module_reachable):
+                continue
+            walked_impls.add(imp_id)
+            doc_owners.add(imp_id)
+            for mid_raw in imp_inner.get("items") or ():
+                mid = str(mid_raw)
+                member = index.get(mid)
+                if member is None or is_doc_hidden(member):
+                    continue
+                if is_trait_impl:
+                    doc_owners.add(mid)
+                elif member.get("visibility") == "public":
+                    doc_owners.add(mid)
+                    if "function" in (member.get("inner") or {}):
+                        inherent_methods.add(mid)
+
+    for item_id in list(module_reachable):
+        item = index.get(item_id)
+        if item is None:
+            continue
+        inner = item.get("inner") or {}
+        if "struct" in inner and isinstance(inner["struct"], dict):
+            collect_struct_kind(inner["struct"].get("kind"), require_public=True)
+            walk_impls(inner["struct"].get("impls"))
+        elif "union" in inner and isinstance(inner["union"], dict):
+            collect_fields(inner["union"].get("fields"), require_public=True)
+            walk_impls(inner["union"].get("impls"))
+        elif "enum" in inner and isinstance(inner["enum"], dict):
+            for vid_raw in inner["enum"].get("variants") or ():
+                vid = str(vid_raw)
+                variant = index.get(vid)
+                if variant is None or is_doc_hidden(variant):
+                    continue
+                doc_owners.add(vid)
+                v_inner = (variant.get("inner") or {}).get("variant")
+                if isinstance(v_inner, dict):
+                    collect_struct_kind(v_inner.get("kind"), require_public=False)
+            walk_impls(inner["enum"].get("impls"))
+        elif "trait" in inner and isinstance(inner["trait"], dict):
+            for mid_raw in inner["trait"].get("items") or ():
+                mid = str(mid_raw)
+                member = index.get(mid)
+                if member is not None and not is_doc_hidden(member):
+                    doc_owners.add(mid)
+            walk_impls(inner["trait"].get("implementations"), check_for_type=True)
+
+    return doc_owners, inherent_methods
+
+
+def publicly_reachable_item_ids(document: dict[str, Any]) -> set[str]:
+    """Return IDs of publicly reachable, non-hidden callables and items in ``document``."""
+    index: dict[str, dict[str, Any]] = document["index"]
+    root_id = str(document["root"])
+    root_item = index.get(root_id)
+    if root_item is None or is_doc_hidden(root_item):
+        return set()
+
+    module_reachable, reachable_uses = _collect_module_reachable(index, root_id)
+    doc_owners, inherent_methods = _collect_public_doc_owners_and_inherent_methods(
+        index, module_reachable, reachable_uses
+    )
+    all_linked: set[str] = {
+        str(target_id) for item in index.values() for target_id in (item.get("links") or {}).values()
+    }
+    public_linked: set[str] = {
+        str(target_id)
+        for owner_id in doc_owners
+        if owner_id in index
+        for target_id in (index[owner_id].get("links") or {}).values()
+    }
+    reachable_linked_inherent = {mid for mid in inherent_methods if mid in public_linked or mid not in all_linked}
+    return module_reachable | reachable_linked_inherent
+
+
+def _is_valid_rustdoc_document(document: object) -> bool:
+    """Return True when ``document`` is a rustdoc JSON object with ``index`` and ``paths`` mappings."""
+    return (
+        isinstance(document, dict)
+        and isinstance(document.get("index"), dict)
+        and isinstance(document.get("paths"), dict)
+    )
+
+
 def public_callable_errors(package: str, rustdoc_path: Path) -> list[DocumentationError]:
     """Find missing input documentation in one package's generated rustdoc JSON."""
     document = json.loads(rustdoc_path.read_text())
+    if not _is_valid_rustdoc_document(document):
+        raise ValueError(f"{rustdoc_path} is not a valid rustdoc JSON document")
+
+    index: dict[str, dict[str, Any]] = document["index"]
+    root_raw = document.get("root")
+    root_id = None if root_raw is None else str(root_raw)
+    if root_id is not None and root_id in index:
+        reachable = publicly_reachable_item_ids(document)
+    elif document.get("includes_private"):
+        raise ValueError(f"{rustdoc_path} is missing root module {root_id!r} in rustdoc index")
+    else:
+        reachable = set(index)
+
     public_paths = set(document["paths"])
     errors: list[DocumentationError] = []
 
-    for item_id, item in document["index"].items():
-        if item_id not in public_paths or item.get("crate_id") != 0 or item.get("visibility") != "public":
+    for item_id, item in index.items():
+        if (
+            item_id not in reachable
+            or item_id not in public_paths
+            or item.get("crate_id") != 0
+            or item.get("visibility") != "public"
+            or is_doc_hidden(item)
+        ):
             continue
-        if "function" not in item.get("inner", {}):
+        if "function" not in (item.get("inner") or {}):
             continue
         parameters = argument_names(item)
         if not parameters:
@@ -244,7 +580,7 @@ def public_callable_errors(package: str, rustdoc_path: Path) -> list[Documentati
 
 
 def main(argv: list[str]) -> int:
-    """Build selected rustdoc metadata, then report every input-doc contract violation."""
+    """Build selected public rustdoc metadata, then report every input-doc contract violation."""
     args = parse_args(argv)
     try:
         metadata = cargo_metadata()
@@ -253,26 +589,28 @@ def main(argv: list[str]) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
+    target_dir = resolve_target_dir(metadata)
+    target_doc_dir = args.doc_dir if args.doc_dir is not None else target_dir / "doc"
+
     if not args.skip_build:
         try:
             ensure_nightly_toolchain()
         except RuntimeError as error:
             print(f"error: {error}", file=sys.stderr)
             return 2
+        build_rustdoc_json(metadata, libraries, args.packages, target_dir)
 
-    # cargo's resolved target directory honours `CARGO_TARGET_DIR` and a
-    # `build.target-dir` set in `.cargo/config.toml` (worktrees here share one).
-    target_doc_dir = Path(metadata["target_directory"]) / "doc"
     errors: list[DocumentationError] = []
     for package, rustdoc_stem in libraries:
-        if not args.skip_build:
-            print(f"checking public input documentation: {package}", file=sys.stderr)
-            build_rustdoc_json(package)
         rustdoc_path = target_doc_dir / f"{rustdoc_stem}.json"
         if not rustdoc_path.exists():
             print(f"error: missing rustdoc JSON for {package}: {rustdoc_path}", file=sys.stderr)
             return 2
-        errors.extend(public_callable_errors(package, rustdoc_path))
+        try:
+            errors.extend(public_callable_errors(package, rustdoc_path))
+        except ValueError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
 
     if not errors:
         print(f"public input documentation: clean ({len(libraries)} packages)")

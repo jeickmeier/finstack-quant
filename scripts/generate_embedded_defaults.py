@@ -357,15 +357,15 @@ def main(argv: list[str] | None = None) -> int:
 
     stale: list[str] = []
     for rel_path, renderer in TARGETS:
-        rendered = renderer(root)
+        rendered_bytes = renderer(root).encode("utf-8")
         destination = root / rel_path
+        if destination.is_file() and destination.read_bytes() == rendered_bytes:
+            continue
         if args.check:
-            existing = destination.read_text(encoding="utf-8") if destination.is_file() else None
-            if existing != rendered:
-                stale.append(rel_path.as_posix())
+            stale.append(rel_path.as_posix())
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_text(rendered, encoding="utf-8")
+            destination.write_bytes(rendered_bytes)
 
     if stale:
         for path in stale:

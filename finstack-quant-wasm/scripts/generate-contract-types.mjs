@@ -23,8 +23,9 @@
 //
 // `--check` compares every output byte-for-byte and fails on stale files.
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
-import { compile } from 'json-schema-to-typescript';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { byCodeUnit } from './order.mjs';
 import { prepareSchema } from './prepare-schema.mjs';
 
@@ -32,6 +33,7 @@ const PACKAGE = new URL('../', import.meta.url);
 const WORKSPACE = new URL('../finstack-quant/', PACKAGE);
 const GENERATED = new URL('types/generated/', PACKAGE);
 const CHECK = process.argv.includes('--check');
+const ROOT = '__FinstackContractBundle';
 
 // Per-instrument envelopes are the branches of `instrument.schema.json`'s
 // `InstrumentJson` union, and their roots share one generic Rust wrapper type.
@@ -47,9 +49,6 @@ const ANNOTATIONS = new Set([
   'title',
   'writeOnly',
 ]);
-
-const stale = [];
-const expected = new Set();
 
 // Info strings rustdoc treats as Rust code (a bare fence is Rust too).
 const RUST_FENCE = /^(?:rust|no_run|ignore|should_panic|compile_fail|edition\d+)?$/;
@@ -67,6 +66,7 @@ const RUST_FENCE = /^(?:rust|no_run|ignore|should_panic|compile_fail|edition\d+)
  * @returns {string} The description without Rust code examples.
  */
 function stripRustdocExamples(description) {
+  if (!description.includes('```')) return description.replace(/\n{3,}/g, '\n\n').trim();
   // Split into sections at Markdown headings that are outside code fences.
   const sections = [{ heading: null, lines: [] }];
   let fence = null;
@@ -124,19 +124,6 @@ function withoutRustExamples(value) {
   );
 }
 
-async function emit(url, text) {
-  expected.add(url.href);
-  if (/^[ \t]*\*[ \t]*```rust\b/m.test(text))
-    throw new Error(`${url.pathname}: a Rust code example reached the TypeScript declarations`);
-  if (CHECK) {
-    const current = await readFile(url, 'utf8').catch(() => null);
-    if (current !== text) stale.push(url.pathname);
-    return;
-  }
-  await mkdir(new URL('./', url), { recursive: true });
-  await writeFile(url, text);
-}
-
 function assertions(value) {
   if (Array.isArray(value)) return value.map(assertions);
   if (!value || typeof value !== 'object') return value;
@@ -146,8 +133,6 @@ function assertions(value) {
       .map(([key, child]) => [key, assertions(child)])
   );
 }
-
-// --- 1. host valuation-result contract --------------------------------------
 
 function hostTypes(value) {
   if (!value || typeof value !== 'object') return value;
@@ -159,47 +144,6 @@ function hostTypes(value) {
     result.tsType = 'bigint';
   return result;
 }
-
-const hostSchema = JSON.parse(
-  await readFile(new URL('schemas/host/1/valuation_result.schema.json', PACKAGE), 'utf8')
-);
-await emit(
-  new URL('types/valuation-result.d.ts', PACKAGE),
-  await compile(prepareSchema(withoutRustExamples(hostTypes(hostSchema))), 'ValuationResult', {
-    bannerComment:
-      '// Generated from the Rust facade host schema by scripts/generate-contract-types.mjs. Do not edit.',
-    unknownAny: true,
-    unreachableDefinitions: true,
-    $refOptions: { resolve: { file: false, http: false } },
-  })
-);
-
-// --- 2. crate contract bundles ----------------------------------------------
-
-const crates = [];
-const entries = await readdir(WORKSPACE, { withFileTypes: true });
-for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-  if (!entry.isDirectory()) continue;
-  const index = await readFile(
-    new URL(`${entry.name}/schemas/index.json`, WORKSPACE),
-    'utf8'
-  ).catch(() => null);
-  if (!index) continue;
-  const artifacts = [];
-  for (const row of JSON.parse(index).artifacts) {
-    const text = await readFile(new URL(`${entry.name}/${row.path}`, WORKSPACE), 'utf8');
-    const skipped = SKIPPED_ARTIFACTS.some((pattern) => pattern.test(row.path));
-    artifacts.push({ ...row, schema: JSON.parse(text), skipped });
-  }
-  crates.push({ name: entry.name, module: entry.name.replaceAll('-', '_'), artifacts });
-}
-
-// `$id` of every bundled root -> owning crate module and Rust type name.
-const owners = new Map();
-for (const crate of crates)
-  for (const artifact of crate.artifacts)
-    if (!artifact.skipped)
-      owners.set(artifact.$id, { module: crate.module, name: artifact.type_name });
 
 // A struct that flattens a tagged enum is an object with `properties` and a
 // `oneOf` of variants. Emit it as a union of complete objects (shared fields
@@ -222,14 +166,19 @@ function distribute(node) {
   };
 }
 
-function bundle(crate) {
+function bundle(crate, artifacts, owners) {
   const defs = new Map();
   const imports = new Set();
   const define = (name, schema, origin) => {
     const existing = defs.get(name);
-    if (!existing) defs.set(name, { schema, origin });
-    else if (!isDeepStrictEqual(assertions(existing.schema), assertions(schema)))
-      throw new Error(`${crate.name}: '${name}' differs between ${existing.origin} and ${origin}`);
+    if (!existing) defs.set(name, { schema, origin, assertions: null });
+    else {
+      existing.assertions ??= assertions(existing.schema);
+      if (!isDeepStrictEqual(existing.assertions, assertions(schema)))
+        throw new Error(
+          `${crate.name}: '${name}' differs between ${existing.origin} and ${origin}`
+        );
+    }
   };
   const rewrite = (value, rootName) => {
     if (Array.isArray(value)) return value.map((child) => rewrite(child, rootName));
@@ -259,8 +208,7 @@ function bundle(crate) {
     if ($ref !== undefined && Object.keys(rest).length) return { ...rest, allOf: [{ $ref }] };
     return distribute(result);
   };
-  for (const artifact of crate.artifacts) {
-    if (artifact.skipped) continue;
+  for (const artifact of artifacts) {
     const { $defs = {}, ...root } = artifact.schema;
     delete root.$id;
     delete root.$schema;
@@ -273,9 +221,27 @@ function bundle(crate) {
   return { schema, imports: [...imports].sort(byCodeUnit) };
 }
 
-const ROOT = '__FinstackContractBundle';
-for (const crate of crates) {
-  const { schema, imports } = bundle(crate);
+async function compileJob(job, owners, compile) {
+  if (job.kind === 'host') {
+    const hostSchema = JSON.parse(
+      await readFile(new URL('schemas/host/1/valuation_result.schema.json', PACKAGE), 'utf8')
+    );
+    return compile(prepareSchema(withoutRustExamples(hostTypes(hostSchema))), 'ValuationResult', {
+      bannerComment:
+        '// Generated from the Rust facade host schema by scripts/generate-contract-types.mjs. Do not edit.',
+      unknownAny: true,
+      unreachableDefinitions: true,
+      $refOptions: { resolve: { file: false, http: false } },
+    });
+  }
+
+  const artifacts = await Promise.all(
+    job.artifacts.map(async (row) => {
+      const text = await readFile(new URL(`${job.name}/${row.path}`, WORKSPACE), 'utf8');
+      return { ...row, schema: JSON.parse(text) };
+    })
+  );
+  const { schema, imports } = bundle(job, artifacts, owners);
   const compiled = await compile(prepareSchema(withoutRustExamples(schema)), ROOT, {
     bannerComment: '',
     unknownAny: true,
@@ -287,13 +253,13 @@ for (const crate of crates) {
     `^export interface ${ROOT} \\{\\n  \\[k: string\\]: unknown;\\n\\}\\n`,
     'm'
   );
-  if (!rootDeclaration.test(compiled)) throw new Error(`${crate.name}: bundle root not emitted`);
+  if (!rootDeclaration.test(compiled)) throw new Error(`${job.name}: bundle root not emitted`);
   const declared = [...compiled.matchAll(/^export (?:type|interface) (\w+)/gm)].map((m) => m[1]);
   const invented = declared.filter((name) => name !== ROOT && !(name in schema.$defs));
   if (invented.length)
-    throw new Error(`${crate.name}: names not in the Rust schemas: ${invented.join(', ')}`);
+    throw new Error(`${job.name}: names not in the Rust schemas: ${invented.join(', ')}`);
   const header = [
-    `// Generated from the finstack-quant-${crate.name} JSON schemas by scripts/generate-contract-types.mjs. Do not edit.`,
+    `// Generated from the finstack-quant-${job.name} JSON schemas by scripts/generate-contract-types.mjs. Do not edit.`,
     ...imports.map((module) => `import type * as ${module} from '../${module}/index.js';`),
   ].join('\n');
   const body = compiled
@@ -305,24 +271,177 @@ for (const crate of crates) {
     .replace(/\/\*\*\n \*\/\n/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  if (body.includes(ROOT)) throw new Error(`${crate.name}: bundle root leaked into the output`);
-  await emit(new URL(`${crate.module}/${crate.module}.ts`, GENERATED), `${header}\n\n${body}\n`);
+  if (body.includes(ROOT)) throw new Error(`${job.name}: bundle root leaked into the output`);
+  return `${header}\n\n${body}\n`;
 }
 
-// Barrels belong to sync_generated_ts_index.py; every other file under
-// types/generated must be an output of this run.
-const present = [];
-async function walk(dir) {
-  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-    const url = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);
-    if (entry.isDirectory()) await walk(url);
-    else if (entry.name !== 'index.ts') present.push(url);
+if (!isMainThread) {
+  const { compile } = await import('json-schema-to-typescript');
+  const owners = new Map(workerData.ownersEntries);
+  parentPort.on('message', async (job) => {
+    try {
+      const text = await compileJob(job, owners, compile);
+      parentPort.postMessage({ order: job.order, text });
+    } catch (error) {
+      parentPort.postMessage({
+        order: job.order,
+        error: error?.stack ?? error?.message ?? String(error),
+      });
+    }
+  });
+} else {
+  const stale = [];
+  const expected = new Set();
+
+  const emit = async (url, text) => {
+    expected.add(url.href);
+    if (/^[ \t]*\*[ \t]*```rust\b/m.test(text))
+      throw new Error(`${url.pathname}: a Rust code example reached the TypeScript declarations`);
+    const current = await readFile(url, 'utf8').catch(() => null);
+    if (current === text) return;
+    if (CHECK) {
+      stale.push(url.pathname);
+      return;
+    }
+    await mkdir(new URL('./', url), { recursive: true });
+    await writeFile(url, text);
+  };
+
+  const entries = (await readdir(WORKSPACE, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .sort((a, b) => byCodeUnit(a.name, b.name));
+
+  const crateManifests = (
+    await Promise.all(
+      entries.map(async (entry) => {
+        const index = await readFile(
+          new URL(`${entry.name}/schemas/index.json`, WORKSPACE),
+          'utf8'
+        ).catch(() => null);
+        if (!index) return null;
+        const active = JSON.parse(index).artifacts.filter(
+          (row) => !SKIPPED_ARTIFACTS.some((pattern) => pattern.test(row.path))
+        );
+        const weight = active.reduce((sum, row) => sum + (row.bytes ?? 0), 0);
+        return {
+          name: entry.name,
+          module: entry.name.replaceAll('-', '_'),
+          artifacts: active,
+          weight,
+        };
+      })
+    )
+  ).filter((crate) => crate !== null);
+
+  // `$id` of every bundled root -> owning crate module and Rust type name.
+  const ownersEntries = [];
+  for (const crate of crateManifests)
+    for (const artifact of crate.artifacts)
+      ownersEntries.push([artifact.$id, { module: crate.module, name: artifact.type_name }]);
+
+  const canonicalJobs = [
+    {
+      url: new URL('types/valuation-result.d.ts', PACKAGE),
+      job: {
+        kind: 'host',
+        order: 0,
+        weight: 0,
+      },
+    },
+    ...crateManifests.map((crate, idx) => ({
+      url: new URL(`${crate.module}/${crate.module}.ts`, GENERATED),
+      job: {
+        kind: 'crate',
+        order: idx + 1,
+        name: crate.name,
+        module: crate.module,
+        artifacts: crate.artifacts,
+        weight: crate.weight,
+      },
+    })),
+  ];
+
+  // Dispatch heaviest crates first to minimize tail idle time across worker threads.
+  const dispatchJobs = canonicalJobs
+    .map((entry) => entry.job)
+    .sort((a, b) => b.weight - a.weight || a.order - b.order);
+
+  const results = new Array(canonicalJobs.length);
+  const workerCount = Math.max(1, Math.min(availableParallelism(), 6, dispatchJobs.length));
+
+  if (workerCount === 1) {
+    const { compile } = await import('json-schema-to-typescript');
+    const owners = new Map(ownersEntries);
+    for (const job of dispatchJobs) results[job.order] = await compileJob(job, owners, compile);
+  } else {
+    const workers = [];
+    try {
+      await new Promise((resolve, reject) => {
+        let nextIdx = 0;
+        let completed = 0;
+        let settled = false;
+
+        const fail = (error) => {
+          if (settled) return;
+          settled = true;
+          reject(error);
+        };
+
+        const dispatch = (worker) => {
+          if (settled || nextIdx >= dispatchJobs.length) return;
+          worker.postMessage(dispatchJobs[nextIdx++]);
+        };
+
+        for (let i = 0; i < workerCount; i++) {
+          const worker = new Worker(new URL(import.meta.url), {
+            workerData: { ownersEntries },
+          });
+          workers.push(worker);
+          worker.on('message', (message) => {
+            if (settled) return;
+            if (message.error) {
+              fail(new Error(message.error));
+              return;
+            }
+            results[message.order] = message.text;
+            completed++;
+            if (completed === dispatchJobs.length) {
+              settled = true;
+              resolve();
+            } else {
+              dispatch(worker);
+            }
+          });
+          worker.on('error', fail);
+          worker.on('exit', (code) => {
+            if (!settled && code !== 0)
+              fail(new Error(`contract type worker exited with code ${code}`));
+          });
+          dispatch(worker);
+        }
+      });
+    } finally {
+      await Promise.all(workers.map((worker) => worker.terminate()));
+    }
   }
+
+  for (const entry of canonicalJobs) await emit(entry.url, results[entry.job.order]);
+
+  // Barrels belong to sync_generated_ts_index.py; every other file under
+  // types/generated must be an output of this run.
+  const present = [];
+  const walk = async (dir) => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const url = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);
+      if (entry.isDirectory()) await walk(url);
+      else if (entry.name !== 'index.ts') present.push(url);
+    }
+  };
+  await walk(GENERATED);
+  for (const url of present.filter((candidate) => !expected.has(candidate.href))) {
+    if (CHECK) stale.push(url.pathname);
+    else await rm(url);
+  }
+  if (stale.length)
+    throw new Error(`Generated contract types drift; run mise run gen-write:\n${stale.join('\n')}`);
 }
-await walk(GENERATED);
-for (const url of present.filter((candidate) => !expected.has(candidate.href))) {
-  if (CHECK) stale.push(url.pathname);
-  else await rm(url);
-}
-if (stale.length)
-  throw new Error(`Generated contract types drift; run mise run gen-write:\n${stale.join('\n')}`);

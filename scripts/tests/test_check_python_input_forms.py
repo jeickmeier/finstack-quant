@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 from pathlib import Path
 import sys
@@ -358,3 +359,111 @@ def test_main_reports_and_sets_the_exit_code(
 def test_the_repository_stubs_are_clean() -> None:
     """The checked-in stubs pass, and every exemption in the script is still used."""
     assert _MODULE.check(_MODULE.STUB_ROOT) == []
+
+
+def test_typed_dict_inheritance_matches_ast_walk_bfs_across_try_and_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``except``/``except*`` and ``match`` bodies sit one BFS level deeper, matching ``ast.walk``."""
+    _exempt_nothing(monkeypatch)
+    root = _stubs(
+        tmp_path,
+        """from typing import TypedDict
+
+try:
+    pass
+except Exception:
+    class ChildInExcept(BaseInElse):
+        y: int
+else:
+    class BaseInElse(TypedDict):
+        x: int
+
+try:
+    pass
+except* ValueError:
+    class ChildInExceptStar(BaseInStarElse):
+        b: int
+else:
+    class BaseInStarElse(TypedDict):
+        a: int
+
+match 1:
+    case 1:
+        class ChildInMatch(BaseInIf):
+            z: int
+
+if True:
+    class BaseInIf(TypedDict):
+        w: int
+""",
+    )
+
+    diagnostics = _MODULE.check(root)
+
+    names = [line.split(": ", 1)[1].split(" is a hand-written ")[0] for line in diagnostics]
+    assert names == [
+        "BaseInElse",
+        "BaseInStarElse",
+        "BaseInIf",
+        "ChildInExcept",
+        "ChildInExceptStar",
+        "ChildInMatch",
+    ]
+
+
+def test_iter_statements_matches_ast_walk_order_for_all_compound_statements() -> None:
+    """``_iter_statements`` yields every ``ast.stmt`` in exact ``ast.walk`` BFS order."""
+    source = """
+if a:
+    s_if_1 = 1
+else:
+    s_if_2 = 2
+for x in y:
+    s_for_1 = 1
+else:
+    s_for_2 = 2
+async def af():
+    async for x in y:
+        s_afor_1 = 1
+    else:
+        s_afor_2 = 2
+    async with ctx:
+        s_awith = 1
+def f():
+    while cond:
+        s_while_1 = 1
+    else:
+        s_while_2 = 2
+    with ctx:
+        s_with = 1
+class C:
+    s_cls = 1
+try:
+    s_try_body = 1
+except ValueError:
+    s_try_exc_1 = 1
+except KeyError:
+    s_try_exc_2 = 2
+else:
+    s_try_else = 1
+finally:
+    s_try_fin = 1
+try:
+    s_tstar_body = 1
+except* ValueError:
+    s_tstar_exc = 1
+else:
+    s_tstar_else = 1
+finally:
+    s_tstar_fin = 1
+match v:
+    case 1:
+        s_match_1 = 1
+    case _:
+        s_match_2 = 2
+"""
+    tree = ast.parse(source)
+    expected = [node for node in ast.walk(tree) if isinstance(node, ast.stmt)]
+    actual = list(_MODULE._iter_statements(tree))
+    assert actual == expected

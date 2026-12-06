@@ -983,6 +983,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: covered by mise run rust-test --slow"]
     fn continuous_lookback_grid_and_seed_convergence_meets_one_bp_budget() {
         use crate::monte_carlo::pricer::path_dependent::{
             PathDependentPricer, PathDependentPricerConfig,

@@ -49,25 +49,18 @@ repos:
   # ============================================
   - repo: local
     hooks:
-      - id: check-trailing-whitespace
-        name: Check for trailing whitespace
-        entry: uv run --no-sync python scripts/check_text_format.py trailing-whitespace
+      - id: check-text-format
+        name: Check text formatting (trailing whitespace, final newline, LF)
+        entry: python3 scripts/check_text_format.py all
+        args:
+          - --exclude-trailing-whitespace
+          - *trailing_exclude
+          - --exclude-end-of-file
+          - *eof_exclude
+          - --
         language: system
         types: [text]
         stages: [pre-commit, pre-push]
-        exclude: *trailing_exclude
-      - id: check-end-of-file
-        name: Check final newline
-        entry: uv run --no-sync python scripts/check_text_format.py end-of-file
-        language: system
-        types: [text]
-        stages: [pre-commit, pre-push]
-        exclude: *eof_exclude
-      - id: check-line-endings
-        name: Check LF line endings
-        entry: uv run --no-sync python scripts/check_text_format.py lf
-        language: system
-        types: [text]
 
   - repo: https://github.com/igorshubovych/markdownlint-cli
     rev: v0.43.0
@@ -135,6 +128,13 @@ repos:
         entry: uv run --no-sync python scripts/check_ui_boundary.py
         language: system
         files: ^(finstack-quant/|finstack-quant-py/|finstack-quant-wasm/|scripts/check_ui_boundary\.py$)
+        pass_filenames: false
+
+      - id: schema-residue
+        name: JSON/Serde contract residue (check_schema_residue.py)
+        entry: uv run --no-sync python scripts/check_schema_residue.py
+        language: system
+        files: ^(finstack-quant/|finstack-quant-py/|finstack-quant-wasm/|scripts/|docs/)
         pass_filenames: false
 
       - id: python-lint

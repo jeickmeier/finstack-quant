@@ -23,7 +23,11 @@ time = { workspace = true }
 tracing = { version = "0.1", default-features = false }
 
 [features]
-default = ["json-schema", "jsonschema-validate"]
+default = [
+    "json-schema",
+    "jsonschema-validate",
+    "finstack-quant-core/default",
+]
 json-schema = ["dep:schemars", "finstack-quant-core/json-schema"]
 jsonschema-validate = ["json-schema", "dep:jsonschema"]
 
@@ -34,6 +38,7 @@ required-features = ["json-schema"]
 test = false
 
 [dev-dependencies]
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 criterion = { workspace = true }
 proptest = "1.11.0"
 rust_decimal_macros = { workspace = true }

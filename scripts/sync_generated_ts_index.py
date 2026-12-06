@@ -33,9 +33,17 @@ def main() -> int:
 
     barrels = expected_barrels(args.directory)
     if args.check:
-        return 0 if all(path.is_file() and path.read_text() == text for path, text in barrels.items()) else 1
+        return (
+            0
+            if all(path.is_file() and path.read_bytes() == text.encode("utf-8") for path, text in barrels.items())
+            else 1
+        )
     for path, text in barrels.items():
-        path.write_text(text)
+        encoded = text.encode("utf-8")
+        if path.is_file() and path.read_bytes() == encoded:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(encoded)
     return 0
 
 

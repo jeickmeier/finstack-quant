@@ -171,14 +171,13 @@ the ban, `return_shapes.rs` asserts it, and this file proves it at runtime.
 
 - **`typescript/`** type-checks small consumer programs against
   `../index.d.ts` with `tsc -p` and `noEmit`, under different `lib`
-  settings: `es2020.ts` / `tsconfig.es2020.json` (ES2020 + DOM) exercises the
-  ordinary typed surface, and `esnext-disposable.ts` /
-  `tsconfig.esnext-disposable.json` (ES2022 + `ESNext.Disposable`) exercises the
-  `[Symbol.dispose]()` handle contract, and `tsconfig.libcheck.json` compiles
-  `es2020.ts` with `skipLibCheck: false`, so the package declarations themselves
-  must compile under ES2020. `es2020.ts` also probes, with `@ts-expect-error`,
-  that a pricing result and the facade's `CashFlowBuilder.build` are typed,
-  not `any`. All run under
+  settings: `es2020.ts` / `tsconfig.libcheck.json` (ES2020 + DOM with
+  `skipLibCheck: false`) exercises the ordinary typed surface and ensures the
+  package declarations themselves compile under ES2020, and
+  `esnext-disposable.ts` / `tsconfig.esnext-disposable.json` (ES2022 +
+  `ESNext.Disposable`) exercises the `[Symbol.dispose]()` handle contract.
+  `es2020.ts` also probes, with `@ts-expect-error`, that a pricing result and
+  the facade's `CashFlowBuilder.build` are typed, not `any`. All run under
   `strict: true`. `nodenext.ts` / `tsconfig.nodenext.json` is the consumer view:
   it imports `finstack-quant-wasm` and `finstack-quant-wasm/types` by package
   name under `module`/`moduleResolution` `NodeNext` with `skipLibCheck: false`,

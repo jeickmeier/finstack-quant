@@ -20,10 +20,11 @@ time = { workspace = true }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
 
 [features]
-default = ["json-schema"]
+default = ["json-schema", "finstack-quant-core/default"]
 json-schema = ["dep:schemars", "finstack-quant-core/json-schema"]
 
 [dev-dependencies]
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 jsonschema = { version = "0.28", default-features = false }
 time = { workspace = true, features = ["macros"] }
 

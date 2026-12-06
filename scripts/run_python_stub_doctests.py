@@ -19,8 +19,15 @@ PACKAGE_ROOT = REPO_ROOT / "finstack-quant-py" / "finstack_quant"
 OPTIONFLAGS = doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE
 
 
+def _display_path(path: Path) -> Path:
+    return path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
+
+
 def module_name_for(path: Path) -> str:
     """Return the import name for one stub or pure-Python API file."""
+    path = path.resolve()
+    if not path.is_relative_to(PACKAGE_ROOT):
+        return path.stem
     rel = path.relative_to(PACKAGE_ROOT)
     parts = list(rel.with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -63,24 +70,35 @@ def docstring_owners(path: Path) -> list[tuple[str, int, str]]:
 
 
 def api_paths() -> list[Path]:
-    """Return every Python stub and pure-Python public module."""
-    return sorted([*PACKAGE_ROOT.rglob("*.pyi"), *PACKAGE_ROOT.rglob("*.py")])
+    """Return every Python stub and pure-Python public module (excluding ``_wire/``)."""
+    return sorted(
+        path
+        for path in (*PACKAGE_ROOT.rglob("*.pyi"), *PACKAGE_ROOT.rglob("*.py"))
+        if "_wire" not in path.relative_to(PACKAGE_ROOT).parts
+    )
 
 
 def run_file(path: Path) -> list[str]:
     """Execute doctest examples from one API file. Return failure messages."""
-    module_name = module_name_for(path)
-    try:
-        module = importlib.import_module(module_name)
-    except Exception as error:
-        return [f"{path.relative_to(REPO_ROOT)}: failed to import {module_name}: {error}"]
+    path = path.resolve()
+    display = _display_path(path)
+    base_globs: dict[str, object]
+    if path.is_relative_to(PACKAGE_ROOT):
+        module_name = module_name_for(path)
+        try:
+            module = importlib.import_module(module_name)
+        except Exception as error:
+            return [f"{display}: failed to import {module_name}: {error}"]
+        base_globs = dict(vars(module))
+    else:
+        base_globs = {}
 
     parser = doctest.DocTestParser()
     captured: list[str] = []
     runner = doctest.DocTestRunner(optionflags=OPTIONFLAGS, verbose=False)
     failures: list[str] = []
     for symbol, lineno, docstring in docstring_owners(path):
-        globs = dict(vars(module))
+        globs = dict(base_globs)
         test = parser.get_doctest(docstring, globs, symbol, str(path), lineno)
         if not test.examples:
             continue
@@ -90,8 +108,7 @@ def run_file(path: Path) -> list[str]:
         if failed:
             detail = "".join(captured).strip()
             failures.append(
-                f"{path.relative_to(REPO_ROOT)}:{lineno}: {symbol}: "
-                f"{failed} of {runner.tries - before[0]} example(s) failed\n{detail}"
+                f"{display}:{lineno}: {symbol}: {failed} of {runner.tries - before[0]} example(s) failed\n{detail}"
             )
         captured.clear()
     return failures

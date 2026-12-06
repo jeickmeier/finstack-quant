@@ -23,13 +23,14 @@ Comments, string literals, test-only items and test files are ignored. The
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rust_source import iter_rust_sources, mask_non_code, production_lines
+from rust_source import SKIPPED_DIRS, is_test_file, mask_non_code, production_lines
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CALIBRATION_SRC = "finstack-quant/calibration/src/"
@@ -38,16 +39,36 @@ ALLOWED = (
     f"{CALIBRATION_SRC}recalibration/mod.rs",
 )
 _PROVIDER = re.compile(r"\w*RecalibrationProvider\w*|\w*recalibration_provider\w*|\bpricing_options\s*\(")
+_PROVIDER_TOKENS = ("RecalibrationProvider", "recalibration_provider", "pricing_options")
+
+
+def _iter_calibration_sources(root: Path) -> list[Path]:
+    """Return hand-written, non-test Rust files under `finstack-quant/calibration/src/`, sorted."""
+    base = root / CALIBRATION_SRC
+    if not base.is_dir():
+        return []
+    files: list[Path] = []
+    for current, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIPPED_DIRS and not d.startswith("."))
+        current_path = Path(current)
+        for filename in sorted(filenames):
+            path = current_path / filename
+            if path.suffix == ".rs" and not is_test_file(path):
+                files.append(path)
+    return files
 
 
 def findings(root: Path) -> list[str]:
     """Return `path:line: text` for every provider reference in calibration's fit path."""
-    found = []
-    for path in iter_rust_sources(root):
+    found: list[str] = []
+    for path in _iter_calibration_sources(root):
         relative = path.relative_to(root).as_posix()
-        if not relative.startswith(CALIBRATION_SRC) or relative in ALLOWED:
+        if relative in ALLOWED:
             continue
-        code = mask_non_code(path.read_text(encoding="utf-8")).splitlines()
+        source = path.read_text(encoding="utf-8")
+        if not any(token in source for token in _PROVIDER_TOKENS):
+            continue
+        code = mask_non_code(source).splitlines()
         found.extend(
             f"{relative}:{number}: {line.strip()}"
             for number, line in production_lines(path)

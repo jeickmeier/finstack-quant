@@ -21,7 +21,11 @@ schemars = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
 [features]
-default = ["json-schema"]
+default = [
+    "json-schema",
+    "finstack-quant-core/default",
+    "finstack-quant-analytics/default",
+]
 json-schema = [
     "dep:schemars",
     "dep:time",
@@ -30,6 +34,7 @@ json-schema = [
 ]
 
 [dev-dependencies]
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 criterion = { workspace = true }
 jsonschema = { version = "0.28", default-features = false }
 proptest = "1.11.0"

@@ -18,9 +18,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
+import tomllib
 from urllib.parse import urldefrag, urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,15 +67,84 @@ OWNED_FILES = (
 )
 
 
-def default_bin_dir() -> Path:
+def _max_workers(count: int) -> int:
+    """Bound concurrent generator processes to the available CPU count."""
+    return max(1, min(count, os.cpu_count() or 1))
+
+
+def _resolve_cargo_home(root: Path) -> Path | None:
+    """Resolve Cargo's home directory against ``root``, or return ``None`` if ambiguous."""
+    env_cargo_home = os.environ.get("CARGO_HOME")
+    if env_cargo_home:
+        cargo_home_path = Path(env_cargo_home)
+    else:
+        if os.environ.get("HOME") == "":
+            return None
+        try:
+            cargo_home_path = Path.home() / ".cargo"
+        except RuntimeError:
+            return None
+    try:
+        return (cargo_home_path if cargo_home_path.is_absolute() else root / cargo_home_path).resolve()
+    except OSError:
+        return None
+
+
+def _has_cargo_config_target_dir(root: Path = ROOT) -> bool:
+    """Return whether any Cargo config file in scope may override ``build.target-dir``."""
+    root = root.resolve()
+    cargo_home = _resolve_cargo_home(root)
+    if cargo_home is None:
+        return True
+    candidates: list[Path] = []
+    for directory in (root, *root.parents):
+        candidates.append(directory / ".cargo" / "config.toml")
+        candidates.append(directory / ".cargo" / "config")
+    candidates.append(cargo_home / "config.toml")
+    candidates.append(cargo_home / "config")
+    seen: set[Path] = set()
+    for config_path in candidates:
+        if config_path in seen:
+            continue
+        seen.add(config_path)
+        try:
+            if not stat.S_ISREG(config_path.stat().st_mode):
+                return True
+            data = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            return True
+        build = data.get("build")
+        if data.get("include") not in (None, []) or (
+            build is not None and (not isinstance(build, dict) or "target-dir" in build)
+        ):
+            return True
+    return False
+
+
+def default_bin_dir(root: Path = ROOT) -> Path:
     """Return ``debug/`` below the cargo target directory.
 
-    Ask cargo: ``.cargo/config.toml`` can set ``build.target-dir`` (worktrees
-    here share one), which a ``CARGO_TARGET_DIR`` fallback does not see.
+    Honors ``CARGO_TARGET_DIR`` / ``CARGO_BUILD_TARGET_DIR`` and falls back to
+    ``cargo metadata`` only when a Cargo config file may override
+    ``build.target-dir`` (via ``build.target-dir``, ``include``, or an
+    unreadable or invalid config).
     """
+    root = root.resolve()
+    env_target = os.environ.get("CARGO_TARGET_DIR")
+    if env_target is None:
+        env_target = os.environ.get("CARGO_BUILD_TARGET_DIR")
+    if env_target:
+        target_dir = Path(env_target)
+        if not target_dir.is_absolute():
+            target_dir = root / target_dir
+        return target_dir / "debug"
+    if env_target is None and not _has_cargo_config_target_dir(root):
+        return root / "target" / "debug"
     metadata = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--no-deps"],  # noqa: S607
-        cwd=ROOT,
+        cwd=root,
         check=True,
         capture_output=True,
         text=True,
@@ -107,7 +179,7 @@ def run_all(bin_dir: Path, *arguments: str) -> list[str]:
     Generators write disjoint crate trees, so running them in parallel cannot
     change what any one of them produces.
     """
-    with ThreadPoolExecutor() as pool:
+    with ThreadPoolExecutor(max_workers=_max_workers(len(GENERATORS))) as pool:
         return list(pool.map(lambda generator: run(generator, bin_dir, *arguments), GENERATORS))
 
 
@@ -126,16 +198,17 @@ def parse_registry(generator: Generator, listing: str) -> tuple[Path, ...]:
     return paths
 
 
+def _generate_one(destination: Path, generator: Generator, bin_dir: Path) -> None:
+    """Generate one crate's registry into an isolated output root."""
+    output_root = destination / generator.crate
+    output_root.mkdir(parents=True, exist_ok=True)
+    run(generator, bin_dir, "--write", "--output-root", str(output_root))
+
+
 def generate_tree(destination: Path, bin_dir: Path) -> None:
     """Generate every registry into an isolated workspace-shaped tree."""
-
-    def generate(generator: Generator) -> None:
-        output_root = destination / generator.crate
-        output_root.mkdir(parents=True, exist_ok=True)
-        run(generator, bin_dir, "--write", "--output-root", str(output_root))
-
-    with ThreadPoolExecutor() as pool:
-        list(pool.map(generate, GENERATORS))
+    with ThreadPoolExecutor(max_workers=_max_workers(len(GENERATORS))) as pool:
+        list(pool.map(lambda generator: _generate_one(destination, generator, bin_dir), GENERATORS))
 
 
 def ownership_mismatch(listed: set[Path], root: Path) -> str | None:
@@ -255,8 +328,9 @@ def check(bin_dir: Path) -> int:
     ):
         first_root = Path(first_dir)
         second_root = Path(second_dir)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            list(pool.map(lambda root: generate_tree(root, bin_dir), (first_root, second_root)))
+        tasks = [(root, generator) for root in (first_root, second_root) for generator in GENERATORS]
+        with ThreadPoolExecutor(max_workers=_max_workers(len(tasks))) as pool:
+            list(pool.map(lambda item: _generate_one(item[0], item[1], bin_dir), tasks))
         first = files_by_relative_path(first_root)
         second = files_by_relative_path(second_root)
         if first != second:

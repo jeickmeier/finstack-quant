@@ -10,12 +10,19 @@
   "retired scalar arbitrage-forward field": "forward: Option<f64>",
   "retired schema contract symbol": "spot_ids CacheStrategy bilateral_cva",
   "retired abbreviated contract identifier": "freq dc bdc asof_spreads surface_ids notional_ccy spread_bps",
+  "bare instrument JSON serialization": "json.dumps({\"type\": \"bond\", \"spec\": {}})",
+  "bare InstrumentJson serialization": "serde_json::to_string(&InstrumentJson::Bond(b))",
+  "retired JSON contract key": "{\"freq\": 1, \"notional_ccy\": \"USD\", \"spread_bps\": 50}",
   "retired margin registry identifier": "valuations.margin_registry.v1",
+  "retired persisted day-count spelling": "\"Act360\" \"Thirty360::BondBasis\" \"30_360::BondBasis\"",
+  "non-canonical acronym splitting": "\"yo_y_inflation_swap\" \"hull_white1_f\" \"na_n_propagated\"",
   "retired PascalCase convertible enum value": "{\"anti_dilution\": \"FullRatchet\", \"policy\": \"Voluntary\"}",
+  "retired PascalCase type discriminator": "{\"type\": \"EquityOption\"}",
   "retired tranche behavior_type field": "{\"behavior_type\": 1}",
   "retired PascalCase tranche seniority": "{\"seniority\": \"Senior\"}",
   "retired PascalCase typed result value": "{\"model_key\": \"Black76\"}",
   "retired calibration marker": "finstack_quant.calibration/2 schemas/calibration/0",
   "retired numeric schema version": "{\"schema_version\": 2}",
-  "malformed repeated canonical name": "trade_currencyrenc spread_bp_bp"
+  "malformed repeated canonical name": "trade_currencyrenc spread_bp_bp",
+  "binding bypasses canonical instrument envelope": "serde_json::from_str::<InstrumentJson>(s); let x: InstrumentJson = serde_json::from_value(v);"
 }
