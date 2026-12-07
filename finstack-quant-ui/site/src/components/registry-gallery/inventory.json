@@ -1776,15 +1776,15 @@
     },
     {
       "path": "finstack-quant-ui/tests/analytics/explicit.json",
-      "sha256": "d9aa94b7a934cfd1f48091c995b9e88ded30f7fa550805696fb522c584ff9ca9"
+      "sha256": "c923225d2b6fa43abc24737a7ca80eafc610b338e3998cb196f305a2fa22015f"
     },
     {
       "path": "finstack-quant-ui/tests/analytics/benchmark.json",
-      "sha256": "0cdfc09a8238c801731805c36c994f21c1bba23f9a4416d44513f96d09d04d9e"
+      "sha256": "e373f2fa6f5ec6cc16f6d7be77030b489aee4221d8986428539841997b45ccda"
     },
     {
       "path": "finstack-quant-ui/tests/analytics/correlation/cases.json",
-      "sha256": "17ded2315d8943e6616bdce75be177bb7954bb43ea6d06a3dedf7dad731bb1ad"
+      "sha256": "c99b149bc4af46fe776014bb814ac1eb014001aca78f9fd6d9a94a5ebdc02e9d"
     },
     {
       "path": "finstack-quant-ui/tests/models/credit/migration.json",

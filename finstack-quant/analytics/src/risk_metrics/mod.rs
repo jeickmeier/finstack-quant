@@ -17,10 +17,12 @@ pub(crate) use return_based::{
     modified_sharpe, omega_ratio, validate_cagr_context, zero_denom_ratio,
 };
 pub(crate) use rolling::DatedSeries;
-pub(crate) use rolling::{rolling_returns, rolling_sharpe, rolling_sortino, rolling_volatility};
+pub(crate) use rolling::{
+    rolling_returns, rolling_sharpe_prevalidated, rolling_sortino, rolling_volatility,
+};
 pub(crate) use tail_risk::{
-    cornish_fisher_var, expected_shortfall, kurtosis, parametric_var, skewness, tail_ratio,
-    value_at_risk, value_at_risk_and_es,
+    cornish_fisher_var, expected_shortfall_validated, kurtosis, parametric_var, skewness,
+    tail_ratio, value_at_risk_and_es, value_at_risk_validated,
 };
 
 #[cfg(test)]

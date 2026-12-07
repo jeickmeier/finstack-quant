@@ -321,13 +321,6 @@ pub fn multi_factor_greeks(
             "multi-factor regression requires at least one factor and factors + 1 observations; got {k} factors and {n} observations"
         )));
     }
-    let design = DMatrix::from_fn(
-        n,
-        p,
-        |row, col| {
-            if col == 0 { 1.0 } else { factors[col - 1][row] }
-        },
-    );
     // Center around an observed value, retaining high-offset response variation.
     // Cash is translated only in the fitted intercept, so large cash does not
     // round distinct total-return observations into one repeated excess value.
@@ -342,28 +335,124 @@ pub fn multi_factor_greeks(
     } else {
         0.0
     };
-    let shifted: Vec<f64> = returns.iter().map(|value| value - origin).collect();
-    let targets = DMatrix::from_column_slice(n, 1, &shifted);
+    let constant = returns.iter().all(|value| (*value - first).abs() <= 0.0);
+    let dof = n - p;
+    if !constant
+        && let Some(fast_mf) =
+            crate::regression::try_fast_multi_factor_fit(returns, factors, origin)
+    {
+        let alpha = scaled_sum_product(&[origin, fast_mf.intercept, -cash], ann_factor)?;
+        if fast_mf.total_norm == 0.0 {
+            return Err(Error::Internal(
+                "nonconstant response dispersion collapsed numerically".into(),
+            ));
+        }
+        let relative_residual = fast_mf.residual_norm / fast_mf.total_norm;
+        let r_squared = if relative_residual > std::f64::consts::FRAC_1_SQRT_2 {
+            let fraction = fast_mf.explained_norm / fast_mf.total_norm;
+            fraction * fraction
+        } else {
+            1.0 - relative_residual * relative_residual
+        };
+        if !r_squared.is_finite() || !(0.0..=1.0).contains(&r_squared) {
+            return Err(Error::Internal(
+                "OLS fit statistics are outside their finite domain".into(),
+            ));
+        }
+        let adjusted = if dof > 0 {
+            1.0 - (1.0 - r_squared) * (n - 1) as f64 / dof as f64
+        } else {
+            f64::NAN
+        };
+        let volatility = if dof > 0 {
+            finite_product3(
+                fast_mf.residual_norm,
+                fast_mf.response_scale,
+                ann_factor.sqrt() / (dof as f64).sqrt(),
+            )?
+        } else {
+            f64::NAN
+        };
+        if dof > 0 && !adjusted.is_finite() {
+            return Err(Error::Internal(
+                "adjusted R-squared is not representable".into(),
+            ));
+        }
+        let result = MultiFactorResult {
+            alpha,
+            betas: fast_mf.betas,
+            r_squared,
+            adjusted_r_squared: adjusted,
+            residual_vol: volatility,
+            n_obs: n,
+        };
+        result.validate().map_err(Error::Internal)?;
+        return Ok(result);
+    }
+    let mut design = DMatrix::zeros(n, p);
+    {
+        let slice = design.as_mut_slice();
+        slice[..n].fill(1.0);
+        for (col_idx, factor) in factors.iter().enumerate() {
+            let offset = (col_idx + 1) * n;
+            slice[offset..offset + n].copy_from_slice(factor);
+        }
+    }
+    let mut targets = DMatrix::zeros(n, 1);
+    for (dst, &value) in targets.as_mut_slice().iter_mut().zip(returns) {
+        *dst = value - origin;
+    }
     let fit = normalized_svd_fit(design, &targets)?;
     let response_scale = fit.target_scales[0];
     let coefficients = fit.coefficients.column(0);
     let factor_betas: Vec<f64> = coefficients.iter().skip(1).copied().collect();
     let alpha = scaled_sum_product(&[origin, coefficients[0], -cash], ann_factor)?;
-    let constant = returns.iter().all(|value| (*value - first).abs() <= 0.0);
-    let dof = n - p;
     let (r_squared, adjusted_r_squared, residual_vol) = if constant {
         (f64::NAN, f64::NAN, if dof > 0 { 0.0 } else { f64::NAN })
     } else {
-        let normalized: Vec<f64> = shifted.iter().map(|value| value / response_scale).collect();
-        let mean = neumaier_sum(normalized.iter().map(|value| value / n as f64))?;
-        let centered: Vec<f64> = normalized.iter().map(|value| value - mean).collect();
-        let residuals: Vec<f64> = normalized
-            .iter()
-            .enumerate()
-            .map(|(i, value)| value - fit.fitted[(i, 0)])
-            .collect();
-        let total_norm = stable_norm(&centered)?;
-        let residual_norm = stable_norm(&residuals)?;
+        let shifted = targets.as_slice();
+        let fitted_slice = fit.fitted.as_slice();
+        let inv_scale = 1.0 / response_scale;
+        let (total_norm, residual_norm, explained_norm) = if inv_scale.is_normal()
+            && (1.0e-80..=1.0e80).contains(&response_scale)
+        {
+            let mut sum = 0.0_f64;
+            for &v in shifted {
+                sum += v * inv_scale;
+            }
+            let mean = sum / n as f64;
+            let mut total_sq = 0.0_f64;
+            let mut res_sq = 0.0_f64;
+            let mut exp_sq = 0.0_f64;
+            for (&s, &f) in shifted.iter().zip(fitted_slice) {
+                let norm_v = s * inv_scale;
+                let c = norm_v - mean;
+                let r = norm_v - f;
+                let e = f - mean;
+                total_sq += c * c;
+                res_sq += r * r;
+                exp_sq += e * e;
+            }
+            (total_sq.sqrt(), res_sq.sqrt(), Some(exp_sq.sqrt()))
+        } else {
+            let normalized: Vec<f64> = shifted.iter().map(|value| value / response_scale).collect();
+            let mean = neumaier_sum(normalized.iter().map(|value| value / n as f64))?;
+            let centered: Vec<f64> = normalized.iter().map(|value| value - mean).collect();
+            let residuals: Vec<f64> = normalized
+                .iter()
+                .zip(fitted_slice)
+                .map(|(value, &f)| value - f)
+                .collect();
+            let t_norm = stable_norm(&centered)?;
+            let r_norm = stable_norm(&residuals)?;
+            let e_norm = if r_norm > std::f64::consts::FRAC_1_SQRT_2 * t_norm {
+                let explained: Vec<f64> = fitted_slice.iter().map(|&f| f - mean).collect();
+                Some(stable_norm(&explained)?)
+            } else {
+                None
+            };
+            (t_norm, r_norm, e_norm)
+        };
         if total_norm == 0.0 {
             return Err(Error::Internal(
                 "nonconstant response dispersion collapsed numerically".into(),
@@ -374,8 +463,10 @@ pub fn multi_factor_greeks(
         // accuracy and can manufacture a negative value. Re-evaluate the same
         // intercept-OLS projection through explained dispersion instead.
         let r_squared = if relative_residual > std::f64::consts::FRAC_1_SQRT_2 {
-            let explained: Vec<f64> = (0..n).map(|i| fit.fitted[(i, 0)] - mean).collect();
-            let fraction = stable_norm(&explained)? / total_norm;
+            let fraction = match explained_norm {
+                Some(en) => en / total_norm,
+                None => 0.0,
+            };
             fraction * fraction
         } else {
             1.0 - relative_residual * relative_residual

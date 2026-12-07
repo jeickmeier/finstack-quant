@@ -242,7 +242,9 @@ impl Performance {
     /// Rejects invalid confidence and unrepresentable requested estimates.
     pub fn value_at_risk(&self, confidence: f64) -> Result<Vec<f64>> {
         validate_tail_confidence(confidence, "confidence")?;
-        self.try_map_tickers(|i| risk_metrics::value_at_risk(self.active_returns(i), confidence))
+        self.try_map_tickers(|i| {
+            risk_metrics::value_at_risk_validated(self.active_returns(i), confidence)
+        })
     }
 
     /// Signed exact fractional empirical lower-tail expected shortfall.
@@ -262,7 +264,7 @@ impl Performance {
     pub fn expected_shortfall(&self, confidence: f64) -> Result<Vec<f64>> {
         validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| {
-            risk_metrics::expected_shortfall(self.active_returns(i), confidence)
+            risk_metrics::expected_shortfall_validated(self.active_returns(i), confidence)
         })
     }
 
@@ -633,14 +635,10 @@ impl Performance {
     pub fn cdar(&self, confidence: f64) -> Result<Vec<f64>> {
         validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| {
-            let mut path = self.active_drawdown_values(i).to_vec();
-            if path.is_empty() {
-                return Ok(f64::NAN);
-            }
+            let path = self.active_drawdown_values(i);
             // A displayed -1 drawdown may be rounded positive wealth, so it
             // is not an investment-return terminal event for path validation.
-            path.sort_unstable_by(f64::total_cmp);
-            finstack_quant_core::math::stats::empirical_tail_mean(&path, 1.0 - confidence)
+            risk_metrics::expected_shortfall_validated(path, confidence)
         })
     }
 

@@ -152,6 +152,7 @@ fn unavailable(metric: RollingMetric, dates: &[Date]) -> DatedSeries {
 struct RollingMoments {
     anchor: f64,
     scale: f64,
+    inv_scale: f64,
     mean: f64,
     m2: f64,
     peak: f64,
@@ -160,15 +161,23 @@ struct RollingMoments {
 impl RollingMoments {
     fn rebuild(window: &[f64]) -> Self {
         let anchor = window[0];
-        let scale = window
-            .iter()
-            .map(|&value| (value - anchor).abs())
-            .fold(0.0_f64, f64::max);
+        let mut scale = 0.0_f64;
+        for &value in window {
+            let d = (value - anchor).abs();
+            if d > scale {
+                scale = d;
+            }
+        }
+        let inv_scale = if scale > 0.0 { 1.0 / scale } else { 0.0 };
         let mut mean = 0.0;
         let mut m2 = 0.0;
         if scale > 0.0 {
             for (idx, &value) in window.iter().enumerate() {
-                let value = (value - anchor) / scale;
+                let value = if inv_scale.is_finite() && inv_scale > 0.0 {
+                    (value - anchor) * inv_scale
+                } else {
+                    (value - anchor) / scale
+                };
                 let delta = value - mean;
                 mean += delta / (idx + 1) as f64;
                 m2 += delta * (value - mean);
@@ -177,13 +186,15 @@ impl RollingMoments {
         Self {
             anchor,
             scale,
+            inv_scale,
             mean,
             m2,
             peak: m2,
         }
     }
 
-    fn slide(&mut self, outgoing: f64, incoming: f64, window: usize) -> bool {
+    #[inline]
+    fn slide(&mut self, outgoing: f64, incoming: f64, inv_count: f64, inv_keep: f64) -> bool {
         let new_delta = incoming - self.anchor;
         if self.scale == 0.0 && new_delta == 0.0 {
             return true;
@@ -197,28 +208,38 @@ impl RollingMoments {
             self.m2 *= ratio * ratio;
             self.peak *= ratio * ratio;
             self.scale = new_delta.abs();
+            self.inv_scale = 1.0 / self.scale;
         }
-        let outgoing = (outgoing - self.anchor) / self.scale;
-        let incoming = new_delta / self.scale;
-        let count = window as f64;
-        let keep_mean = self.mean - (outgoing - self.mean) / (count - 1.0);
+        let (outgoing, incoming) = if self.inv_scale.is_finite() && self.inv_scale > 0.0 {
+            (
+                (outgoing - self.anchor) * self.inv_scale,
+                new_delta * self.inv_scale,
+            )
+        } else {
+            (
+                (outgoing - self.anchor) / self.scale,
+                new_delta / self.scale,
+            )
+        };
+        let keep_mean = self.mean - (outgoing - self.mean) * inv_keep;
         let keep_m2 = self.m2 - (outgoing - self.mean) * (outgoing - keep_mean);
         let delta = incoming - keep_mean;
-        self.mean = keep_mean + delta / count;
+        self.mean = keep_mean + delta * inv_count;
         self.m2 = keep_m2 + delta * (incoming - self.mean);
-        self.peak = self.peak.max(self.m2);
+        if self.m2 > self.peak {
+            self.peak = self.m2;
+        }
         self.valid() && !(self.peak > 0.0 && self.m2 <= f64::EPSILON.sqrt() * self.peak)
     }
 
+    #[inline]
     fn valid(&self) -> bool {
         self.mean.is_finite() && self.m2.is_finite() && self.m2 >= 0.0
     }
 
-    fn mean(&self) -> f64 {
-        self.anchor + self.scale * self.mean
-    }
-    fn sd(&self, window: usize) -> f64 {
-        self.scale * (self.m2 / (window - 1) as f64).sqrt()
+    #[inline]
+    fn sd_with(&self, sqrt_inv_denom: f64) -> f64 {
+        self.scale * self.m2.sqrt() * sqrt_inv_denom
     }
 }
 
@@ -239,24 +260,33 @@ where
     if window == 1 {
         return Ok(unavailable(metric, dates));
     }
-    let mut output = DatedSeries::with_capacity(metric, n - window + 1);
+    let out_len = n - window + 1;
+    let mut values = Vec::with_capacity(out_len);
     let mut state = RollingMoments::rebuild(&returns[..window]);
     let mut slides = 0;
-    for end in window..=n {
+    let inv_count = 1.0 / window as f64;
+    let inv_keep = 1.0 / (window - 1) as f64;
+    values.push(evaluate(&returns[..window], &state)?);
+    for end in (window + 1)..=n {
         let current = &returns[end - window..end];
-        if end > window {
-            slides += 1;
-            if !state.slide(returns[end - window - 1], returns[end - 1], window)
-                || slides >= ROLLING_KERNEL_RECOMPUTE_INTERVAL
-            {
-                state = RollingMoments::rebuild(current);
-                slides = 0;
-            }
+        slides += 1;
+        if !state.slide(
+            returns[end - window - 1],
+            returns[end - 1],
+            inv_count,
+            inv_keep,
+        ) || slides >= ROLLING_KERNEL_RECOMPUTE_INTERVAL
+        {
+            state = RollingMoments::rebuild(current);
+            slides = 0;
         }
-        output.values.push(evaluate(current, &state)?);
-        output.dates.push(dates[end - 1]);
+        values.push(evaluate(current, &state)?);
     }
-    Ok(output)
+    Ok(DatedSeries {
+        values,
+        dates: dates[window - 1..].to_vec(),
+        value_column: metric,
+    })
 }
 
 /// Frequency-annualized sample SD of each complete trailing window.
@@ -268,13 +298,19 @@ pub(crate) fn rolling_volatility(
 ) -> Result<DatedSeries> {
     validate_request(returns, dates, window)?;
     finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
+    let sqrt_ann = ann_factor.sqrt();
+    let sqrt_inv_denom = if window > 1 {
+        (1.0 / (window - 1) as f64).sqrt()
+    } else {
+        1.0
+    };
     moment_series(
         returns,
         dates,
         window,
         RollingMetric::Volatility,
         |values, state| {
-            let value = state.sd(window) * ann_factor.sqrt();
+            let value = state.sd_with(sqrt_inv_denom) * sqrt_ann;
             if !state.valid() || !value.is_finite() || (value == 0.0 && state.scale > 0.0) {
                 super::return_based::volatility(values, ann_factor)
             } else {
@@ -284,7 +320,73 @@ pub(crate) fn rolling_volatility(
     )
 }
 
+struct FastCenteredMoments {
+    anchor: f64,
+    sum_x: f64,
+    sum_x2: f64,
+    peak_x2: f64,
+}
+
+impl FastCenteredMoments {
+    #[inline]
+    fn rebuild(window: &[f64], inv_count: f64) -> Option<Self> {
+        let mut s0 = 0.0_f64;
+        let mut s1 = 0.0_f64;
+        let mut s2 = 0.0_f64;
+        let mut s3 = 0.0_f64;
+        let mut chunks = window.chunks_exact(4);
+        for c in &mut chunks {
+            s0 += c[0];
+            s1 += c[1];
+            s2 += c[2];
+            s3 += c[3];
+        }
+        let mut rem = 0.0_f64;
+        for &v in chunks.remainder() {
+            rem += v;
+        }
+        let anchor = ((s0 + s2) + (s1 + s3) + rem) * inv_count;
+        if !anchor.is_finite() {
+            return None;
+        }
+        let mut x0 = 0.0_f64;
+        let mut x1 = 0.0_f64;
+        let mut q0 = 0.0_f64;
+        let mut q1 = 0.0_f64;
+        let mut chunks2 = window.chunks_exact(2);
+        for c in &mut chunks2 {
+            let d0 = c[0] - anchor;
+            let d1 = c[1] - anchor;
+            x0 += d0;
+            x1 += d1;
+            q0 += d0 * d0;
+            q1 += d1 * d1;
+        }
+        let mut sum_x = x0 + x1;
+        let mut sum_x2 = q0 + q1;
+        for &v in chunks2.remainder() {
+            let d = v - anchor;
+            sum_x += d;
+            sum_x2 += d * d;
+        }
+        if !sum_x.is_finite()
+            || !sum_x2.is_finite()
+            || sum_x2 > 1e200
+            || (sum_x2 > 0.0 && sum_x2 < 1e-200)
+        {
+            return None;
+        }
+        Some(Self {
+            anchor,
+            sum_x,
+            sum_x2,
+            peak_x2: sum_x2,
+        })
+    }
+}
+
 /// Arithmetic excess-return Sharpe with explicit annual-effective cash.
+#[cfg(test)]
 pub(crate) fn rolling_sharpe(
     returns: &[f64],
     dates: &[Date],
@@ -292,26 +394,167 @@ pub(crate) fn rolling_sharpe(
     ann_factor: f64,
     risk_free_rate: f64,
 ) -> Result<DatedSeries> {
-    validate_request(returns, dates, window)?;
+    if returns.len() != dates.len() {
+        return Err(Error::Validation(
+            "Rolling values and dates must have equal lengths".into(),
+        ));
+    }
+    if window == 0 {
+        return Err(Error::Validation("Rolling window must be positive".into()));
+    }
     let cash = crate::returns::periodic_risk_free_rate(risk_free_rate, ann_factor)?;
-    moment_series(
-        returns,
-        dates,
-        window,
-        RollingMetric::Sharpe,
-        |values, state| {
-            if state.scale == 0.0 {
-                return Ok(super::zero_denom_ratio(state.anchor - cash));
-            }
-            let sd = state.sd(window);
-            let value = ((state.mean() - cash) / sd) * ann_factor.sqrt();
-            if !state.valid() || sd == 0.0 || !value.is_finite() || value == 0.0 {
-                super::return_based::sharpe(values, risk_free_rate, ann_factor)
+    let n = returns.len();
+    for i in 0..n {
+        if i > 0 && dates[i - 1] >= dates[i] {
+            return Err(Error::Validation(
+                "Rolling dates must be strictly increasing".into(),
+            ));
+        }
+        let r = returns[i];
+        if !r.is_finite() || r < -1.0 || (r <= -1.0 && i + 1 != n) {
+            return Err(Error::Validation(format!(
+                "return {i} must be finite and greater than -1, except a final terminal -1"
+            )));
+        }
+    }
+    rolling_sharpe_prevalidated_with_cash(returns, dates, window, ann_factor, risk_free_rate, cash)
+}
+
+/// Arithmetic excess-return Sharpe on already-validated return and date slices.
+pub(crate) fn rolling_sharpe_prevalidated(
+    returns: &[f64],
+    dates: &[Date],
+    window: usize,
+    ann_factor: f64,
+    risk_free_rate: f64,
+) -> Result<DatedSeries> {
+    let cash = crate::returns::periodic_risk_free_rate(risk_free_rate, ann_factor)?;
+    rolling_sharpe_prevalidated_with_cash(returns, dates, window, ann_factor, risk_free_rate, cash)
+}
+
+fn rolling_sharpe_prevalidated_with_cash(
+    returns: &[f64],
+    dates: &[Date],
+    window: usize,
+    ann_factor: f64,
+    risk_free_rate: f64,
+    cash: f64,
+) -> Result<DatedSeries> {
+    let n = returns.len();
+    if n < window {
+        return Ok(DatedSeries::with_capacity(RollingMetric::Sharpe, 0));
+    }
+    if window == 1 {
+        return Ok(unavailable(RollingMetric::Sharpe, dates));
+    }
+    let sqrt_ann_mul_denom = (ann_factor * (window - 1) as f64).sqrt();
+    let inv_count = 1.0 / window as f64;
+    let scale_num = inv_count * sqrt_ann_mul_denom;
+    let eps_sqrt = f64::EPSILON.sqrt();
+    let out_len = n - window + 1;
+    let mut values = Vec::with_capacity(out_len);
+
+    let mut fast = FastCenteredMoments::rebuild(&returns[..window], inv_count);
+    let mut base_num = fast
+        .as_ref()
+        .map_or(0.0, |f| (f.anchor - cash) * sqrt_ann_mul_denom);
+    let mut slides = 0_usize;
+
+    let first_val = if let Some(ref f) = fast {
+        let m2 = f.sum_x2 - (f.sum_x * f.sum_x) * inv_count;
+        if f.sum_x2 > 1e-200
+            && m2 > eps_sqrt * f.peak_x2
+            && (f.sum_x * f.sum_x) * inv_count <= 0.75 * f.sum_x2
+        {
+            let value = (base_num + f.sum_x * scale_num) / m2.sqrt();
+            if value.is_finite() && value != 0.0 {
+                value
             } else {
-                Ok(value)
+                super::return_based::sharpe(&returns[..window], risk_free_rate, ann_factor)?
             }
-        },
-    )
+        } else {
+            fast = None;
+            super::return_based::sharpe(&returns[..window], risk_free_rate, ann_factor)?
+        }
+    } else {
+        super::return_based::sharpe(&returns[..window], risk_free_rate, ann_factor)?
+    };
+    values.push(first_val);
+
+    for end in (window + 1)..=n {
+        let mut computed = None;
+        if let Some(ref mut f) = fast {
+            slides += 1;
+            let ox = returns[end - window - 1] - f.anchor;
+            let ix = returns[end - 1] - f.anchor;
+            f.sum_x += ix - ox;
+            f.sum_x2 += ix * ix - ox * ox;
+            if f.sum_x2 > f.peak_x2 {
+                f.peak_x2 = f.sum_x2;
+            }
+            let m2 = f.sum_x2 - (f.sum_x * f.sum_x) * inv_count;
+            if slides < 256
+                && m2.is_finite()
+                && f.sum_x2 <= 1e200
+                && m2 > 1e-200
+                && m2 > eps_sqrt * f.peak_x2
+                && (f.sum_x * f.sum_x) * inv_count <= 0.75 * f.sum_x2
+            {
+                let value = (base_num + f.sum_x * scale_num) / m2.sqrt();
+                if value.is_finite() && value != 0.0 {
+                    computed = Some(value);
+                }
+            }
+        }
+        let val = match computed {
+            Some(v) => v,
+            None => {
+                slides = 0;
+                fast = FastCenteredMoments::rebuild(&returns[end - window..end], inv_count);
+                base_num = fast
+                    .as_ref()
+                    .map_or(0.0, |f| (f.anchor - cash) * sqrt_ann_mul_denom);
+                if let Some(ref f) = fast {
+                    let m2 = f.sum_x2 - (f.sum_x * f.sum_x) * inv_count;
+                    if f.sum_x2 > 1e-200
+                        && m2 > eps_sqrt * f.peak_x2
+                        && (f.sum_x * f.sum_x) * inv_count <= 0.75 * f.sum_x2
+                    {
+                        let value = (base_num + f.sum_x * scale_num) / m2.sqrt();
+                        if value.is_finite() && value != 0.0 {
+                            value
+                        } else {
+                            fast = None;
+                            super::return_based::sharpe(
+                                &returns[end - window..end],
+                                risk_free_rate,
+                                ann_factor,
+                            )?
+                        }
+                    } else {
+                        fast = None;
+                        super::return_based::sharpe(
+                            &returns[end - window..end],
+                            risk_free_rate,
+                            ann_factor,
+                        )?
+                    }
+                } else {
+                    super::return_based::sharpe(
+                        &returns[end - window..end],
+                        risk_free_rate,
+                        ann_factor,
+                    )?
+                }
+            }
+        };
+        values.push(val);
+    }
+    Ok(DatedSeries {
+        values,
+        dates: dates[window - 1..].to_vec(),
+        value_column: RollingMetric::Sharpe,
+    })
 }
 
 struct RollingDownside {

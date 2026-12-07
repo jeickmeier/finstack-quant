@@ -5,7 +5,9 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::wire::NonFiniteFields;
 use serde::{Deserialize, Serialize};
 
-use super::returns::{comp_total, validate_history};
+#[cfg(test)]
+use super::returns::comp_total;
+use super::returns::comp_total_prevalidated;
 
 fn invalid(message: impl Into<String>) -> finstack_quant_core::Error {
     finstack_quant_core::Error::Validation(message.into())
@@ -428,34 +430,154 @@ pub(crate) fn group_period_buckets(
     frequency: PeriodKind,
     fiscal_config: Option<FiscalConfig>,
 ) -> finstack_quant_core::Result<Vec<PeriodicReturn>> {
-    if dates.len() != returns.len() || dates.windows(2).any(|pair| pair[0] >= pair[1]) {
+    if dates.len() != returns.len() {
         return Err(invalid(
             "period grouping requires equal date/return lengths and strictly ascending dates",
         ));
     }
-    validate_history(returns)?;
-    let Some(&first_date) = dates.first() else {
+    if dates.is_empty() {
         return Ok(Vec::new());
-    };
+    }
+    let len = dates.len();
+    for i in 0..len {
+        if i > 0 && dates[i - 1] >= dates[i] {
+            return Err(invalid(
+                "period grouping requires equal date/return lengths and strictly ascending dates",
+            ));
+        }
+        let r = returns[i];
+        if !r.is_finite() || r < -1.0 || (r <= -1.0 && i + 1 != len) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "return {i} must be finite and greater than -1, except a final terminal -1"
+            )));
+        }
+    }
     let mut result = Vec::new();
-    let mut current_pid = PeriodId::from_date(first_date, frequency, fiscal_config)?;
     let mut start = 0;
-    for i in 1..dates.len() {
-        let pid = PeriodId::from_date(dates[i], frequency, fiscal_config)?;
-        if pid != current_pid {
+    if let Some(config) = fiscal_config {
+        let mut current_pid = PeriodId::from_date(dates[0], frequency, Some(config))?;
+        for i in 1..len {
+            let pid = PeriodId::from_date(dates[i], frequency, Some(config))?;
+            if pid != current_pid {
+                result.push(PeriodicReturn {
+                    date: dates[i - 1],
+                    value: comp_total_prevalidated(&returns[start..i])?,
+                });
+                start = i;
+                current_pid = pid;
+            }
+        }
+        result.push(PeriodicReturn {
+            date: dates[len - 1],
+            value: comp_total_prevalidated(&returns[start..])?,
+        });
+        return Ok(result);
+    }
+
+    if frequency == PeriodKind::Daily {
+        result.reserve(len);
+        for i in 0..len {
+            let _ = PeriodId::from_date(dates[i], PeriodKind::Daily, None)?;
+            result.push(PeriodicReturn {
+                date: dates[i],
+                value: returns[i],
+            });
+        }
+        return Ok(result);
+    }
+
+    let mut bucket_end = PeriodId::from_date(dates[0], frequency, None)?.bounds()?.1;
+    for i in 1..len {
+        if dates[i] >= bucket_end {
             result.push(PeriodicReturn {
                 date: dates[i - 1],
-                value: comp_total(&returns[start..i])?,
+                value: comp_total_prevalidated(&returns[start..i])?,
             });
             start = i;
-            current_pid = pid;
+            bucket_end = PeriodId::from_date(dates[i], frequency, None)?.bounds()?.1;
         }
     }
     result.push(PeriodicReturn {
-        date: dates[dates.len() - 1],
-        value: comp_total(&returns[start..])?,
+        date: dates[len - 1],
+        value: comp_total_prevalidated(&returns[start..])?,
     });
     Ok(result)
+}
+
+/// Fast path returning only bucketed returns from already-validated dates & returns.
+pub(crate) fn group_period_bucket_values_prevalidated(
+    dates: &[Date],
+    returns: &[f64],
+    frequency: PeriodKind,
+    fiscal_config: Option<FiscalConfig>,
+) -> finstack_quant_core::Result<Vec<f64>> {
+    if fiscal_config.is_some() || frequency == PeriodKind::Daily {
+        let grouped = group_period_buckets(dates, returns, frequency, fiscal_config)?;
+        return Ok(grouped.into_iter().map(|p| p.value).collect());
+    }
+    if dates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let len = dates.len();
+    let mut bucket_end = PeriodId::from_date(dates[0], frequency, None)?.bounds()?.1;
+    let mut values = Vec::with_capacity((len / 16).max(8));
+    let mut start = 0;
+    let r0 = returns[0];
+    if r0 <= -1.0 {
+        return Ok(vec![-1.0]);
+    }
+    let mut d = r0;
+    let mut fast_ok = r0.abs() <= 0.5 && (r0 == 0.0 || r0.is_normal());
+
+    for i in 1..len {
+        let date = dates[i];
+        let r = returns[i];
+        if date >= bucket_end {
+            let bucket_val = if fast_ok {
+                d
+            } else {
+                comp_total_prevalidated(&returns[start..i])?
+            };
+            values.push(bucket_val);
+            start = i;
+            bucket_end = PeriodId::from_date(date, frequency, None)?.bounds()?.1;
+            if r <= -1.0 {
+                values.push(-1.0);
+                return Ok(values);
+            }
+            d = r;
+            fast_ok = r.abs() <= 0.5 && (r == 0.0 || r.is_normal());
+            continue;
+        }
+        if r <= -1.0 {
+            values.push(-1.0);
+            return Ok(values);
+        }
+        if fast_ok {
+            if r.abs() > 0.5 {
+                fast_ok = false;
+            } else {
+                let new_d = (d + r) + d * r;
+                let scale = d.abs() + r.abs();
+                if !new_d.is_finite()
+                    || new_d <= -0.5
+                    || (scale > 0.0 && new_d.abs() <= 1e-13 * scale && new_d != 0.0)
+                    || (new_d != 0.0 && !new_d.is_normal())
+                {
+                    fast_ok = false;
+                } else {
+                    d = new_d;
+                }
+            }
+        }
+    }
+    let last_val = if fast_ok {
+        d
+    } else {
+        comp_total_prevalidated(&returns[start..])?
+    };
+    values.push(last_val);
+    Ok(values)
 }
 
 fn checked_positive_exp(log_value: f64, label: &str) -> finstack_quant_core::Result<f64> {
@@ -469,10 +591,7 @@ fn checked_positive_exp(log_value: f64, label: &str) -> finstack_quant_core::Res
     }
 }
 
-pub(crate) fn period_stats_inner(
-    returns: impl Iterator<Item = f64>,
-) -> finstack_quant_core::Result<PeriodStats> {
-    let returns: Vec<f64> = returns.collect();
+pub(crate) fn period_stats_slice(returns: &[f64]) -> finstack_quant_core::Result<PeriodStats> {
     // Bucket reports can round positive wealth to -1 without terminating later source buckets.
     if returns
         .iter()
@@ -485,6 +604,116 @@ pub(crate) fn period_stats_inner(
     if returns.is_empty() {
         return Ok(PeriodStats::empty());
     }
+    let mut stats = PeriodStats::empty();
+    stats.n_obs = returns.len();
+    stats.best = f64::NEG_INFINITY;
+    stats.worst = f64::INFINITY;
+    let mut raw_total = NeumaierAccumulator::new();
+    let mut raw_gains = NeumaierAccumulator::new();
+    let mut raw_losses = NeumaierAccumulator::new();
+    let mut raw_total_ok = true;
+    let mut raw_gains_ok = true;
+    let mut raw_losses_ok = true;
+    let mut win_streak = 0;
+    let mut loss_streak = 0;
+    for &value in returns {
+        if value > stats.best {
+            stats.best = value;
+        }
+        if value < stats.worst {
+            stats.worst = value;
+        }
+        raw_total_ok &= raw_total.add(value).is_ok();
+        if value > 0.0 {
+            stats.wins += 1;
+            win_streak += 1;
+            loss_streak = 0;
+            stats.consecutive_wins = stats.consecutive_wins.max(win_streak);
+            raw_gains_ok &= raw_gains.add(value).is_ok();
+        } else if value < 0.0 {
+            stats.losses += 1;
+            loss_streak += 1;
+            win_streak = 0;
+            stats.consecutive_losses = stats.consecutive_losses.max(loss_streak);
+            raw_losses_ok &= raw_losses.add(-value).is_ok();
+        } else {
+            win_streak = 0;
+            loss_streak = 0;
+        }
+    }
+    if raw_total_ok
+        && raw_gains_ok
+        && raw_losses_ok
+        && let Ok(net) = raw_total.get_total()
+        && net.is_finite()
+        && let Ok(gain_sum) = raw_gains.get_total()
+        && gain_sum.is_finite()
+        && let Ok(loss_sum) = raw_losses.get_total()
+        && loss_sum.is_finite()
+    {
+        let n_f = stats.n_obs as f64;
+        stats.avg_return = net / n_f;
+        stats.win_rate = stats.wins as f64 / n_f;
+        let avg_ok = !(stats.avg_return == 0.0 && net != 0.0);
+        let win_ok = if stats.wins > 0 {
+            stats.avg_win = gain_sum / stats.wins as f64;
+            stats.avg_win != 0.0 && stats.avg_win.is_finite()
+        } else {
+            true
+        };
+        let loss_ok = if stats.losses > 0 {
+            stats.avg_loss = -loss_sum / stats.losses as f64;
+            stats.avg_loss != 0.0 && stats.avg_loss.is_finite()
+        } else {
+            true
+        };
+        if avg_ok && win_ok && loss_ok {
+            if stats.wins > 0 && stats.losses > 0 {
+                let pf = gain_sum / loss_sum;
+                let pr = stats.avg_win / -stats.avg_loss;
+                let cpc = pf * (pf * (stats.losses as f64 / n_f));
+                let p = stats.wins as f64 / (stats.wins + stats.losses) as f64;
+                let kelly = p * (net / gain_sum);
+                if pf.is_finite()
+                    && pf > 0.0
+                    && pr.is_finite()
+                    && pr > 0.0
+                    && cpc.is_finite()
+                    && cpc > 0.0
+                    && kelly.is_finite()
+                    && !(kelly == 0.0 && net != 0.0)
+                {
+                    stats.profit_factor = pf;
+                    stats.payoff_ratio = pr;
+                    stats.cpc_index = cpc;
+                    stats.kelly_risk_fraction = kelly;
+                    stats.validate()?;
+                    return Ok(stats);
+                }
+            } else {
+                if stats.wins > 0 {
+                    stats.profit_factor = f64::INFINITY;
+                } else if stats.losses > 0 {
+                    stats.profit_factor = 0.0;
+                }
+                stats.validate()?;
+                return Ok(stats);
+            }
+        }
+    }
+    period_stats_scaled(returns)
+}
+
+#[cfg(test)]
+pub(crate) fn period_stats_inner(
+    returns: impl Iterator<Item = f64>,
+) -> finstack_quant_core::Result<PeriodStats> {
+    let returns: Vec<f64> = returns.collect();
+    period_stats_slice(&returns)
+}
+
+#[cold]
+fn period_stats_scaled(returns: &[f64]) -> finstack_quant_core::Result<PeriodStats> {
     let scale = returns.iter().copied().map(f64::abs).fold(0.0, f64::max);
     let mut stats = PeriodStats::empty();
     stats.n_obs = returns.len();
@@ -503,7 +732,7 @@ pub(crate) fn period_stats_inner(
     let mut raw_losses_ok = true;
     let mut win_streak = 0;
     let mut loss_streak = 0;
-    for &value in &returns {
+    for &value in returns {
         raw_total_ok &= raw_total.add(value).is_ok();
         if scale > 0.0 {
             total_sum.add(value / scale)?;

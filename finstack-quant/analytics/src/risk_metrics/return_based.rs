@@ -205,6 +205,141 @@ pub(crate) fn mean_return(returns: &[f64], annualize: bool, ann_factor: f64) -> 
     )
 }
 
+/// Fast 8-way block-compensated validation, mean-offset, and sample SD for normal-range
+/// finite investment returns (`|r| < 1e100`, `r > -1` except optional final `-1`).
+/// Returns `Ok(None)` when `returns.len() < 2` or when the exact scaled path is needed.
+fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64)>> {
+    let len = returns.len();
+    if len < 2 {
+        validate_history(returns)?;
+        return Ok(None);
+    }
+    let origin = returns[0];
+    if !((origin > -1.0) & (origin < 1e100)) {
+        validate_history(returns)?;
+        return Ok(None);
+    }
+    let mut ok = true;
+    let mut acc_dx = NeumaierAccumulator::new();
+    let mut abs_dx = 0.0_f64;
+
+    let mid = &returns[1..len - 1];
+    let mut chunks = mid.chunks_exact(8);
+    for c in &mut chunks {
+        let r0 = c[0];
+        let r1 = c[1];
+        let r2 = c[2];
+        let r3 = c[3];
+        let r4 = c[4];
+        let r5 = c[5];
+        let r6 = c[6];
+        let r7 = c[7];
+        ok &= (r0 > -1.0) & (r0 < 1e100);
+        ok &= (r1 > -1.0) & (r1 < 1e100);
+        ok &= (r2 > -1.0) & (r2 < 1e100);
+        ok &= (r3 > -1.0) & (r3 < 1e100);
+        ok &= (r4 > -1.0) & (r4 < 1e100);
+        ok &= (r5 > -1.0) & (r5 < 1e100);
+        ok &= (r6 > -1.0) & (r6 < 1e100);
+        ok &= (r7 > -1.0) & (r7 < 1e100);
+        let d0 = r0 - origin;
+        let d1 = r1 - origin;
+        let d2 = r2 - origin;
+        let d3 = r3 - origin;
+        let d4 = r4 - origin;
+        let d5 = r5 - origin;
+        let d6 = r6 - origin;
+        let d7 = r7 - origin;
+        let block = ((d0 + d1) + (d2 + d3)) + ((d4 + d5) + (d6 + d7));
+        if acc_dx.add(block).is_err() {
+            ok = false;
+        }
+        abs_dx += ((d0.abs() + d1.abs()) + (d2.abs() + d3.abs()))
+            + ((d4.abs() + d5.abs()) + (d6.abs() + d7.abs()));
+    }
+    for &r in chunks.remainder() {
+        ok &= (r > -1.0) & (r < 1e100);
+        let d = r - origin;
+        if acc_dx.add(d).is_err() {
+            ok = false;
+        }
+        abs_dx += d.abs();
+    }
+    let last = returns[len - 1];
+    ok &= (-1.0..1e100).contains(&last);
+    if !ok {
+        validate_history(returns)?;
+        return Ok(None);
+    }
+    let d_last = last - origin;
+    if acc_dx.add(d_last).is_err() {
+        return Ok(None);
+    }
+    abs_dx += d_last.abs();
+
+    let Ok(sum_dx) = acc_dx.get_total() else {
+        return Ok(None);
+    };
+    if !sum_dx.is_finite() || !abs_dx.is_finite() {
+        return Ok(None);
+    }
+    if abs_dx == 0.0 {
+        return Ok(Some((origin, 0.0, 0.0, 0.0)));
+    }
+    let n = len as f64;
+    let mean_dx = sum_dx / n;
+
+    let mut sq0 = 0.0_f64;
+    let mut sq1 = 0.0_f64;
+    let mut sq2 = 0.0_f64;
+    let mut sq3 = 0.0_f64;
+    let mut sr0 = 0.0_f64;
+    let mut sr1 = 0.0_f64;
+    let mut sr2 = 0.0_f64;
+    let mut sr3 = 0.0_f64;
+    let mut chunks2 = returns.chunks_exact(8);
+    for c in &mut chunks2 {
+        let d0 = (c[0] - origin) - mean_dx;
+        let d1 = (c[1] - origin) - mean_dx;
+        let d2 = (c[2] - origin) - mean_dx;
+        let d3 = (c[3] - origin) - mean_dx;
+        let d4 = (c[4] - origin) - mean_dx;
+        let d5 = (c[5] - origin) - mean_dx;
+        let d6 = (c[6] - origin) - mean_dx;
+        let d7 = (c[7] - origin) - mean_dx;
+        sq0 = d0.mul_add(d0, sq0);
+        sq1 = d1.mul_add(d1, sq1);
+        sq2 = d2.mul_add(d2, sq2);
+        sq3 = d3.mul_add(d3, sq3);
+        sq0 = d4.mul_add(d4, sq0);
+        sq1 = d5.mul_add(d5, sq1);
+        sq2 = d6.mul_add(d6, sq2);
+        sq3 = d7.mul_add(d7, sq3);
+        sr0 += d0 + d4;
+        sr1 += d1 + d5;
+        sr2 += d2 + d6;
+        sr3 += d3 + d7;
+    }
+    for &r in chunks2.remainder() {
+        let d = (r - origin) - mean_dx;
+        sq0 = d.mul_add(d, sq0);
+        sr0 += d;
+    }
+    let sum_sq = (sq0 + sq1) + (sq2 + sq3);
+    let sum_r = (sr0 + sr1) + (sr2 + sr3);
+    let ss = sum_sq - (sum_r * sum_r) / n;
+    let sd = (ss / ((len - 1) as f64)).sqrt();
+    if !ss.is_finite()
+        || ss <= f64::EPSILON.sqrt() * sum_sq
+        || !sd.is_normal()
+        || sd <= 1e-100
+        || sd >= 1e100
+    {
+        return Ok(None);
+    }
+    Ok(Some((origin, mean_dx, abs_dx / n, sd)))
+}
+
 /// Annualized centered sample standard deviation, using an n−1 denominator.
 ///
 /// # Arguments
@@ -221,8 +356,17 @@ pub(crate) fn mean_return(returns: &[f64], annualize: bool, ann_factor: f64) -> 
 /// Returns an input error for invalid history/frequency and a calculation error
 /// when a positive requested risk cannot be represented.
 pub fn volatility(returns: &[f64], periods_per_year: f64) -> Result<f64> {
-    validate_history(returns)?;
     validate_f64_positive(periods_per_year, "observation frequency")?;
+    if let Some((_, _, _, sd)) = fast_history_mean_dx_sd(returns)? {
+        if sd == 0.0 {
+            return Ok(0.0);
+        }
+        let val = sd * periods_per_year.sqrt();
+        if val.is_finite() && val > 0.0 {
+            return Ok(val);
+        }
+    }
+    validate_history(returns)?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
@@ -336,8 +480,22 @@ fn scaled_ratio(ns: f64, n: f64, ds: f64, d: f64, multiplier: f64, metric: &str)
 /// Invalid history, cash or frequency is rejected before sample availability;
 /// unrepresentable finite calculations return a calculation error.
 pub fn sharpe(returns: &[f64], risk_free_rate: f64, periods_per_year: f64) -> Result<f64> {
-    validate_history(returns)?;
     let cash = periodic_risk_free_rate(risk_free_rate, periods_per_year)?;
+    if let Some((origin, mean_dx, mean_abs_dx, sd)) = fast_history_mean_dx_sd(returns)? {
+        let base = origin - cash;
+        let excess_mean = base + mean_dx;
+        let scale = base.abs() + mean_abs_dx;
+        if sd > 0.0
+            && (mean_dx == 0.0 || mean_dx.abs() > 1e-3 * mean_abs_dx)
+            && (scale == 0.0 || excess_mean.abs() > 1e-3 * scale)
+        {
+            let ratio = (excess_mean / sd) * periods_per_year.sqrt();
+            if ratio.is_finite() && (ratio != 0.0 || excess_mean == 0.0) {
+                return Ok(ratio);
+            }
+        }
+    }
+    validate_history(returns)?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
