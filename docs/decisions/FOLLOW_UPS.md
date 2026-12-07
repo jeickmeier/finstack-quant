@@ -652,9 +652,9 @@ does not close those checks or accept the separate financial methodology drafts.
 The [2026-11-05 inventory](financial/README.md#coverage) links algorithm-level
 records for core, cashflows, models, valuations, calibration, analytics,
 statements, statements-analytics, scenarios, portfolio, margin, factor,
-attribution, covenants, features and Arrow interchange. The
-[source map](financial/SOURCE_COVERAGE.md) accounts for their
-declared Rust scope. The [scoped algorithm backlog](financial/FOLLOW_UPS.md)
+attribution, covenants, features and Arrow interchange. The per-scope
+`coverage.json` ledgers account for their declared Rust scope at the audit
+snapshot. The [scoped algorithm backlog](financial/FOLLOW_UPS.md)
 preserves remaining findings from audited catalogues, with links to the individual
 methods and their evidence. Use that backlog for detailed reconciliation;
 the items below connect it to broader decisions and qualification boundaries.

@@ -129,7 +129,6 @@ records why we use it, where it applies, and what callers can rely on.
 | --- | --- | --- |
 | [0026](financial/governance/0026-methodology-decisions-and-inventory.md) | Accepted | Maintain a methodology inventory and scoped decisions; audit existing implementations without automatically approving them. |
 | [Inventory](financial/README.md#coverage) | Evidence map | Algorithm-level catalogues for the audited financial/numerical crates, with effective selection, implementation and validation links, and open issues. |
-| [Source coverage](financial/SOURCE_COVERAGE.md) | Inspected source map | Every Rust source in the declared audit scope is classified and mapped to methodology records; numerical qualification remains separate. |
 | [Draft records](financial/README.md#methodology-records) | Draft unless explicitly stated | Audited choices with rationale, scope, conventions, alternatives, and gaps requiring agreement or reconciliation. |
 
 ## Applying the decisions

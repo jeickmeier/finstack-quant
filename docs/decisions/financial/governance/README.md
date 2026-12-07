@@ -15,7 +15,7 @@ they link to detailed records for formulas, numerical controls, failure branches
 and evidence. Keep each substantive definition at its owning record instead
 of repeating it in an overview.
 
-The [source map](../SOURCE_COVERAGE.md) and per-scope ledgers describe inspected
+The per-scope `coverage.json` ledgers describe inspected
 algorithm ownership. Governing and overview ADRs are indexed separately;
 their relocation or acceptance does not add algorithm records to those ledgers.
 The [audit boundary](../AUDIT_BOUNDARY.md) owns the current exclusions and
