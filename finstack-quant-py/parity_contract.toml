@@ -2165,7 +2165,8 @@ types = { Compounding = "Compounding" }
 
 [parity.modules."finstack_quant.core.math.linalg"]
 js = "core"
-# WASM throws a `FinstackError` (kind `validation`) for a Cholesky failure.
+# Linear-algebra input failures map to `validation`; symmetric-eigen output
+# overflow or iteration-budget exhaustion maps to `computation` in both hosts.
 types = { CholeskyError = "FinstackError" }
 
 [parity.modules."finstack_quant.core.math.special_functions"]

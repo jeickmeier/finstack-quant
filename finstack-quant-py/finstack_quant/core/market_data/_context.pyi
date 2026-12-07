@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Optional, Union
+from typing import Any, Optional, SupportsIndex, Union
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
@@ -487,7 +487,7 @@ class MarketContext:
     def insert_price(
         self,
         id: str,
-        value: Union[float, int, str, Decimal, Money],
+        value: Union[float, SupportsIndex, str, Decimal, Money],
         currency: Optional[Union[Currency, str]] = None,
     ) -> MarketContext:
         """
@@ -500,8 +500,10 @@ class MarketContext:
         value : float, int, str, Decimal or Money
             Price or unitless value. A ``Money`` value carries its own currency
             and exact ``Decimal`` amount; monetary ``int``, ``str`` and
-            ``Decimal`` values keep full precision; unitless scalars convert to
-            ``float`` (``bool`` is rejected).
+            ``Decimal`` values keep full precision. Integer-like monetary inputs
+            implementing ``__index__`` (including NumPy signed and unsigned
+            integers) are also converted exactly, without a float round-trip.
+            Unitless scalars convert to ``float`` (``bool`` is rejected).
         currency : Currency or str, optional
             When given, the scalar is a monetary price in this currency (if
             ``value`` is ``Money``, ``currency`` must match its currency);

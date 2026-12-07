@@ -149,3 +149,89 @@ def test_expected_shortfall_weights_the_boundary_and_preserves_input() -> None:
     ]:
         with pytest.raises(ValueError, match=message):
             stats.expected_shortfall(sample, confidence)
+
+
+@pytest.mark.parametrize("curve_name", ["DiscountCurve", "ForwardCurve"])
+@pytest.mark.parametrize("value", [True, False, np.bool_(True), np.bool_(False), "0.05", 1 + 0j])
+def test_flat_curves_reject_non_real_rates(curve_name: str, value: object) -> None:
+    from finstack_quant.core import market_data
+
+    constructor = getattr(market_data, curve_name)
+    with pytest.raises(TypeError, match="continuous_rate"):
+        constructor.flat("D", "2025-01-01", value, "act_365f")
+
+
+@pytest.mark.parametrize("curve_name", ["DiscountCurve", "ForwardCurve"])
+@pytest.mark.parametrize("rate", [-0.01, 0, np.float64(0.04), 2.0])
+def test_flat_curves_preserve_real_rate_domain(curve_name: str, rate: float) -> None:
+    import math
+
+    from finstack_quant.core import market_data
+
+    curve = getattr(market_data, curve_name).flat("D", "2025-01-01", rate, "act_365f")
+    assert curve.df(1.0) == pytest.approx(math.exp(-rate), rel=1e-14)
+
+
+def test_symmetric_eigen_reports_output_overflow_as_runtime_error() -> None:
+    with pytest.raises(RuntimeError, match="non-finite eigenvalue"):
+        linalg.symmetric_eigen([[1e308, 9e307], [9e307, 1e308]])
+
+
+@pytest.mark.parametrize("scale", [1e-300, 1.0, 1e307])
+def test_symmetric_eigen_preserves_finite_eigenpairs_at_extreme_scales(scale: float) -> None:
+    values, vectors = linalg.symmetric_eigen([[scale, 0.9 * scale], [0.9 * scale, scale]])
+    assert sorted(value / scale for value in values) == pytest.approx([0.1, 1.9], abs=1e-14)
+    assert np.isfinite(vectors).all()
+
+
+@pytest.mark.parametrize(
+    "amount",
+    [np.int64(2**53 + 1), np.int64(-(2**53 + 1)), np.int64(-(2**63)), np.uint64(2**64 - 1)],
+)
+def test_numpy_integer_market_prices_keep_exact_decimal_amounts(amount: object) -> None:
+    from decimal import Decimal
+
+    from finstack_quant.core.market_data import MarketContext
+    from finstack_quant.core.money import Money
+
+    market = MarketContext().insert_price("P", amount, "USD")
+    price = market.get_price("P")
+    assert price.amount_decimal == Decimal(int(amount))
+    assert Money.from_json(price.to_json()).amount_decimal == price.amount_decimal
+    restored = MarketContext.from_json(market.to_json())
+    assert restored.get_price("P").amount_decimal == price.amount_decimal
+
+
+def test_market_price_integer_protocol_does_not_use_float_or_silence_errors() -> None:
+    from decimal import Decimal
+
+    from finstack_quant.core.market_data import MarketContext
+
+    class IndexedAmount:
+        def __index__(self) -> int:
+            return 2**53 + 1
+
+        def __float__(self) -> float:
+            raise AssertionError("integer prices must not use float")
+
+    class InvalidIndex(IndexedAmount):
+        def __index__(self) -> int:
+            raise ValueError("invalid integer amount")
+
+    market = MarketContext().insert_price("P", IndexedAmount(), "USD")
+    assert market.get_price("P").amount_decimal == Decimal(2**53 + 1)
+    with pytest.raises(ValueError, match="invalid integer amount"):
+        market.insert_price("P", InvalidIndex(), "USD")
+    assert market.get_price("P").amount_decimal == Decimal(2**53 + 1)
+
+
+def test_numpy_integer_money_operands_remain_exact() -> None:
+    from decimal import Decimal
+
+    from finstack_quant.core.money import Money
+
+    amount = np.uint64(2**64 - 1)
+    unit = Money(1, "USD")
+    assert (unit * amount).amount_decimal == Decimal(int(amount))
+    assert unit.convert_at_rate("EUR", amount).amount_decimal == Decimal(int(amount))
+    assert (Money.from_decimal(Decimal(int(amount)), "USD") / amount).amount_decimal == Decimal(1)

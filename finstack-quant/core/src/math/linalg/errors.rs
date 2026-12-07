@@ -191,11 +191,17 @@ impl From<CorrelationError> for crate::Error {
     }
 }
 
-/// Error type for Cholesky decomposition failures.
+/// Error type for Cholesky and symmetric eigendecomposition failures.
 #[derive(Debug, Clone, PartialEq, Error, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CholeskyError {
+    /// Symmetric eigendecomposition failed to converge or produced non-finite output.
+    #[error("Symmetric eigendecomposition failed: {reason}")]
+    EigenDecompositionFailed {
+        /// Numerical failure, including the affected output coordinate when known.
+        reason: String,
+    },
     /// The caller supplied an invalid tolerance for pivoted factorization.
     #[error("Invalid relative pivot tolerance {value}; expected a finite value in [0, 1)")]
     InvalidPivotTolerance {
@@ -277,7 +283,8 @@ impl CholeskyError {
             | Self::DimensionMismatch { .. }
             | Self::NonFiniteInput { .. }
             | Self::NotSymmetric { .. } => crate::ErrorKind::Validation,
-            Self::NotPositiveDefinite { .. }
+            Self::EigenDecompositionFailed { .. }
+            | Self::NotPositiveDefinite { .. }
             | Self::Singular { .. }
             | Self::NonFiniteOutput { .. } => crate::ErrorKind::Computation,
         }
@@ -294,7 +301,8 @@ impl From<CholeskyError> for crate::Error {
             | CholeskyError::DimensionMismatch { .. }
             | CholeskyError::NonFiniteInput { .. }
             | CholeskyError::NotSymmetric { .. } => crate::Error::Validation(error.to_string()),
-            CholeskyError::NotPositiveDefinite { .. }
+            CholeskyError::EigenDecompositionFailed { .. }
+            | CholeskyError::NotPositiveDefinite { .. }
             | CholeskyError::Singular { .. }
             | CholeskyError::NonFiniteOutput { .. } => crate::Error::Internal(error.to_string()),
         }

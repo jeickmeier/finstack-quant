@@ -1093,3 +1093,29 @@ test('same-day fixing publication is date-specific and survives a market round t
   assert.throws(() => marked.withPublishedFixings(release, ['FIXING:USD-SOFR']), /prefix/);
   for (const context of [market, marked, cleared, restored]) context.free();
 });
+
+test('symmetricEigen rejects non-finite output and preserves representable eigenpairs', () => {
+  assert.throws(
+    () => core.symmetricEigen([1e308, 9e307, 9e307, 1e308], 2),
+    kind('computation', /non-finite eigenvalue/)
+  );
+  for (const scale of [1e-300, 1, 1e307]) {
+    const [values, vectors] = core.symmetricEigen([scale, 0.9 * scale, 0.9 * scale, scale], 2);
+    const normalized = Array.from(values, (value) => value / scale).sort((a, b) => a - b);
+    assert.ok(Math.abs(normalized[0] - 0.1) < 1e-14);
+    assert.ok(Math.abs(normalized[1] - 1.9) < 1e-14);
+    assert.ok(Array.from(vectors).every(Number.isFinite));
+  }
+});
+
+test('flat discount and projection curves reject boolean rates without restricting real rates', () => {
+  for (const Curve of [core.DiscountCurve, core.ForwardCurve]) {
+    for (const rate of [true, false]) {
+      assert.throws(() => Curve.flat('D', '2025-01-01', rate, 'act_365f'), kind('invalid_type'));
+    }
+    for (const rate of [-0.01, 0, 0.04, 2]) {
+      const curve = Curve.flat('D', '2025-01-01', rate, 'act_365f');
+      assert.ok(Math.abs(curve.df(1) / Math.exp(-rate) - 1) < 1e-14);
+    }
+  }
+});

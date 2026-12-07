@@ -323,6 +323,50 @@ mod unit_tests {
     }
 
     #[test]
+    fn symmetric_eigen_rejects_eigenvalue_overflow_as_computation_error() {
+        let error = symmetric_eigen(&[1e308, 9e307, 9e307, 1e308], 2)
+            .expect_err("the eigenvalue 1.9e308 is not representable");
+        assert!(matches!(
+            error,
+            CholeskyError::EigenDecompositionFailed { .. }
+        ));
+        assert!(error.to_string().contains("non-finite eigenvalue"));
+        assert_eq!(error.kind(), crate::ErrorKind::Computation);
+        let core_error: crate::Error = error.into();
+        assert_eq!(core_error.kind(), crate::ErrorKind::Computation);
+    }
+
+    #[test]
+    fn symmetric_eigen_convergence_failure_preserves_computation_kind() {
+        let error = CholeskyError::EigenDecompositionFailed {
+            reason: "did not converge within 1000 QR iterations".into(),
+        };
+        assert_eq!(error.kind(), crate::ErrorKind::Computation);
+        let core_error: crate::Error = error.into();
+        assert_eq!(core_error.kind(), crate::ErrorKind::Computation);
+    }
+
+    #[test]
+    fn symmetric_eigen_preserves_representable_large_and_small_eigenpairs() {
+        for scale in [1e-300, 1.0, 1e307] {
+            let matrix = [scale, 0.9 * scale, 0.9 * scale, scale];
+            let (values, vectors) = symmetric_eigen(&matrix, 2).expect("finite eigenpairs");
+            assert!(values.iter().chain(&vectors).all(|v| v.is_finite()));
+            let mut normalized = values.iter().map(|value| value / scale).collect::<Vec<_>>();
+            normalized.sort_by(f64::total_cmp);
+            assert!((normalized[0] - 0.1).abs() < 1e-14);
+            assert!((normalized[1] - 1.9).abs() < 1e-14);
+            for (k, &value) in values.iter().enumerate() {
+                let v = [vectors[k], vectors[2 + k]];
+                for i in 0..2 {
+                    let av = (matrix[2 * i] / scale) * v[0] + (matrix[2 * i + 1] / scale) * v[1];
+                    assert!((av - (value / scale) * v[i]).abs() < 1e-14);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn symmetric_eigen_diagonal_matrix_returns_diagonal_values() {
         let matrix = vec![4.0, 0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 0.0, 16.0];
         let (mut values, vectors) = symmetric_eigen(&matrix, 3).expect("diagonal matrix");
