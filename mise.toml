@@ -794,6 +794,7 @@ case "$target_dir" in
   *) target_dir="$PWD/$target_dir" ;;
 esac
 wasm_bin="$target_dir/wasm32-unknown-unknown/debug/finstack_quant_wasm.wasm"
+wasm_bindgen="$(mise where github:wasm-bindgen/wasm-bindgen)"
 rm -rf finstack-quant-wasm/pkg
 mkdir -p "$target_dir"
 stage="$(mktemp -d "$target_dir/.wasm-bindgen-web.XXXXXX")"
@@ -816,7 +817,7 @@ trap cleanup EXIT
 trap 'abort 130' INT
 trap 'abort 143' TERM
 trap 'abort 129' HUP
-wasm-bindgen --target web --out-dir "$stage" "$wasm_bin" &
+"$wasm_bindgen/wasm-bindgen" --target web --out-dir "$stage" "$wasm_bin" &
 wb_pid=$!
 wait "$wb_pid"
 wb_pid=""
@@ -845,6 +846,7 @@ case "$target_dir" in
   *) target_dir="$PWD/$target_dir" ;;
 esac
 wasm_bin="$target_dir/wasm32-unknown-unknown/debug/finstack_quant_wasm.wasm"
+wasm_bindgen="$(mise where github:wasm-bindgen/wasm-bindgen)"
 rm -rf finstack-quant-wasm/pkg-node
 mkdir -p "$target_dir"
 stage="$(mktemp -d "$target_dir/.wasm-bindgen-node.XXXXXX")"
@@ -867,7 +869,7 @@ trap cleanup EXIT
 trap 'abort 130' INT
 trap 'abort 143' TERM
 trap 'abort 129' HUP
-wasm-bindgen --target nodejs --out-dir "$stage" "$wasm_bin" &
+"$wasm_bindgen/wasm-bindgen" --target nodejs --out-dir "$stage" "$wasm_bin" &
 wb_pid=$!
 wait "$wb_pid"
 wb_pid=""
