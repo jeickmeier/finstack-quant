@@ -234,7 +234,7 @@ pub(super) fn compute_taylor_result(
     let market_deps = instrument_t0.market_dependencies()?;
     // A risky discount curve belongs to the credit factor even though its
     // storage family also makes it a discount dependency.
-    let rate_curve_ids: Vec<CurveId> = market_deps
+    let mut rate_curve_ids: Vec<CurveId> = market_deps
         .curves
         .discount_curves
         .iter()
@@ -242,32 +242,52 @@ pub(super) fn compute_taylor_result(
         .cloned()
         .collect();
     let recalibration_provider = CachedRecalibrationProvider::default();
-    // Key-rate DV01 per discount curve, then per projection curve.
-    for (kind, factor_kind, curve_ids) in [
-        (CurveKind::Discount, "rate", rate_curve_ids.as_slice()),
-        (
-            CurveKind::Forward,
-            "forward",
-            market_deps.curves.forward_curves.as_slice(),
-        ),
-    ] {
-        let compute = |curve_id: &CurveId| {
-            let mut repricings = 0;
-            let result = compute_curve_factor(CurveFactorInputs {
-                kind,
-                instrument: &instrument_t0,
-                market_t0,
-                market_t1,
-                as_of_t0,
-                pv_t0,
-                curve_id,
-                config,
-                repricings: &mut repricings,
-            });
-            (curve_id.clone(), result, repricings)
-        };
-        for (curve_id, result, repricings) in map_policy(execution_policy, curve_ids, compute) {
-            acc.record(factor_kind, curve_id.as_str(), result, repricings);
+    let mut independent_forwards = Vec::new();
+    let mut ownership_changed = false;
+    for id in &market_deps.curves.forward_curves {
+        let source = market_t0.get_overnight_projection_source(id);
+        if source != market_t1.get_overnight_projection_source(id) {
+            ownership_changed = true;
+            break;
+        }
+        if let Some(source) = source {
+            if !rate_curve_ids.contains(source)
+                && !market_deps.curves.credit_curves.contains(source)
+            {
+                rate_curve_ids.push(source.clone());
+            }
+        } else {
+            independent_forwards.push(id.clone());
+        }
+    }
+    if !ownership_changed {
+        // Key-rate DV01 per discount curve, then per projection curve.
+        for (kind, factor_kind, curve_ids) in [
+            (CurveKind::Discount, "rate", rate_curve_ids.as_slice()),
+            (
+                CurveKind::Forward,
+                "forward",
+                independent_forwards.as_slice(),
+            ),
+        ] {
+            let compute = |curve_id: &CurveId| {
+                let mut repricings = 0;
+                let result = compute_curve_factor(CurveFactorInputs {
+                    kind,
+                    instrument: &instrument_t0,
+                    market_t0,
+                    market_t1,
+                    as_of_t0,
+                    pv_t0,
+                    curve_id,
+                    config,
+                    repricings: &mut repricings,
+                });
+                (curve_id.clone(), result, repricings)
+            };
+            for (curve_id, result, repricings) in map_policy(execution_policy, curve_ids, compute) {
+                acc.record(factor_kind, curve_id.as_str(), result, repricings);
+            }
         }
     }
 
@@ -498,7 +518,30 @@ pub(super) fn compute_taylor_result(
                 cash_paid,
             } = outcome;
 
-            record_fixing_factor(&mut acc, request, &frozen, pv_t1);
+            if ownership_changed {
+                // With no common owner for per-curve moves, reprice the opening rate
+                // family on the closing date. This already includes fixing surprises.
+                let snapshot = MarketSnapshot::extract(&frozen, MarketRestoreFlags::RATES);
+                let mut repricings = 0;
+                let combined = restored_family_factor(
+                    request,
+                    &snapshot,
+                    pv_t1,
+                    AttributionFactor::RatesCurves,
+                    MarketRestoreFlags::RATES,
+                    "Rates",
+                    &mut repricings,
+                );
+                acc.record("rate", "Rates", combined, repricings);
+                acc.notes.push(
+                    "Rates attributed by full repricing, not sensitivities: an overnight \
+                     projection is derived from a discount curve in one market and independent \
+                     in the other, so curve moves have no common owner"
+                        .to_string(),
+                );
+            } else {
+                record_fixing_factor(&mut acc, request, &frozen, pv_t1);
+            }
             acc.theta_coupon_income = Some(coupon_income);
             acc.theta_cash_paid = Some(cash_paid);
             acc.factors.push(result);

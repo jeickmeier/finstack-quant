@@ -284,7 +284,8 @@ impl MarketContext {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::Error::Validation`] if retaining removes or breaks a curve
+    /// Returns [`crate::Error::Validation`] if only one member of a linked overnight pair is retained,
+    /// or if retaining removes or breaks a curve
     /// referenced by any registered [`CreditIndexData`](crate::market_data::term_structures::CreditIndexData).
     pub fn retain_curves_mut(
         &mut self,
@@ -298,10 +299,30 @@ impl MarketContext {
         let prior_overlay = self.curve_overlay.clone();
         self.materialize_curves_mut()
             .retain(|id, curve| pred(id, curve));
-        if let Err(err) = self.rebind_all_credit_indices() {
+        let retained = self.curves.as_deref();
+        let contains = |id: &CurveId| retained.is_some_and(|curves| curves.contains_key(id));
+        let split = self
+            .overnight_projections
+            .iter()
+            .find(|(source, link)| contains(source) != contains(&link.projection_curve_id));
+        let result = match split {
+            Some((source, link)) => Err(crate::Error::Validation(format!(
+                "retain or remove overnight source {source} and its projection {} together",
+                link.projection_curve_id
+            ))),
+            None => self.rebind_all_credit_indices(),
+        };
+        if let Err(err) = result {
             self.curves = prior_curves;
             self.curve_overlay = prior_overlay;
             return Err(err);
+        }
+        if !self.overnight_projections.is_empty() {
+            Arc::make_mut(&mut self.overnight_projections).retain(|source, _| {
+                self.curves
+                    .as_deref()
+                    .is_some_and(|curves| curves.contains_key(source))
+            });
         }
         if self.curves.as_ref().is_some_and(|m| m.is_empty()) {
             self.curves = None;

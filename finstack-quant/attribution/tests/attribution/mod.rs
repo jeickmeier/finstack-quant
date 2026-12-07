@@ -19,6 +19,7 @@ mod fx_attribution;
 mod invariants;
 mod metrics_based_convexity;
 mod no_model;
+mod overnight;
 mod quantlib_parity;
 mod return_contribution;
 mod rounding_policy;

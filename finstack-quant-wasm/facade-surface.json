@@ -1591,6 +1591,7 @@
       "getVolIndexCurve",
       "insert",
       "insertCreditIndex",
+      "insertDiscountWithProjection",
       "insertFixing",
       "insertFx",
       "insertInflationIndex",

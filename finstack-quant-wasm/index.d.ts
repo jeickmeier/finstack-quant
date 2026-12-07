@@ -6,7 +6,7 @@
 
 import type * as wasm from './pkg/finstack_quant_wasm.js';
 import type * as generated from './types/generated/index.js';
-import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
+import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, OvernightProjection, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
 
 export { default } from './pkg/finstack_quant_wasm.js';
 export type * from './pkg/finstack_quant_wasm.js';
@@ -188,6 +188,8 @@ declare module './pkg/finstack_quant_wasm.js' {
      * The class of the handle selects the store: discount, forward, hazard,
      * inflation, price and base-correlation curves; volatility surfaces; FX
      * delta-quoted surfaces; and SABR cubes. The context is changed in place.
+     * A `DiscountCurve` without a calibration recipe keeps the overnight projection
+     * already registered for its id; `insertDiscountWithProjection` sets or clears it.
      *
      * @param curve - A `DiscountCurve`, `ForwardCurve`, `HazardCurve`, `InflationCurve`, `PriceCurve`, `BaseCorrelationCurve`, `VolSurface`, `FxDeltaVolSurface` or `VolCube` handle; its data is shared with the context, not copied.
      * @returns This context, updated in place, so calls can be chained.
@@ -222,6 +224,41 @@ declare module './pkg/finstack_quant_wasm.js' {
      * @param data - Constituent count, recovery, index hazard curve and base-correlation curve of the index.
      */
     insertCreditIndex(id: string, data: CreditIndexData): this;
+    /**
+     * Store a discount curve and set or clear its overnight projection
+     * (Rust `MarketContext::insert_discount_with_projection`).
+     *
+     * `insert` keeps a discount curve's existing overnight projection when the
+     * new curve carries no calibration recipe; this method chooses the
+     * projection explicitly, including removing it.
+     *
+     * # Arguments
+     *
+     * * `curve` - Discount curve stored under its own id, replacing any
+     *   discount curve with that id.
+     * * `projection` - `{ index_id, projection_curve_id }`: the exact overnight
+     *   fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:`
+     *   prefix) and the forward-curve id under which the projection derived
+     *   from `curve` is published; `null` or omitted removes the curve's
+     *   projection and its derived forward curve. Unknown keys are rejected.
+     *
+     * @param curve - Discount curve stored under its own id, replacing any discount curve with that id.
+     * @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` or omitted removes the projection and its derived forward curve. Unknown keys are rejected.
+     * @returns This context, updated in place, so calls can be chained.
+     * @throws `TypeError` (kind `invalid_type`) if `projection` is not a plain object or JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
+     * @example
+     * ```typescript
+     * import init, { core } from "finstack-quant-wasm";
+     * await init();
+     * const curve = core.DiscountCurve.flat("OIS", "2025-01-01", 0.04, "act_365f");
+     * const market = new core.MarketContext();
+     * market.insertDiscountWithProjection(curve, { index_id: "USD-SOFR-OIS", projection_curve_id: "SOFR" });
+     * console.log(market.curveIds()); // ["OIS", "SOFR"]
+     * market.insertDiscountWithProjection(curve, null);
+     * console.log(market.curveIds()); // ["OIS"]
+     * ```
+     */
+    insertDiscountWithProjection(curve: DiscountCurve, projection?: OvernightProjection | string | null): this;
     /**
      * Store historical observations under a contractual fixing identifier.
      *

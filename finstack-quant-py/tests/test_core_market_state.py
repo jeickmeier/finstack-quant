@@ -118,3 +118,36 @@ def test_from_json_reports_malformed_and_unknown_state_as_contract_errors(payloa
         MarketContext.from_json(payload)
     assert excinfo.value.report is not None
     assert [item["code"] for item in excinfo.value.report] == [code]
+
+
+def test_replacing_overnight_source_preserves_and_refreshes_projection() -> None:
+    curve = DiscountCurve.flat("OIS", "2025-01-01", 0.04, "act_365f")
+    state = json.loads(MarketContext().insert(curve).to_json())
+    state["overnight_projections"] = {"OIS": {"index_id": "SOFR", "projection_curve_id": "PROJ"}}
+    market = MarketContext.from_json(json.dumps(state))
+    for replacement, rate in [
+        (market.get_discount("OIS"), 0.04),
+        (DiscountCurve.flat("OIS", "2025-01-01", 0.07, "act_365f"), 0.07),
+    ]:
+        market.insert(replacement)
+        assert sorted(market.curve_ids()) == ["OIS", "PROJ"]
+        assert market.get_forward("PROJ").df(1.0) == pytest.approx(math.exp(-rate))
+        assert json.loads(market.to_json())["overnight_projections"] == state["overnight_projections"]
+
+
+def test_insert_discount_with_projection_sets_and_clears_the_role() -> None:
+    curve = DiscountCurve.flat("OIS", "2025-01-01", 0.04, "act_365f")
+    link = {"index_id": "SOFR", "projection_curve_id": "PROJ"}
+    market = MarketContext().insert_discount_with_projection(curve, link)
+    assert sorted(market.curve_ids()) == ["OIS", "PROJ"]
+    assert json.loads(market.to_json())["overnight_projections"] == {"OIS": link}
+    market.insert_discount_with_projection(curve, None)
+    assert market.curve_ids() == ["OIS"]
+    assert not json.loads(market.to_json()).get("overnight_projections")
+    for invalid, message in [
+        ({"index_id": "FIXING:SOFR", "projection_curve_id": "PROJ"}, "projection index for OIS"),
+        ({"index_id": "SOFR"}, "invalid projection"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            market.insert_discount_with_projection(curve, invalid)
+        assert market.curve_ids() == ["OIS"]

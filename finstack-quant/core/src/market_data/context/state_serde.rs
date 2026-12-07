@@ -566,24 +566,7 @@ fn restore_market_context(
 
     for (source, link) in state.overnight_projections {
         let discount = ctx.get_discount(&source)?;
-        if let Some(existing) = ctx.overnight_projections.get(&source) {
-            if existing != &link {
-                return Err(crate::Error::Validation(format!(
-                    "conflicting overnight projection for discount source {source}"
-                ))
-                .into());
-            }
-        } else {
-            if discount.rate_calibration().is_some() {
-                return Err(crate::Error::Validation(format!(
-                    "discount source {source} has an independent calibration role"
-                ))
-                .into());
-            }
-            ctx.check_overnight_link(&source, &link)?;
-            Arc::make_mut(&mut ctx.overnight_projections).insert(source.clone(), link);
-            ctx.refresh_overnight_projection(&source);
-        }
+        ctx.insert_discount_with_projection(discount, Some(link))?;
     }
 
     if !state.surfaces.is_empty() {

@@ -734,17 +734,30 @@ fn linked_overnight_market_roundtrip_owns_one_evaluator() {
         .build()
         .unwrap();
     assert!(restored.clone().insert(invalid_source).is_err());
-    let standalone = discount
-        .to_builder_with_id(discount_id)
-        .rate_calibration_opt(None)
-        .build()
+    let recipe_free = Arc::new(
+        discount
+            .to_builder_with_id(discount_id.clone())
+            .rate_calibration_opt(None)
+            .build()
+            .unwrap(),
+    );
+    let mut restored = restored.insert(Arc::clone(&recipe_free)).unwrap();
+    assert_eq!(
+        restored.get_overnight_projection_source(&forward_id),
+        Some(&discount_id)
+    );
+    assert_eq!(
+        restored.get_forward(&forward_id).unwrap().df(1.0).unwrap(),
+        recipe_free.df(1.0).unwrap()
+    );
+    restored
+        .insert_discount_with_projection(recipe_free, None)
         .unwrap();
+    assert!(restored.get_forward(&forward_id).is_err());
     assert!(
         restored
-            .insert(standalone)
-            .unwrap()
-            .get_forward(&forward_id)
-            .is_err()
+            .get_overnight_projection_source(&forward_id)
+            .is_none()
     );
 }
 

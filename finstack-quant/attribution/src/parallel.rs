@@ -480,6 +480,13 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
 
         let snapshot =
             MarketSnapshot::extract_with_dependencies(&frozen, spec.flags, &dependencies);
+        if let Some(id) = snapshot.rate_ownership_conflict(market_t1, spec.flags) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "projection {id} is derived from a discount curve in one market and independent \
+                 in the other, so full_cross_attribution cannot split discount from forward \
+                 rates; disable full_cross_attribution to attribute rates as one factor"
+            )));
+        }
         if !snapshot.has_data(spec.flags) {
             return Ok(eval(snapshot, None, None));
         }
