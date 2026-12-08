@@ -989,6 +989,7 @@ dependencies = [
  "finstack-quant-valuations",
  "indexmap",
  "jsonschema",
+ "nalgebra",
  "schemars",
  "serde",
  "serde_json",
