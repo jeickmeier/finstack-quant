@@ -465,7 +465,7 @@ stages = {
 reports = {}
 for stage, (book, stage_market) in stages.items():
     result = value_portfolio(book, stage_market, metrics=["cs01"], strict_risk=True)
-    reports[stage] = aggregate_metrics(result, stage_market)
+    reports[stage] = aggregate_metrics(result)
 
 before, after = reports["options"], reports["base"]
 

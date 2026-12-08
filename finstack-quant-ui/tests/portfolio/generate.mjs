@@ -65,7 +65,7 @@ function report(specJson, marketJson, request, base) {
       request.strictRisk ?? undefined,
       request.metrics ?? undefined,
     );
-    const metrics = native.aggregateMetrics(valuation, market);
+    const metrics = native.aggregateMetrics(valuation);
     const keys = Object.values(valuation.position_values).flatMap((position) =>
       Object.keys(position.valuation_result?.measures ?? {}),
     );

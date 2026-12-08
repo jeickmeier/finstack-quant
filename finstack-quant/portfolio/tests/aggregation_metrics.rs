@@ -233,8 +233,7 @@ fn degraded_positions_are_reported_on_portfolio_metrics() {
         },
     )
     .unwrap();
-    let metrics =
-        finstack_quant_portfolio::metrics::aggregate_metrics(&valuation, &market).unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
 
     // The total is partial: only the healthy position contributed.
     assert_eq!(metrics.get_total("dv01"), Some(1000.0));
@@ -291,8 +290,7 @@ fn additive_currency_metrics_aggregate_and_omissions_are_reported() {
         &Default::default(),
     )
     .unwrap();
-    let metrics =
-        finstack_quant_portfolio::metrics::aggregate_metrics(&valuation, &market).unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
 
     assert_eq!(metrics.get_total("fx01"), Some(500.0));
     assert!(metrics.get_total("exotic_widget_score").is_none());
@@ -352,8 +350,7 @@ fn summable_metrics_scale_with_quantity_and_short_sign() {
         &Default::default(),
     )
     .unwrap();
-    let metrics =
-        finstack_quant_portfolio::metrics::aggregate_metrics(&valuation, &market).unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
 
     let long_metrics = metrics.get_position_metrics("LONG").unwrap();
     let short_metrics = metrics.get_position_metrics("SHORT").unwrap();
@@ -363,4 +360,54 @@ fn summable_metrics_scale_with_quantity_and_short_sign() {
     assert_eq!(long_metrics.metrics.get("dv01"), Some(&5.0));
     assert_eq!(short_metrics.metrics.get("dv01"), Some(&-7.5));
     assert_eq!(metrics.get_total("dv01"), Some(-2.5));
+}
+
+fn single_fixed_metric_book(
+    base: Currency,
+    native: Currency,
+    quantity: f64,
+    measures: IndexMap<MetricId, f64>,
+) -> Portfolio {
+    let position = Position::new(
+        "POS_FIXED",
+        "E1",
+        "FIXED_INST",
+        Arc::new(FixedMetricInstrument::new(
+            "FIXED_INST",
+            Money::new(100.0, native).expect("valid money fixture"),
+            measures,
+        )),
+        quantity,
+        PositionUnit::Units,
+    )
+    .unwrap();
+    Portfolio::builder("P")
+        .base_currency(base)
+        .as_of(base_date())
+        .entity(Entity::new("E1"))
+        .position(position)
+        .build()
+        .unwrap()
+}
+
+/// S4 (audit F1-10): metrics convert with the FX rate stamped on the position
+/// at valuation, the same factor that produced `value_base`. Aggregation used
+/// to re-query a caller-supplied market, so a market quoting USD→EUR at 0.50
+/// reported 500 against a PV converted at 0.92; it now takes no market at all.
+#[test]
+fn metrics_use_the_valuation_fx_rate() {
+    let mut measures = IndexMap::new();
+    measures.insert(MetricId::Dv01, 1_000.0);
+    let portfolio = single_fixed_metric_book(Currency::EUR, Currency::USD, 1.0, measures);
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market_with_usd_and_fx(0.92),
+        &FinstackConfig::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
+    // Hand value: 1,000 USD × 0.92 = 920 EUR.
+    let total = metrics.get_total("dv01").unwrap();
+    assert!((total - 920.0).abs() < 1e-9, "dv01 total {total}");
 }

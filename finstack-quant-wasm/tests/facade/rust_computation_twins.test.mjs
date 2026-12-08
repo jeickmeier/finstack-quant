@@ -610,8 +610,7 @@ test('portfolioMetricsSeries decodes bucketed metrics', () => {
     ['bucketed_dv01']
   );
   const metrics = portfolio.aggregateMetrics(
-    JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v)),
-    core.MarketContext.fromJson(FLAT_USD_MARKET)
+    JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v))
   );
   const series = portfolio.portfolioMetricsSeries(metrics, 'bucketed_dv01');
   assert.equal(series.length, 11);

@@ -219,7 +219,7 @@ fn main() -> finstack_quant_portfolio::Result<()> {
         &Default::default(),
     )?;
     let metrics: finstack_quant_portfolio::metrics::PortfolioMetrics =
-        aggregate_metrics(&valuation, &market)?;
+        aggregate_metrics(&valuation)?;
 
     println!("\nAggregated metrics at optimum (first few):");
     for (metric_id, metric) in metrics.aggregated.iter().take(5) {

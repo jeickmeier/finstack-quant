@@ -11345,15 +11345,16 @@ export interface PortfolioNamespace {
   /**
    * Aggregate portfolio metrics from a valuation.
    *
-   * Metrics are aggregated in the valuation's base currency, with FX spots
-   * read at the valuation's `as_of`.
+   * Metrics are aggregated in the valuation's base currency. Each out-of-base
+   * position's metrics convert with the spot rate its valuation stamped
+   * (`fx_rate` on the position value), the factor that converted its PV, so
+   * no market is needed.
    * @param valuationJson - `PortfolioValuation` object or JSON, for example the result of `valuePortfolio`.
-   * @param market - `core.MarketContext` handle supplying the FX spots that convert out-of-base metrics.
    *
    * # Errors
    *
-   * Throws a JavaScript exception if the valuation input is malformed, a
-   * required FX conversion is unavailable or invalid, or the metrics cannot be
+   * Throws a JavaScript exception if the valuation input is malformed, an
+   * out-of-base position carries no stamped FX rate, or the metrics cannot be
    * converted to a JavaScript value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */

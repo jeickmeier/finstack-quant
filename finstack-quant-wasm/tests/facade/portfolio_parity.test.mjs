@@ -261,7 +261,7 @@ test('valuation and metrics lookups match Python', () => {
   );
   assert.equal(portfolio.portfolioValuationGetEntityValue(valuation, 'NOPE'), undefined);
 
-  const metrics = portfolio.aggregateMetrics(valuation, marketT0);
+  const metrics = portfolio.aggregateMetrics(valuation);
   assertClose(portfolio.portfolioMetricsGetTotal(metrics, 'dv01'), expected.metrics_total_dv01);
   assert.equal(portfolio.portfolioMetricsGetTotal(metrics, 'nope'), undefined);
   assertClose(
@@ -291,7 +291,7 @@ test('valuePortfolioWithMetrics preserves native aggregation and JavaScript posi
   try {
     const { valuation, metrics } = portfolio.valuePortfolioWithMetrics(numericBook, marketT0);
     assert.deepEqual(valuation, portfolio.valuePortfolio(numericBook, marketT0));
-    assert.deepEqual(metrics, portfolio.aggregateMetrics(valuation, marketT0));
+    assert.deepEqual(metrics, portfolio.aggregateMetrics(valuation));
     assert.deepEqual(Object.keys(metrics.aggregated.dv01.by_entity), ['EARLIER', 'LATER']);
   } finally {
     numericBook.free();

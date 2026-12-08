@@ -154,17 +154,15 @@ A larger end-to-end program lives in
 - **Base currency.** `Portfolio::base_currency` is the reporting currency for
   totals and every portfolio-level analytic. Position values are kept in both
   native and base currency; summable risk metrics are FX-converted before
-  aggregation. `aggregate_metrics` takes the base currency and `as_of` from
-  the valuation it is handed.
-- **Spot FX for NAV, P&L, and risk.** Position PV, metric rollup, attribution,
-  scenario P&L, margin, and factor endpoints convert native amounts to base
-  with the market FX-matrix spot at `as_of`. `aggregate_metrics` prefers that
-  spot; the PV-implied ratio `value_base / value_native` is only a fallback
-  when the matrix or pair is missing, and is rejected when
-  `|value_native| <= 1e-6` (`FxConversionFailed` rather than a distorted
-  rate). The market spot is preferred because `value_base` was already
-  rounded to currency decimals, and that quantization would scale every
-  summable risk metric.
+  aggregation. `aggregate_metrics` takes the base currency from the valuation
+  it is handed and needs no market.
+- **Spot FX for NAV, P&L, and risk.** Position PV, attribution, scenario P&L,
+  margin, and factor endpoints convert native amounts to base with the market
+  FX-matrix spot at `as_of`. Valuation stamps that spot on each out-of-base
+  position (`PositionValue.fx_rate`), and `aggregate_metrics` converts the
+  position's metrics with the same stamped rate, so a position's PV and risk
+  are always converted alike. A non-base position without a stamped rate fails
+  with `FxConversionFailed`.
 - **`quantity` is a lot multiplier under `Notional`.** Instruments carry
   deal notional. `Position.quantity` scales the already-built instrument:
   - `Units` — share or contract count.

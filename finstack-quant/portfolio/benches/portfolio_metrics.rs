@@ -75,7 +75,7 @@ fn bench_metrics_only(c: &mut Criterion) {
                 validity::bench(
                     b,
                     || {
-                        aggregate_metrics(black_box(&valuation), black_box(&market))
+                        aggregate_metrics(black_box(&valuation))
                             .expect("complete benchmark metric aggregation")
                     },
                     |metrics| check_metrics(metrics, num_positions),
@@ -113,7 +113,7 @@ fn bench_value_and_metrics(c: &mut Criterion) {
                         &options,
                     )
                     .expect("complete standard-risk benchmark valuation");
-                    aggregate_metrics(black_box(&valuation), black_box(&market))
+                    aggregate_metrics(black_box(&valuation))
                         .expect("complete benchmark metric aggregation")
                 },
                 |metrics| check_metrics(metrics, num_positions),
@@ -138,7 +138,7 @@ fn bench_metrics_export(c: &mut Criterion) {
         )
         .expect("complete standard-risk export fixture");
         validity::valuation(&portfolio, &valuation, &[MetricId::Dv01]);
-        let metrics = aggregate_metrics(&valuation, &market).expect("complete export metrics");
+        let metrics = aggregate_metrics(&valuation).expect("complete export metrics");
         check_metrics(&metrics, 250);
         let expected_rows: usize = metrics.by_position.values().map(|p| p.metrics.len()).sum();
         assert!(expected_rows > 0);

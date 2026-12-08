@@ -6,7 +6,6 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._valuation import PortfolioValuation
 
@@ -418,22 +417,19 @@ class PortfolioMetrics(_FactoryOnly):
 
 def aggregate_metrics(
     valuation: PortfolioValuation,
-    market: MarketContext,
 ) -> PortfolioMetrics:
     """
     Aggregate portfolio metrics from a valuation.
 
-    Metrics are aggregated in the valuation's base currency, with FX spots
-    read at the valuation's ``as_of``.
+    Metrics are aggregated in the valuation's base currency. Each out-of-base
+    position's metrics convert with the spot rate its valuation stamped
+    (``PositionValue.fx_rate``), the same factor that converted its PV, so no
+    market is needed.
 
     Parameters
     ----------
     valuation : PortfolioValuation
-        Valuation to aggregate; its base currency and ``as_of`` set the
-        aggregation currency and FX date.
-    market : MarketContext
-        Market context supplying the FX spots that convert
-        out-of-base metrics.
+        Valuation to aggregate; its base currency is the aggregation currency.
 
     Returns
     -------
@@ -445,18 +441,18 @@ def aggregate_metrics(
     Raises
     ------
     TypeError
-        If ``valuation`` or ``market`` is not its typed class.
+        If ``valuation`` is not a ``PortfolioValuation``.
     KeyError
-        If an FX rate required for base-currency aggregation is unavailable.
+        If an out-of-base position carries no stamped FX rate (a hand-built
+        or edited valuation).
 
     Examples
     --------
-    >>> import json
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.portfolio import Portfolio, aggregate_metrics, value_portfolio
     >>> spec = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
     >>> valuation = value_portfolio(Portfolio.from_json(spec), MarketContext())
-    >>> aggregate_metrics(valuation, MarketContext()).aggregated
+    >>> aggregate_metrics(valuation).aggregated
     {}
     """
     ...

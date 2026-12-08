@@ -100,7 +100,7 @@ pub fn value_portfolio_with_metrics(
     valuation
         .position_values
         .sort_by_cached_key(|id, _| js_object_key_order(id.as_str()));
-    let metrics = aggregate_metrics(&valuation, market.inner()).map_err(to_js_err)?;
+    let metrics = aggregate_metrics(&valuation).map_err(to_js_err)?;
     to_js_value_with_bigints(&ValuationWithMetrics { valuation, metrics })
 }
 

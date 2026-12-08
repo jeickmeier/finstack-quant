@@ -10,11 +10,10 @@
 //! For example, a EUR position's DV01 (reported in EUR) and a USD position's DV01
 //! (reported in USD) cannot be meaningfully summed without FX conversion.
 //!
-//! `aggregate_metrics` converts each summable metric using the market
-//! FX-matrix spot at `as_of` when the pair is available. If the matrix (or
-//! the pair) is missing and native PV is large enough, it falls back to the
-//! rate implied by `value_base / value_native`. Positions with near-zero
-//! native PV and no matrix quote fail closed.
+//! `aggregate_metrics` converts each summable metric with the spot rate stamped
+//! on the position at valuation ([`PositionValue::fx_rate`](crate::valuation::PositionValue::fx_rate)),
+//! the same factor that collapsed the position's PV, so a position's PV and
+//! its risk are always converted alike.
 
 use crate::error::Result;
 use crate::evaluation::try_map_positions;
@@ -22,7 +21,6 @@ use crate::types::{EntityId, PositionId};
 use crate::valuation::PortfolioValuation;
 use finstack_quant_core::FxHashSet;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_valuations::metrics::{MetricId, is_additive_metric};
 use indexmap::IndexMap;
@@ -254,11 +252,10 @@ pub struct SkippedMetric {
 ///
 /// Position-level risk sensitivities are typically denominated in the instrument's
 /// native currency. Before portfolio-level summation, each metric value is
-/// multiplied by the market spot FX rate from the position's native currency
-/// to the portfolio base currency. If the quote is unavailable, the ratio
-/// `value_base / value_native` is used only when native PV is safely away from
-/// zero. Missing quotes and unreliable ratios fail with an FX conversion error.
-/// Positions already in base currency use a conversion factor of one.
+/// multiplied by the spot rate the valuation stamped on the position
+/// ([`PositionValue::fx_rate`](crate::valuation::PositionValue::fx_rate)),
+/// the factor that converted its PV. Positions already in base currency use a
+/// conversion factor of one.
 ///
 /// # Warning: scalar spot and vol Greeks are not summed
 ///
@@ -280,8 +277,8 @@ pub struct SkippedMetric {
 ///
 /// * `valuation` - Portfolio valuation containing per-position valuation
 ///   results. Its base currency (`total_base_currency`) is the aggregation
-///   currency and its `as_of` is the date of the FX spot lookups.
-/// * `market` - Market context providing FX rates for out-of-base positions.
+///   currency; each out-of-base position's stamped `fx_rate` converts its
+///   metrics.
 ///
 /// # Returns
 ///
@@ -302,15 +299,12 @@ pub struct SkippedMetric {
 ///
 /// # Errors
 ///
-/// Returns an error when an out-of-base position with near-zero native PV cannot obtain an
-/// FX conversion rate from `market`. Non-finite summable metric values are
-/// recorded as skipped in the result rather than failing aggregation.
-pub fn aggregate_metrics(
-    valuation: &PortfolioValuation,
-    market: &MarketContext,
-) -> Result<PortfolioMetrics> {
+/// Returns [`crate::Error::FxConversionFailed`] when an out-of-base position
+/// carries no stamped `fx_rate` (a hand-built or edited valuation). Non-finite
+/// summable metric values are recorded as skipped in the result rather than
+/// failing aggregation.
+pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetrics> {
     let base_currency = valuation.total_base_currency.currency();
-    let as_of = valuation.as_of;
 
     let position_entries: Vec<_> = valuation.position_values.iter().collect();
 
@@ -325,7 +319,7 @@ pub fn aggregate_metrics(
                         (id.clone(), scaled)
                     })
                     .collect();
-                let fx_rate = fx_rate_for_position(position_value, base_currency, market, as_of)?;
+                let fx_rate = fx_rate_for_position(position_value, base_currency)?;
                 Ok(PositionMetricData {
                     position_id: (*position_id).clone(),
                     entity_id: position_value.entity_id.clone(),
@@ -351,44 +345,22 @@ pub fn aggregate_metrics(
     Ok(metrics)
 }
 
-/// Compute the FX conversion factor from a position's native currency to base currency.
-///
-/// Uses the market FX-matrix spot when available; falls back to the rate implied
-/// by the position's valuation (value_base / value_native) when the matrix or the
-/// pair is missing and the native PV is large enough for a reliable ratio.
+/// The FX factor from a position's native currency to base currency: the spot
+/// rate its valuation stamped, or one for a base-currency position.
 fn fx_rate_for_position(
     position_value: &crate::valuation::PositionValue,
     base_currency: Currency,
-    market: &MarketContext,
-    as_of: finstack_quant_core::dates::Date,
 ) -> Result<f64> {
     let native_currency = position_value.value_native.currency();
-
     if native_currency == base_currency {
         return Ok(1.0);
     }
-
-    // Prefer the explicit market quote over inferring a rate from two PVs.
-    // Money preserves precision; the ratio is useful only when the quote is
-    // unavailable and the native PV is safely away from zero.
-    if let Ok(rate) = crate::fx::spot_rate_to_base(native_currency, as_of, market, base_currency) {
-        return Ok(rate);
-    }
-
-    // Fallback: the PV-implied ratio, so aggregation still works from
-    // valuation output alone when the matrix (or the pair) is unavailable.
-    // A conservative threshold avoids distorted implied rates when native PV
-    // is near zero (e.g., expired instruments).
-    let native_amount = position_value.value_native.amount();
-    if native_amount.abs() > 1e-6 {
-        let base_amount = position_value.value_base.amount();
-        return Ok(base_amount / native_amount);
-    }
-
-    Err(crate::Error::FxConversionFailed {
-        from: native_currency,
-        to: base_currency,
-    })
+    position_value
+        .fx_rate
+        .ok_or(crate::Error::FxConversionFailed {
+            from: native_currency,
+            to: base_currency,
+        })
 }
 
 /// Scale a position metric by the position size when it is additive.
@@ -525,7 +497,7 @@ mod tests {
     use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::money::Money;
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
+    use finstack_quant_core::money::fx::FxConversionPolicy;
     use finstack_quant_valuations::instruments::rates::deposit::Deposit;
     use finstack_quant_valuations::results::ValuationResult;
     use std::sync::Arc;
@@ -678,7 +650,7 @@ mod tests {
 
         let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())
             .expect("test should succeed");
-        let metrics = aggregate_metrics(&valuation, &market).expect("test should succeed");
+        let metrics = aggregate_metrics(&valuation).expect("test should succeed");
 
         assert_eq!(valuation.position_values.len(), 1);
         assert!(
@@ -691,66 +663,25 @@ mod tests {
         assert_eq!(position_metrics.currency, Currency::USD);
     }
 
-    /// An explicit spot quote takes precedence over an inconsistent PV snapshot.
-    /// Here the supplied PV ratio is 3.60 / 3.33, while spot is 1.08.
+    /// The stamped valuation rate converts metrics, not a ratio of PVs.
+    /// Here the PV ratio is 3.60 / 3.33 while the stamped spot is 1.08.
     #[test]
-    fn fx_rate_for_position_prefers_matrix_spot_over_pv_implied_ratio() {
-        let as_of = date!(2024 - 01 - 01);
+    fn fx_rate_for_position_uses_the_stamped_rate() {
         let position_value = PositionValue {
             position_id: PositionId::from("EUR_POS".to_string()),
             entity_id: EntityId::from("ENTITY".to_string()),
             value_native: Money::new(3.33, Currency::EUR).expect("valid money fixture"),
-            // Deliberately inconsistent with the current market spot.
             value_base: Money::new(3.60, Currency::USD).expect("valid money fixture"),
-            fx_rate: None,
-            fx_triangulated: None,
+            fx_rate: Some(1.08),
+            fx_triangulated: Some(false),
             metric_scale: 1.0,
             risk_metrics_complete: true,
             risk_error: None,
             inapplicable_metrics: Vec::new(),
             valuation_result: None,
         };
-
-        let provider = Arc::new(SimpleFxProvider::new());
-        provider
-            .set_quotes(&[(Currency::EUR, Currency::USD, 1.08)])
-            .expect("quote should set");
-        let market = MarketContext::new().insert_fx(FxMatrix::new(provider, None));
-
-        let rate = fx_rate_for_position(&position_value, Currency::USD, &market, as_of)
-            .expect("rate should resolve");
-        assert!(
-            (rate - 1.08).abs() < 1e-12,
-            "expected the matrix spot 1.08, got the implied ratio {rate}"
-        );
-    }
-
-    /// Without an FX matrix the PV-implied ratio remains the fallback so
-    /// metric aggregation still works on valuation output alone.
-    #[test]
-    fn fx_rate_for_position_falls_back_to_implied_ratio_without_matrix() {
-        let as_of = date!(2024 - 01 - 01);
-        let position_value = PositionValue {
-            position_id: PositionId::from("EUR_POS".to_string()),
-            entity_id: EntityId::from("ENTITY".to_string()),
-            value_native: Money::from((100_i64, Currency::EUR)),
-            value_base: Money::from((108_i64, Currency::USD)),
-            fx_rate: None,
-            fx_triangulated: None,
-            metric_scale: 1.0,
-            risk_metrics_complete: true,
-            risk_error: None,
-            inapplicable_metrics: Vec::new(),
-            valuation_result: None,
-        };
-
-        let market = MarketContext::new();
-        let rate = fx_rate_for_position(&position_value, Currency::USD, &market, as_of)
-            .expect("implied fallback should resolve");
-        assert!(
-            (rate - 1.08).abs() < 1e-12,
-            "implied ratio expected: {rate}"
-        );
+        let rate = fx_rate_for_position(&position_value, Currency::USD).expect("stamped rate");
+        assert_eq!(rate, 1.08);
     }
 
     #[test]
@@ -794,11 +725,8 @@ mod tests {
             fx_collapse_policy: FxConversionPolicy::CashflowDate,
             provenance: None,
         };
-        let market =
-            MarketContext::new().insert_fx(FxMatrix::new(Arc::new(SimpleFxProvider::new()), None));
-
-        let error = aggregate_metrics(&valuation, &market)
-            .expect_err("both positions have missing FX quotes");
+        let error =
+            aggregate_metrics(&valuation).expect_err("neither position carries a stamped FX rate");
         let message = error.to_string();
         assert!(
             message.contains("EUR"),

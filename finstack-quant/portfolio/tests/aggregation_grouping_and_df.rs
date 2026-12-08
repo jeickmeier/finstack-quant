@@ -48,8 +48,7 @@ fn dataframe_exports_have_expected_columns() {
         &Default::default(),
     )
     .unwrap();
-    let metrics =
-        finstack_quant_portfolio::metrics::aggregate_metrics(&valuation, &market).unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
 
     let table_pos = finstack_quant_portfolio::dataframe::positions_to_table(&valuation).unwrap();
     let table_m = finstack_quant_portfolio::dataframe::metrics_to_table(&metrics).unwrap();

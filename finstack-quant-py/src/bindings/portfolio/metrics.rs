@@ -1,6 +1,5 @@
 //! Python bindings for metric aggregation: `aggregate_metrics` and `PortfolioMetrics`.
 
-use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
@@ -146,16 +145,14 @@ tabular_methods!(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "aggregate_metrics")]
 #[pyfunction]
-#[pyo3(text_signature = "(valuation, market)")]
+#[pyo3(text_signature = "(valuation)")]
 pub fn aggregate_metrics(
     py: Python<'_>,
     valuation: PyRef<'_, PyPortfolioValuation>,
-    market: PyRef<'_, PyMarketContext>,
 ) -> PyResult<PyPortfolioMetrics> {
     let valuation = &valuation.inner;
-    let market = &market.inner;
     let metrics = py
-        .detach(|| finstack_quant_portfolio::metrics::aggregate_metrics(valuation, market))
+        .detach(|| finstack_quant_portfolio::metrics::aggregate_metrics(valuation))
         .map_err(portfolio_to_py)?;
     Ok(PyPortfolioMetrics::from_inner(metrics))
 }

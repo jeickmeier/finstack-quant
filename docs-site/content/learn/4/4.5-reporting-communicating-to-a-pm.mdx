@@ -87,7 +87,7 @@ from finstack_quant.portfolio import aggregate_metrics
 from finstack_quant.reporting.document import KPI, Section, TearSheet
 from finstack_quant.reporting.theme import INSTITUTIONAL
 
-risk = aggregate_metrics(valuation, market)
+risk = aggregate_metrics(valuation)
 totals = risk.to_pandas().rename(columns={"metric_id": "key", "total": "USD per bp"})
 credit = totals[totals["key"].str.startswith("cs01::")]
 
@@ -318,7 +318,7 @@ report_rows = [
 ]
 pd.DataFrame(report_rows).to_csv("current-holdings.csv", index=False)
 
-report_risk = aggregate_metrics(report_valuation, report_market)
+report_risk = aggregate_metrics(report_valuation)
 
 report_shock = ScenarioSpec(
     id="report-usd-zero-plus100",
