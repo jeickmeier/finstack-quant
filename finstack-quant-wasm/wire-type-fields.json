@@ -4390,6 +4390,7 @@
     "special_servicer_id",
     "trustee_id"
   ],
+  "MetricAggregation": [],
   "MetricCoordinate": ["group", "value"],
   "MetricDefinition": [
     "category",
@@ -5245,6 +5246,7 @@
     "fx_rate",
     "fx_triangulated",
     "inapplicable_metrics",
+    "metric_bases",
     "metric_scale",
     "position_id",
     "risk_error",

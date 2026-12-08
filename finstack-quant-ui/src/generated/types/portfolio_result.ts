@@ -68,6 +68,12 @@ export type DB16B97F8B5Fc4Df27F1E = string;
  */
 export type D_7B23565757B9Df02Bdae = string;
 /**
+ * Linear measure basis declared by the instrument's metric owner.
+ *
+ * Serializes as `native_money`, `theta_period_money` or `factor_quantity`.
+ */
+export type D_7D066Baa2C2B52A3Cf08 = "native_money" | "theta_period_money" | "factor_quantity";
+/**
  * Valuation date (T+0) for the calculation.
  */
 export type Date = string;
@@ -1030,8 +1036,13 @@ export interface D_4387Faa8406186F84585 {
  *
  * Unqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)
  * are not additive because their risk factors may differ across positions.
- * Portfolio totals require qualified keys such as `delta::<underlying>` or
- * `bucketed_vega::<surface>::<expiry>::<strike>`.
+ * Portfolio totals require factor-qualified keys such as
+ * `delta::<underlying>` whose producer declares an aggregation basis
+ * ([`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases)):
+ * a `factor_quantity` key such as an equity's `delta::AAPL` (a share count)
+ * is summed without FX conversion, a money key is FX-converted, and an
+ * undeclared factor-qualified key is listed on
+ * [`PortfolioMetrics::unaggregated_metrics`] instead of being summed.
  * Instrument-specific measures such as yield and duration remain in
  * [`PortfolioMetrics::by_position`] and are listed on
  * [`PortfolioMetrics::unaggregated_metrics`].
@@ -1599,6 +1610,23 @@ export interface D_9Dd4A741B7Fdcbfadbb3 {
    * Listed in menu order. Empty for a position that supports the whole menu.
    */
   inapplicable_metrics?: D_7B23565757B9Df02Bdae[];
+  /**
+   * Aggregation basis the metric registry declares for each of this
+   * position's measures, keyed by the measure's full identifier.
+   *
+   * `native_money` and `theta_period_money` measures are amounts in the
+   * native currency and are FX-converted before summation;
+   * `factor_quantity` measures (for example `delta::AAPL` on an equity, a
+   * share count) are quantities of the named factor and are summed
+   * unconverted. A measure absent here has no declared basis: a
+   * factor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left
+   * out of portfolio totals, because neither its units nor its factor are
+   * known, and any other additive measure is treated as a native-currency
+   * amount.
+   */
+  metric_bases?: {
+    [k: string]: D_7D066Baa2C2B52A3Cf08;
+  };
   /**
    * Linear scaling factor to apply to summable risk measures.
    *

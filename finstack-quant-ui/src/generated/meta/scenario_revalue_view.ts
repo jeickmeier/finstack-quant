@@ -464,6 +464,29 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_127037842581160e344d",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation",
+    "description": "Linear measure basis declared by the instrument's metric owner.\n\nSerializes as `native_money`, `theta_period_money` or `factor_quantity`."
+  },
+  {
+    "path": "#/$defs/d_127037842581160e344d/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation/oneOf/0",
+    "const": "native_money",
+    "description": "Monetary value or P&L in the producing instrument's value currency."
+  },
+  {
+    "path": "#/$defs/d_127037842581160e344d/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation/oneOf/1",
+    "const": "theta_period_money",
+    "description": "Monetary period total with the companion realized theta horizon."
+  },
+  {
+    "path": "#/$defs/d_127037842581160e344d/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation/oneOf/2",
+    "const": "factor_quantity",
+    "description": "Quantity of the underlying identified by the qualified metric key."
+  },
+  {
     "path": "#/$defs/d_148bbe419288e7b68d26",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockUnit",
     "description": "Unit in which an applied shock's size is expressed."
@@ -6075,6 +6098,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PositionValue/properties/inapplicable_metrics/items",
     "ref": "#/$defs/MetricId",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricId"
+  },
+  {
+    "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/metric_bases",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PositionValue/properties/metric_bases",
+    "description": "Aggregation basis the metric registry declares for each of this\nposition's measures, keyed by the measure's full identifier.\n\n`native_money` and `theta_period_money` measures are amounts in the\nnative currency and are FX-converted before summation;\n`factor_quantity` measures (for example `delta::AAPL` on an equity, a\nshare count) are quantities of the named factor and are summed\nunconverted. A measure absent here has no declared basis: a\nfactor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left\nout of portfolio totals, because neither its units nor its factor are\nknown, and any other additive measure is treated as a native-currency\namount."
+  },
+  {
+    "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/metric_bases/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PositionValue/properties/metric_bases/additionalProperties",
+    "ref": "#/$defs/MetricAggregation",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation"
   },
   {
     "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/metric_scale",

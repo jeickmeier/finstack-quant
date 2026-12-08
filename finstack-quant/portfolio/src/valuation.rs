@@ -8,7 +8,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxConversionPolicy;
-use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::metrics::{MetricAggregation, MetricId};
 use finstack_quant_valuations::results::ValuationResult;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -89,6 +89,21 @@ pub struct PositionValue {
     /// Listed in menu order. Empty for a position that supports the whole menu.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inapplicable_metrics: Vec<MetricId>,
+
+    /// Aggregation basis the metric registry declares for each of this
+    /// position's measures, keyed by the measure's full identifier.
+    ///
+    /// `native_money` and `theta_period_money` measures are amounts in the
+    /// native currency and are FX-converted before summation;
+    /// `factor_quantity` measures (for example `delta::AAPL` on an equity, a
+    /// share count) are quantities of the named factor and are summed
+    /// unconverted. A measure absent here has no declared basis: a
+    /// factor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left
+    /// out of portfolio totals, because neither its units nor its factor are
+    /// known, and any other additive measure is treated as a native-currency
+    /// amount.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub metric_bases: IndexMap<MetricId, MetricAggregation>,
 
     /// Full valuation result with metrics (including computed risk measures).
     #[serde(default, skip_serializing_if = "Option::is_none")]

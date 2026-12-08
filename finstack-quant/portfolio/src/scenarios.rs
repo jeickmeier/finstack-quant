@@ -1194,6 +1194,7 @@ mod tests {
             risk_metrics_complete: true,
             risk_error: None,
             inapplicable_metrics: Vec::new(),
+            metric_bases: IndexMap::new(),
             valuation_result: None,
         };
         let mut position_values = IndexMap::new();

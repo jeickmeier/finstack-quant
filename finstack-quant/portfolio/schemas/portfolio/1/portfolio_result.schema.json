@@ -1,7 +1,7 @@
 {
   "$defs": {
     "AggregatedMetric": {
-      "description": "Aggregated metric across the portfolio.\n\nContains portfolio-wide totals as well as breakdowns by entity.\n\n# Additive versus non-additive metrics\n\nSumming currency-denominated rate and credit sensitivities across\npositions is standard desk practice: `dv01`, `cs01`, `pv01` and their\nbucketed series all measure a change per basis point of the *same* kind of\nrisk factor, and their sum is a portfolio-level number a risk manager can\nhedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and\n`index_delta` are likewise currency-denominated and linear in size.\n\nUnqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)\nare not additive because their risk factors may differ across positions.\nPortfolio totals require qualified keys such as `delta::<underlying>` or\n`bucketed_vega::<surface>::<expiry>::<strike>`.\nInstrument-specific measures such as yield and duration remain in\n[`PortfolioMetrics::by_position`] and are listed on\n[`PortfolioMetrics::unaggregated_metrics`].",
+      "description": "Aggregated metric across the portfolio.\n\nContains portfolio-wide totals as well as breakdowns by entity.\n\n# Additive versus non-additive metrics\n\nSumming currency-denominated rate and credit sensitivities across\npositions is standard desk practice: `dv01`, `cs01`, `pv01` and their\nbucketed series all measure a change per basis point of the *same* kind of\nrisk factor, and their sum is a portfolio-level number a risk manager can\nhedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and\n`index_delta` are likewise currency-denominated and linear in size.\n\nUnqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)\nare not additive because their risk factors may differ across positions.\nPortfolio totals require factor-qualified keys such as\n`delta::<underlying>` whose producer declares an aggregation basis\n([`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases)):\na `factor_quantity` key such as an equity's `delta::AAPL` (a share count)\nis summed without FX conversion, a money key is FX-converted, and an\nundeclared factor-qualified key is listed on\n[`PortfolioMetrics::unaggregated_metrics`] instead of being summed.\nInstrument-specific measures such as yield and duration remain in\n[`PortfolioMetrics::by_position`] and are listed on\n[`PortfolioMetrics::unaggregated_metrics`].",
       "properties": {
         "by_entity": {
           "additionalProperties": {
@@ -867,6 +867,26 @@
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
     },
+    "MetricAggregation": {
+      "description": "Linear measure basis declared by the instrument's metric owner.\n\nSerializes as `native_money`, `theta_period_money` or `factor_quantity`.",
+      "oneOf": [
+        {
+          "const": "native_money",
+          "description": "Monetary value or P&L in the producing instrument's value currency.",
+          "type": "string"
+        },
+        {
+          "const": "theta_period_money",
+          "description": "Monetary period total with the companion realized theta horizon.",
+          "type": "string"
+        },
+        {
+          "const": "factor_quantity",
+          "description": "Quantity of the underlying identified by the qualified metric key.",
+          "type": "string"
+        }
+      ]
+    },
     "MetricId": {
       "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage.",
       "type": "string"
@@ -1031,6 +1051,13 @@
             "$ref": "#/$defs/MetricId"
           },
           "type": "array"
+        },
+        "metric_bases": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MetricAggregation"
+          },
+          "description": "Aggregation basis the metric registry declares for each of this\nposition's measures, keyed by the measure's full identifier.\n\n`native_money` and `theta_period_money` measures are amounts in the\nnative currency and are FX-converted before summation;\n`factor_quantity` measures (for example `delta::AAPL` on an equity, a\nshare count) are quantities of the named factor and are summed\nunconverted. A measure absent here has no declared basis: a\nfactor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left\nout of portfolio totals, because neither its units nor its factor are\nknown, and any other additive measure is treated as a native-currency\namount.",
+          "type": "object"
         },
         "metric_scale": {
           "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so ratios and levels such as YTM remain unscaled\nat the position drill-down level. Size-linear measures, including the\nunqualified Greeks, are multiplied by it.",

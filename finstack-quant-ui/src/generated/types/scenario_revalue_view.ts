@@ -723,6 +723,12 @@ export type D_063Ae9Db6A43Cf0E770B = string;
  */
 export type D_4F9196221F8Fbfd9Bfe1 = string;
 /**
+ * Linear measure basis declared by the instrument's metric owner.
+ *
+ * Serializes as `native_money`, `theta_period_money` or `factor_quantity`.
+ */
+export type D_127037842581160E344D = "native_money" | "theta_period_money" | "factor_quantity";
+/**
  * Valuation date (T+0) for the calculation.
  */
 export type Date = string;
@@ -2602,6 +2608,23 @@ export interface DE33F6Bff4D9598Cfee56 {
    * Listed in menu order. Empty for a position that supports the whole menu.
    */
   inapplicable_metrics?: D_4F9196221F8Fbfd9Bfe1[];
+  /**
+   * Aggregation basis the metric registry declares for each of this
+   * position's measures, keyed by the measure's full identifier.
+   *
+   * `native_money` and `theta_period_money` measures are amounts in the
+   * native currency and are FX-converted before summation;
+   * `factor_quantity` measures (for example `delta::AAPL` on an equity, a
+   * share count) are quantities of the named factor and are summed
+   * unconverted. A measure absent here has no declared basis: a
+   * factor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left
+   * out of portfolio totals, because neither its units nor its factor are
+   * known, and any other additive measure is treated as a native-currency
+   * amount.
+   */
+  metric_bases?: {
+    [k: string]: D_127037842581160E344D;
+  };
   /**
    * Linear scaling factor to apply to summable risk measures.
    *

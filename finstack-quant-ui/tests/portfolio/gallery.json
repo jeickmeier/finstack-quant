@@ -143,6 +143,9 @@
           },
           "metric_scale": 1,
           "risk_metrics_complete": true,
+          "metric_bases": {
+            "theta": "theta_period_money"
+          },
           "valuation_result": {
             "schema_version": 1,
             "instrument_id": "US912828XG33",
@@ -221,6 +224,9 @@
           "metric_scale": 1,
           "risk_metrics_complete": true,
           "inapplicable_metrics": ["cs01"],
+          "metric_bases": {
+            "theta": "theta_period_money"
+          },
           "valuation_result": {
             "schema_version": 1,
             "instrument_id": "IRS-5Y-USD-STD",

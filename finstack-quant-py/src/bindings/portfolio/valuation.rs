@@ -51,6 +51,12 @@ py_getters!(PyPositionValue("PositionValue", module = "finstack_quant.portfolio.
         .iter()
         .map(|metric| metric.as_str().to_owned())
         .collect();
+    metric_bases -> std::collections::BTreeMap<String, String> = s
+        .inner
+        .metric_bases
+        .iter()
+        .map(|(metric, basis)| (metric.as_str().to_owned(), metric_basis_name(*basis).to_owned()))
+        .collect();
     valuation_result -> Option<PyValuationResult> = s
         .inner
         .valuation_result
@@ -58,6 +64,16 @@ py_getters!(PyPositionValue("PositionValue", module = "finstack_quant.portfolio.
         .map(|inner| PyValuationResult { inner });
 });
 serde_repr!(PyPositionValue, "PositionValue");
+
+/// Wire spelling of a metric aggregation basis.
+fn metric_basis_name(basis: finstack_quant_valuations::metrics::MetricAggregation) -> &'static str {
+    use finstack_quant_valuations::metrics::MetricAggregation;
+    match basis {
+        MetricAggregation::NativeMoney => "native_money",
+        MetricAggregation::ThetaPeriodMoney => "theta_period_money",
+        MetricAggregation::FactorQuantity => "factor_quantity",
+    }
+}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation")]
 #[pyclass(

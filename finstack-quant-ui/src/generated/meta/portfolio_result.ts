@@ -1984,6 +1984,29 @@ export default [
     "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage."
   },
   {
+    "path": "#/$defs/d_7d066baa2c2b52a3cf08",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation",
+    "description": "Linear measure basis declared by the instrument's metric owner.\n\nSerializes as `native_money`, `theta_period_money` or `factor_quantity`."
+  },
+  {
+    "path": "#/$defs/d_7d066baa2c2b52a3cf08/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation/oneOf/0",
+    "const": "native_money",
+    "description": "Monetary value or P&L in the producing instrument's value currency."
+  },
+  {
+    "path": "#/$defs/d_7d066baa2c2b52a3cf08/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation/oneOf/1",
+    "const": "theta_period_money",
+    "description": "Monetary period total with the companion realized theta horizon."
+  },
+  {
+    "path": "#/$defs/d_7d066baa2c2b52a3cf08/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation/oneOf/2",
+    "const": "factor_quantity",
+    "description": "Quantity of the underlying identified by the qualified metric key."
+  },
+  {
     "path": "#/$defs/d_82043e53bf45ab06b64b",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ToleranceConfig",
     "description": "Numerical tolerance configuration for floating-point comparisons.\n\nProvides the configurable epsilon for generic floating-point zero-checks.\nThe default is chosen to balance numerical stability with practical\nprecision requirements.\n\n# Examples\n```rust\nuse finstack_quant_core::config::ToleranceConfig;\n\nlet mut tol = ToleranceConfig::default();\nassert_eq!(tol.generic_epsilon, 1e-10);\n\n// Customize for stricter comparisons\ntol.generic_epsilon = 1e-12;\n```"
@@ -1999,7 +2022,7 @@ export default [
   {
     "path": "#/$defs/d_97356da37e043f45cd2f",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric",
-    "description": "Aggregated metric across the portfolio.\n\nContains portfolio-wide totals as well as breakdowns by entity.\n\n# Additive versus non-additive metrics\n\nSumming currency-denominated rate and credit sensitivities across\npositions is standard desk practice: `dv01`, `cs01`, `pv01` and their\nbucketed series all measure a change per basis point of the *same* kind of\nrisk factor, and their sum is a portfolio-level number a risk manager can\nhedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and\n`index_delta` are likewise currency-denominated and linear in size.\n\nUnqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)\nare not additive because their risk factors may differ across positions.\nPortfolio totals require qualified keys such as `delta::<underlying>` or\n`bucketed_vega::<surface>::<expiry>::<strike>`.\nInstrument-specific measures such as yield and duration remain in\n[`PortfolioMetrics::by_position`] and are listed on\n[`PortfolioMetrics::unaggregated_metrics`]."
+    "description": "Aggregated metric across the portfolio.\n\nContains portfolio-wide totals as well as breakdowns by entity.\n\n# Additive versus non-additive metrics\n\nSumming currency-denominated rate and credit sensitivities across\npositions is standard desk practice: `dv01`, `cs01`, `pv01` and their\nbucketed series all measure a change per basis point of the *same* kind of\nrisk factor, and their sum is a portfolio-level number a risk manager can\nhedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and\n`index_delta` are likewise currency-denominated and linear in size.\n\nUnqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)\nare not additive because their risk factors may differ across positions.\nPortfolio totals require factor-qualified keys such as\n`delta::<underlying>` whose producer declares an aggregation basis\n([`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases)):\na `factor_quantity` key such as an equity's `delta::AAPL` (a share count)\nis summed without FX conversion, a money key is FX-converted, and an\nundeclared factor-qualified key is listed on\n[`PortfolioMetrics::unaggregated_metrics`] instead of being summed.\nInstrument-specific measures such as yield and duration remain in\n[`PortfolioMetrics::by_position`] and are listed on\n[`PortfolioMetrics::unaggregated_metrics`]."
   },
   {
     "path": "#/$defs/d_97356da37e043f45cd2f/properties/by_entity",
@@ -3236,6 +3259,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionValue/properties/inapplicable_metrics/items",
     "ref": "#/$defs/MetricId",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricId"
+  },
+  {
+    "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/metric_bases",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionValue/properties/metric_bases",
+    "description": "Aggregation basis the metric registry declares for each of this\nposition's measures, keyed by the measure's full identifier.\n\n`native_money` and `theta_period_money` measures are amounts in the\nnative currency and are FX-converted before summation;\n`factor_quantity` measures (for example `delta::AAPL` on an equity, a\nshare count) are quantities of the named factor and are summed\nunconverted. A measure absent here has no declared basis: a\nfactor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left\nout of portfolio totals, because neither its units nor its factor are\nknown, and any other additive measure is treated as a native-currency\namount."
+  },
+  {
+    "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/metric_bases/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionValue/properties/metric_bases/additionalProperties",
+    "ref": "#/$defs/MetricAggregation",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation"
   },
   {
     "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/metric_scale",

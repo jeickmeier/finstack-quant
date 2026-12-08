@@ -259,6 +259,39 @@ class PositionValue(_FactoryOnly):
         ...
 
     @property
+    def metric_bases(self) -> dict[str, str]:
+        """
+        Aggregation basis the metric registry declares for each measure.
+
+        ``"native_money"`` and ``"theta_period_money"`` measures are amounts in
+        the native currency and are FX-converted before portfolio summation;
+        ``"factor_quantity"`` measures (for example an equity's
+        ``delta::AAPL``, a share count) are quantities of the named factor and
+        are summed unconverted. A measure missing here has no declared basis:
+        a factor-qualified Greek (``delta::<x>``, ``vega::<x>``) is then left
+        out of portfolio totals, and any other additive measure is treated as
+        a native-currency amount.
+
+        Returns
+        -------
+        dict[str, str]
+            Basis name keyed by full metric identifier. Empty when no measure
+            declares one.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import PositionValue
+        >>> doc = '{"position_id":"p1","entity_id":"e1","value_native":{"amount":"1","currency":"USD"},"value_base":{"amount":"1","currency":"USD"},"metric_scale":1.0,"risk_metrics_complete":true,"metric_bases":{"delta::AAPL":"factor_quantity"}}'
+        >>> PositionValue.from_json(doc).metric_bases
+        {'delta::AAPL': 'factor_quantity'}
+        """
+        ...
+
+    @property
     def valuation_result(self) -> ValuationResult | None:
         """Return the instrument valuation retained for this position.
 

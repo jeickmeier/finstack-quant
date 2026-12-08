@@ -233,6 +233,7 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
             .clone()
             .with_metric_registry(finstack_quant_valuations::pricer::STANDARD.shared_metrics())
     };
+    let registry = pricing_options.metric_registry.clone();
     let (valuation_result, risk_metrics_complete, risk_error) = match position
         .instrument
         .price_with_metrics(input.market, input.as_of, &requested, pricing_options)
@@ -282,6 +283,20 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
 
     let value_native = position.scale_value(valuation_result.value)?;
     let (value_base, fx) = collapse_to_base(input, value_native)?;
+    let instrument_type = position.instrument.key();
+    let metric_bases = registry
+        .map(|registry| {
+            valuation_result
+                .measures
+                .keys()
+                .filter_map(|id| {
+                    registry
+                        .metric_aggregation(id, instrument_type)
+                        .map(|basis| (id.clone(), basis))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
 
     Ok(PositionValue {
         position_id: position.position_id.clone(),
@@ -294,6 +309,7 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
         risk_metrics_complete,
         risk_error,
         inapplicable_metrics,
+        metric_bases,
         valuation_result: Some(valuation_result),
     })
 }

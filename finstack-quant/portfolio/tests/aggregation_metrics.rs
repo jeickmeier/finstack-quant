@@ -445,3 +445,118 @@ fn position_level_greeks_are_position_sized() {
     // Unqualified Greeks still have no portfolio total.
     assert!(metrics.get_total("delta").is_none());
 }
+
+/// S2 (audit F1-01): `delta::<ticker>` on an equity is a share count (the
+/// registry declares it `FactorQuantity`), not a currency amount. In a EUR-base
+/// book a 1,000-share USD position has 1,000 shares of AAPL exposure whatever
+/// the USD→EUR rate; multiplying by FX (0.92) reports 920 shares.
+#[test]
+fn factor_quantity_delta_is_not_fx_converted() {
+    use finstack_quant_portfolio::valuation::{PortfolioValuationOptions, RequestedMetrics};
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+    let as_of = base_date();
+    let equity = Equity::new("EQ-AAPL", "AAPL", Currency::USD).with_quoted_spot(100.0);
+    let position = Position::new(
+        "POS_AAPL",
+        "E1",
+        "EQ-AAPL",
+        Arc::new(equity),
+        1_000.0,
+        PositionUnit::Units,
+    )
+    .unwrap();
+    let portfolio = Portfolio::builder("P")
+        .base_currency(Currency::EUR)
+        .as_of(as_of)
+        .entity(Entity::new("E1"))
+        .position(position)
+        .build()
+        .unwrap();
+
+    let market = market_with_usd_and_fx(0.92);
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market,
+        &FinstackConfig::default(),
+        &PortfolioValuationOptions {
+            metrics: RequestedMetrics::Only(vec![MetricId::Delta]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    // PV is FX-converted: 1,000 × 100 USD × 0.92 = 92,000 EUR.
+    assert!((valuation.total_base_currency.amount() - 92_000.0).abs() < 1e-6);
+
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
+    // Hand value: 1,000 shares × per-share delta 1 = 1,000 shares, no FX.
+    assert_eq!(metrics.get_total("delta::AAPL"), Some(1_000.0));
+    assert_eq!(
+        metrics
+            .get_metric("delta::AAPL")
+            .unwrap()
+            .by_entity
+            .get("E1"),
+        Some(&1_000.0)
+    );
+}
+
+/// S2 (audit F1-02): a factor-qualified Greek whose producer declares no
+/// aggregation basis has no portfolio total. The commodity spread option emits
+/// `delta::leg1` for whichever commodity is its first leg; two such positions on
+/// different commodities used to be summed into one meaningless 0.4 + 0.7 = 1.1.
+#[test]
+fn undeclared_factor_greek_is_not_summed() {
+    let leg1 = MetricId::custom("delta::leg1");
+    let position = |id: &str, delta: f64| {
+        let mut measures = IndexMap::new();
+        measures.insert(leg1.clone(), delta);
+        measures.insert(MetricId::Dv01, 10.0);
+        Position::new(
+            id,
+            "E1",
+            id,
+            Arc::new(FixedMetricInstrument::new(
+                id,
+                Money::new(100.0, Currency::USD).expect("valid money fixture"),
+                measures,
+            )),
+            1.0,
+            PositionUnit::Units,
+        )
+        .unwrap()
+    };
+    let portfolio = Portfolio::builder("P")
+        .base_currency(Currency::USD)
+        .as_of(base_date())
+        .entity(Entity::new("E1"))
+        .position(position("SPREAD_BRENT_WTI", 0.4))
+        .position(position("SPREAD_GAS_POWER", 0.7))
+        .build()
+        .unwrap();
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market_with_usd(),
+        &FinstackConfig::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
+
+    assert!(metrics.get_total("delta::leg1").is_none());
+    assert!(
+        metrics
+            .unaggregated_metrics
+            .contains(&"delta::leg1".to_string())
+    );
+    // Per-position values and other totals are unaffected.
+    assert_eq!(
+        metrics
+            .get_position_metrics("SPREAD_GAS_POWER")
+            .unwrap()
+            .metrics
+            .get(&leg1),
+        Some(&0.7)
+    );
+    assert_eq!(metrics.get_total("dv01"), Some(20.0));
+}

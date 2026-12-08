@@ -22,7 +22,7 @@ use crate::valuation::PortfolioValuation;
 use finstack_quant_core::FxHashSet;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_valuations::metrics::{MetricId, is_additive_metric};
+use finstack_quant_valuations::metrics::{MetricAggregation, MetricId, is_additive_metric};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -41,8 +41,13 @@ use serde::{Deserialize, Serialize};
 ///
 /// Unqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)
 /// are not additive because their risk factors may differ across positions.
-/// Portfolio totals require qualified keys such as `delta::<underlying>` or
-/// `bucketed_vega::<surface>::<expiry>::<strike>`.
+/// Portfolio totals require factor-qualified keys such as
+/// `delta::<underlying>` whose producer declares an aggregation basis
+/// ([`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases)):
+/// a `factor_quantity` key such as an equity's `delta::AAPL` (a share count)
+/// is summed without FX conversion, a money key is FX-converted, and an
+/// undeclared factor-qualified key is listed on
+/// [`PortfolioMetrics::unaggregated_metrics`] instead of being summed.
 /// Instrument-specific measures such as yield and duration remain in
 /// [`PortfolioMetrics::by_position`] and are listed on
 /// [`PortfolioMetrics::unaggregated_metrics`].
@@ -261,7 +266,9 @@ pub struct SkippedMetric {
 /// multiplied by the spot rate the valuation stamped on the position
 /// ([`PositionValue::fx_rate`](crate::valuation::PositionValue::fx_rate)),
 /// the factor that converted its PV. Positions already in base currency use a
-/// conversion factor of one.
+/// conversion factor of one. Measures the registry declares `factor_quantity`
+/// (see [`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases))
+/// are quantities of a named factor, not money, and are summed unconverted.
 ///
 /// # Warning: scalar spot and vol Greeks are not summed
 ///
@@ -331,6 +338,7 @@ pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetr
                     entity_id: position_value.entity_id.clone(),
                     currency: position_value.value_native.currency(),
                     metrics,
+                    bases: position_value.metric_bases.clone(),
                     fx_rate,
                 })
             })
@@ -401,7 +409,48 @@ struct PositionMetricData {
     entity_id: EntityId,
     currency: Currency,
     metrics: IndexMap<MetricId, f64>,
+    bases: IndexMap<MetricId, MetricAggregation>,
     fx_rate: f64,
+}
+
+/// The factor that converts one position measure into its portfolio-total
+/// units, or `None` when the measure has no portfolio total.
+///
+/// The name allowlist decides additivity. Among additive measures, a declared
+/// `FactorQuantity` is a quantity of the named factor and sums unconverted; a
+/// declared money basis converts with the position's FX rate. A
+/// factor-qualified Greek with no declared basis is left out, since neither its
+/// units nor whether its suffix names a real factor are known (the commodity
+/// spread option's `delta::leg1` would otherwise be summed across underlyings).
+/// Any other additive measure is a native-currency amount.
+fn total_conversion(
+    metric_id: &MetricId,
+    basis: Option<MetricAggregation>,
+    fx_rate: f64,
+) -> Option<f64> {
+    if !is_additive_metric(metric_id) {
+        return None;
+    }
+    match basis {
+        Some(MetricAggregation::FactorQuantity) => Some(1.0),
+        None if is_factor_qualified_greek(metric_id) => None,
+        Some(MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney) | None => {
+            Some(fx_rate)
+        }
+    }
+}
+
+/// A Greek qualified by a factor suffix, such as `delta::AAPL`.
+fn is_factor_qualified_greek(metric_id: &MetricId) -> bool {
+    metric_id
+        .as_str()
+        .split_once("::")
+        .is_some_and(|(base, _)| {
+            matches!(
+                base,
+                "delta" | "gamma" | "vega" | "vanna" | "volga" | "bucketed_vega"
+            )
+        })
 }
 
 /// Aggregate collected position metric data into portfolio metrics.
@@ -422,9 +471,9 @@ fn aggregate_collected_metrics(collected: Vec<PositionMetricData>) -> Result<Por
 
         for (metric_id, value) in &data.metrics {
             let metric_name = metric_id.as_str();
-            if !is_additive_metric(metric_id) {
-                unaggregated.insert(metric_name.to_string());
-            } else {
+            let conversion =
+                total_conversion(metric_id, data.bases.get(metric_id).copied(), fx_rate);
+            if let Some(conversion) = conversion {
                 if !value.is_finite() {
                     tracing::warn!(
                         metric_id = %metric_name,
@@ -440,7 +489,7 @@ fn aggregate_collected_metrics(collected: Vec<PositionMetricData>) -> Result<Por
                     continue;
                 }
 
-                let value_base = *value * fx_rate;
+                let value_base = *value * conversion;
 
                 metric_values
                     .entry(metric_id.clone())
@@ -453,6 +502,8 @@ fn aggregate_collected_metrics(collected: Vec<PositionMetricData>) -> Result<Por
                     .entry(entity_id.clone())
                     .or_default()
                     .add(value_base)?;
+            } else {
+                unaggregated.insert(metric_name.to_string());
             }
         }
 
@@ -696,6 +747,7 @@ mod tests {
             risk_metrics_complete: true,
             risk_error: None,
             inapplicable_metrics: Vec::new(),
+            metric_bases: IndexMap::new(),
             valuation_result: None,
         };
         let rate = fx_rate_for_position(&position_value, Currency::USD).expect("stamped rate");
@@ -730,6 +782,7 @@ mod tests {
                     risk_metrics_complete: true,
                     risk_error: None,
                     inapplicable_metrics: Vec::new(),
+                    metric_bases: IndexMap::new(),
                     valuation_result: Some(valuation_result),
                 },
             );
@@ -777,6 +830,7 @@ mod tests {
                 entity_id: EntityId::from(entity.to_string()),
                 currency: Currency::USD,
                 fx_rate: 1.0,
+                bases: IndexMap::new(),
                 metrics,
             }
         }
@@ -824,6 +878,7 @@ mod tests {
                 entity_id: "ENTITY".into(),
                 currency: Currency::USD,
                 metrics: IndexMap::from([(metric.clone(), value)]),
+                bases: IndexMap::new(),
                 fx_rate: 1.0,
             })
             .collect();

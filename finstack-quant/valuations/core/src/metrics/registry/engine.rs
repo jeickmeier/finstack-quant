@@ -55,7 +55,11 @@ pub(crate) fn validate_measure(
 }
 
 /// Linear measure basis declared by the instrument's metric owner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Serializes as `native_money`, `theta_period_money` or `factor_quantity`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub enum MetricAggregation {
     /// Monetary value or P&L in the producing instrument's value currency.
     NativeMoney,
