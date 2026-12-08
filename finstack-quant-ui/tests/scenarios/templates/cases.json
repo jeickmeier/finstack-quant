@@ -275,12 +275,14 @@
         ],
         "warnings": [
           {
-            "kind": "equity_not_found",
-            "id": "SPX"
+            "kind": "unresolved_target",
+            "target_kind": "equity",
+            "target": "SPX"
           },
           {
-            "kind": "equity_not_found",
-            "id": "NDX"
+            "kind": "unresolved_target",
+            "target_kind": "equity",
+            "target": "NDX"
           }
         ],
         "meta": {

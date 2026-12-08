@@ -46,8 +46,9 @@ it("lists every warning variant generically by kind and returned fields", () => 
   render(<MarketScenarioReport report={report("missing-equity-10pct")} />);
   const warnings = screen.getByRole("table", { name: "Warnings" });
   const row = within(warnings).getAllByRole("row")[1]!;
-  expect(row.textContent).toContain("equity_not_found");
-  expect(row.textContent).toContain("id ACME");
+  expect(row.textContent).toContain("unresolved_target");
+  expect(row.textContent).toContain("target_kind equity");
+  expect(row.textContent).toContain("target ACME");
   expect(screen.queryByRole("region", { name: "Time roll" })).toBeNull();
 });
 it("shows the empty, loading and native-error states", () => {

@@ -3,7 +3,7 @@
 use crate::engine::ExecutionContext;
 use crate::engine::ScenarioEffect;
 use crate::error::Result;
-use crate::warning::Warning;
+use crate::warning::{UnresolvedTargetKind, Warning};
 use finstack_quant_core::types::CurveId;
 
 /// Generate effects for an equity-price percent shock.
@@ -20,8 +20,9 @@ pub(crate) fn equity_pct_effects(
                 pct,
             });
         } else {
-            effects.push(ScenarioEffect::Warning(Warning::EquityNotFound {
-                id: id.clone(),
+            effects.push(ScenarioEffect::Warning(Warning::UnresolvedTarget {
+                target_kind: UnresolvedTargetKind::Equity,
+                target: id.clone(),
             }));
         }
     }

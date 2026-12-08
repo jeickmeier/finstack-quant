@@ -791,8 +791,9 @@
         },
         "warnings": [
           {
-            "kind": "equity_not_found",
-            "id": "ACME"
+            "kind": "unresolved_target",
+            "target_kind": "equity",
+            "target": "ACME"
           }
         ],
         "meta": {

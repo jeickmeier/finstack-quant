@@ -422,11 +422,15 @@ export type DB3A70F30000C75370Aed =
       [k: string]: unknown;
     }
   | {
+      kind: "unresolved_target";
       /**
-       * Equity price identifier.
+       * The unresolved identifier or filter, as written in the operation.
        */
-      id: string;
-      kind: "equity_not_found";
+      target: string;
+      /**
+       * What kind of target failed to resolve.
+       */
+      target_kind: "equity" | "instrument_types" | "instrument_attrs";
       [k: string]: unknown;
     }
   | {
@@ -602,14 +606,6 @@ export type DB3A70F30000C75370Aed =
        * Whether the shock is a price (`"price"`) or spread (`"spread"`).
        */
       shock_kind: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Free-text description of the filter (e.g. `IndexMap` debug form).
-       */
-      filter_desc: string;
-      kind: "instrument_shock_no_match";
       [k: string]: unknown;
     }
   | {

@@ -308,7 +308,7 @@ fn test_attribute_based_operations_without_inventory_are_rejected() {
 }
 
 #[test]
-fn test_stmt_forecast_percent_missing_node_warns() {
+fn test_stmt_forecast_percent_missing_node_errors() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
@@ -342,15 +342,10 @@ fn test_stmt_forecast_percent_missing_node_warns() {
         as_of: base_date,
     };
 
-    let report = engine.apply(&scenario, &mut ctx).unwrap();
-    assert_eq!(report.operations_applied, 0);
+    let error = engine.apply(&scenario, &mut ctx).unwrap_err();
     assert!(
-        report
-            .warnings
-            .iter()
-            .any(|w| w.to_string().contains("NOPE")),
-        "expected warning about missing node, got {:?}",
-        report.warnings
+        matches!(&error, finstack_quant_scenarios::Error::NodeNotFound { node_id } if node_id == "NOPE"),
+        "{error}"
     );
 }
 
@@ -406,9 +401,11 @@ fn test_rate_binding_missing_curve() {
         as_of: base_date,
     };
 
-    let report = engine.apply(&scenario, &mut ctx).unwrap();
-    assert!(!report.warnings.is_empty());
-    assert!(report.warnings[0].to_string().contains("NONEXISTENT_CURVE"));
+    let error = engine.apply(&scenario, &mut ctx).unwrap_err();
+    assert!(
+        matches!(&error, finstack_quant_scenarios::Error::MarketDataNotFound { id } if id == "NONEXISTENT_CURVE"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -465,9 +462,11 @@ fn test_rate_binding_missing_node() {
         as_of: base_date,
     };
 
-    let report = engine.apply(&scenario, &mut ctx).unwrap();
-    assert!(!report.warnings.is_empty());
-    assert!(report.warnings[0].to_string().contains("NONEXISTENT_NODE"));
+    let error = engine.apply(&scenario, &mut ctx).unwrap_err();
+    assert!(
+        matches!(&error, finstack_quant_scenarios::Error::NodeNotFound { node_id } if node_id == "NONEXISTENT_NODE"),
+        "{error}"
+    );
 }
 
 #[test]

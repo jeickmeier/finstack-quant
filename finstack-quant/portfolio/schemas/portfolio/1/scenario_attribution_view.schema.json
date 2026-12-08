@@ -3452,6 +3452,26 @@
       },
       "type": "object"
     },
+    "UnresolvedTargetKind": {
+      "description": "Kind of target named by a [`Warning::UnresolvedTarget`].",
+      "oneOf": [
+        {
+          "const": "equity",
+          "description": "An equity price id absent from the market.",
+          "type": "string"
+        },
+        {
+          "const": "instrument_types",
+          "description": "An instrument-type filter; the target lists the types, comma separated.",
+          "type": "string"
+        },
+        {
+          "const": "instrument_attrs",
+          "description": "An instrument-attribute filter; the target lists `key=value` pairs.",
+          "type": "string"
+        }
+      ]
+    },
     "VolAttribution": {
       "description": "Detailed attribution for implied volatility changes.\n\nProvides per-surface breakdown.",
       "properties": {
@@ -3500,20 +3520,25 @@
           "type": "object"
         },
         {
-          "description": "Equity identifier was missing from the market context; no bump applied.",
+          "description": "A shock named a target that resolved to nothing, so it was not applied\nand is not counted in `operations_applied`: an equity id absent from\nthe market, or an instrument filter that matched no instrument.\nUnknown curves, surfaces, statement nodes and rate-binding curves are\nerrors instead.",
           "properties": {
-            "id": {
-              "description": "Equity price identifier.",
+            "kind": {
+              "const": "unresolved_target",
               "type": "string"
             },
-            "kind": {
-              "const": "equity_not_found",
+            "target": {
+              "description": "The unresolved identifier or filter, as written in the operation.",
               "type": "string"
+            },
+            "target_kind": {
+              "$ref": "#/$defs/UnresolvedTargetKind",
+              "description": "What kind of target failed to resolve."
             }
           },
           "required": [
             "kind",
-            "id"
+            "target_kind",
+            "target"
           ],
           "type": "object"
         },
@@ -3698,24 +3723,6 @@
             "shock_kind",
             "inst_type",
             "instrument_id"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "Instrument shock found no instruments matching the filter.",
-          "properties": {
-            "filter_desc": {
-              "description": "Free-text description of the filter (e.g. `IndexMap` debug form).",
-              "type": "string"
-            },
-            "kind": {
-              "const": "instrument_shock_no_match",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "filter_desc"
           ],
           "type": "object"
         },

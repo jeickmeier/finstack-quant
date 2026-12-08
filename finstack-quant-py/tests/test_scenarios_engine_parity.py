@@ -239,7 +239,11 @@ def test_report_exposes_structured_warnings_and_counters() -> None:
     report = result.report
     assert isinstance(report, ApplicationReport)
     assert report.warning_count == len(report.warnings) == 1
-    assert report.warnings[0]["kind"] == "equity_not_found"
+    assert report.warnings[0] == {
+        "kind": "unresolved_target",
+        "target_kind": "equity",
+        "target": "MISSING",
+    }
     assert "warnings=1" in repr(result)
     assert "operations_applied=" in repr(report)
 

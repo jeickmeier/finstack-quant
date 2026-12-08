@@ -145,7 +145,7 @@ pub use templates::metadata::{AssetClass, TemplateMetadata, TemplateSeverity};
 pub use templates::registry::{
     build_from_template, build_template_component, list_builtin_template_metadata,
 };
-pub use warning::Warning;
+pub use warning::{UnresolvedTargetKind, Warning};
 
 /// Compiles the crate `README.md` Rust samples as doctests.
 ///

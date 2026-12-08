@@ -2164,7 +2164,7 @@
           "uri": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
           "pointer": "#",
           "source": "finstack-quant/portfolio/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
-          "sha256": "ef7b07df646eac815de82e10bdd161270ae4e64588f04c01aaaf814d8987aacd",
+          "sha256": "2735f28b08e9e3ca9d995ec03195a3a95b96f5c081bd44d682c07d1c2f4dbc36",
           "description": "One scenario's P&L with its provenance: one entry of `scenario_pnl`."
         }
       ]

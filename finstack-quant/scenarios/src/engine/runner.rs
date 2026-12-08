@@ -114,6 +114,50 @@ pub(super) fn record_forecast_result(
     }
 }
 
+/// Fail before any mutation when a statement operation or rate binding names
+/// a model node or curve that does not exist.
+///
+/// Statement and rate-binding operations run after the market is committed,
+/// so these lookups are checked up front: a forecast shock or binding on a
+/// missing node is [`Error::NodeNotFound`](crate::error::Error::NodeNotFound),
+/// and a binding to a curve in neither the discount nor the forward
+/// collection is [`Error::MarketDataNotFound`](crate::error::Error::MarketDataNotFound).
+/// Scenario operations never add curves, so the opening market decides.
+fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Result<()> {
+    let standing = ctx
+        .rate_bindings
+        .iter()
+        .flat_map(|bindings| bindings.values());
+    let operation_bindings = spec.operations.iter().filter_map(|op| match op {
+        OperationSpec::RateBinding { binding } => Some(binding),
+        _ => None,
+    });
+    let nodes = spec.operations.iter().filter_map(|op| match op {
+        OperationSpec::StmtForecastPercent { node_id, .. }
+        | OperationSpec::StmtForecastAssign { node_id, .. } => Some(node_id),
+        _ => None,
+    });
+    let bindings: Vec<&RateBindingSpec> = standing.chain(operation_bindings).collect();
+    if let Some(model) = ctx.model.as_deref() {
+        for node_id in nodes.chain(bindings.iter().map(|binding| &binding.node_id)) {
+            if model.get_node(node_id.as_str()).is_none() {
+                return Err(crate::error::Error::NodeNotFound {
+                    node_id: node_id.as_str().to_string(),
+                });
+            }
+        }
+    }
+    for binding in bindings {
+        let curve_id = binding.curve_id.as_str();
+        if ctx.market.get_discount(curve_id).is_err() && ctx.market.get_forward(curve_id).is_err() {
+            return Err(crate::error::Error::MarketDataNotFound {
+                id: curve_id.to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn par_cds_ids(op: &OperationSpec) -> Option<(&CurveId, Option<&CurveId>)> {
     match op {
         OperationSpec::CurveParallelBp {
@@ -337,7 +381,12 @@ impl ScenarioEngine {
     /// after spec validation and before any mutation. Returns validation
     /// errors for an invalid spec, unsupported operation data, hierarchy
     /// expansion failures, missing or wrong-kind active market objects, or
-    /// hierarchy-targeted operations without an attached hierarchy.
+    /// hierarchy-targeted operations without an attached hierarchy. A
+    /// statement operation or rate binding naming a missing model node returns
+    /// `NodeNotFound`, and a rate binding to a missing curve returns
+    /// `MarketDataNotFound`, both before any mutation. An equity id or
+    /// instrument filter that resolves to nothing is not an error: it is
+    /// reported as a `UnresolvedTarget` warning and not counted.
     ///
     /// # Arguments
     ///
@@ -353,6 +402,7 @@ impl ScenarioEngine {
         if spec.mutates_instruments() && ctx.instruments.is_none() {
             return Err(crate::error::Error::validation(MISSING_INSTRUMENTS));
         }
+        check_statement_targets(spec, ctx)?;
 
         let mut applied = 0;
         let mut warnings: Vec<Warning> = Vec::new();

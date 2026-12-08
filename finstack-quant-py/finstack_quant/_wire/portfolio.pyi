@@ -3998,6 +3998,11 @@ class UnmatchedEntryDict(TypedDict):
     Portfolio position identifier.
     """
 
+UnresolvedTargetKind: TypeAlias = Literal["equity", "instrument_types", "instrument_attrs"]
+"""
+Kind of target named by a [`Warning::UnresolvedTarget`].
+"""
+
 class VmParameters(TypedDict):
     """
     Variation margin parameters.
@@ -4103,16 +4108,24 @@ class WarningDiscountCurveHeuristic(TypedDict):
     Reason text describing the heuristic path.
     """
 
-class WarningEquityNotFound(TypedDict):
+class WarningUnresolvedTarget(TypedDict):
     """
-    Equity identifier was missing from the market context; no bump applied.
+    A shock named a target that resolved to nothing, so it was not applied
+    and is not counted in `operations_applied`: an equity id absent from
+    the market, or an instrument filter that matched no instrument.
+    Unknown curves, surfaces, statement nodes and rate-binding curves are
+    errors instead.
     """
 
-    id: str
+    kind: Literal["unresolved_target"]
+    target: str
     """
-    Equity price identifier.
+    The unresolved identifier or filter, as written in the operation.
     """
-    kind: Literal["equity_not_found"]
+    target_kind: UnresolvedTargetKind
+    """
+    What kind of target failed to resolve.
+    """
 
 class WarningRateBindingNoForecastValues(TypedDict):
     """
@@ -4241,17 +4254,6 @@ class WarningInstrumentShockNotApplied(TypedDict):
     Whether the shock is a price (`"price"`) or spread (`"spread"`).
     """
 
-class WarningInstrumentShockNoMatch(TypedDict):
-    """
-    Instrument shock found no instruments matching the filter.
-    """
-
-    filter_desc: str
-    """
-    Free-text description of the filter (e.g. `IndexMap` debug form).
-    """
-    kind: Literal["instrument_shock_no_match"]
-
 class WarningCorrelationShockNoMatch(TypedDict):
     """
     Correlation shock found no `StructuredCredit` instruments with a
@@ -4344,7 +4346,7 @@ class WarningTimeRollInstrumentFailed(TypedDict):
 
 Warning: TypeAlias = (
     WarningDiscountCurveHeuristic
-    | WarningEquityNotFound
+    | WarningUnresolvedTarget
     | WarningRateBindingNoForecastValues
     | WarningRateBindingFailed
     | WarningStatementNodeNoValues
@@ -4353,7 +4355,6 @@ Warning: TypeAlias = (
     | WarningModelReevaluationFailed
     | WarningFxTriangulationInconsistent
     | WarningInstrumentShockNotApplied
-    | WarningInstrumentShockNoMatch
     | WarningCorrelationShockNoMatch
     | WarningCorrelationClamped
     | WarningTenorExtrapolated
@@ -8953,6 +8954,7 @@ __all__ = [
     "TradeUniverse",
     "TwrrPeriod",
     "UnmatchedEntry",
+    "UnresolvedTargetKind",
     "ValidationReport",
     "VmParameters",
     "VolAttribution",

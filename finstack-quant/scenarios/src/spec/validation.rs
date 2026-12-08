@@ -180,6 +180,9 @@ impl OperationSpec {
                         "Equity IDs cannot be empty".into(),
                     ));
                 }
+                for id in ids {
+                    check_id(id, "equity id")?;
+                }
                 check_finite(*pct, "pct")?;
                 check_price_pct_floor(*pct, "pct")?;
             }
@@ -365,8 +368,16 @@ pub(super) fn check_finite(val: f64, name: &str) -> crate::error::Result<()> {
     finstack_quant_core::validation::validate_f64_finite(val, name).map_err(map_core_validation)
 }
 
+/// Reject a blank identifier, or one with leading or trailing whitespace: a
+/// padded id such as `"SPX "` names nothing in the market.
 pub(super) fn check_id(id: &str, name: &str) -> crate::error::Result<()> {
-    finstack_quant_core::validation::validate_non_blank(id, name).map_err(map_core_validation)
+    finstack_quant_core::validation::validate_non_blank(id, name).map_err(map_core_validation)?;
+    if id.trim() != id {
+        return Err(crate::error::Error::Validation(format!(
+            "Invalid {name}: {id:?} has leading or trailing whitespace"
+        )));
+    }
+    Ok(())
 }
 
 pub(super) fn check_pct_floor(val: f64, name: &str) -> crate::error::Result<()> {

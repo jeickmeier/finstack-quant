@@ -95,7 +95,7 @@ Convert input price percentage to decimal `d=pct/100`; spread stays in basis poi
 
 Traverse each top-level instrument in order. If it matches, update that root and stop descending this branch. If it does not match and is a `CompositeInstrument`, clone the composite, materialize each embedded leg from its canonical representation, recursively apply matching child shocks, serialize changed children back into the cloned leg specification, and replace the root if any serialized child changed. This retains resolved leg quantities and other composite state; it does not rebalance positions to offset a stressed mark. The outcome counts changed top-level inventory entries, not the number of matched nested leaves.
 
-An unsupported match (no pricing overrides for a price shock; `scenario_spread_shock_supported()` false for a spread shock) is left unchanged, is not counted as changed/applied, and emits `InstrumentShockNotApplied` naming the instrument (scenarios audit 2026-12-06 M2, owner decision D3). Nothing is written to instrument metadata. Attribute filters with zero matches warn; type filters with zero matches do not.
+An unsupported match (no pricing overrides for a price shock; `scenario_spread_shock_supported()` false for a spread shock) is left unchanged, is not counted as changed/applied, and emits `InstrumentShockNotApplied` naming the instrument (scenarios audit 2026-12-06 M2, owner decision D3). Nothing is written to instrument metadata. A type or attribute filter that matches no instrument emits `UnresolvedTarget` (D1).
 
 ## Failure, report limits and alternatives
 

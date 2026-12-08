@@ -28,10 +28,16 @@ pub enum Warning {
         reason: String,
     },
 
-    /// Equity identifier was missing from the market context; no bump applied.
-    EquityNotFound {
-        /// Equity price identifier.
-        id: String,
+    /// A shock named a target that resolved to nothing, so it was not applied
+    /// and is not counted in `operations_applied`: an equity id absent from
+    /// the market, or an instrument filter that matched no instrument.
+    /// Unknown curves, surfaces, statement nodes and rate-binding curves are
+    /// errors instead.
+    UnresolvedTarget {
+        /// What kind of target failed to resolve.
+        target_kind: UnresolvedTargetKind,
+        /// The unresolved identifier or filter, as written in the operation.
+        target: String,
     },
 
     /// Rate binding produced no statement update because the target node has
@@ -105,12 +111,6 @@ pub enum Warning {
         instrument_id: String,
     },
 
-    /// Instrument shock found no instruments matching the filter.
-    InstrumentShockNoMatch {
-        /// Free-text description of the filter (e.g. `IndexMap` debug form).
-        filter_desc: String,
-    },
-
     /// Correlation shock found no `StructuredCredit` instruments with a
     /// correlation structure.
     CorrelationShockNoMatch,
@@ -165,6 +165,20 @@ pub enum Warning {
     },
 }
 
+/// Kind of target named by a [`Warning::UnresolvedTarget`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum UnresolvedTargetKind {
+    /// An equity price id absent from the market.
+    Equity,
+    /// An instrument-type filter; the target lists the types, comma separated.
+    InstrumentTypes,
+    /// An instrument-attribute filter; the target lists `key=value` pairs.
+    InstrumentAttrs,
+}
+
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -172,7 +186,20 @@ impl fmt::Display for Warning {
             Warning::FxTriangulationInconsistent { detail }
             | Warning::TenorExtrapolated { detail, .. }
             | Warning::InterpolatedNodeBumpFirstOrder { detail, .. } => f.write_str(detail),
-            Warning::EquityNotFound { id } => write!(f, "Equity {id}: not found in market data"),
+            Warning::UnresolvedTarget {
+                target_kind,
+                target,
+            } => match target_kind {
+                UnresolvedTargetKind::Equity => {
+                    write!(f, "Equity '{target}' not found in market data; shock not applied")
+                }
+                UnresolvedTargetKind::InstrumentTypes => {
+                    write!(f, "No instruments matched instrument types [{target}]")
+                }
+                UnresolvedTargetKind::InstrumentAttrs => {
+                    write!(f, "No instruments matched attribute filter {{{target}}}")
+                }
+            },
             Warning::RateBindingNoForecastValues { node_id, curve_id } => write!(
                 f,
                 "Rate binding {node_id}->{curve_id}: node has no forecast values to assign"
@@ -205,9 +232,6 @@ impl fmt::Display for Warning {
                  {inst_type}): its pricer cannot honour a scenario {shock_kind} shock, so the \
                  instrument is unchanged."
             ),
-            Warning::InstrumentShockNoMatch { filter_desc } => {
-                write!(f, "No instruments matched attribute filter {filter_desc}")
-            }
             Warning::CorrelationShockNoMatch => f.write_str(
                 "Correlation shock: no StructuredCredit instruments with correlation structure found",
             ),

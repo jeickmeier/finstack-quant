@@ -425,11 +425,15 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
+      kind: "unresolved_target";
       /**
-       * Equity price identifier.
+       * The unresolved identifier or filter, as written in the operation.
        */
-      id: string;
-      kind: "equity_not_found";
+      target: string;
+      /**
+       * What kind of target failed to resolve.
+       */
+      target_kind: UnresolvedTargetKind;
       [k: string]: unknown;
     }
   | {
@@ -529,14 +533,6 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
-      /**
-       * Free-text description of the filter (e.g. `IndexMap` debug form).
-       */
-      filter_desc: string;
-      kind: "instrument_shock_no_match";
-      [k: string]: unknown;
-    }
-  | {
       kind: "correlation_shock_no_match";
       [k: string]: unknown;
     }
@@ -596,6 +592,10 @@ export type Warning =
       reason: string;
       [k: string]: unknown;
     };
+/**
+ * Kind of target named by a [`Warning::UnresolvedTarget`].
+ */
+export type UnresolvedTargetKind = "equity" | "instrument_types" | "instrument_attrs";
 /**
  * Strongly-typed instrument classification for pricer dispatch.
  *

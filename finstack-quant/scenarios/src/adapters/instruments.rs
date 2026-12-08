@@ -6,7 +6,7 @@
 //! false for a spread shock) is left unchanged, is not counted as applied, and
 //! raises [`Warning::InstrumentShockNotApplied`].
 
-use crate::warning::Warning;
+use crate::warning::{UnresolvedTargetKind, Warning};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
@@ -184,39 +184,56 @@ pub(crate) enum InstrumentFilter<'a> {
 
 /// Apply a price (percent) or spread (bp) shock to the instruments selected by `filter`.
 ///
-/// An attribute filter that matches nothing records
-/// [`Warning::InstrumentShockNoMatch`].
+/// A filter that matches no instrument records
+/// [`Warning::UnresolvedTarget`].
 pub(crate) fn apply_instrument_shock(
     instruments: &mut [Box<dyn Instrument>],
     filter: InstrumentFilter<'_>,
     kind: ShockKind,
     raw_value: f64,
 ) -> InstrumentShockOutcome {
-    match filter {
-        InstrumentFilter::Types(types) => apply_shock(
-            instruments,
-            |inst| types.contains(&inst.key()),
-            kind,
-            raw_value,
+    let (mut outcome, target_kind, target) = match filter {
+        InstrumentFilter::Types(types) => (
+            apply_shock(
+                instruments,
+                |inst| types.contains(&inst.key()),
+                kind,
+                raw_value,
+            ),
+            UnresolvedTargetKind::InstrumentTypes,
+            types
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
         ),
         InstrumentFilter::Attrs(attrs) => {
             let filters = normalise_filters(attrs);
-            let mut outcome = apply_shock(
-                instruments,
-                |inst| matches_attr_filter(inst.attributes(), &filters),
-                kind,
-                raw_value,
-            );
-            // Every matched instrument either changes or records a not-applied
-            // warning, so no change and no warning means nothing matched.
-            if outcome.count == 0 && outcome.warnings.is_empty() {
-                outcome.warnings.push(Warning::InstrumentShockNoMatch {
-                    filter_desc: format!("{attrs:?}"),
-                });
-            }
-            outcome
+            (
+                apply_shock(
+                    instruments,
+                    |inst| matches_attr_filter(inst.attributes(), &filters),
+                    kind,
+                    raw_value,
+                ),
+                UnresolvedTargetKind::InstrumentAttrs,
+                attrs
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
         }
+    };
+    // Every matched instrument either changes or records a not-applied
+    // warning, so no change and no warning means nothing matched.
+    if outcome.count == 0 && outcome.warnings.is_empty() {
+        outcome.warnings.push(Warning::UnresolvedTarget {
+            target_kind,
+            target,
+        });
     }
+    outcome
 }
 
 fn matches_attr_filter(attrs: &Attributes, filters: &[(String, String)]) -> bool {
