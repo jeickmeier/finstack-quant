@@ -1438,3 +1438,96 @@ fn par_cds_exact_tenor_node_hits_imm_rolled_pillar() {
 fn par_cds_interpolated_tenor_node_hits_imm_rolled_pillar() {
     imm_5y_node_shock_matches_requote(TenorMatchMode::Interpolate);
 }
+
+/// Par spreads (bp) of a calibrated hazard curve's spread-risk quotes, read
+/// from its stored calibration recipe.
+fn recipe_spreads(hazard: &HazardCurve) -> Vec<f64> {
+    hazard
+        .hazard_calibration()
+        .expect("calibrated hazard carries a recipe")
+        .spread_risk_inputs()
+        .iter()
+        .map(|input| {
+            input
+                .quote
+                .pointer("/spread_bp")
+                .or_else(|| input.quote.pointer("/CdsParSpread/spread_bp"))
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or_else(|| panic!("par spread quote: {}", input.quote))
+        })
+        .collect()
+}
+
+/// S14: solve-to-par invariants in quote space on a 1Y/3Y/5Y calibrated
+/// curve at 60/90/120bp. A 0bp shock leaves the quotes 60/90/120; a +10bp
+/// Exact 3Y node moves only the 3Y quote, to 100bp; +10bp then -10bp parallel
+/// returns 60/90/120 and the base hazard within calibration tolerance.
+#[test]
+fn par_cds_shocks_are_exact_in_quote_space() {
+    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let discount = DiscountCurve::builder("USD-OIS")
+        .base_date(base_date)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(vec![(0.0, 1.0), (1.0, 0.95), (5.0, 0.80), (10.0, 0.60)])
+        .build()
+        .unwrap();
+    let hazard = calibrate_test_hazard(
+        base_date,
+        &discount,
+        "USD-CDS",
+        0.4,
+        &[("1Y", 60.0), ("3Y", 90.0), ("5Y", 120.0)],
+    );
+    let knots = hazard.knots().to_vec();
+    assert_eq!(recipe_spreads(&hazard), vec![60.0, 90.0, 120.0]);
+    let market = MarketContext::new()
+        .insert(discount)
+        .expect("insert market curve")
+        .insert(hazard.clone())
+        .expect("insert market curve");
+    let parallel = |bp: f64| OperationSpec::CurveParallelBp {
+        curve_kind: CurveKind::ParCDS,
+        curve_id: "USD-CDS".into(),
+        discount_curve_id: Some("USD-OIS".into()),
+        bp,
+    };
+    let quotes_after = |operations: Vec<OperationSpec>| {
+        let mut shocked = market.clone();
+        apply_par_cds(
+            &mut shocked,
+            base_date,
+            &regression_scenario("q", operations),
+        );
+        let curve = shocked.get_hazard("USD-CDS").unwrap();
+        (recipe_spreads(&curve), curve)
+    };
+
+    let (zero, _) = quotes_after(vec![parallel(0.0)]);
+    assert_eq!(zero, vec![60.0, 90.0, 120.0], "0bp leaves the quotes");
+
+    let (node_up, _) = quotes_after(vec![OperationSpec::CurveNodeBp {
+        curve_kind: CurveKind::ParCDS,
+        curve_id: "USD-CDS".into(),
+        discount_curve_id: Some("USD-OIS".into()),
+        nodes: vec![("3Y".into(), 10.0)],
+        match_mode: TenorMatchMode::Exact,
+    }]);
+    assert_eq!(node_up, vec![60.0, 100.0, 120.0], "only the 3Y quote moves");
+
+    let (round, curve) = quotes_after(vec![parallel(10.0), parallel(-10.0)]);
+    for (seen, want) in round.iter().zip([60.0, 90.0, 120.0]) {
+        assert!((seen - want).abs() < 1e-12, "+10-10 quote {seen} vs {want}");
+    }
+    for &t in &knots {
+        let (seen, want) = (
+            curve.hazard_rate(t).unwrap(),
+            hazard.hazard_rate(t).unwrap(),
+        );
+        assert!(
+            (seen - want).abs() < 1e-8,
+            "+10-10 hazard t={t}: {seen} vs {want}"
+        );
+    }
+}
