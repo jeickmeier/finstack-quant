@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { byCodeUnit } from '../scripts/order.mjs';
 import {
   CCM_NODE_CASES,
   CCM_NUMERICS,
@@ -1067,7 +1068,7 @@ async function main() {
         assert.ok(value.every((code) => typeof code === 'string' && code.length > 0));
         assert.equal(new Set(value).size, value.length);
         assert.ok(value.includes('target2'), 'fixed TARGET2 calendar exists');
-        assert.deepEqual(value, [...value].sort());
+        assert.deepEqual(value, [...value].sort(byCodeUnit));
       };
       run(
         'core/available_calendars',

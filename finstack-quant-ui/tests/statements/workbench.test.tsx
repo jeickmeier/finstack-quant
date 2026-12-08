@@ -31,6 +31,7 @@ import type { statements_analytics as wire } from "finstack-quant-wasm/types";
 import waccCases from "./wacc/cases.json";
 import capitalStructure from "./capital-structure/cases.json";
 import { budget } from "../shared/budget";
+import { clickWhenEnabled } from "../shared/submit";
 import { formatRawMoney } from "../../src/format/format";
 import { createClient } from "../shared/worker/client";
 /** Float view of a native result cell: a scalar as returned, money by its exact amount. */
@@ -712,14 +713,9 @@ async function summarize(region: HTMLElement, period: string) {
   const submit = within(region).getByRole("button", { name: "Summarize" });
   const submitted = () =>
     call.mock.calls.filter(([method]) => method === "capitalStructureSummary");
-  // No native validator runs in this loop: Rust validates the config on the call.
-  await waitFor(
-    () => {
-      fireEvent.click(submit);
-      expect(submitted().length).toBeGreaterThan(0);
-    },
-    { timeout: budget(10000) },
-  );
+  // No native validator runs here: Rust validates the config on the call.
+  await clickWhenEnabled(submit);
+  await waitFor(() => expect(submitted().length).toBeGreaterThan(0));
 }
 
 it(
@@ -892,10 +888,8 @@ it("values the current model with a native DCF, tornado and LBO in Valuation", a
       target: { value: "0.01" },
     });
   const value = within(form).getByRole("button", { name: "Value" });
-  await waitFor(() => {
-    fireEvent.click(value);
-    expect(lastCall("evaluateDcf")).toBeDefined();
-  });
+  await clickWhenEnabled(value);
+  await waitFor(() => expect(lastCall("evaluateDcf")).toBeDefined());
   const { modelJson, request, shocks }: EvaluateDcfRequest =
     lastCall("evaluateDcf");
   expect(modelJson).toBe(canonicalModel());
@@ -1288,10 +1282,10 @@ it("assesses and forecasts the elected dates and rejects a mismatched template",
     selector: "input",
   });
   fireEvent.change(referenceDate, { target: { value: cutoff } });
-  await waitFor(async () => {
-    await userEvent.click(forecast);
-    expect(lastCall("forecastStatementCovenants")).toBeDefined();
-  });
+  await clickWhenEnabled(forecast);
+  await waitFor(() =>
+    expect(lastCall("forecastStatementCovenants")).toBeDefined(),
+  );
   expect(
     JSON.parse(lastCall("forecastStatementCovenants").configJson)
       .reference_date,
@@ -1317,13 +1311,13 @@ it("assesses and forecasts the elected dates and rejects a mismatched template",
     ).toHaveLength(3),
   );
   const use = screen.getByRole("button", { name: "Use covenants" });
-  await waitFor(async () => {
-    await userEvent.click(use);
+  await clickWhenEnabled(use);
+  await waitFor(() =>
     expect(
       JSON.parse(lastCall("assessStatementCovenants").engineJson).specs[0]
         .metric_id,
-    ).toBe("total_leverage");
-  });
+    ).toBe("total_leverage"),
+  );
   const alerts = await screen.findAllByRole("alert");
   expect(
     alerts.some((alert) =>

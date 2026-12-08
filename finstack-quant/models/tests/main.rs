@@ -5,6 +5,8 @@
 
 #[path = "credit.rs"]
 mod credit;
+#[path = "credit_tables.rs"]
+mod credit_tables;
 #[path = "dtsm_serde.rs"]
 mod dtsm_serde;
 #[path = "fx_delta_vol_tests.rs"]

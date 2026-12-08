@@ -622,7 +622,6 @@ def test_slice1_determinism_bool_rejection_wire_wrappers_hash_and_repr() -> None
         Bps(True)  # type: ignore[arg-type]
 
     # BarrierCrossing is hashable like sibling label_enum! wrappers.
-    assert hash(BarrierCrossing.DISCRETE) == hash(BarrierCrossing.DISCRETE)
     assert {BarrierCrossing.DISCRETE, BarrierCrossing.BROWNIAN_BRIDGE} == {
         BarrierCrossing.DISCRETE,
         BarrierCrossing.BROWNIAN_BRIDGE,

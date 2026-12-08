@@ -29,6 +29,7 @@ mod performance_context_bump;
 mod portfolio_schema_contract;
 mod replay;
 mod report_serialization;
+mod report_tables;
 mod result_schema;
 mod scenario_view_names;
 mod selective_repricing;

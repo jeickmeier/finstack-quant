@@ -24,6 +24,7 @@ import {
   workerRoles,
 } from "./check-registry.mjs";
 import { serveLocalRegistry } from "./local-registry.mjs";
+import { byCodeUnit } from "./order.mjs";
 import { serveExport } from "../tests/browser/static-server.mjs";
 import { verifyItem } from "../tests/install/browser.mjs";
 import { visualHarness } from "../tests/install/harness.mjs";
@@ -156,7 +157,7 @@ let wasmKeyPromise;
 const wasmKey = () =>
   (wasmKeyPromise ??= (async () => {
     const dir = path.join(repo, "finstack-quant-wasm/pkg");
-    const names = (await readdir(dir)).sort();
+    const names = (await readdir(dir)).sort(byCodeUnit);
     return digest(
       ...(await Promise.all(
         names.map(
@@ -604,7 +605,7 @@ async function installItem(index, item) {
         .filter((source) =>
           /\/generated\/(?:instrument|schemas|examples)\//.test(source),
         )
-        .sort();
+        .sort(byCodeUnit);
     const passed = {
       name: item.name,
       verdict: "pass",
@@ -620,7 +621,7 @@ async function installItem(index, item) {
         initial: generatedModules(initial),
         loaded: generatedModules(sources),
       },
-      loadedPackages: [...packages].sort(),
+      loadedPackages: [...packages].sort(byCodeUnit),
       checks,
     };
     results.push(passed);

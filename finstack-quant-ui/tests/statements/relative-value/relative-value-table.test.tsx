@@ -5,7 +5,6 @@ import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -33,6 +32,7 @@ import type { FinstackClient } from "@/hooks/shared/use-finstack/client";
 import { labelFor } from "@/lib/finstack/format/label.mjs";
 import { useWorkerHarness } from "../../shared/worker/use-worker-harness";
 import { budget } from "../../shared/budget";
+import { clickWhenEnabled } from "../../shared/submit";
 import fixture from "./cases.json";
 import type { RelativeValueReportConfigWire } from "../../../src/generated/types/relative_value_report_config";
 
@@ -383,15 +383,10 @@ it(
     );
     submitted = [];
     const submit = screen.getByRole("button", { name: "Compare" });
-    // The config has no native validator (Rust validates it on the call), so
-    // the click repeats only until the form's pass-through validation settles.
-    await waitFor(
-      () => {
-        fireEvent.click(submit);
-        expect(submitted.length).toBeGreaterThan(0);
-      },
-      { timeout: budget(10000) },
-    );
+    // The config has no native validator (Rust validates it on the call); the
+    // click waits only for the form's pass-through validation to settle.
+    await clickWhenEnabled(submit);
+    await waitFor(() => expect(submitted.length).toBeGreaterThan(0));
     const [request] = submitted;
     expect(request!.subjectJson).toBe(subjectJson);
     expect(request!.universeJson).toBe(universeJson);

@@ -553,8 +553,8 @@ def cashflow_ladder(
             f'<rect x="{cx - bw / 2:.1f}" y="{min(yc0, yc1):.1f}" width="{bw:.1f}" height="{abs(yc0 - yc1):.1f}" '
             f'fill="{theme.ink}" fill-opacity="0.85"/>'
         )
-        if principals[i] != 0.0:
-            if coupons[i] == 0.0 or (coupons[i] > 0) == (principals[i] > 0):
+        if principals[i]:
+            if not coupons[i] or (coupons[i] > 0) == (principals[i] > 0):
                 yp0, yp1 = yc1, y(coupons[i] + principals[i])
             else:
                 yp0, yp1 = yc0, y(principals[i])

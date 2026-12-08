@@ -3,7 +3,6 @@ import { createRequire } from "node:module";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -28,6 +27,7 @@ import { serializeHost } from "../../src/codec.mjs";
 import { formatRawMoney } from "../../src/format/format";
 import { startWorker } from "../shared/worker/harness.mjs";
 import { budget } from "../shared/budget";
+import { clickWhenEnabled } from "../shared/submit";
 
 const native = createRequire(import.meta.url)(
   "../../../finstack-quant-wasm/pkg-node/finstack_quant_wasm.js",
@@ -152,10 +152,8 @@ it("edits the request with node fields as comboboxes and submits it unchanged", 
       .map((input) => (input as HTMLInputElement).value),
   ).toEqual([request.entry.node, request.exit.node]);
   const evaluate = screen.getByRole("button", { name: "Evaluate LBO" });
-  await waitFor(() => {
-    fireEvent.click(evaluate);
-    expect(submit).toHaveBeenCalled();
-  });
+  await clickWhenEnabled(evaluate);
+  await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(JSON.parse(submit.mock.lastCall![0])).toEqual(request);
   expect(screen.getByText("No LBO evaluation available.")).toBeTruthy();
 });

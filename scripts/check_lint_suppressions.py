@@ -48,7 +48,7 @@ _FORBIDDEN_LINT_NAMES = tuple(lint.rsplit("::", 1)[-1] for lint in FORBIDDEN)
 _TEST_FILE_SKIPPED_DIRS = frozenset({"target", "tests", "node_modules", "pkg", "pkg-node", "__pycache__"})
 _ATTRIBUTE = re.compile(r"#\s*(?P<inner>!)?\s*\[")
 _IDENTIFIER = r"(?:r#)?[A-Za-z_]\w*"
-_META = re.compile(rf"(?P<name>{_IDENTIFIER}(?:\s*::\s*{_IDENTIFIER})*)(?:\s*\((?P<args>.*)\))?", re.DOTALL)
+_META_NAME = re.compile(rf"{_IDENTIFIER}(?:\s*::\s*{_IDENTIFIER})*")
 _DELIMITERS = re.compile(r"[()\[\]{}]")
 _ITEM_BOUNDARY = re.compile(r"[([{,;}]")
 _BRACES = re.compile(r"[{}]")
@@ -94,10 +94,14 @@ def _attribute_groups(code: str) -> Iterator[list[Attribute]]:
 
 
 def _meta(value: str) -> tuple[str, list[str]]:
-    match = _META.fullmatch(value.strip())
+    value = value.strip()
+    match = _META_NAME.match(value)
     if match is None:
         return "", []
-    return "".join(match["name"].split()).replace("r#", ""), split_top_level(match["args"] or "")
+    rest = value[match.end() :].lstrip()
+    if rest and not (rest.startswith("(") and rest.endswith(")")):
+        return "", []
+    return "".join(match[0].split()).replace("r#", ""), split_top_level(rest[1:-1])
 
 
 def _production_condition(value: str) -> bool | None:
