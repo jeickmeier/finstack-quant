@@ -673,3 +673,49 @@ fn test_all_curve_types_in_one_scenario() {
     assert!(market.get_hazard("CORP_BBB").is_ok());
     assert!(market.get_inflation_curve("US_CPI").is_ok());
 }
+
+/// m2: an interpolated inflation node below the first positive pillar would
+/// have to move the base CPI at t = 0, which is fixed. The error says so and
+/// names the node, instead of a core "exact positive source pillar" message.
+#[test]
+fn inflation_node_below_first_pillar_has_a_clear_error() {
+    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let curve = InflationCurve::builder("US_CPI")
+        .base_date(base_date)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .knots(vec![(0.0, 300.0), (1.0, 306.0), (5.0, 330.0)])
+        .build()
+        .unwrap();
+    let mut market = MarketContext::new().insert(curve).expect("market");
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        rate_bindings: None,
+        calendar: None,
+        as_of: base_date,
+    };
+    let error = ScenarioEngine::new()
+        .apply(
+            &ScenarioSpec {
+                id: "cpi_6m".into(),
+                operations: vec![OperationSpec::CurveNodeBp {
+                    curve_kind: CurveKind::Inflation,
+                    curve_id: "US_CPI".into(),
+                    discount_curve_id: None,
+                    nodes: vec![("6M".into(), 10.0)],
+                    match_mode: TenorMatchMode::Interpolate,
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect_err("a node below the first pillar cannot be delivered");
+    let message = error.to_string();
+    assert!(
+        message.contains("6M") && message.contains("below the first positive pillar"),
+        "{message}"
+    );
+}

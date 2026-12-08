@@ -4127,9 +4127,8 @@ class OperationSpecEquityPricePct(TypedDict):
     """
     Equity price percent shock.
 
-    `pct` may be `<= -100`: stocks can be stressed to zero or below in
-    tail-risk scenarios, since downstream pricers handle non-positive prices
-    (default events, fair-value floors).
+    `pct >= -100`: exactly -100% wipes the price to zero (a default-style
+    stress); below -100% is rejected at validation.
     """
 
     ids: list[str]
@@ -4146,7 +4145,8 @@ class OperationSpecInstrumentPricePctByAttr(TypedDict):
     """
     Instrument price shock by exact attribute match.
 
-    `pct` may be `<= -100`: legitimate write-down stress.
+    `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    rejected at validation.
     """
 
     attrs: dict[str, str]
@@ -4164,6 +4164,12 @@ class OperationSpecCurveParallelBp(TypedDict):
     """
     Parallel additive shift in rate basis points for a discount, forward,
     par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
+
+    The rate shifted depends on the curve kind: the continuous zero rate
+    for discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp
+    shock moves a 12M simple forward at 10% by about 110.6bp), the
+    annual-compounded CPI growth rate for inflation curves, and the par
+    CDS spread quotes (re-solved to par) for par CDS curves.
     Commodity curves use [`OperationSpec::CommodityCurveParallelPct`].
     Volatility index curves use [`OperationSpec::VolIndexParallelPts`].
     """
@@ -4373,7 +4379,8 @@ class OperationSpecInstrumentPricePctByType(TypedDict):
     """
     Instrument price shock by type.
 
-    `pct` may be `<= -100`: legitimate write-down stress.
+    `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    rejected at validation.
     """
 
     instrument_types: list[InstrumentType]
@@ -6944,8 +6951,9 @@ Strategy for aligning requested tenor bumps with curve pillars.
 existing pillar. [`TenorMatchMode::Interpolate`] distributes the bump
 across the two adjacent knots, then **calibrates those pillar deltas so
 the curve's native interpolant hits the requested shock at the requested
-tenor** (discount zeros, inflation implied annual rates, forward rates,
-and commodity price forwards). The initial guess is the minimum-norm
+tenor** (discount and forward continuous zero rates `−ln P(t)/t`,
+inflation implied annual-compounded CPI growth, and commodity price
+forwards). The initial guess is the minimum-norm
 `1/Σw²` split; a few scale/Newton iterations adjust it when the live
 interpolant is not linear-on-rate. On-pillar requests reduce to a single
 full-size pillar bump. Delivery is first-order only for par-CDS
@@ -10334,7 +10342,10 @@ class OperationSpecCurveNodeBp(TypedDict):
     """
     Node-specific additive rate shifts in basis points.
 
-    One basis point is 0.0001 in decimal rate space.
+    One basis point is 0.0001 in decimal rate space, in the rate named for
+    [`OperationSpec::CurveParallelBp`]. An interpolated inflation node must
+    lie at or beyond the curve's first positive pillar (the base CPI at
+    t = 0 is fixed).
     Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
     """
 
@@ -14195,8 +14206,8 @@ class ScenarioSpecDict(TypedDict):
     - `name`: Optional display name for UI or logs.
     - `description`: Optional text describing the intent of the scenario.
     - `operations`: Ordered list of [`OperationSpec`] values to execute.
-    - `priority`: Used by [`compose_scenarios`]
-      to determine merge ordering (lower numbers run first).
+    - `priority`: Used by [`compose_scenarios`] to order concatenation
+      (lower numbers run first); it does not override operations.
     - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
       levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
     """
@@ -14219,7 +14230,9 @@ class ScenarioSpecDict(TypedDict):
     """
     priority: NotRequired[int]
     """
-    Priority for composition (lower value = higher priority).
+    Composition order for [`compose_scenarios`]: lower values are
+    concatenated first (ties keep input order). It only orders operations;
+    it does not let one scenario override another.
     """
     resolution_mode: NotRequired[ResolutionMode]
     """

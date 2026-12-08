@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 /// - `name`: Optional display name for UI or logs.
 /// - `description`: Optional text describing the intent of the scenario.
 /// - `operations`: Ordered list of [`OperationSpec`] values to execute.
-/// - `priority`: Used by [`compose_scenarios`]
-///   to determine merge ordering (lower numbers run first).
+/// - `priority`: Used by [`compose_scenarios`] to order concatenation
+///   (lower numbers run first); it does not override operations.
 /// - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
 ///   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
 ///
@@ -56,7 +56,9 @@ pub struct ScenarioSpec {
     /// List of operations to apply.
     pub operations: Vec<OperationSpec>,
 
-    /// Priority for composition (lower value = higher priority).
+    /// Composition order for [`compose_scenarios`]: lower values are
+    /// concatenated first (ties keep input order). It only orders operations;
+    /// it does not let one scenario override another.
     #[serde(default)]
     pub priority: i32,
 

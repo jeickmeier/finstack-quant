@@ -2424,14 +2424,14 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioEnvelope",
             "kind": "input",
-            "bytes": 106732
+            "bytes": 107460
           },
           {
             "path": "schemas/scenarios/1/scenario_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 104556
+            "bytes": 105256
           },
           {
             "path": "schemas/scenarios/1/scenario_validation_report.schema.json",
@@ -5630,7 +5630,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioEnvelope",
             "kind": "input",
-            "bytes": 106732
+            "bytes": 107460
           },
           {
             "domain": "scenarios",
@@ -5638,7 +5638,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 104556
+            "bytes": 105256
           },
           {
             "domain": "scenarios",

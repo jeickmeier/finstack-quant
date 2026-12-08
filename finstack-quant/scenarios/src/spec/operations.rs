@@ -53,9 +53,8 @@ pub enum OperationSpec {
 
     /// Equity price percent shock.
     ///
-    /// `pct` may be `<= -100`: stocks can be stressed to zero or below in
-    /// tail-risk scenarios, since downstream pricers handle non-positive prices
-    /// (default events, fair-value floors).
+    /// `pct >= -100`: exactly -100% wipes the price to zero (a default-style
+    /// stress); below -100% is rejected at validation.
     ///
     /// # Example
     /// ```rust
@@ -75,7 +74,8 @@ pub enum OperationSpec {
 
     /// Instrument price shock by exact attribute match.
     ///
-    /// `pct` may be `<= -100`: legitimate write-down stress.
+    /// `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    /// rejected at validation.
     ///
     /// # Example
     /// ```rust
@@ -110,6 +110,12 @@ pub enum OperationSpec {
 
     /// Parallel additive shift in rate basis points for a discount, forward,
     /// par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
+    ///
+    /// The rate shifted depends on the curve kind: the continuous zero rate
+    /// for discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp
+    /// shock moves a 12M simple forward at 10% by about 110.6bp), the
+    /// annual-compounded CPI growth rate for inflation curves, and the par
+    /// CDS spread quotes (re-solved to par) for par CDS curves.
     /// Commodity curves use [`OperationSpec::CommodityCurveParallelPct`].
     /// Volatility index curves use [`OperationSpec::VolIndexParallelPts`].
     ///
@@ -141,7 +147,10 @@ pub enum OperationSpec {
 
     /// Node-specific additive rate shifts in basis points.
     ///
-    /// One basis point is 0.0001 in decimal rate space.
+    /// One basis point is 0.0001 in decimal rate space, in the rate named for
+    /// [`OperationSpec::CurveParallelBp`]. An interpolated inflation node must
+    /// lie at or beyond the curve's first positive pillar (the base CPI at
+    /// t = 0 is fixed).
     /// Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
     ///
     /// # Example
@@ -441,7 +450,8 @@ pub enum OperationSpec {
 
     /// Instrument price shock by type.
     ///
-    /// `pct` may be `<= -100`: legitimate write-down stress.
+    /// `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    /// rejected at validation.
     ///
     /// # Example
     /// ```rust

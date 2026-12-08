@@ -1485,7 +1485,9 @@ export interface ScenarioSpecWire {
    */
   operations: D_4A1Bd77A72C86Da677De[];
   /**
-   * Priority for composition (lower value = higher priority).
+   * Composition order for [`compose_scenarios`]: lower values are
+   * concatenated first (ties keep input order). It only orders operations;
+   * it does not let one scenario override another.
    */
   priority?: number;
   /**

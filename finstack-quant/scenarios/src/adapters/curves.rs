@@ -741,9 +741,10 @@ pub(crate) fn curve_parallel_effects(
     let bump_req = QuoteBump::ParallelBp(bp);
 
     match curve_kind {
-        // Discount bumps are continuous-zero shifts (`DF' = DF · exp(−δ t)`), not
-        // solve-to-par quote re-bootstraps; forward and inflation bumps are
-        // direct additive rate shifts.
+        // Direct shifts, not solve-to-par re-bootstraps: discount and forward
+        // bumps shift the continuous zero rate (`P' = P · exp(−δ t)`), and
+        // inflation bumps shift the annual-compounded CPI growth rate
+        // (`CPI' = CPI · ((1 + r + δ) / (1 + r))^t`).
         CurveKind::Discount | CurveKind::Forward | CurveKind::Inflation => {
             let (exists, bump) = match curve_kind {
                 CurveKind::Discount => (
@@ -910,16 +911,40 @@ pub(crate) fn curve_node_effects(
                 .map_err(|_| missing_market_err(curve_id.as_str()))?;
 
             let knots: Vec<f64> = base_curve.knots().to_vec();
+            let clock = NodeClock::Anniversary {
+                as_of,
+                day_count: base_curve.day_count(),
+            };
+            // The base CPI at t = 0 is fixed, so an interpolated node below the
+            // first positive pillar has no pillar pair to deliver it.
+            if match_mode == TenorMatchMode::Interpolate
+                && let Some(&first) = knots.get(1)
+            {
+                for (tenor, _) in nodes {
+                    let t = if tenor == "0Y" {
+                        0.0
+                    } else {
+                        let parsed =
+                            Tenor::parse(tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
+                        clock.years(&parsed)?.0
+                    };
+                    if t < first - 1e-12 {
+                        return Err(Error::Validation(format!(
+                            "Inflation node '{tenor}' ({t:.4}Y) on curve '{curve_id}' lies below \
+                             the first positive pillar ({first:.4}Y): the base CPI at t = 0 is \
+                             fixed, so the shock cannot be delivered. Use a tenor at or beyond \
+                             the first pillar."
+                        )));
+                    }
+                }
+            }
 
             let mut result = resolve_bump_targets(
                 curve_id.as_str(),
                 nodes,
                 &knots,
                 match_mode,
-                NodeClock::Anniversary {
-                    as_of,
-                    day_count: base_curve.day_count(),
-                },
+                clock,
                 BumpDelivery::Direct,
             )?;
             calibrate_native_interpolant(

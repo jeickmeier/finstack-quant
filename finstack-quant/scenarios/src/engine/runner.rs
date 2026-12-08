@@ -364,11 +364,14 @@ impl ScenarioEngine {
     ///
     /// Operations are applied in this order:
     /// 0. Time roll-forward, if present
-    /// 1. Market data (FX, equities, vol surfaces, curves, base correlation) —
-    ///    adjacent [`MarketBump`] effects are batched. Collection-specific and
-    ///    quote-replay effects flush preceding bumps before application.
-    /// 2. Rate bindings update (if configured)
-    /// 3. Statement forecast adjustments
+    /// 1. Market data (FX, equities, vol surfaces, curves, base correlation,
+    ///    instrument shocks), in operation order. Pending [`MarketBump`]s are
+    ///    flushed before every operation, so each operation sees the market
+    ///    left by the previous one; only the bumps one operation emits are
+    ///    applied together.
+    /// 2. Standing rate bindings on `ctx.rate_bindings`, if any
+    /// 3. Statement operations in operation order: forecast adjustments and
+    ///    `RateBinding` operations (which also register the binding)
     ///
     /// The engine does not evaluate the statement model; callers that want
     /// results evaluate the returned model.

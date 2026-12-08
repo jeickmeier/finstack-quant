@@ -1411,7 +1411,7 @@
           "uri": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
           "pointer": "#",
           "source": "finstack-quant/scenarios/schemas/scenarios/1/scenario_spec.schema.json",
-          "sha256": "54b839d0c0f6c3905b1a1a8e85ddd3ab334797d1e26bdeb8c43bbd48e0275fea",
+          "sha256": "f9cf5624e71573dfcfccb25319f743bc2c238b3e4d7af1489465e669d8ed2106",
           "description": "Bare scenario specification: the ordered operations the scenario engine applies."
         }
       ]

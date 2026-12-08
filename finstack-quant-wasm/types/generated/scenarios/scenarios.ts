@@ -5053,8 +5053,9 @@ export type OperationSpec =
  * existing pillar. [`TenorMatchMode::Interpolate`] distributes the bump
  * across the two adjacent knots, then **calibrates those pillar deltas so
  * the curve's native interpolant hits the requested shock at the requested
- * tenor** (discount zeros, inflation implied annual rates, forward rates,
- * and commodity price forwards). The initial guess is the minimum-norm
+ * tenor** (discount and forward continuous zero rates `−ln P(t)/t`,
+ * inflation implied annual-compounded CPI growth, and commodity price
+ * forwards). The initial guess is the minimum-norm
  * `1/Σw²` split; a few scale/Newton iterations adjust it when the live
  * interpolant is not linear-on-rate. On-pillar requests reduce to a single
  * full-size pillar bump. Delivery is first-order only for par-CDS
@@ -20530,8 +20531,8 @@ export interface ScenarioEnvelope {
  * - `name`: Optional display name for UI or logs.
  * - `description`: Optional text describing the intent of the scenario.
  * - `operations`: Ordered list of [`OperationSpec`] values to execute.
- * - `priority`: Used by [`compose_scenarios`]
- *   to determine merge ordering (lower numbers run first).
+ * - `priority`: Used by [`compose_scenarios`] to order concatenation
+ *   (lower numbers run first); it does not override operations.
  * - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
  *   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
  */
@@ -20553,7 +20554,9 @@ export interface ScenarioSpec {
    */
   operations: OperationSpec[];
   /**
-   * Priority for composition (lower value = higher priority).
+   * Composition order for [`compose_scenarios`]: lower values are
+   * concatenated first (ties keep input order). It only orders operations;
+   * it does not let one scenario override another.
    */
   priority?: number;
   /**

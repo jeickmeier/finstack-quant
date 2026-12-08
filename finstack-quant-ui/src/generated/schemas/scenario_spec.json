@@ -49,7 +49,7 @@
     },
     "priority": {
       "default": 0,
-      "description": "Priority for composition (lower value = higher priority).",
+      "description": "Composition order for [`compose_scenarios`]: lower values are\nconcatenated first (ties keep input order). It only orders operations;\nit does not let one scenario override another.",
       "format": "int32",
       "type": "integer"
     },
@@ -68,7 +68,7 @@
   "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
   "$defs": {
     "d_02550ffac364bae054eb": {
-      "description": "Strategy for aligning requested tenor bumps with curve pillars.\n\n[`TenorMatchMode::Exact`] requires the requested tenor to coincide with an\nexisting pillar. [`TenorMatchMode::Interpolate`] distributes the bump\nacross the two adjacent knots, then **calibrates those pillar deltas so\nthe curve's native interpolant hits the requested shock at the requested\ntenor** (discount zeros, inflation implied annual rates, forward rates,\nand commodity price forwards). The initial guess is the minimum-norm\n`1/Σw²` split; a few scale/Newton iterations adjust it when the live\ninterpolant is not linear-on-rate. On-pillar requests reduce to a single\nfull-size pillar bump. Delivery is first-order only for par-CDS\nsolve-to-par recalibration, which still emits\n[`Warning::InterpolatedNodeBumpFirstOrder`](crate::warning::Warning::InterpolatedNodeBumpFirstOrder).\n\n# Examples\n```rust\nuse finstack_quant_scenarios::TenorMatchMode;\n\nlet mode = TenorMatchMode::Interpolate;\nassert_eq!(format!(\"{:?}\", mode), \"Interpolate\");\n```",
+      "description": "Strategy for aligning requested tenor bumps with curve pillars.\n\n[`TenorMatchMode::Exact`] requires the requested tenor to coincide with an\nexisting pillar. [`TenorMatchMode::Interpolate`] distributes the bump\nacross the two adjacent knots, then **calibrates those pillar deltas so\nthe curve's native interpolant hits the requested shock at the requested\ntenor** (discount and forward continuous zero rates `−ln P(t)/t`,\ninflation implied annual-compounded CPI growth, and commodity price\nforwards). The initial guess is the minimum-norm\n`1/Σw²` split; a few scale/Newton iterations adjust it when the live\ninterpolant is not linear-on-rate. On-pillar requests reduce to a single\nfull-size pillar bump. Delivery is first-order only for par-CDS\nsolve-to-par recalibration, which still emits\n[`Warning::InterpolatedNodeBumpFirstOrder`](crate::warning::Warning::InterpolatedNodeBumpFirstOrder).\n\n# Examples\n```rust\nuse finstack_quant_scenarios::TenorMatchMode;\n\nlet mode = TenorMatchMode::Interpolate;\nassert_eq!(format!(\"{:?}\", mode), \"Interpolate\");\n```",
       "oneOf": [
         {
           "const": "exact",
@@ -205,7 +205,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Equity price percent shock.\n\n`pct` may be `<= -100`: stocks can be stressed to zero or below in\ntail-risk scenarios, since downstream pricers handle non-positive prices\n(default events, fair-value floors).\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::EquityPricePct {\n    ids: vec![\"SPY\".into(), \"QQQ\".into()],\n    pct: -10.0, // -10% price drop\n};\n```",
+          "description": "Equity price percent shock.\n\n`pct >= -100`: exactly -100% wipes the price to zero (a default-style\nstress); below -100% is rejected at validation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::EquityPricePct {\n    ids: vec![\"SPY\".into(), \"QQQ\".into()],\n    pct: -10.0, // -10% price drop\n};\n```",
           "properties": {
             "ids": {
               "description": "Equity identifiers to shock.",
@@ -233,7 +233,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Instrument price shock by exact attribute match.\n\n`pct` may be `<= -100`: legitimate write-down stress.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse indexmap::IndexMap;\n\nlet mut attrs = IndexMap::new();\nattrs.insert(\"sector\".into(), \"Energy\".into());\nattrs.insert(\"rating\".into(), \"BBB\".into());\n\nlet op = OperationSpec::InstrumentPricePctByAttr {\n    attrs,\n    pct: -3.0,\n};\n```\n\nMatching semantics:\n- Only instrument metadata key/value pairs are considered (the `meta` map on\n  `Attributes`); tag sets are ignored.\n- Attribute keys/values compared case-insensitively\n- AND semantics (all provided pairs must match metadata)\n- An empty attribute map is rejected at validation time. Use\n  [`OperationSpec::InstrumentPricePctByType`] with an explicit list of\n  instrument types to apply a broad shock.",
+          "description": "Instrument price shock by exact attribute match.\n\n`pct >= -100`: exactly -100% is a full write-down; below -100% is\nrejected at validation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse indexmap::IndexMap;\n\nlet mut attrs = IndexMap::new();\nattrs.insert(\"sector\".into(), \"Energy\".into());\nattrs.insert(\"rating\".into(), \"BBB\".into());\n\nlet op = OperationSpec::InstrumentPricePctByAttr {\n    attrs,\n    pct: -3.0,\n};\n```\n\nMatching semantics:\n- Only instrument metadata key/value pairs are considered (the `meta` map on\n  `Attributes`); tag sets are ignored.\n- Attribute keys/values compared case-insensitively\n- AND semantics (all provided pairs must match metadata)\n- An empty attribute map is rejected at validation time. Use\n  [`OperationSpec::InstrumentPricePctByType`] with an explicit list of\n  instrument types to apply a broad shock.",
           "properties": {
             "attrs": {
               "additionalProperties": {
@@ -261,7 +261,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Parallel additive shift in rate basis points for a discount, forward,\npar CDS or inflation curve. One basis point is 0.0001 in decimal rate space.\nCommodity curves use [`OperationSpec::CommodityCurveParallelPct`].\nVolatility index curves use [`OperationSpec::VolIndexParallelPts`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, CurveKind};\n\nlet op = OperationSpec::CurveParallelBp {\n    curve_kind: CurveKind::Discount,\n    curve_id: \"USD_SOFR\".into(),\n    discount_curve_id: None,\n    bp: 50.0, // +50bp parallel shift\n};\n```",
+          "description": "Parallel additive shift in rate basis points for a discount, forward,\npar CDS or inflation curve. One basis point is 0.0001 in decimal rate space.\n\nThe rate shifted depends on the curve kind: the continuous zero rate\nfor discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp\nshock moves a 12M simple forward at 10% by about 110.6bp), the\nannual-compounded CPI growth rate for inflation curves, and the par\nCDS spread quotes (re-solved to par) for par CDS curves.\nCommodity curves use [`OperationSpec::CommodityCurveParallelPct`].\nVolatility index curves use [`OperationSpec::VolIndexParallelPts`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, CurveKind};\n\nlet op = OperationSpec::CurveParallelBp {\n    curve_kind: CurveKind::Discount,\n    curve_id: \"USD_SOFR\".into(),\n    discount_curve_id: None,\n    bp: 50.0, // +50bp parallel shift\n};\n```",
           "properties": {
             "bp": {
               "description": "Additive rate shift in basis points.",
@@ -302,7 +302,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Node-specific additive rate shifts in basis points.\n\nOne basis point is 0.0001 in decimal rate space.\nCommodity curves use [`OperationSpec::CommodityCurveNodePct`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, CurveKind, TenorMatchMode};\n\nlet op = OperationSpec::CurveNodeBp {\n    curve_kind: CurveKind::Discount,\n    curve_id: \"USD_SOFR\".into(),\n    discount_curve_id: None,\n    nodes: vec![\n        (\"2Y\".into(), 25.0),\n        (\"10Y\".into(), -10.0),\n    ],\n    match_mode: TenorMatchMode::Interpolate,\n};\n```",
+          "description": "Node-specific additive rate shifts in basis points.\n\nOne basis point is 0.0001 in decimal rate space, in the rate named for\n[`OperationSpec::CurveParallelBp`]. An interpolated inflation node must\nlie at or beyond the curve's first positive pillar (the base CPI at\nt = 0 is fixed).\nCommodity curves use [`OperationSpec::CommodityCurveNodePct`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, CurveKind, TenorMatchMode};\n\nlet op = OperationSpec::CurveNodeBp {\n    curve_kind: CurveKind::Discount,\n    curve_id: \"USD_SOFR\".into(),\n    discount_curve_id: None,\n    nodes: vec![\n        (\"2Y\".into(), 25.0),\n        (\"10Y\".into(), -10.0),\n    ],\n    match_mode: TenorMatchMode::Interpolate,\n};\n```",
           "properties": {
             "curve_id": {
               "$ref": "#/$defs/d_3d55f4d900c334741d3a",
@@ -726,7 +726,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Instrument price shock by type.\n\n`pct` may be `<= -100`: legitimate write-down stress.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_valuations::pricer::InstrumentType;\n\nlet op = OperationSpec::InstrumentPricePctByType {\n    instrument_types: vec![InstrumentType::Bond, InstrumentType::TermLoan],\n    pct: -5.0,\n};\n```",
+          "description": "Instrument price shock by type.\n\n`pct >= -100`: exactly -100% is a full write-down; below -100% is\nrejected at validation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_valuations::pricer::InstrumentType;\n\nlet op = OperationSpec::InstrumentPricePctByType {\n    instrument_types: vec![InstrumentType::Bond, InstrumentType::TermLoan],\n    pct: -5.0,\n};\n```",
           "properties": {
             "instrument_types": {
               "description": "Instrument types to shock.",
