@@ -201,7 +201,6 @@ MAINTAINED_CONTRACTS = frozenset({
     ("calibration", "src/api/schema/envelope.rs", "CalibrationResultEnvelope"),
     ("core", "src/market_data/context/state_serde.rs", "MarketContextState"),
     ("statements", "src/types/model/spec.rs", "FinancialModelSpec"),
-    ("scenarios", "src/envelope.rs", "ScenarioEnvelope"),
     ("factor-model", "src/envelope.rs", "FactorModelConfigEnvelope"),
     ("factor-model", "src/credit/hierarchy.rs", "CreditFactorModel"),
     ("portfolio", "src/materialization/envelope.rs", "PortfolioMaterializationEnvelope"),

@@ -1408,11 +1408,11 @@
       },
       "schemas": [
         {
-          "uri": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
+          "uri": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
           "pointer": "#",
-          "source": "finstack-quant/scenarios/schemas/scenarios/1/scenario_spec.schema.json",
-          "sha256": "f9cf5624e71573dfcfccb25319f743bc2c238b3e4d7af1489465e669d8ed2106",
-          "description": "Bare scenario specification: the ordered operations the scenario engine applies."
+          "source": "finstack-quant/scenarios/schemas/scenarios/1/scenario.schema.json",
+          "sha256": "9730785cb695e45a357fb67239ae484bb4223410557afc4fa60719f3dcaa7116",
+          "description": "Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it."
         }
       ]
     },

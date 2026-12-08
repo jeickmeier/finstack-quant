@@ -6036,11 +6036,6 @@ class ScenarioPricingOverrides(TypedDict):
     curve) bonds, shock the hazard curve instead (e.g. a par-CDS curve bump).
     """
 
-ScenarioSchema: TypeAlias = Literal["finstack_quant.scenario/1"]
-"""
-Exact schema marker accepted by [`ScenarioEnvelope`].
-"""
-
 class ScenarioValidationReportDict(TypedDict):
     """
     Structural validation diagnostics without scenario application.
@@ -14200,17 +14195,7 @@ class RevolvingCreditDict(TypedDict):
 
 class ScenarioSpecDict(TypedDict):
     """
-    A complete scenario specification with metadata and ordered operations.
-
-    # Fields
-    - `id`: Stable identifier used for persistence and reporting.
-    - `name`: Optional display name for UI or logs.
-    - `description`: Optional text describing the intent of the scenario.
-    - `operations`: Ordered list of [`OperationSpec`] values to execute.
-    - `priority`: Used by [`compose_scenarios`] to order concatenation
-      (lower numbers run first); it does not override operations.
-    - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
-      levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
+    Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.
     """
 
     description: NotRequired[str | None]
@@ -21535,20 +21520,6 @@ class RealEstateFinancingRepo(TypedDict):
     spec: Repo
     type: Literal["repo"]
 
-class ScenarioEnvelope(TypedDict):
-    """
-    Versioned scenario specification with typed market, instrument, statement, and time-roll operations.
-    """
-
-    scenario: ScenarioSpec
-    """
-    Bare scenario specification used by in-process APIs.
-    """
-    schema: ScenarioSchema
-    """
-    Exact scenario contract marker.
-    """
-
 class XccySwapDict(TypedDict):
     """
     Cross-currency floating-for-floating swap.
@@ -24267,10 +24238,8 @@ __all__ = [
     "SabrParameters",
     "ScalarsAttribution",
     "ScenarioChangeManifest",
-    "ScenarioEnvelope",
     "ScenarioMarketTarget",
     "ScenarioPricingOverrides",
-    "ScenarioSchema",
     "ScenarioSpec",
     "ScenarioValidationReport",
     "ScheduleParams",

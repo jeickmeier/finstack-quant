@@ -29,20 +29,11 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
-      "bytes": 107460,
+      "bytes": 105312,
       "kind": "input",
       "path": "schemas/scenarios/1/scenario.schema.json",
       "summary": "Ordered shock and roll operations over market, statement and valuation targets.",
       "title": "Finstack Quant Scenario Specification",
-      "type_name": "ScenarioEnvelope"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
-      "bytes": 105256,
-      "kind": "input",
-      "path": "schemas/scenarios/1/scenario_spec.schema.json",
-      "summary": "Bare scenario specification: the ordered operations the scenario engine applies.",
-      "title": "ScenarioSpec",
       "type_name": "ScenarioSpec"
     },
     {

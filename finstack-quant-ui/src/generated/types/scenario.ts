@@ -16,7 +16,7 @@
  * [`crate::ScenarioEngine::apply`] using the market hierarchy attached
  * to the execution context.
  */
-export type D_4A1Bd77A72C86Da677De =
+export type D_6E267419468Ca4145A4A =
   | {
       /**
        * Base currency in the FX pair.
@@ -398,7 +398,7 @@ export type D_4A1Bd77A72C86Da677De =
        * If `None`, adapters apply engine default resolution; set this when multiple
        * curves could match or you need deterministic selection.
        */
-      discount_curve_id?: D_3D55F4D900C334741D3A | null;
+      discount_curve_id?: DD91495Faf52C012Bbc16 | null;
       kind: "curve_parallel_bp";
     }
   | {
@@ -453,7 +453,7 @@ export type D_4A1Bd77A72C86Da677De =
        * If `None`, adapters apply engine default resolution; set this when multiple
        * curves could match or you need deterministic selection.
        */
-      discount_curve_id?: D_3D55F4D900C334741D3A | null;
+      discount_curve_id?: DD91495Faf52C012Bbc16 | null;
       kind: "curve_node_bp";
       /**
        * How to handle tenors not in the curve.
@@ -966,7 +966,7 @@ export type D_4A1Bd77A72C86Da677De =
       value: number;
     }
   | {
-      binding: D_28C0Dcc6E8C95F943D1E;
+      binding: D_04Bda3Cc5A77033C7711;
       kind: "rate_binding";
     }
   | {
@@ -987,7 +987,7 @@ export type D_4A1Bd77A72C86Da677De =
       /**
        * Instrument types to shock.
        */
-      instrument_types: DFb65F54B2B8A66E8C994[];
+      instrument_types: D_59729Ad49A97B5648666[];
       kind: "instrument_price_pct_by_type";
       /**
        * Percentage price change.
@@ -1002,7 +1002,7 @@ export type D_4A1Bd77A72C86Da677De =
       /**
        * Instrument types to shock.
        */
-      instrument_types: DFb65F54B2B8A66E8C994[];
+      instrument_types: D_59729Ad49A97B5648666[];
       kind: "instrument_spread_bp_by_type";
     }
   | {
@@ -1034,9 +1034,9 @@ export type D_4A1Bd77A72C86Da677De =
        * Propagated to each expanded [`OperationSpec::CurveParallelBp`].
        * If `None`, the adapter applies heuristic resolution.
        */
-      discount_curve_id?: D_3D55F4D900C334741D3A | null;
+      discount_curve_id?: DD91495Faf52C012Bbc16 | null;
       kind: "hierarchy_curve_parallel_bp";
-      target: D_3D218202D529576E2F82;
+      target: D_09Feed58111706Dd0227;
     }
   | {
       kind: "hierarchy_commodity_curve_parallel_pct";
@@ -1044,7 +1044,7 @@ export type D_4A1Bd77A72C86Da677De =
        * Percentage change, such that `5.0` raises prices by five percent.
        */
       pct: number;
-      target: D_3D218202D529576E2F821;
+      target: D_09Feed58111706Dd02271;
     }
   | {
       kind: "hierarchy_vol_surface_parallel_pct";
@@ -1052,7 +1052,7 @@ export type D_4A1Bd77A72C86Da677De =
        * Percentage change in volatility.
        */
       pct: number;
-      target: D_3D218202D529576E2F822;
+      target: D_09Feed58111706Dd02272;
     }
   | {
       kind: "hierarchy_equity_price_pct";
@@ -1060,7 +1060,7 @@ export type D_4A1Bd77A72C86Da677De =
        * Percentage price change.
        */
       pct: number;
-      target: D_3D218202D529576E2F823;
+      target: D_09Feed58111706Dd02273;
     }
   | {
       kind: "hierarchy_base_corr_parallel_pts";
@@ -1068,7 +1068,7 @@ export type D_4A1Bd77A72C86Da677De =
        * Absolute shift in decimal correlation (`0.02` = +0.02).
        */
       points: number;
-      target: D_3D218202D529576E2F824;
+      target: D_09Feed58111706Dd02274;
     }
   | {
       /**
@@ -1130,7 +1130,7 @@ export type D_4A1Bd77A72C86Da677De =
  * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
  * safely share and clone IDs with minimal synchronization overhead.
  */
-export type D_3D55F4D900C334741D3A = string;
+export type DD91495Faf52C012Bbc16 = string;
 /**
  * Supported day-count conventions with industry-standard definitions.
  *
@@ -1325,7 +1325,7 @@ export type D_3D55F4D900C334741D3A = string;
  * assert!((yf(DayCount::Bus252, start, end, ctx) * 252.0 - 4.0).abs() < 1e-12);
  * ```
  */
-export type DEac5202C75Ff61C89C33 =
+export type DC6Df349785A9958925E9 =
   | "one_one"
   | "act_360"
   | "act_365f"
@@ -1347,7 +1347,7 @@ export type DEac5202C75Ff61C89C33 =
  * logic and risk characteristics. Used by the pricing registry to route
  * instruments to appropriate pricer implementations.
  */
-export type DFb65F54B2B8A66E8C994 =
+export type D_59729Ad49A97B5648666 =
   | "bond"
   | "credit_default_swap"
   | "cds_index"
@@ -1430,7 +1430,7 @@ export type DFb65F54B2B8A66E8C994 =
 /**
  * A predicate for filtering nodes by their tags.
  */
-export type DE939Dec829E78A9C8Ed9 =
+export type D_2854D7049F9A6E3D7B40 =
   | {
       equals: {
         /**
@@ -1465,9 +1465,9 @@ export type DE939Dec829E78A9C8Ed9 =
     };
 
 /**
- * Bare scenario specification: the ordered operations the scenario engine applies.
+ * Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.
  */
-export interface ScenarioSpecWire {
+export interface ScenarioWire {
   /**
    * Optional description.
    */
@@ -1483,7 +1483,7 @@ export interface ScenarioSpecWire {
   /**
    * List of operations to apply.
    */
-  operations: D_4A1Bd77A72C86Da677De[];
+  operations: D_6E267419468Ca4145A4A[];
   /**
    * Composition order for [`compose_scenarios`]: lower values are
    * concatenated first (ties keep input order). It only orders operations;
@@ -1504,7 +1504,7 @@ export interface ScenarioSpecWire {
 /**
  * The rate binding specification to apply.
  */
-export interface D_28C0Dcc6E8C95F943D1E {
+export interface D_04Bda3Cc5A77033C7711 {
   /**
    * Compounding convention for rate conversion.
    */
@@ -1560,7 +1560,7 @@ export interface D_28C0Dcc6E8C95F943D1E {
    * Changes the annualized rate while preserving maturity dates and the
    * curve-implied accumulation factor; native curve query times are unchanged.
    */
-  day_count?: DEac5202C75Ff61C89C33 | null;
+  day_count?: DC6Df349785A9958925E9 | null;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -1610,7 +1610,7 @@ export interface D_28C0Dcc6E8C95F943D1E {
 /**
  * Hierarchy target to resolve to curves.
  */
-export interface D_3D218202D529576E2F82 {
+export interface D_09Feed58111706Dd0227 {
   /**
    * Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
    */
@@ -1619,21 +1619,21 @@ export interface D_3D218202D529576E2F82 {
    * Optional tag filter applied to nodes in the subtree; an empty filter
    * canonicalizes to `None`.
    */
-  tag_filter?: D_50465A01513B845F41C6 | null;
+  tag_filter?: DEd74677F9D0C54Bb8D91 | null;
 }
 /**
  * A filter combining multiple tag predicates (AND semantics).
  */
-export interface D_50465A01513B845F41C6 {
+export interface DEd74677F9D0C54Bb8D91 {
   /**
    * All predicates must match (AND semantics).
    */
-  predicates: DE939Dec829E78A9C8Ed9[];
+  predicates: D_2854D7049F9A6E3D7B40[];
 }
 /**
  * Predicate identifying the target commodity curves.
  */
-export interface D_3D218202D529576E2F821 {
+export interface D_09Feed58111706Dd02271 {
   /**
    * Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
    */
@@ -1642,12 +1642,12 @@ export interface D_3D218202D529576E2F821 {
    * Optional tag filter applied to nodes in the subtree; an empty filter
    * canonicalizes to `None`.
    */
-  tag_filter?: D_50465A01513B845F41C6 | null;
+  tag_filter?: DEd74677F9D0C54Bb8D91 | null;
 }
 /**
  * Hierarchy target to resolve to surfaces.
  */
-export interface D_3D218202D529576E2F822 {
+export interface D_09Feed58111706Dd02272 {
   /**
    * Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
    */
@@ -1656,12 +1656,12 @@ export interface D_3D218202D529576E2F822 {
    * Optional tag filter applied to nodes in the subtree; an empty filter
    * canonicalizes to `None`.
    */
-  tag_filter?: D_50465A01513B845F41C6 | null;
+  tag_filter?: DEd74677F9D0C54Bb8D91 | null;
 }
 /**
  * Hierarchy target to resolve to equity IDs.
  */
-export interface D_3D218202D529576E2F823 {
+export interface D_09Feed58111706Dd02273 {
   /**
    * Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
    */
@@ -1670,12 +1670,12 @@ export interface D_3D218202D529576E2F823 {
    * Optional tag filter applied to nodes in the subtree; an empty filter
    * canonicalizes to `None`.
    */
-  tag_filter?: D_50465A01513B845F41C6 | null;
+  tag_filter?: DEd74677F9D0C54Bb8D91 | null;
 }
 /**
  * Hierarchy target to resolve to surfaces.
  */
-export interface D_3D218202D529576E2F824 {
+export interface D_09Feed58111706Dd02274 {
   /**
    * Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
    */
@@ -1684,5 +1684,5 @@ export interface D_3D218202D529576E2F824 {
    * Optional tag filter applied to nodes in the subtree; an empty filter
    * canonicalizes to `None`.
    */
-  tag_filter?: D_50465A01513B845F41C6 | null;
+  tag_filter?: DEd74677F9D0C54Bb8D91 | null;
 }

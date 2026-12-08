@@ -6001,7 +6001,6 @@
     "period_overrides"
   ],
   "ScenarioDiff": ["baseline", "comparison", "variance"],
-  "ScenarioEnvelope": ["scenario", "schema"],
   "ScenarioGrid": ["cdrs", "cprs", "recovery_lag", "severities"],
   "ScenarioMarketTarget": ["kind"],
   "ScenarioPnl": ["by_position", "total"],
@@ -6009,7 +6008,6 @@
   "ScenarioPricingOverrides": ["scenario_price_shock_decimal", "scenario_spread_shock_bp"],
   "ScenarioResults": [],
   "ScenarioRevalueView": ["report", "valuation"],
-  "ScenarioSchema": [],
   "ScenarioSet": ["scenarios"],
   "ScenarioSpec": ["description", "id", "name", "operations", "priority", "resolution_mode"],
   "ScenarioTable": ["cells", "currency", "tranche_id"],

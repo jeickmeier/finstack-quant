@@ -5099,10 +5099,6 @@ export type TimeRollMode = "business_days" | "calendar_days" | "approximate";
  */
 export type ResolutionMode = "most_specific_wins" | "cumulative";
 /**
- * Exact schema marker accepted by [`ScenarioEnvelope`].
- */
-export type ScenarioSchema = "finstack_quant.scenario/1";
-/**
  * Severity classification for stress scenarios.
  *
  * This label is intended for discovery and filtering rather than for pricing
@@ -20511,30 +20507,7 @@ export interface RateBindingSpec {
   tenor: string;
 }
 /**
- * Versioned scenario specification with typed market, instrument, statement, and time-roll operations.
- */
-export interface ScenarioEnvelope {
-  /**
-   * Bare scenario specification used by in-process APIs.
-   */
-  scenario: ScenarioSpec;
-  /**
-   * Exact scenario contract marker.
-   */
-  schema: ScenarioSchema;
-}
-/**
- * A complete scenario specification with metadata and ordered operations.
- *
- * # Fields
- * - `id`: Stable identifier used for persistence and reporting.
- * - `name`: Optional display name for UI or logs.
- * - `description`: Optional text describing the intent of the scenario.
- * - `operations`: Ordered list of [`OperationSpec`] values to execute.
- * - `priority`: Used by [`compose_scenarios`] to order concatenation
- *   (lower numbers run first); it does not override operations.
- * - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
- *   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
+ * Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.
  */
 export interface ScenarioSpec {
   /**

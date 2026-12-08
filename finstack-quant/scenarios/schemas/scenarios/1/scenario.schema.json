@@ -2255,60 +2255,6 @@
         }
       ]
     },
-    "ScenarioSchema": {
-      "const": "finstack_quant.scenario/1",
-      "description": "Exact schema marker accepted by [`ScenarioEnvelope`].",
-      "type": "string"
-    },
-    "ScenarioSpec": {
-      "additionalProperties": false,
-      "description": "A complete scenario specification with metadata and ordered operations.\n\n# Fields\n- `id`: Stable identifier used for persistence and reporting.\n- `name`: Optional display name for UI or logs.\n- `description`: Optional text describing the intent of the scenario.\n- `operations`: Ordered list of [`OperationSpec`] values to execute.\n- `priority`: Used by [`compose_scenarios`] to order concatenation\n  (lower numbers run first); it does not override operations.\n- `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree\n  levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].\n\n# Examples\n\n```rust\nuse finstack_quant_scenarios::{ScenarioSpec, OperationSpec, CurveKind};\nuse finstack_quant_core::market_data::hierarchy::ResolutionMode;\n\nlet scenario = ScenarioSpec {\n    id: \"stress_test\".into(),\n    name: Some(\"Q1 Stress\".into()),\n    description: Some(\"Rate shock scenario\".into()),\n    operations: vec![\n        OperationSpec::CurveParallelBp {\n            curve_kind: CurveKind::Discount,\n            curve_id: \"USD_SOFR\".into(),\n            discount_curve_id: None,\n            bp: 50.0,\n        },\n    ],\n    priority: 0,\n    resolution_mode: ResolutionMode::default(),\n};\n```",
-      "properties": {
-        "description": {
-          "default": null,
-          "description": "Optional description.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "id": {
-          "description": "Unique identifier for this scenario.",
-          "type": "string"
-        },
-        "name": {
-          "default": null,
-          "description": "Optional human-readable name.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "operations": {
-          "description": "List of operations to apply.",
-          "items": {
-            "$ref": "#/$defs/OperationSpec"
-          },
-          "type": "array"
-        },
-        "priority": {
-          "default": 0,
-          "description": "Composition order for [`compose_scenarios`]: lower values are\nconcatenated first (ties keep input order). It only orders operations;\nit does not let one scenario override another.",
-          "format": "int32",
-          "type": "integer"
-        },
-        "resolution_mode": {
-          "$ref": "#/$defs/ResolutionMode",
-          "default": "most_specific_wins",
-          "description": "Resolution mode for hierarchy-targeted operations.\n\nOnly relevant when operations use hierarchy targeting.\nDefault: [`ResolutionMode::MostSpecificWins`]. Under it, every\nexpansion at the deepest matched depth of a target survives, so two\noperations that reach a curve at the same depth (e.g. two composed\nscenarios each shocking `Rates/USD` by +25bp) both apply and stack."
-        }
-      },
-      "required": [
-        "id",
-        "operations"
-      ],
-      "type": "object"
-    },
     "TagFilter": {
       "additionalProperties": false,
       "description": "A filter combining multiple tag predicates (AND semantics).",
@@ -2452,40 +2398,67 @@
   "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Versioned scenario specification with typed market, instrument, statement, and time-roll operations.",
+  "description": "Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.",
   "examples": [
     {
-      "scenario": {
-        "description": "Parallel shock to the USD discount curve.",
-        "id": "usd_rates_stress",
-        "name": "USD +50bp parallel",
-        "operations": [
-          {
-            "bp": 50.0,
-            "curve_id": "USD-OIS",
-            "curve_kind": "discount",
-            "kind": "curve_parallel_bp"
-          }
-        ],
-        "priority": 0,
-        "resolution_mode": "most_specific_wins"
-      },
-      "schema": "finstack_quant.scenario/1"
+      "description": "Parallel shock to the USD discount curve.",
+      "id": "usd_rates_stress",
+      "name": "USD +50bp parallel",
+      "operations": [
+        {
+          "bp": 50.0,
+          "curve_id": "USD-OIS",
+          "curve_kind": "discount",
+          "kind": "curve_parallel_bp"
+        }
+      ],
+      "priority": 0,
+      "resolution_mode": "most_specific_wins"
     }
   ],
   "properties": {
-    "scenario": {
-      "$ref": "#/$defs/ScenarioSpec",
-      "description": "Bare scenario specification used by in-process APIs."
+    "description": {
+      "default": null,
+      "description": "Optional description.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
-    "schema": {
-      "$ref": "#/$defs/ScenarioSchema",
-      "description": "Exact scenario contract marker."
+    "id": {
+      "description": "Unique identifier for this scenario.",
+      "type": "string"
+    },
+    "name": {
+      "default": null,
+      "description": "Optional human-readable name.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "operations": {
+      "description": "List of operations to apply.",
+      "items": {
+        "$ref": "#/$defs/OperationSpec"
+      },
+      "type": "array"
+    },
+    "priority": {
+      "default": 0,
+      "description": "Composition order for [`compose_scenarios`]: lower values are\nconcatenated first (ties keep input order). It only orders operations;\nit does not let one scenario override another.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "resolution_mode": {
+      "$ref": "#/$defs/ResolutionMode",
+      "default": "most_specific_wins",
+      "description": "Resolution mode for hierarchy-targeted operations.\n\nOnly relevant when operations use hierarchy targeting.\nDefault: [`ResolutionMode::MostSpecificWins`]. Under it, every\nexpansion at the deepest matched depth of a target survives, so two\noperations that reach a curve at the same depth (e.g. two composed\nscenarios each shocking `Rates/USD` by +25bp) both apply and stack."
     }
   },
   "required": [
-    "schema",
-    "scenario"
+    "id",
+    "operations"
   ],
   "title": "Finstack Quant Scenario Specification",
   "type": "object"

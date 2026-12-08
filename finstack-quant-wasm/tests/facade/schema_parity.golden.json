@@ -2422,16 +2422,9 @@
           {
             "path": "schemas/scenarios/1/scenario.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
-            "type_name": "ScenarioEnvelope",
-            "kind": "input",
-            "bytes": 107460
-          },
-          {
-            "path": "schemas/scenarios/1/scenario_spec.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 105256
+            "bytes": 105312
           },
           {
             "path": "schemas/scenarios/1/scenario_validation_report.schema.json",
@@ -2475,8 +2468,6 @@
           "OperationSpec",
           "RateBindingSpec",
           "ResolutionMode",
-          "ScenarioSchema",
-          "ScenarioSpec",
           "TagFilter",
           "TagPredicate",
           "TenorMatchMode",
@@ -2498,7 +2489,7 @@
           "title",
           "type"
         ],
-        "definitions": ["OperationSpec", "ResolutionMode", "ScenarioSchema", "ScenarioSpec"]
+        "definitions": ["OperationSpec", "ResolutionMode"]
       },
       "report": [
         {
@@ -2507,11 +2498,11 @@
         },
         {
           "pointer": "",
-          "message": "\"schema\" is a required property"
+          "message": "\"id\" is a required property"
         },
         {
           "pointer": "",
-          "message": "\"scenario\" is a required property"
+          "message": "\"operations\" is a required property"
         }
       ]
     },
@@ -5628,17 +5619,9 @@
             "domain": "scenarios",
             "path": "schemas/scenarios/1/scenario.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
-            "type_name": "ScenarioEnvelope",
-            "kind": "input",
-            "bytes": 107460
-          },
-          {
-            "domain": "scenarios",
-            "path": "schemas/scenarios/1/scenario_spec.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 105256
+            "bytes": 105312
           },
           {
             "domain": "scenarios",

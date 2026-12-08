@@ -30,7 +30,6 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 | `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
 | `HorizonAnalysis` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
 | `templates` | `TemplateMetadata`, `list_builtin_template_metadata`, `build_from_template`, `build_template_component` |
-| `envelope` | `ScenarioEnvelope`, `ScenarioSchema`, `SCENARIO_CONTRACT` for strict versioned persistence |
 | `Warning`, `Error`, `Result` | Structured non-fatal warnings and the crate error type |
 
 Supporting types at the crate root: `CurveKind` (`Discount`, `Forward`,
@@ -263,8 +262,8 @@ endpoint valuation or cashflow collection fails and reports the reason.
 
 ## Schemas
 
-This crate owns [`schemas/scenarios/1/scenario.schema.json`](schemas/scenarios/1),
-listed in [`schemas/index.json`](schemas/index.json).
+This crate owns [`schemas/scenarios/1/scenario.schema.json`](schemas/scenarios/1), the
+bare `ScenarioSpec` every host ingests, listed in [`schemas/index.json`](schemas/index.json).
 
 ```bash
 cargo run -p finstack-quant-scenarios --bin gen_scenario_schemas -- --write
