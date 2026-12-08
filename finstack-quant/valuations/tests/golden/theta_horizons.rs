@@ -405,9 +405,6 @@ const BAND_DATES_PER_CASE: usize = 3;
 /// `(fixture, roll start)` pairs known to break the notional band, with the
 /// reason. A new breach, or a listed pair that stops breaching, fails the test.
 const KNOWN_BAND_BREACHES: &[(&str, &str, &str)] = &[
-    // Valued on its maturity date the convertible still returns the
-    // redemption, which period cash also counts: theta = redemption + coupon.
-    ("registry/convertible_bond", "2025-12-31", "maturity-day PV"),
     // The front leg's settlement on the next day swings theta by the
     // settlement amount, and the back leg's swings it back.
     ("registry/dollar_roll", "2026-03-11", "TBA leg settlement"),
