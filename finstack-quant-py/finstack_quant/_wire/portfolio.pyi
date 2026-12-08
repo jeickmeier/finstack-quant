@@ -3169,6 +3169,11 @@ class ReplaySummaryDict(TypedDict):
 class RequestedMetricsStandard(TypedDict):
     """
     Standard portfolio metric set only: PV plus `dv01`.
+
+    Kept intentionally small so a plain book values with nothing narrowed
+    away; pricer-specific metrics (`theta`, `cs01`, Greeks, bucketed
+    ladders) are offered explicitly through
+    [`RequestedMetrics::StandardPlus`] or [`RequestedMetrics::Only`].
     """
 
     mode: Literal["standard"]

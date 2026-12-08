@@ -37,6 +37,7 @@ struct TestMarginableInstrument {
     mtm: Money,
     im_exposure_base: Option<Money>,
     fail_sensitivities: bool,
+    fail_mtm: bool,
 }
 
 impl TestMarginableInstrument {
@@ -49,7 +50,13 @@ impl TestMarginableInstrument {
             mtm,
             im_exposure_base: None,
             fail_sensitivities: false,
+            fail_mtm: false,
         }
+    }
+
+    fn with_failing_mtm(mut self) -> Self {
+        self.fail_mtm = true;
+        self
     }
 
     fn with_failing_sensitivities(mut self) -> Self {
@@ -150,6 +157,11 @@ impl Marginable for TestMarginableInstrument {
         _market: &MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
+        if self.fail_mtm {
+            return Err(finstack_quant_core::Error::Validation(
+                "VM mark unavailable".to_string(),
+            ));
+        }
         Ok(self.mtm)
     }
 
@@ -545,4 +557,56 @@ fn partial_netting_set_is_flagged_and_notes_are_not_degradations() {
             .as_str()
             .is_some_and(|message| message.starts_with("MO-16:"))
     }));
+}
+
+/// S7 follow-up: the SIMM FX delta needs a position's PV only when that PV is
+/// in another currency. A base-currency position whose VM mark fails must keep
+/// its IR delta (its IM is computed; only its VM is degraded) rather than
+/// losing its sensitivities to an FX step that does not apply to it.
+#[test]
+fn base_currency_position_keeps_simm_when_its_vm_mark_fails() {
+    let ns = NettingSetId::bilateral("BANK", "CSA");
+    let instrument = Arc::new(
+        TestMarginableInstrument::new(
+            "irs",
+            ns.clone(),
+            20_000.0,
+            Money::new(1.0, Currency::USD).expect("valid money fixture"),
+        )
+        .with_failing_mtm(),
+    );
+    let as_of = test_date();
+    let instrument_id = instrument.id.clone();
+    let instrument: Arc<dyn Instrument> = instrument;
+    let portfolio = Portfolio::builder("portfolio")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new(DUMMY_ENTITY_ID))
+        .position(
+            Position::new(
+                "pos-irs",
+                DUMMY_ENTITY_ID,
+                instrument_id,
+                instrument,
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("position should build"),
+        )
+        .build()
+        .expect("portfolio should build");
+    let result = portfolio_margin(
+        &portfolio,
+        &MarketContext::new(),
+        as_of,
+        &finstack_quant_core::FxHashMap::default(),
+    )
+    .expect("margin run should succeed");
+    let margin = &result.by_netting_set[&ns];
+    assert!(
+        margin.initial_margin.amount() > 0.0,
+        "IR delta must survive a failed VM mark: {:?}",
+        result.degraded_positions
+    );
+    assert_eq!(margin.degraded_position_ids.len(), 1);
 }

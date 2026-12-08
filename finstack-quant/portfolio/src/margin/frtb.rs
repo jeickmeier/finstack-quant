@@ -89,7 +89,8 @@ pub struct PortfolioFrtbSensitivitiesResult {
 ///
 /// # Errors
 /// Propagates mapping, market data, calibration and repricing errors for
-/// admitted positions. Unsupported instrument families are reported separately.
+/// admitted positions, including a GIRR or CSR source calibrated with an
+/// off-vertex quote. Unsupported instrument families are reported separately.
 pub fn portfolio_frtb_sensitivities(
     portfolio: &Portfolio,
     market: &MarketContext,

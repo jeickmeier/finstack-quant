@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-      "sha256": "50053ebaf8edbac48ec272f2f45f34df204c068307d5f803b432c47580b35366"
+      "sha256": "bf58f6c7392ddf678cc53bec97277e867a4824d9cce75daa7173c153cfa98bcc"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -1415,7 +1415,6 @@
           "ir_delta": [
             ["USD", "10Y", 33.755707525089385],
             ["USD", "15Y", 0],
-            ["USD", "1M", 0],
             ["USD", "1Y", 51.145708265015855],
             ["USD", "20Y", 0],
             ["USD", "2Y", 139.28053029929288],
@@ -1473,7 +1472,6 @@
           "ir_delta": [
             ["USD", "10Y", 16.877853762544692],
             ["USD", "15Y", 0],
-            ["USD", "1M", 0],
             ["USD", "1Y", 25.572854132507928],
             ["USD", "20Y", 0],
             ["USD", "2Y", 69.64026514964644],

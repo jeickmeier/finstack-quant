@@ -7,22 +7,20 @@ use finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalRetur
 use finstack_quant_valuations::instruments::fixed_income::fi_trs::FiIndexTotalReturnSwap;
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 
+/// Without its market an equity TRS has no SIMM delta: the static
+/// `1% × notional` fallback behind a log warning is gone, so margin degrades
+/// the position instead of reporting a notional estimate.
 #[test]
-fn equity_delta_is_one_percent_of_the_directional_trade_exposure() {
+fn equity_trs_simm_without_market_is_an_error() {
     let mut instrument = EquityTotalReturnSwap::example().expect("equity TRS");
     instrument.notional = Money::from((1_000_000_i64, Currency::USD));
     instrument.side = PayReceive::Receive;
     let as_of = instrument.schedule.start;
-    let market = MarketContext::new();
-    let long = instrument
-        .simm_sensitivities(&market, as_of)
-        .expect("long sensitivity");
-    assert_eq!(long.total_equity_delta(), 10_000.0);
-    instrument.side = PayReceive::Pay;
-    let short = instrument
-        .simm_sensitivities(&market, as_of)
-        .expect("short sensitivity");
-    assert_eq!(short.total_equity_delta(), -10_000.0);
+    assert!(
+        instrument
+            .simm_sensitivities(&MarketContext::new(), as_of)
+            .is_err()
+    );
 }
 
 /// Without its curves a swap has no SIMM IR delta: there is no

@@ -264,6 +264,11 @@ pub enum RequestedMetrics {
 #[serde(tag = "mode", content = "metrics", rename_all = "snake_case")]
 enum RequestedMetricsWire {
     /// Standard portfolio metric set only: PV plus `dv01`.
+    ///
+    /// Kept intentionally small so a plain book values with nothing narrowed
+    /// away; pricer-specific metrics (`theta`, `cs01`, Greeks, bucketed
+    /// ladders) are offered explicitly through
+    /// [`RequestedMetrics::StandardPlus`] or [`RequestedMetrics::Only`].
     Standard,
     /// Standard menu plus the listed extra metrics (de-duplicated).
     StandardPlus(Vec<MetricId>),

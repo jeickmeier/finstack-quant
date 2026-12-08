@@ -1110,7 +1110,9 @@ def girr_quote_delta(
     Raises
     ------
     PortfolioError
-        If a required regulatory mapping is missing, unsupported, or ambiguous.
+        If a required regulatory mapping is missing, unsupported, or ambiguous,
+        or a quote of a source's calibration maps to no regulated vertex (its
+        risk would be held fixed in every bump).
     ValueError
         If an executed calibration quote or its on-market replay is invalid.
     KeyError
@@ -1453,7 +1455,8 @@ def csr_quote_delta(
     Raises
     ------
     PortfolioError
-        If a credit exposure or mapping is unsupported or inconsistent.
+        If a credit exposure or mapping is unsupported or inconsistent, or the
+        issuer curve was calibrated with a quote on no CSR vertex.
     KeyError
         If a required market observation or held FX rate is missing.
     ValueError
@@ -1718,7 +1721,8 @@ def portfolio_frtb_sensitivities(
     Raises
     ------
     PortfolioError
-        If a required factor mapping is incomplete or inconsistent.
+        If a required factor mapping is incomplete or inconsistent, or a GIRR
+        or CSR source was calibrated with an off-vertex quote.
     KeyError
         If a required market input or FX rate is missing.
     ValueError

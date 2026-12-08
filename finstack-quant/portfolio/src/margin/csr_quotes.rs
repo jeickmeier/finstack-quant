@@ -282,7 +282,9 @@ pub struct CsrQuoteDelta {
 /// # Errors
 /// Rejects missing or inconsistent curve bindings, pricing/FX errors, incomplete
 /// classification or coverage, or non-securitisation claims that this CDS route
-/// cannot qualify. Index and tranche risk require their own admission.
+/// cannot qualify. Index and tranche risk require their own admission. A curve
+/// calibrated with a quote on no CSR vertex (for example a 4Y CDS) is rejected,
+/// because that quote stays fixed in every bump and its risk would be lost.
 pub fn csr_quote_delta(
     portfolio: &Portfolio,
     market: &MarketContext,

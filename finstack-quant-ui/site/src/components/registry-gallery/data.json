@@ -73558,7 +73558,6 @@
                 "ir_delta": [
                   ["USD", "10Y", 33.755707525089385],
                   ["USD", "15Y", 0],
-                  ["USD", "1M", 0],
                   ["USD", "1Y", 51.145708265015855],
                   ["USD", "20Y", 0],
                   ["USD", "2Y", 139.28053029929288],
@@ -73616,7 +73615,6 @@
                 "ir_delta": [
                   ["USD", "10Y", 16.877853762544692],
                   ["USD", "15Y", 0],
-                  ["USD", "1M", 0],
                   ["USD", "1Y", 25.572854132507928],
                   ["USD", "20Y", 0],
                   ["USD", "2Y", 69.64026514964644],
@@ -73757,7 +73755,6 @@
                 "ir_delta": [
                   ["USD", "10Y", 33.755707525089385],
                   ["USD", "15Y", 0],
-                  ["USD", "1M", 0],
                   ["USD", "1Y", 51.145708265015855],
                   ["USD", "20Y", 0],
                   ["USD", "2Y", 139.28053029929288],
@@ -73815,7 +73812,6 @@
                 "ir_delta": [
                   ["USD", "10Y", 16.877853762544692],
                   ["USD", "15Y", 0],
-                  ["USD", "1M", 0],
                   ["USD", "1Y", 25.572854132507928],
                   ["USD", "20Y", 0],
                   ["USD", "2Y", 69.64026514964644],
@@ -73870,7 +73866,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-        "sha256": "50053ebaf8edbac48ec272f2f45f34df204c068307d5f803b432c47580b35366"
+        "sha256": "bf58f6c7392ddf678cc53bec97277e867a4824d9cce75daa7173c153cfa98bcc"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75282,7 +75278,6 @@
             "ir_delta": [
               ["USD", "10Y", 33.755707525089385],
               ["USD", "15Y", 0],
-              ["USD", "1M", 0],
               ["USD", "1Y", 51.145708265015855],
               ["USD", "20Y", 0],
               ["USD", "2Y", 139.28053029929288],
@@ -75340,7 +75335,6 @@
             "ir_delta": [
               ["USD", "10Y", 16.877853762544692],
               ["USD", "15Y", 0],
-              ["USD", "1M", 0],
               ["USD", "1Y", 25.572854132507928],
               ["USD", "20Y", 0],
               ["USD", "2Y", 69.64026514964644],
@@ -75381,7 +75375,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "a52dff9b2cc2d2a8b2c267fa960910ae7a477317a6fabaa9028fa48176d7d81e"
+        "sha256": "175823e8595787da3becd2cd1a3f7a8660cb5d163882eb7e4f4c27e7f4f72466"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75650,7 +75644,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "a52dff9b2cc2d2a8b2c267fa960910ae7a477317a6fabaa9028fa48176d7d81e"
+        "sha256": "175823e8595787da3becd2cd1a3f7a8660cb5d163882eb7e4f4c27e7f4f72466"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",

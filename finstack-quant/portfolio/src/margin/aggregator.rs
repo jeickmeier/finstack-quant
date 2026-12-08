@@ -344,6 +344,7 @@ impl MarginRun<'_> {
             // set, so a short position must offset an equal long.
             let sens = sens.scaled(position.scale_factor());
             let emits_fx_delta = !sens.fx_delta.is_empty();
+            let native_currency = sens.base_currency;
             // FX-collapse to the portfolio base currency before the netting-set
             // merge sums raw amounts. Without this, sensitivities produced in a
             // position's own base currency are added across currencies, breaking
@@ -354,7 +355,9 @@ impl MarginRun<'_> {
             // its held PV in base currency. The aggregator supplies it for every
             // position whose value is in another currency; an instrument with
             // FX optionality (an FX option) emits its own and is left alone.
-            if !emits_fx_delta {
+            // The PV is priced only for a position that needs it, so a failed
+            // VM mark on a base-currency position does not cost its IR delta.
+            if !emits_fx_delta && native_currency != self.base_currency {
                 let mtm = self.get_position_mtm(position)?;
                 if mtm.currency() != self.base_currency {
                     let pv_base = self.convert_to_base(mtm)?;

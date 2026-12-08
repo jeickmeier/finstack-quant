@@ -202,6 +202,8 @@ pub struct GirrQuoteDelta {
 ///
 /// # Errors
 /// Rejects duplicate coordinates, missing curves or regulated vertices, and incomplete repricing.
+/// Also rejects a source whose accepted calibration includes a quote with no vertex target (for
+/// example a 7Y swap): that quote stays fixed in every bump, so its risk would appear in no row.
 /// Other components such as inflation and cross-currency basis require separately qualified inputs.
 pub fn girr_quote_delta(
     portfolio: &Portfolio,

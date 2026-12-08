@@ -80,7 +80,7 @@ pub fn portfolio_margin(
 /// @param pricing - Common pricing and rounding configuration for the center and all reprices.
 /// @param targets - Exact quote identifiers and executed pillars for each tenored curve. Every dependent curve must cover the complete ten-vertex grid.
 /// @returns Position reprice evidence, source fingerprints and the ordinary FRTB GIRR aggregation inputs.
-/// @throws FinstackError if bindings, curves, pricing or FX inputs are missing, unsupported or inconsistent.
+/// @throws FinstackError if bindings, curves, pricing or FX inputs are missing, unsupported or inconsistent, or a calibrated quote maps to no regulated vertex (its risk would be held fixed).
 /// @throws TypeError if `targets` does not match the schema.
 ///
 /// @example
@@ -121,7 +121,7 @@ pub fn girr_quote_delta(
 /// @param pricing - Common pricing and conversion settings for held and shocked marks.
 /// @param sources - Dated issuer classification and all five exact quote coordinates for each live issuer CDS curve.
 /// @returns Source fingerprints, signed position changes per basis point, and CSR deltas scaled to a percentage point.
-/// @throws TypeError if sources contain a non-JSON value. FinstackError for unsupported exposures, invalid mappings, missing inputs or failed replay and pricing.
+/// @throws TypeError if sources contain a non-JSON value. FinstackError for unsupported exposures, invalid mappings, missing inputs, a calibrated quote on no CSR vertex, or failed replay and pricing.
 /// @example
 /// ```typescript
 /// import init, { core, portfolio } from "finstack-quant-wasm";
@@ -159,7 +159,7 @@ pub fn csr_quote_delta(
 /// @param pricing - Shared pricing configuration for each valuation on the grids.
 /// @param config - Exact rate quote and single-name credit spread mappings.
 /// @returns Ordinary GIRR and single-name CDS CSR inputs, repricing evidence and positions outside these grids.
-/// @throws FinstackError when required finance inputs, calibration evidence or repricing fail on admitted positions.
+/// @throws FinstackError when required finance inputs, calibration evidence or repricing fail on admitted positions, including a GIRR or CSR source calibrated with an off-vertex quote.
 /// @example
 /// ```typescript
 /// import init, { core, portfolio } from "finstack-quant-wasm";
