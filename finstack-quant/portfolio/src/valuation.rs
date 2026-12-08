@@ -218,9 +218,19 @@ impl PortfolioValuation {
 /// Single-instrument pricing keeps the opposite contract: it rejects any
 /// requested metric its instrument type has no calculator for, because there
 /// the caller chose the list against that one instrument.
+///
+/// Deserialization resolves every listed name against the standard metric
+/// registry, exactly as [`Self::try_from_metric_names`] does, so a misspelled
+/// metric in serialized options fails to parse instead of becoming a custom
+/// metric that no instrument computes.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "mode", content = "metrics", rename_all = "snake_case")]
+#[serde(
+    tag = "mode",
+    content = "metrics",
+    rename_all = "snake_case",
+    try_from = "RequestedMetricsWire"
+)]
 pub enum RequestedMetrics {
     /// Standard portfolio metric set only: PV plus `dv01`.
     ///
@@ -234,6 +244,38 @@ pub enum RequestedMetrics {
     StandardPlus(Vec<MetricId>),
     /// Only the listed metrics; the standard menu is not included.
     Only(Vec<MetricId>),
+}
+
+/// Which risk metrics a portfolio valuation requests of its positions; every
+/// listed name must be a standard metric identifier.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "mode", content = "metrics", rename_all = "snake_case")]
+enum RequestedMetricsWire {
+    /// Standard portfolio metric set only: PV plus `dv01`.
+    Standard,
+    /// Standard menu plus the listed extra metrics (de-duplicated).
+    StandardPlus(Vec<MetricId>),
+    /// Only the listed metrics; the standard menu is not included.
+    Only(Vec<MetricId>),
+}
+
+impl TryFrom<RequestedMetricsWire> for RequestedMetrics {
+    type Error = finstack_quant_core::Error;
+
+    fn try_from(wire: RequestedMetricsWire) -> finstack_quant_core::Result<Self> {
+        let resolve = |ids: Vec<MetricId>| {
+            let names: Vec<String> = ids.iter().map(|id| id.as_str().to_owned()).collect();
+            finstack_quant_valuations::pricer::STANDARD
+                .metrics()
+                .resolve_metric_ids(&names)
+        };
+        Ok(match wire {
+            RequestedMetricsWire::Standard => Self::Standard,
+            RequestedMetricsWire::StandardPlus(names) => Self::StandardPlus(resolve(names)?),
+            RequestedMetricsWire::Only(names) => Self::Only(resolve(names)?),
+        })
+    }
 }
 
 impl RequestedMetrics {

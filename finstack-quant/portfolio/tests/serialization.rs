@@ -450,3 +450,23 @@ fn inbound_specs_reject_unknown_fields() {
         amount: 100.0,
     });
 }
+
+/// S5 (audit F1-05): a misspelled metric in serialized valuation options must
+/// fail at parse time, as the Python `metrics=` keyword already does, instead
+/// of becoming a custom metric no instrument computes (a silent PV-only run).
+#[test]
+fn serialized_metric_request_rejects_unknown_names() {
+    use finstack_quant_portfolio::valuation::{PortfolioValuationOptions, RequestedMetrics};
+
+    for mode in ["only", "standard_plus"] {
+        let json =
+            format!(r#"{{"strict_risk":true,"metrics":{{"mode":"{mode}","metrics":["dv0l"]}}}}"#);
+        let error = serde_json::from_str::<PortfolioValuationOptions>(&json)
+            .expect_err("dv0l is not a metric");
+        assert!(error.to_string().contains("dv0l"), "{error}");
+    }
+    let good: PortfolioValuationOptions =
+        serde_json::from_str(r#"{"metrics":{"mode":"only","metrics":["dv01","cs01"]}}"#)
+            .expect("known metrics parse");
+    assert!(matches!(good.metrics, RequestedMetrics::Only(ref m) if m.len() == 2));
+}

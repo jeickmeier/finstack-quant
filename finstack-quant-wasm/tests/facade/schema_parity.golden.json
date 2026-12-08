@@ -2262,7 +2262,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_config.schema.json",
             "type_name": "ReplayConfig",
             "kind": "input",
-            "bytes": 13103
+            "bytes": 13117
           },
           {
             "path": "schemas/portfolio/1/replay_result.schema.json",
@@ -5502,7 +5502,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_config.schema.json",
             "type_name": "ReplayConfig",
             "kind": "input",
-            "bytes": 13103
+            "bytes": 13117
           },
           {
             "domain": "portfolio",

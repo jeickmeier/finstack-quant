@@ -362,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_config.schema.json",
-      "bytes": 13103,
+      "bytes": 13117,
       "kind": "input",
       "path": "schemas/portfolio/1/replay_config.schema.json",
       "summary": "Configuration for a replay run.",

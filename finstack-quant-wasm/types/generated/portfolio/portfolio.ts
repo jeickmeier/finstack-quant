@@ -1912,6 +1912,11 @@ export type WeightingScheme = "value_weight" | "notional_weight" | "unit_scaling
  * Single-instrument pricing keeps the opposite contract: it rejects any
  * requested metric its instrument type has no calculator for, because there
  * the caller chose the list against that one instrument.
+ *
+ * Deserialization resolves every listed name against the standard metric
+ * registry, exactly as [`Self::try_from_metric_names`] does, so a misspelled
+ * metric in serialized options fails to parse instead of becoming a custom
+ * metric that no instrument computes.
  */
 export type RequestedMetrics =
   | {
