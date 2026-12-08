@@ -491,7 +491,7 @@ export default [
   {
     "path": "#/$defs/d_4387faa8406186f84585",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics",
-    "description": "Complete portfolio metrics results.\n\nHolds both aggregated metrics and per-position values returned\nby `aggregate_metrics`.\n\n# Completeness of the aggregated totals\n\nA total in [`aggregated`](Self::aggregated) is not necessarily a sum over\nevery position in the portfolio. Three fields make each omission visible,\nand consumers that report totals should surface all three:\n\n- [`degraded_positions`](Self::degraded_positions) — positions that fell\n  back to a PV-only valuation, so they carry **no** risk measures and\n  contribute zero to every total.\n- [`skipped_metrics`](Self::skipped_metrics) — individual non-finite\n  values excluded from a total.\n- [`unaggregated_metrics`](Self::unaggregated_metrics) — metrics that\n  exist per position but are not portfolio-summable, so they have no\n  total at all.\n\nA metric narrowed away because a position's instrument type has no\ncalculator for it is *not* one of these omissions: the model gives that\ninstrument type no such exposure, so the total is complete without it. Such\nnarrowing is reported per position on\n[`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics)."
+    "description": "Complete portfolio metrics results.\n\nHolds both aggregated metrics and per-position values returned\nby `aggregate_metrics`.\n\n# Completeness of the aggregated totals\n\nA total in [`aggregated`](Self::aggregated) is not necessarily a sum over\nevery position in the portfolio. Four fields make each omission visible,\nand consumers that report totals should surface all four:\n\n- [`degraded_positions`](Self::degraded_positions) — positions that fell\n  back to a PV-only valuation, so they carry **no** risk measures and\n  contribute zero to every total.\n- [`inapplicable_positions`](Self::inapplicable_positions) — per metric,\n  positions whose instrument type has no calculator for it. Usually the\n  instrument has no such exposure, but not always (a basket of bonds has\n  rate risk and no `dv01` calculator), so the list is disclosed rather\n  than assumed harmless.\n- [`skipped_metrics`](Self::skipped_metrics) — individual non-finite\n  values excluded from a total.\n- [`unaggregated_metrics`](Self::unaggregated_metrics) — metrics that\n  exist per position but are not portfolio-summable, so they have no\n  total at all.\n\n[`aggregated_metrics_to_table`](crate::dataframe::aggregated_metrics_to_table)\ncarries the per-metric counts as columns."
   },
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/aggregated",
@@ -523,6 +523,21 @@ export default [
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/degraded_positions/items",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/degraded_positions/items",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_4387faa8406186f84585/properties/inapplicable_positions",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/inapplicable_positions",
+    "description": "Positions each requested metric was not computed for, because their\ninstrument type has no calculator for it, keyed by metric.\n\nMirrored from every\n[`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).\nSuch a position contributes nothing to that metric's total. That is\ncomplete when the instrument truly has no such exposure, but not when it\ndoes and simply lacks a calculator (a basket of bonds asked for `dv01`),\nso a total should be read together with this list."
+  },
+  {
+    "path": "#/$defs/d_4387faa8406186f84585/properties/inapplicable_positions/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/inapplicable_positions/additionalProperties"
+  },
+  {
+    "path": "#/$defs/d_4387faa8406186f84585/properties/inapplicable_positions/additionalProperties/items",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/inapplicable_positions/additionalProperties/items",
     "ref": "#/$defs/Id",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Id"
   },
@@ -1809,6 +1824,17 @@ export default [
   {
     "path": "#/$defs/d_5f9b0fddaa5554bb881f/properties/degraded_positions/items",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioValuation/properties/degraded_positions/items",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_5f9b0fddaa5554bb881f/properties/fallback_positions",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioValuation/properties/fallback_positions",
+    "description": "Positions whose PV did not come from the canonical pricer: pricing\nfailed and `Instrument::value` supplied the PV (best-effort runs only).\n\nA superset of [`degraded_positions`](Self::degraded_positions): it also\nlists PV-only runs, where nothing risk-related is missing but the\nposition switched pricing paths, so\n[`total_base_currency`](Self::total_base_currency) mixes models. Each\nposition's [`PositionValue::risk_error`] records the canonical failure."
+  },
+  {
+    "path": "#/$defs/d_5f9b0fddaa5554bb881f/properties/fallback_positions/items",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioValuation/properties/fallback_positions/items",
     "ref": "#/$defs/Id",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Id"
   },

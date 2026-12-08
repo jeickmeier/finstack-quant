@@ -6393,23 +6393,25 @@ export interface PortfolioMaterializationEnvelope {
  * # Completeness of the aggregated totals
  *
  * A total in [`aggregated`](Self::aggregated) is not necessarily a sum over
- * every position in the portfolio. Three fields make each omission visible,
- * and consumers that report totals should surface all three:
+ * every position in the portfolio. Four fields make each omission visible,
+ * and consumers that report totals should surface all four:
  *
  * - [`degraded_positions`](Self::degraded_positions) — positions that fell
  *   back to a PV-only valuation, so they carry **no** risk measures and
  *   contribute zero to every total.
+ * - [`inapplicable_positions`](Self::inapplicable_positions) — per metric,
+ *   positions whose instrument type has no calculator for it. Usually the
+ *   instrument has no such exposure, but not always (a basket of bonds has
+ *   rate risk and no `dv01` calculator), so the list is disclosed rather
+ *   than assumed harmless.
  * - [`skipped_metrics`](Self::skipped_metrics) — individual non-finite
  *   values excluded from a total.
  * - [`unaggregated_metrics`](Self::unaggregated_metrics) — metrics that
  *   exist per position but are not portfolio-summable, so they have no
  *   total at all.
  *
- * A metric narrowed away because a position's instrument type has no
- * calculator for it is *not* one of these omissions: the model gives that
- * instrument type no such exposure, so the total is complete without it. Such
- * narrowing is reported per position on
- * [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
+ * [`aggregated_metrics_to_table`](crate::dataframe::aggregated_metrics_to_table)
+ * carries the per-metric counts as columns.
  */
 export interface PortfolioMetrics {
   /**
@@ -6441,6 +6443,20 @@ export interface PortfolioMetrics {
    * so this list is the only signal that the aggregate is partial.
    */
   degraded_positions?: Id[];
+  /**
+   * Positions each requested metric was not computed for, because their
+   * instrument type has no calculator for it, keyed by metric.
+   *
+   * Mirrored from every
+   * [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
+   * Such a position contributes nothing to that metric's total. That is
+   * complete when the instrument truly has no such exposure, but not when it
+   * does and simply lacks a calculator (a basket of bonds asked for `dv01`),
+   * so a total should be read together with this list.
+   */
+  inapplicable_positions?: {
+    [k: string]: Id[];
+  };
   /**
    * Positions whose non-finite metric values were excluded from aggregation.
    *
@@ -6948,6 +6964,17 @@ export interface PortfolioValuation {
    * metrics could not be computed.
    */
   degraded_positions?: Id[];
+  /**
+   * Positions whose PV did not come from the canonical pricer: pricing
+   * failed and `Instrument::value` supplied the PV (best-effort runs only).
+   *
+   * A superset of [`degraded_positions`](Self::degraded_positions): it also
+   * lists PV-only runs, where nothing risk-related is missing but the
+   * position switched pricing paths, so
+   * [`total_base_currency`](Self::total_base_currency) mixes models. Each
+   * position's [`PositionValue::risk_error`] records the canonical failure.
+   */
+  fallback_positions?: Id[];
   /**
    * FX policy applied when collapsing position values to the base currency.
    *

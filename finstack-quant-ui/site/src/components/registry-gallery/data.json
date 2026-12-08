@@ -72048,6 +72048,9 @@
             }
           }
         },
+        "inapplicable_positions": {
+          "cs01": ["IRS-1"]
+        },
         "unaggregated_metrics": ["theta_period_days"]
       }
     },

@@ -142,6 +142,28 @@ class PortfolioMetrics(_FactoryOnly):
         ...
 
     @property
+    def inapplicable_positions(self) -> dict[str, list[str]]:
+        """
+        Positions each requested metric was not computed for, keyed by metric.
+
+        A position whose instrument type has no calculator for a requested
+        metric contributes nothing to that metric's total. Usually it has no
+        such exposure, but not always (a basket of bonds has rate risk and no
+        ``dv01`` calculator), so read each total together with this mapping.
+
+        Returns
+        -------
+        dict[str, list[str]]
+            Position identifiers per metric identifier, in portfolio order.
+            Empty when every position supports every requested metric.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def unaggregated_metrics(self) -> list[str]:
         """
         Metric identifiers present in ``by_position`` that were not aggregated
@@ -323,7 +345,10 @@ class PortfolioMetrics(_FactoryOnly):
         -------
         ArrowTable
             One row per aggregated metric; columns ``metric_id``, ``total``
-            (sum across positions; only summable metrics are aggregated).
+            (sum across positions; only summable metrics are aggregated) and
+            the completeness counts ``positions_degraded`` (PV-only fallbacks,
+            in no total), ``positions_inapplicable`` (no calculator for that
+            metric) and ``values_skipped`` (non-finite values left out).
 
         Raises
         ------
@@ -339,7 +364,7 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            One row per aggregated metric; columns ``metric_id``, ``total``.
+            One row per aggregated metric; columns as :meth:`to_arrow`.
 
         Raises
         ------
@@ -355,7 +380,7 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            One row per aggregated metric; columns ``metric_id``, ``total``.
+            One row per aggregated metric; columns as :meth:`to_arrow`.
 
         Raises
         ------
@@ -371,7 +396,7 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            One row per aggregated metric; columns ``metric_id``, ``total``.
+            One row per aggregated metric; columns as :meth:`to_arrow`.
 
         Raises
         ------

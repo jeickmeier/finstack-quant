@@ -520,6 +520,29 @@ class PortfolioValuation(_FactoryOnly):
         ...
 
     @property
+    def fallback_positions(self) -> list[str]:
+        """
+        Positions whose PV did not come from the canonical pricer.
+
+        In a best-effort run (``strict_risk=False``) a position whose pricing
+        fails is valued with the instrument's own ``value`` path instead. This
+        lists every such position, including PV-only runs where no risk was
+        requested, so a ``total_base_currency`` that mixes pricing models is
+        visible. Each position's ``risk_error`` records the failure.
+
+        Returns
+        -------
+        list[str]
+            Position ids, in portfolio order; a superset of
+            ``degraded_positions``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def fx_collapse_policy(self) -> str:
         """
         FX conversion policy stamped on the base-currency rollups.

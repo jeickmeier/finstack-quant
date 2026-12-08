@@ -157,7 +157,12 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
 
 /// Export aggregated metrics to a table envelope.
 ///
-/// Columns produced: `metric_id`, `total`, where `total` is the summation across positions.
+/// Columns produced: `metric_id`, `total` (the summation across positions),
+/// and three completeness counts so a partial total is visible in the table
+/// itself: `positions_degraded` (positions that fell back to PV-only and
+/// contribute to no total; the same on every row), `positions_inapplicable`
+/// (positions whose instrument type has no calculator for that metric) and
+/// `values_skipped` (non-finite values excluded from that metric's total).
 ///
 /// # Arguments
 ///
@@ -170,15 +175,36 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
 /// # Errors
 ///
 /// Returns an error if the table envelope rejects the generated columns or
-/// metadata.
+/// metadata, or a count exceeds `u32::MAX`.
 pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
+    let count = |n: usize| -> Result<u32> {
+        u32::try_from(n).map_err(|_| {
+            finstack_quant_core::Error::Validation("count exceeds u32::MAX".to_string())
+        })
+    };
     let n = metrics.aggregated.len();
+    let degraded = count(metrics.degraded_positions.len())?;
     let mut metric_ids: Vec<String> = Vec::with_capacity(n);
     let mut totals: Vec<f64> = Vec::with_capacity(n);
+    let mut inapplicable: Vec<u32> = Vec::with_capacity(n);
+    let mut skipped: Vec<u32> = Vec::with_capacity(n);
 
     for (metric_id, agg_metric) in &metrics.aggregated {
         metric_ids.push(metric_id.to_string());
         totals.push(agg_metric.total);
+        inapplicable.push(count(
+            metrics
+                .inapplicable_positions
+                .get(metric_id)
+                .map_or(0, Vec::len),
+        )?);
+        skipped.push(count(
+            metrics
+                .skipped_metrics
+                .iter()
+                .filter(|skip| skip.metric_id == metric_id.as_str())
+                .count(),
+        )?);
     }
 
     TableEnvelope::new(
@@ -187,6 +213,18 @@ pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEn
                 .with_role(TableColumnRole::Dimension),
             TableColumn::new("total", TableColumnData::Float64(totals))
                 .with_role(TableColumnRole::Measure),
+            TableColumn::new(
+                "positions_degraded",
+                TableColumnData::UInt32(vec![degraded; n]),
+            )
+            .with_role(TableColumnRole::Attribute),
+            TableColumn::new(
+                "positions_inapplicable",
+                TableColumnData::UInt32(inapplicable),
+            )
+            .with_role(TableColumnRole::Attribute),
+            TableColumn::new("values_skipped", TableColumnData::UInt32(skipped))
+                .with_role(TableColumnRole::Attribute),
         ],
         TableEnvelope::metadata_with_layout("long", "portfolio_aggregated_metrics"),
     )

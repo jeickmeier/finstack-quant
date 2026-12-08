@@ -1001,6 +1001,20 @@ export interface D_4387Faa8406186F84585 {
    */
   degraded_positions?: DB16B97F8B5Fc4Df27F1E[];
   /**
+   * Positions each requested metric was not computed for, because their
+   * instrument type has no calculator for it, keyed by metric.
+   *
+   * Mirrored from every
+   * [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
+   * Such a position contributes nothing to that metric's total. That is
+   * complete when the instrument truly has no such exposure, but not when it
+   * does and simply lacks a calculator (a basket of bonds asked for `dv01`),
+   * so a total should be read together with this list.
+   */
+  inapplicable_positions?: {
+    [k: string]: DB16B97F8B5Fc4Df27F1E[];
+  };
+  /**
    * Positions whose non-finite metric values were excluded from aggregation.
    *
    * Each entry records the position and metric that was skipped, allowing
@@ -1318,6 +1332,17 @@ export interface D_5F9B0Fddaa5554Bb881F {
    * metrics could not be computed.
    */
   degraded_positions?: DB16B97F8B5Fc4Df27F1E[];
+  /**
+   * Positions whose PV did not come from the canonical pricer: pricing
+   * failed and `Instrument::value` supplied the PV (best-effort runs only).
+   *
+   * A superset of [`degraded_positions`](Self::degraded_positions): it also
+   * lists PV-only runs, where nothing risk-related is missing but the
+   * position switched pricing paths, so
+   * [`total_base_currency`](Self::total_base_currency) mixes models. Each
+   * position's [`PositionValue::risk_error`] records the canonical failure.
+   */
+  fallback_positions?: DB16B97F8B5Fc4Df27F1E[];
   /**
    * FX policy applied when collapsing position values to the base currency.
    *

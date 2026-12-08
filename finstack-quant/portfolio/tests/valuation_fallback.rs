@@ -311,6 +311,14 @@ fn empty_metric_request_uses_the_pv_only_path() {
         position.risk_error
     );
     assert!(valuation.degraded_positions.is_empty());
+    // S6 (audit F1-09): the switch of pricing path is visible at portfolio
+    // level, not only on the position's `risk_error`.
+    let json = serde_json::to_value(&valuation).unwrap();
+    assert_eq!(
+        json["fallback_positions"],
+        serde_json::json!(["P_PV_ONLY"]),
+        "{json}"
+    );
     assert!(
         position
             .valuation_result

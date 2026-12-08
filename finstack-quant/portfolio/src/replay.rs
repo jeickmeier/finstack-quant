@@ -745,6 +745,7 @@ mod tests {
                 total_base_currency: Money::new(value, Currency::USD).expect("valid money fixture"),
                 by_entity: IndexMap::new(),
                 degraded_positions: Vec::new(),
+                fallback_positions: Vec::new(),
                 fx_collapse_policy: FxConversionPolicy::CashflowDate,
                 provenance: None,
             },

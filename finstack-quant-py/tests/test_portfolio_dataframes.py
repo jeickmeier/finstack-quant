@@ -1283,7 +1283,13 @@ def test_portfolio_metrics_to_dataframe_is_aggregated_table() -> None:
     df = _portfolio_metrics().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
-    assert list(df.columns) == ["metric_id", "total"]
+    assert list(df.columns) == [
+        "metric_id",
+        "total",
+        "positions_degraded",
+        "positions_inapplicable",
+        "values_skipped",
+    ]
     assert len(df) == 2
     assert list(df["metric_id"]) == ["pv_base", "dv01"]
 

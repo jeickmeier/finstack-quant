@@ -73,23 +73,25 @@ pub struct AggregatedMetric {
 /// # Completeness of the aggregated totals
 ///
 /// A total in [`aggregated`](Self::aggregated) is not necessarily a sum over
-/// every position in the portfolio. Three fields make each omission visible,
-/// and consumers that report totals should surface all three:
+/// every position in the portfolio. Four fields make each omission visible,
+/// and consumers that report totals should surface all four:
 ///
 /// - [`degraded_positions`](Self::degraded_positions) — positions that fell
 ///   back to a PV-only valuation, so they carry **no** risk measures and
 ///   contribute zero to every total.
+/// - [`inapplicable_positions`](Self::inapplicable_positions) — per metric,
+///   positions whose instrument type has no calculator for it. Usually the
+///   instrument has no such exposure, but not always (a basket of bonds has
+///   rate risk and no `dv01` calculator), so the list is disclosed rather
+///   than assumed harmless.
 /// - [`skipped_metrics`](Self::skipped_metrics) — individual non-finite
 ///   values excluded from a total.
 /// - [`unaggregated_metrics`](Self::unaggregated_metrics) — metrics that
 ///   exist per position but are not portfolio-summable, so they have no
 ///   total at all.
 ///
-/// A metric narrowed away because a position's instrument type has no
-/// calculator for it is *not* one of these omissions: the model gives that
-/// instrument type no such exposure, so the total is complete without it. Such
-/// narrowing is reported per position on
-/// [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
+/// [`aggregated_metrics_to_table`](crate::dataframe::aggregated_metrics_to_table)
+/// carries the per-metric counts as columns.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct PortfolioMetrics {
@@ -123,6 +125,18 @@ pub struct PortfolioMetrics {
     /// so this list is the only signal that the aggregate is partial.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub degraded_positions: Vec<PositionId>,
+
+    /// Positions each requested metric was not computed for, because their
+    /// instrument type has no calculator for it, keyed by metric.
+    ///
+    /// Mirrored from every
+    /// [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
+    /// Such a position contributes nothing to that metric's total. That is
+    /// complete when the instrument truly has no such exposure, but not when it
+    /// does and simply lacks a calculator (a basket of bonds asked for `dv01`),
+    /// so a total should be read together with this list.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub inapplicable_positions: IndexMap<MetricId, Vec<PositionId>>,
 
     /// Metric identifiers present in [`by_position`](Self::by_position) that
     /// were not aggregated into a portfolio total because they are not
@@ -357,6 +371,15 @@ pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetr
     metrics
         .degraded_positions
         .clone_from(&valuation.degraded_positions);
+    for (position_id, position_value) in &valuation.position_values {
+        for metric_id in &position_value.inapplicable_metrics {
+            metrics
+                .inapplicable_positions
+                .entry(metric_id.clone())
+                .or_default()
+                .push(position_id.clone());
+        }
+    }
     Ok(metrics)
 }
 
@@ -552,6 +575,7 @@ fn aggregate_collected_metrics(collected: Vec<PositionMetricData>) -> Result<Por
         by_position,
         skipped_metrics,
         degraded_positions: Vec::new(),
+        inapplicable_positions: IndexMap::new(),
         unaggregated_metrics,
     })
 }
@@ -794,6 +818,7 @@ mod tests {
             total_base_currency: Money::from((0_i64, Currency::USD)),
             by_entity: IndexMap::new(),
             degraded_positions: Vec::new(),
+            fallback_positions: Vec::new(),
             fx_collapse_policy: FxConversionPolicy::CashflowDate,
             provenance: None,
         };

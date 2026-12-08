@@ -661,6 +661,13 @@
           },
           "type": "array"
         },
+        "fallback_positions": {
+          "description": "Positions whose PV did not come from the canonical pricer: pricing\nfailed and `Instrument::value` supplied the PV (best-effort runs only).\n\nA superset of [`degraded_positions`](Self::degraded_positions): it also\nlists PV-only runs, where nothing risk-related is missing but the\nposition switched pricing paths, so\n[`total_base_currency`](Self::total_base_currency) mixes models. Each\nposition's [`PositionValue::risk_error`] records the canonical failure.",
+          "items": {
+            "$ref": "#/$defs/d_063ae9db6a43cf0e770b"
+          },
+          "type": "array"
+        },
         "fx_collapse_policy": {
           "$ref": "#/$defs/d_9ca21aa74507178203bd",
           "description": "FX policy applied when collapsing position values to the base currency.\n\nBase-currency rollups use an explicit spot-equivalent conversion at\n[`as_of`](Self::as_of) through the market FX matrix; this records the\napplied [`FxConversionPolicy`] so the result envelope satisfies the\npolicy-visibility invariant (the FX strategy is stamped, not implied)."

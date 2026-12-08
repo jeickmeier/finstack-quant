@@ -506,6 +506,11 @@ fn assemble_valuation(
         .filter(|value| !value.risk_metrics_complete)
         .map(|value| value.position_id.clone())
         .collect();
+    let fallback_positions: Vec<PositionId> = position_values
+        .values()
+        .filter(|value| value.risk_error.is_some())
+        .map(|value| value.position_id.clone())
+        .collect();
 
     Ok(PortfolioValuation {
         as_of,
@@ -513,6 +518,7 @@ fn assemble_valuation(
         total_base_currency,
         by_entity,
         degraded_positions,
+        fallback_positions,
         fx_collapse_policy: FxConversionPolicy::CashflowDate,
         provenance: Some(super::EvaluationProvenance {
             profile: profile.clone(),

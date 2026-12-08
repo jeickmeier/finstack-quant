@@ -111,6 +111,12 @@ py_getters!(PyPortfolioValuation("PortfolioValuation", module = "finstack_quant.
         .iter()
         .map(|id| id.as_str().to_owned())
         .collect();
+    fallback_positions -> Vec<String> = s
+        .inner
+        .fallback_positions
+        .iter()
+        .map(|id| id.as_str().to_owned())
+        .collect();
     fx_collapse_policy -> PyResult<String> = crate::bindings::extract::label(&s.inner.fx_collapse_policy);
 });
 py_py_getters!(PyPortfolioValuation("PortfolioValuation", module = "finstack_quant.portfolio._valuation") |s, py, 'py| {

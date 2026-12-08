@@ -248,6 +248,79 @@ fn degraded_positions_are_reported_on_portfolio_metrics() {
             .collect::<Vec<_>>(),
         vec!["DEGRADED".to_string()]
     );
+    // S6 (audit F1-07): the table export carries the same signal, so a
+    // DataFrame consumer can see that the dv01 total covers 1 of 2 positions.
+    let table = finstack_quant_portfolio::dataframe::aggregated_metrics_to_table(&metrics).unwrap();
+    let json = serde_json::to_value(&table).unwrap();
+    let column = json["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|column| column["name"] == "positions_degraded")
+        .unwrap_or_else(|| panic!("no positions_degraded column: {json}"));
+    assert_eq!(column["data"]["values"], serde_json::json!([1]), "{column}");
+}
+
+/// S6 (audit F1-06): a requested metric that a position's instrument type has
+/// no calculator for contributes nothing to the total. The portfolio metrics
+/// result must say which positions a total leaves out, not only the
+/// per-position valuation rows.
+#[test]
+fn inapplicable_positions_are_disclosed_per_metric() {
+    use finstack_quant_portfolio::valuation::{PortfolioValuationOptions, RequestedMetrics};
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+
+    let as_of = base_date();
+    let deposit = Deposit::builder()
+        .id("DEP".into())
+        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .start_date(as_of)
+        .maturity(as_of + time::Duration::days(90))
+        .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .discount_curve_id("USD".into())
+        .fixed_rate_opt(Some(rust_decimal::Decimal::try_from(0.04).expect("rate")))
+        .build()
+        .unwrap();
+    let position = Position::new(
+        "POS_DEP",
+        "E1",
+        "DEP",
+        Arc::new(deposit),
+        1.0,
+        PositionUnit::Units,
+    )
+    .unwrap();
+    let portfolio = Portfolio::builder("P")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("E1"))
+        .position(position)
+        .build()
+        .unwrap();
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market_with_usd(),
+        &FinstackConfig::default(),
+        &PortfolioValuationOptions {
+            metrics: RequestedMetrics::StandardPlus(vec![MetricId::Cs01]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        valuation
+            .get_position_value("POS_DEP")
+            .unwrap()
+            .inapplicable_metrics,
+        vec![MetricId::Cs01]
+    );
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
+    let json = serde_json::to_value(&metrics).unwrap();
+    assert_eq!(
+        json["inapplicable_positions"],
+        serde_json::json!({"cs01": ["POS_DEP"]}),
+        "{json}"
+    );
 }
 
 /// `fx_delta` is a currency-denominated, position-linear sensitivity and must

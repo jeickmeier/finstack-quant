@@ -137,6 +137,17 @@ pub struct PortfolioValuation {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub degraded_positions: Vec<PositionId>,
 
+    /// Positions whose PV did not come from the canonical pricer: pricing
+    /// failed and `Instrument::value` supplied the PV (best-effort runs only).
+    ///
+    /// A superset of [`degraded_positions`](Self::degraded_positions): it also
+    /// lists PV-only runs, where nothing risk-related is missing but the
+    /// position switched pricing paths, so
+    /// [`total_base_currency`](Self::total_base_currency) mixes models. Each
+    /// position's [`PositionValue::risk_error`] records the canonical failure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback_positions: Vec<PositionId>,
+
     /// FX policy applied when collapsing position values to the base currency.
     ///
     /// Base-currency rollups use an explicit spot-equivalent conversion at

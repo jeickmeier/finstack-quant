@@ -46,6 +46,17 @@ py_getters!(PyPortfolioMetrics("PortfolioMetrics", module = "finstack_quant.port
         .map(|id| id.as_str().to_owned())
         .collect();
     unaggregated_metrics -> Vec<String> = s.inner.unaggregated_metrics.clone();
+    inapplicable_positions -> std::collections::BTreeMap<String, Vec<String>> = s
+        .inner
+        .inapplicable_positions
+        .iter()
+        .map(|(metric, ids)| {
+            (
+                metric.as_str().to_owned(),
+                ids.iter().map(|id| id.as_str().to_owned()).collect(),
+            )
+        })
+        .collect();
 });
 serde_getters!(
     PyPortfolioMetrics(
