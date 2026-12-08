@@ -54,6 +54,14 @@ come from `finstack-quant-margin`.
   before the netting-set merge. Rebasing a set that carries non-empty
   `fx_delta` is refused (`MO-17`) because there is no calculation-currency
   remap policy. VM mark-to-market is FX-converted per position.
+- **SIMM FX delta from held PV.** For every position valued in a currency
+  other than the calculation currency, the aggregator adds SIMM FX delta
+  `0.01 × PV` (in base currency) under the position's currency: the P&L of a
+  1% rise in that currency. An instrument that emits its own `fx_delta` (FX
+  optionality) is left alone.
+- **No proxy sensitivities.** A swap or CDS whose curves are missing returns
+  an error from `simm_sensitivities`; the position is degraded instead of
+  being margined on a duration estimate.
 - **Registration is opt-in.** Netting-set grouping ignores any instrument whose
   `as_marginable()` is `None` or whose `netting_set_id()` is `None`.
 - **Failures are recorded, not dropped.** A position whose sensitivities, VM

@@ -25,19 +25,16 @@ fn equity_delta_is_one_percent_of_the_directional_trade_exposure() {
     assert_eq!(short.total_equity_delta(), -10_000.0);
 }
 
+/// Without its curves a swap has no SIMM IR delta: there is no
+/// duration-proxy fallback (audit F3-4), so margin degrades the position.
+/// Payer/receiver signs on a real market are pinned in the rates crate.
 #[test]
-fn payer_fixed_rate_proxy_has_positive_rate_sensitivity() {
-    let mut swap = InterestRateSwap::example().expect("IRS");
-    swap.side = finstack_quant_valuations::instruments::PayReceive::Pay;
-    let payer = swap
-        .simm_sensitivities(&MarketContext::new(), swap.fixed_leg.start)
-        .expect("payer");
-    assert!(payer.total_ir_delta() > 0.0);
-    swap.side = finstack_quant_valuations::instruments::PayReceive::Receive;
-    let receiver = swap
-        .simm_sensitivities(&MarketContext::new(), swap.fixed_leg.start)
-        .expect("receiver");
-    assert_eq!(receiver.total_ir_delta(), -payer.total_ir_delta());
+fn swap_simm_without_curves_is_an_error() {
+    let swap = InterestRateSwap::example().expect("IRS");
+    assert!(
+        swap.simm_sensitivities(&MarketContext::new(), swap.fixed_leg.start)
+            .is_err()
+    );
 }
 
 #[test]

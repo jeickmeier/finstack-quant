@@ -414,7 +414,7 @@ fn calculate_nets_negative_vm_but_only_positive_vm_adds_to_total_margin() {
 }
 
 #[test]
-fn calculate_converts_foreign_currency_netting_set_to_base() {
+fn foreign_currency_netting_set_carries_simm_fx_delta() {
     let usd_set = NettingSetId::bilateral("GS", "CSA_USD");
     let eur_set = NettingSetId::bilateral("DB", "CSA_EUR");
     let eur = Arc::new(TestMarginableInstrument::new(
@@ -441,14 +441,38 @@ fn calculate_converts_foreign_currency_netting_set_to_base() {
     }
     // Desk collects 500k USD + 2M EUR * 1.10.
     assert!((mixed.total_variation_margin.amount() + (500_000.0 + 2_200_000.0)).abs() < 1e-6);
-    // The EUR set's IM is the USD set's IM scaled by the spot rate (same unit
-    // IR delta, sensitivities rebased before the SIMM run).
+    // S7 (audit F3-3, owner decision D5): the EUR set also carries FX risk
+    // against the USD calculation currency. SIMM FX delta is the P&L for a 1%
+    // rise in EUR: 1% of the held PV, 0.01 × 2,000,000 EUR × 1.10 = 22,000 USD.
+    // FX margin = 22,000 × RW 7.4 (v2.6 regular currency; concentration factor
+    // 1 far below the 3.3bn threshold) = 162,800 USD. The IR margin is the USD
+    // set's IM rebased (1.10 × usd_im), and IR and FX combine with the v2.6
+    // cross-risk-class correlation 0.14.
     let usd_im = usd_only.by_netting_set[&usd_set].initial_margin.amount();
-    let eur_im = mixed.by_netting_set[&eur_set].initial_margin.amount();
+    let eur_margin = &mixed.by_netting_set[&eur_set];
     assert!(usd_im > 0.0);
+    let fx = 0.01 * 2_000_000.0 * 1.10 * 7.4;
+    let fx_reported = eur_margin
+        .im_breakdown
+        .get("FX_Delta")
+        .map(Money::amount)
+        .unwrap_or_default();
     assert!(
-        (eur_im - 1.10 * usd_im).abs() < 1e-6 * usd_im,
-        "EUR IM {eur_im} should be 1.10x USD IM {usd_im}"
+        (fx_reported - fx).abs() < 1e-6,
+        "FX_Delta {fx_reported}, expected {fx}"
+    );
+    let ir = 1.10 * usd_im;
+    let expected = (ir * ir + fx * fx + 2.0 * 0.14 * ir * fx).sqrt();
+    let eur_im = eur_margin.initial_margin.amount();
+    assert!(
+        (eur_im - expected).abs() < 1e-6 * expected,
+        "EUR set IM {eur_im}, expected {expected} (IR {ir}, FX {fx})"
+    );
+    // The USD set has no FX risk against the USD calculation currency.
+    assert!(
+        !mixed.by_netting_set[&usd_set]
+            .im_breakdown
+            .contains_key("FX_Delta")
     );
     assert!((mixed.total_initial_margin.amount() - (usd_im + eur_im)).abs() < 1e-6);
 }

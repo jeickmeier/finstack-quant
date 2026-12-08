@@ -157,6 +157,9 @@ pub fn portfolio_margin(
     Ok(result)
 }
 
+/// Relative FX move behind a SIMM FX delta: the P&L for a 1% rise.
+const SIMM_FX_DELTA_SHIFT: f64 = 0.01;
+
 /// One netting set's margin plus the position-level outcomes behind it.
 struct NettingSetOutcome {
     /// The netting set's margin, before its degraded ids are filled in.
@@ -340,11 +343,25 @@ impl MarginRun<'_> {
             // ISDA SIMM nets signed trade-level sensitivities within a netting
             // set, so a short position must offset an equal long.
             let sens = sens.scaled(position.scale_factor());
+            let emits_fx_delta = !sens.fx_delta.is_empty();
             // FX-collapse to the portfolio base currency before the netting-set
             // merge sums raw amounts. Without this, sensitivities produced in a
             // position's own base currency are added across currencies, breaking
             // currency safety and the SIMM calculation-currency convention.
-            self.convert_sensitivities_to_base(sens, &position.position_id)
+            let mut sens = self.convert_sensitivities_to_base(sens, &position.position_id)?;
+            // Owner decision D5: SIMM FX delta is the P&L for a 1% rise in the
+            // position's currency against the calculation currency, i.e. 1% of
+            // its held PV in base currency. The aggregator supplies it for every
+            // position whose value is in another currency; an instrument with
+            // FX optionality (an FX option) emits its own and is left alone.
+            if !emits_fx_delta {
+                let mtm = self.get_position_mtm(position)?;
+                if mtm.currency() != self.base_currency {
+                    let pv_base = self.convert_to_base(mtm)?;
+                    sens.add_fx_delta(mtm.currency(), SIMM_FX_DELTA_SHIFT * pv_base);
+                }
+            }
+            Ok(sens)
         } else {
             Ok(SimmSensitivities::new(self.base_currency))
         }
