@@ -11,8 +11,8 @@ use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::margin::assign_ir_tenor_bucket;
 use finstack_quant_valuations_core::margin::netting_set_id_from_spec;
+use finstack_quant_valuations_core::margin::split_ir_tenor;
 
 /// Repriced key-rate DV01 `(tenor_years, dv01)` of `instrument` across every
 /// curve in `curve_ids`, from the bucketed-DV01 metric.
@@ -98,9 +98,9 @@ impl Marginable for InterestRateSwap {
         let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
             std::collections::BTreeMap::new();
         for (tenor, dv01) in repriced_bucketed_dv01(self, market, as_of, &rate_curves)? {
-            *bucket_totals
-                .entry(assign_ir_tenor_bucket(tenor))
-                .or_insert(0.0) += dv01;
+            for (vertex, weight) in split_ir_tenor(tenor) {
+                *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
+            }
         }
         for (bucket, dv01) in bucket_totals {
             sens.add_ir_delta(currency, bucket, dv01);

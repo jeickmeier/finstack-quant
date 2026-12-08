@@ -62,12 +62,12 @@ it("pins Rust's margin figures: two netting sets, a counted deposit and a zero v
     "USD-REGULATORY-CSA",
   ]);
   expect(run.netting_sets.map((set) => set.initial_margin.amount)).toEqual([
-    "563235.3364779995",
-    "281617.66823899973",
+    "563520.5327400096",
+    "281760.2663700048",
   ]);
   expect(run.netting_sets.every((set) => set.is_approximate)).toBe(true);
   expect(run.netting_sets[0]!.variation_margin.amount).toBe("0");
-  expect(run.total_margin.amount).toBe("844853.0047169991");
+  expect(run.total_margin.amount).toBe("845280.7991100145");
   expect(run.total_positions).toBe(2);
   expect(run.positions_without_margin).toBe(1);
   expect(run.by_csa["USD-REGULATORY-CSA"]!.transfer.amount).toBe("-1000000");

@@ -10,7 +10,7 @@ use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive, PricingOptions};
-use finstack_quant_valuations_core::margin::{assign_ir_tenor_bucket, netting_set_id_from_spec};
+use finstack_quant_valuations_core::margin::{netting_set_id_from_spec, split_ir_tenor};
 use finstack_quant_valuations_core::metrics::{
     MetricId, STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS,
 };
@@ -75,9 +75,9 @@ impl Marginable for EquityTotalReturnSwap {
                     let key =
                         MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
                     if let Some(&dv01) = result.measures.get(&key) {
-                        *bucket_totals
-                            .entry(assign_ir_tenor_bucket(tenor))
-                            .or_insert(0.0) += dv01;
+                        for (vertex, weight) in split_ir_tenor(tenor) {
+                            *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
+                        }
                     }
                 }
             }

@@ -12,7 +12,7 @@ use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmCreditClassification;
 use finstack_quant_margin::types::SimmSensitivities;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
-use finstack_quant_valuations_core::margin::netting_set_id_from_spec;
+use finstack_quant_valuations_core::margin::{netting_set_id_from_spec, split_credit_tenor};
 
 /// Reprice `metric` on `instrument`.
 ///
@@ -42,18 +42,6 @@ fn repriced_metric(
                 instrument.id()
             ))
         })
-}
-
-fn assign_credit_tenor_bucket(years_to_maturity: f64) -> &'static str {
-    use finstack_quant_margin::constants::tenor_buckets::*;
-    match years_to_maturity {
-        y if y <= BUCKET_1Y => "1Y",
-        y if y <= BUCKET_2Y => "2Y",
-        y if y <= BUCKET_3Y => "3Y",
-        y if y <= BUCKET_5Y => "5Y",
-        y if y <= BUCKET_10Y => "10Y",
-        _ => "15Y",
-    }
 }
 
 fn extract_reference_entity(credit_curve_id: &str) -> Result<&str> {
@@ -155,7 +143,7 @@ pub(crate) fn credit_simm_sensitivities<I: Instrument + Marginable>(
     }
 
     let years_to_maturity = (raw_days_to_maturity as f64) / CALENDAR_DAYS_PER_YEAR;
-    let tenor = assign_credit_tenor_bucket(years_to_maturity);
+    let tenors = split_credit_tenor(years_to_maturity);
     let side_sign = match terms.side {
         PayReceive::Pay => 1.0,
         PayReceive::Receive => -1.0,
@@ -169,13 +157,17 @@ pub(crate) fn credit_simm_sensitivities<I: Instrument + Marginable>(
         as_of,
         finstack_quant_valuations_core::metrics::MetricId::RiskyPv01,
     )?;
-    add_classified_credit_delta(
-        &mut sens,
-        Marginable::margin_spec(instrument),
-        terms.qualifier,
-        tenor,
-        side_sign * rpv01,
-    )?;
+    for (tenor, weight) in tenors {
+        if weight > 0.0 {
+            add_classified_credit_delta(
+                &mut sens,
+                Marginable::margin_spec(instrument),
+                terms.qualifier,
+                tenor,
+                weight * side_sign * rpv01,
+            )?;
+        }
+    }
     Ok(sens)
 }
 
@@ -454,11 +446,11 @@ mod tests {
         )
         .expect("repriced RiskyPv01 must succeed without recalibration provider");
         let sens = cds.simm_sensitivities(&market, as_of).expect("simm");
-        let (&(_, _, _), &delta) = sens
-            .credit_qualifying_delta
-            .iter()
-            .next()
-            .expect("delta entry");
+        // The delta is split between the two bracketing credit vertices
+        // (S8); the parts sum to the repriced RiskyPv01.
+        assert!(!sens.credit_qualifying_delta.is_empty());
+        assert!(sens.credit_qualifying_delta.len() <= 2);
+        let delta: f64 = sens.credit_qualifying_delta.values().sum();
         assert!(
             (delta - expected_rpv01).abs() < 1e-10,
             "expected repriced RiskyPv01 {expected_rpv01}, got {delta}"

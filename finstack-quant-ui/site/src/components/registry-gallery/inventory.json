@@ -1832,19 +1832,19 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-      "sha256": "7c5b5c451d6f0faee35b80d5a106d5693de5529cb1f364a57dcd23af0561e333"
+      "sha256": "50053ebaf8edbac48ec272f2f45f34df204c068307d5f803b432c47580b35366"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "2f6b6726af2a51ffee3b25ac20dd794498f0cc4ccb0850d1f7e78c1689efd2f0"
+      "sha256": "a52dff9b2cc2d2a8b2c267fa960910ae7a477317a6fabaa9028fa48176d7d81e"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/exposures/cases.json",
-      "sha256": "17accc4ed8ed5589ff0bf08f30275f6d667280df31a33e84027ba7e0530f0fed"
+      "sha256": "75c73fe84f4fb9ef5c1f4ef2851b50cedc7bef06fb2e77c0fe82065749f37eb2"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/attribution/cases.json",
-      "sha256": "a97dda2528c18c8659a443ef541dde10a0c001cd040b28aff8105033cb47df54"
+      "sha256": "ea26a19efc4428f503093e3bb7db4f6a41b1c404984de6508b5a903f658894ca"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/returns/cases.json",
