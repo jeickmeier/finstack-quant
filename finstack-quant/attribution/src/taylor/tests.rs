@@ -1427,11 +1427,11 @@ fn volatility_expiry_times_follow_each_explicit_clock() {
     assert!((opening - 181.0 / 365.0).abs() < 1e-14);
 }
 
-/// Without a reference expiry/strike a vega pairs only with a uniform move:
-/// a parallel shift is attributed in full, a non-parallel one is recorded as a
-/// failed factor on an invalid result.
+/// Without a reference expiry/strike there is no move to pair a vega with, so
+/// the surface is restored to T0 and repriced: parallel and twisted moves are
+/// both attributed in full.
 #[test]
-fn vol_without_reference_point_needs_a_parallel_move() {
+fn vol_without_reference_point_is_repriced() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
     let run = |closing_short: f64, closing_long: f64| {
@@ -1477,16 +1477,16 @@ fn vol_without_reference_point_needs_a_parallel_move() {
         parallel.vol_pnl.amount()
     );
 
+    // The mock's value depends only on the vol it reads, so a twisted move is
+    // entirely vol P&L.
     let twisted = run(0.22, 0.25);
-    assert!(twisted.result_invalid);
+    assert!(!twisted.result_invalid, "{:?}", twisted.meta.notes);
+    assert!(twisted.vol_pnl.amount() > 20_000.0);
     assert!(
-        twisted
-            .meta
-            .notes
-            .iter()
-            .any(|n| n.contains("VOL-X") && n.contains("non-parallel surface move")),
-        "metadata must identify the unpaired vega, got {:?}",
-        twisted.meta.notes
+        (twisted.vol_pnl.amount() - twisted.total_pnl.amount()).abs() < 1e-6,
+        "vol {} vs total {}",
+        twisted.vol_pnl.amount(),
+        twisted.total_pnl.amount()
     );
 }
 

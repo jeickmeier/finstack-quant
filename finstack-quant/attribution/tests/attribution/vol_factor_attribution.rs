@@ -626,11 +626,11 @@ fn taylor_attempts_fx_delta_vol_surface_store() {
 /// once per declaration and each run failed ("requires a reference expiry and
 /// strike"), so the result was flagged invalid with vol P&L in residual; had
 /// the runs succeeded, each would have bumped the whole surface (double vega).
-/// Now the surface is bumped once and, with no usable reference point, paired
-/// with the uniform move of a parallel shift. Reference: the Parallel method's
-/// full reprice of the same +1 vol point shift.
+/// Now the surface is attributed once: with no usable reference point it is
+/// restored to T0 and repriced. Reference: the Parallel method's full reprice
+/// of the same +1 vol point shift.
 #[test]
-fn taylor_range_accrual_bumps_its_surface_once() {
+fn taylor_range_accrual_attributes_its_surface_once() {
     use finstack_quant_valuations::instruments::exotics::range_accrual::{
         BoundsType, RangeAccrual, RangeAccrualTerms,
     };
@@ -686,20 +686,16 @@ fn taylor_range_accrual_bumps_its_surface_once() {
         "fixture must move vol P&L: {reference}"
     );
 
-    // Second-order Taylor (vega + volga) against the full reprice: the range
-    // strip is convex in vol, so first order alone is ~3% off. A double count
-    // would be ~2x the reference.
+    // The surface has no contractual reference point, so Taylor restores and
+    // reprices it: equal to the Parallel reprice. A double count would be ~2x.
     let taylor = attribute_pnl(
-        &AttributionMethod::Taylor(TaylorAttributionConfig {
-            include_gamma: true,
-            ..TaylorAttributionConfig::default()
-        }),
+        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
         &request,
     )
     .unwrap();
     assert!(!taylor.result_invalid, "{:?}", taylor.meta.notes);
     assert!(
-        (taylor.vol_pnl.amount() - reference).abs() <= 0.01 * reference.abs(),
+        (taylor.vol_pnl.amount() - reference).abs() <= 1e-6 * reference.abs(),
         "Taylor vol {} vs Parallel reprice {reference}; notes {:?}",
         taylor.vol_pnl.amount(),
         taylor.meta.notes
@@ -750,11 +746,10 @@ fn taylor_override_priced_option_without_surface_stays_valid() {
 }
 
 /// The same range accrual under a strike-tilted vol move (+1pt at 80, +2pt at
-/// 120). With no contractual expiry the vega has no reference point, so only a
-/// uniform move can be paired: Taylor records the vol factor as failed and the
-/// result invalid, while Parallel still reprices it.
+/// 120). With no contractual reference point Taylor restores and reprices the
+/// surface, so it matches Parallel exactly however the surface moves.
 #[test]
-fn taylor_range_accrual_tilted_vol_move_is_flagged() {
+fn taylor_range_accrual_tilted_vol_move_is_repriced() {
     use finstack_quant_valuations::instruments::exotics::range_accrual::{
         BoundsType, RangeAccrual, RangeAccrualTerms,
     };
@@ -816,14 +811,12 @@ fn taylor_range_accrual_tilted_vol_move_is_flagged() {
         &request,
     )
     .unwrap();
-    assert!(taylor.result_invalid, "{:?}", taylor.meta.notes);
+    assert!(!taylor.result_invalid, "{:?}", taylor.meta.notes);
     assert!(
-        taylor
-            .meta
-            .notes
-            .iter()
-            .any(|n| n.contains("EQ-VOL") && n.contains("non-parallel surface move")),
-        "{:?}",
-        taylor.meta.notes
+        (taylor.vol_pnl.amount() - parallel.vol_pnl.amount()).abs()
+            <= 1e-6 * parallel.vol_pnl.amount().abs(),
+        "Taylor vol {} vs Parallel {}",
+        taylor.vol_pnl.amount(),
+        parallel.vol_pnl.amount()
     );
 }

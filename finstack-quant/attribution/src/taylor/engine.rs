@@ -420,6 +420,25 @@ pub(super) fn compute_taylor_result(
             None => surface_groups.push((dependency.vol_surface_id.clone(), vec![dependency])),
         }
     }
+    // A surface the instrument references at a contractual expiry and strike
+    // gets a vega × measured move. Without such a reference point (no
+    // `expiry()`, no strike, or a non-strike axis) a vega has no move to pair
+    // with except a parallel one, so the surface is attributed by restoring its
+    // T₀ state and repricing instead, as cubes are.
+    let has_reference =
+        |id: &CurveId,
+         dependencies: &[finstack_quant_valuations::instruments::VolatilityDependency]| {
+            instrument_t0.expiry().is_some()
+                && dependencies.iter().any(|d| d.reference_strike.is_some())
+                && vol_t0.surfaces.get(id).is_some_and(|surface| {
+                    surface.secondary_axis()
+                        == finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike
+                })
+        };
+    let (surface_groups, unreferenced): (Vec<SurfaceGroup>, Vec<SurfaceGroup>) = surface_groups
+        .into_iter()
+        .partition(|(id, dependencies)| has_reference(id, dependencies));
+    restored_store_ids.extend(unreferenced.into_iter().map(|(id, _)| id));
     let compute_vol = |(id, dependencies): &SurfaceGroup| {
         let mut repricings = 0;
         let result = compute_vol_factor(VolFactorInputs {
@@ -439,18 +458,22 @@ pub(super) fn compute_taylor_result(
         acc.record("vol", vol_surface_id.as_str(), result, repricings);
     }
 
-    // One reprice per cube / delta surface: the T₁ vol family with only that
-    // store at its T₀ state. A store first quoted at T₁ keeps its T₁ state
-    // (no opening quote to restore) and is noted.
+    // One reprice per cube, delta surface or unreferenced strike surface: the
+    // T₁ vol family with only that store at its T₀ state. A store first quoted
+    // at T₁ keeps its T₁ state (no opening quote to restore) and is noted.
     for id in &restored_store_ids {
         let mut restore = vol_t1.clone();
+        let surface = vol_t0.surfaces.get(id);
         let cube = vol_t0.vol_cubes.get(id);
         let delta = vol_t0.fx_delta_vol_surfaces.get(id);
-        if cube.is_none() && delta.is_none() {
+        if surface.is_none() && cube.is_none() && delta.is_none() {
             acc.notes.push(format!(
                 "Taylor vol store '{id}' has no T0 state; its move stays in residual"
             ));
             continue;
+        }
+        if let Some(surface) = surface {
+            restore.surfaces.insert(id.clone(), Arc::clone(surface));
         }
         if let Some(cube) = cube {
             restore.vol_cubes.insert(id.clone(), Arc::clone(cube));

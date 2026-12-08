@@ -469,9 +469,8 @@ pub(super) struct VolFactorInputs<'a> {
 ///
 /// The whole surface is bumped once, however many times the instrument
 /// declares it. The vega is paired with the mean move measured at the
-/// contractual expiry and each declared reference strike; without an expiry or
-/// any strike (or on a non-strike axis) only a uniform (parallel) move can be
-/// paired, and a non-parallel move is an error.
+/// contractual expiry and each declared reference strike. Callers route a
+/// surface without that reference point to the restore-and-reprice path.
 pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFactorResult> {
     let VolFactorInputs {
         instrument,
@@ -497,28 +496,21 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
         .collect();
     let strike_axis = opening.secondary_axis()
         == finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike;
-    let native_move = match instrument.expiry() {
-        Some(expiry) if strike_axis && !strikes.is_empty() => {
-            let (t0, t1) = volatility_expiry_times(&opening, &closing, expiry, as_of_t0)?;
-            let mut total = 0.0;
-            for &strike in &strikes {
-                total += measure_vol_surface_shift(
-                    vol_surface_id,
-                    market_t0,
-                    market_t1,
-                    t0,
-                    t1,
-                    strike,
-                )?;
-            }
-            total / strikes.len() as f64
-        }
-        _ => crate::pnl_support::uniform_vol_surface_shift(
-            vol_surface_id.as_str(),
-            market_t0,
-            market_t1,
-        )?,
+    let expiry = instrument
+        .expiry()
+        .filter(|_| strike_axis && !strikes.is_empty());
+    let Some(expiry) = expiry else {
+        return Err(finstack_quant_core::Error::Internal(format!(
+            "Taylor vega for '{vol_surface_id}' needs a contractual expiry and strike; \
+             unreferenced surfaces are repriced"
+        )));
     };
+    let (t0, t1) = volatility_expiry_times(&opening, &closing, expiry, as_of_t0)?;
+    let mut total = 0.0;
+    for &strike in &strikes {
+        total += measure_vol_surface_shift(vol_surface_id, market_t0, market_t1, t0, t1, strike)?;
+    }
+    let native_move = total / strikes.len() as f64;
     let vol_move = 100.0 * native_move;
     let bumped_up = bump_surface_vol_absolute(market_t0, vol_surface_id.as_str(), config.vol_bump)?;
     *repricings += 1;
