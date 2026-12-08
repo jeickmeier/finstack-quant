@@ -4623,6 +4623,7 @@
   "NettingSetMargin": [
     "as_of",
     "csa_id",
+    "degraded_position_ids",
     "im_breakdown",
     "im_methodology",
     "initial_margin",
@@ -5107,6 +5108,7 @@
     "by_csa",
     "degraded_positions",
     "netting_sets",
+    "notes",
     "positions_without_margin",
     "total_im_transfer",
     "total_initial_margin",

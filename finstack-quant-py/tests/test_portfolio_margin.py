@@ -43,6 +43,7 @@ NETTING_SET_COLUMNS = [
     "position_count",
     "im_methodology",
     "is_approximate",
+    "is_partial",
 ]
 
 

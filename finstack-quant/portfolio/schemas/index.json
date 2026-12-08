@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
-      "bytes": 44913,
+      "bytes": 46537,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_margin_result.schema.json",
       "summary": "Portfolio-wide margin calculation results.",

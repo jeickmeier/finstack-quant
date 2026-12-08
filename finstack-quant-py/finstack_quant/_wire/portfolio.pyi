@@ -7338,6 +7338,7 @@ class NettingSetMarginDict(TypedDict):
 
     as_of: DateWire
     csa_id: NotRequired[str | None]
+    degraded_position_ids: NotRequired[list[Id]]
     im_breakdown: dict[str, Money]
     im_methodology: ImMethodology
     initial_margin: Money
@@ -7777,6 +7778,7 @@ class PortfolioMarginResultDict(TypedDict):
     by_csa: dict[str, ImCollateralResult]
     degraded_positions: list[DegradedPosition]
     netting_sets: list[NettingSetMargin]
+    notes: NotRequired[list[DegradedPosition]]
     positions_without_margin: int
     total_im_transfer: Money
     total_initial_margin: Money

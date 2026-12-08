@@ -1995,7 +1995,7 @@
           "uri": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
           "pointer": "#",
           "source": "finstack-quant/portfolio/schemas/portfolio/1/portfolio_margin_result.schema.json",
-          "sha256": "3b2a6db2828ab42a18cc1903f5138a6c3eaba853cd5243e2967feed3f98bd1d3",
+          "sha256": "b242f4fb52307e11404d856b68211a3784e8513d8e5d406ee95af0c55ed563b1",
           "description": "Portfolio-wide margin calculation results."
         }
       ]

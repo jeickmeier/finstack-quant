@@ -1672,6 +1672,7 @@ fn netting_set(
         is_approximate: false,
         sensitivities: None,
         im_breakdown: Default::default(),
+        degraded_position_ids: Vec::new(),
     };
     for (risk_class, amount) in breakdown {
         margin
@@ -1733,6 +1734,7 @@ fn margin_tables_sort_risk_classes_and_netting_sets() {
         total_positions: 6,
         positions_without_margin: 0,
         degraded_positions: Vec::new(),
+        notes: Vec::new(),
     };
     for margin in [bilateral.clone(), cleared.clone()] {
         result
@@ -1754,6 +1756,7 @@ fn margin_tables_sort_risk_classes_and_netting_sets() {
             "position_count",
             "im_methodology",
             "is_approximate",
+            "is_partial",
         ],
         2,
     );
@@ -1795,6 +1798,7 @@ fn margin_tables_sort_risk_classes_and_netting_sets() {
         opt_bool(&table, "is_approximate"),
         [Some(false), Some(false)]
     );
+    assert_eq!(opt_bool(&table, "is_partial"), [Some(false), Some(false)]);
 
     let overflow_key = result
         .by_netting_set

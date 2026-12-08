@@ -88,6 +88,12 @@
       },
       "type": "array"
     },
+    "notes": {
+      "items": {
+        "$ref": "#/$defs/d_5e419836737da524669d"
+      },
+      "type": "array"
+    },
     "positions_without_margin": {
       "format": "uint",
       "minimum": 0,
@@ -1122,6 +1128,12 @@
             "null"
           ]
         },
+        "degraded_position_ids": {
+          "items": {
+            "$ref": "#/$defs/d_a53269f7f4e59581d652"
+          },
+          "type": "array"
+        },
         "im_breakdown": {
           "additionalProperties": {
             "$ref": "#/$defs/d_5dda37218f207e54719d"
@@ -1455,6 +1467,10 @@
     "d_a29157cc2c9dba69f438": {
       "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
       "format": "date",
+      "type": "string"
+    },
+    "d_a53269f7f4e59581d652": {
+      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
     },
     "d_ae144b3c79b54d8e0f5c": {

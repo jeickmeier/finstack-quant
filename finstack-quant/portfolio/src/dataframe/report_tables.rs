@@ -725,6 +725,7 @@ impl PortfolioMarginResult {
                     rows.iter().map(|row| row.im_methodology.to_string()),
                 ),
                 boolean_column("is_approximate", rows.iter().map(|row| row.is_approximate)),
+                boolean_column("is_partial", rows.iter().map(|row| row.is_partial())),
             ],
             IndexMap::new(),
         )

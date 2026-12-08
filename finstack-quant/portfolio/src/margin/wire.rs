@@ -47,6 +47,8 @@ pub(super) struct NettingSetMarginWire {
     is_approximate: bool,
     sensitivities: Option<SimmSensitivitiesJson>,
     im_breakdown: BTreeMap<String, Money>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    degraded_position_ids: Vec<PositionId>,
 }
 
 impl From<&NettingSetMargin> for NettingSetMarginWire {
@@ -67,6 +69,7 @@ impl From<&NettingSetMargin> for NettingSetMarginWire {
                 .iter()
                 .map(|(name, amount)| (name.clone(), *amount))
                 .collect(),
+            degraded_position_ids: m.degraded_position_ids.clone(),
         }
     }
 }
@@ -85,6 +88,7 @@ impl From<NettingSetMarginWire> for NettingSetMargin {
             is_approximate: w.is_approximate,
             sensitivities: w.sensitivities.map(SimmSensitivities::from),
             im_breakdown: w.im_breakdown.into_iter().collect(),
+            degraded_position_ids: w.degraded_position_ids,
         }
     }
 }
@@ -146,20 +150,25 @@ pub(super) struct PortfolioMarginResultWire {
     total_positions: usize,
     positions_without_margin: usize,
     degraded_positions: Vec<DegradedPositionWire>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<DegradedPositionWire>,
 }
 
 impl From<&PortfolioMarginResult> for PortfolioMarginResultWire {
     fn from(r: &PortfolioMarginResult) -> Self {
         let netting_sets: Vec<NettingSetMargin> =
             r.netting_sets_sorted().into_iter().cloned().collect();
-        let degraded_positions = r
-            .degraded_positions
-            .iter()
-            .map(|(id, msg)| DegradedPositionWire {
-                position_id: id.to_string(),
-                message: msg.clone(),
-            })
-            .collect();
+        let to_wire = |entries: &[(PositionId, String)]| -> Vec<DegradedPositionWire> {
+            entries
+                .iter()
+                .map(|(id, msg)| DegradedPositionWire {
+                    position_id: id.to_string(),
+                    message: msg.clone(),
+                })
+                .collect()
+        };
+        let degraded_positions = to_wire(&r.degraded_positions);
+        let notes = to_wire(&r.notes);
         Self {
             as_of: r.as_of,
             base_currency: r.base_currency,
@@ -178,17 +187,21 @@ impl From<&PortfolioMarginResult> for PortfolioMarginResultWire {
             total_positions: r.total_positions,
             positions_without_margin: r.positions_without_margin,
             degraded_positions,
+            notes,
         }
     }
 }
 
 impl From<PortfolioMarginResultWire> for PortfolioMarginResult {
     fn from(w: PortfolioMarginResultWire) -> Self {
-        let degraded_positions = w
-            .degraded_positions
-            .into_iter()
-            .map(|d| (PositionId::new(d.position_id), d.message))
-            .collect();
+        let from_wire = |entries: Vec<DegradedPositionWire>| -> Vec<(PositionId, String)> {
+            entries
+                .into_iter()
+                .map(|d| (PositionId::new(d.position_id), d.message))
+                .collect()
+        };
+        let degraded_positions = from_wire(w.degraded_positions);
+        let notes = from_wire(w.notes);
         let by_netting_set: FxHashMap<NettingSetId, NettingSetMargin> = w
             .netting_sets
             .into_iter()
@@ -211,6 +224,7 @@ impl From<PortfolioMarginResultWire> for PortfolioMarginResult {
             total_positions: w.total_positions,
             positions_without_margin: w.positions_without_margin,
             degraded_positions,
+            notes,
         }
     }
 }

@@ -36,6 +36,7 @@ struct TestMarginableInstrument {
     ir_delta: f64,
     mtm: Money,
     im_exposure_base: Option<Money>,
+    fail_sensitivities: bool,
 }
 
 impl TestMarginableInstrument {
@@ -47,7 +48,13 @@ impl TestMarginableInstrument {
             ir_delta,
             mtm,
             im_exposure_base: None,
+            fail_sensitivities: false,
         }
+    }
+
+    fn with_failing_sensitivities(mut self) -> Self {
+        self.fail_sensitivities = true;
+        self
     }
 
     fn with_im_exposure_base(mut self, im_exposure_base: Money) -> Self {
@@ -128,6 +135,11 @@ impl Marginable for TestMarginableInstrument {
         _market: &MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<SimmSensitivities> {
+        if self.fail_sensitivities {
+            return Err(finstack_quant_core::Error::Validation(
+                "hedge curve missing".to_string(),
+            ));
+        }
         let mut sensitivities = SimmSensitivities::new(self.mtm.currency());
         sensitivities.add_ir_delta(self.mtm.currency(), "5Y", self.ir_delta);
         Ok(sensitivities)
@@ -182,17 +194,12 @@ fn run_margin(
         &finstack_quant_core::FxHashMap::default(),
     )
     .expect("margin run should succeed");
-    // MO-16 is expected here: this fixture's netting set carries no CSA, so
-    // its VM is the unadjusted gross MTM. That is recorded rather than passed
-    // off as a netted call amount. Every other degradation is a real failure.
-    let unexpected: Vec<_> = result
-        .degraded_positions
-        .iter()
-        .filter(|(_, message)| !message.starts_with("MO-16:"))
-        .collect();
+    // This fixture's netting set carries no CSA, so MO-16 lands on `notes`;
+    // `degraded_positions` holds real failures only.
     assert!(
-        unexpected.is_empty(),
-        "no positions should degrade: {unexpected:?}"
+        result.degraded_positions.is_empty(),
+        "no positions should degrade: {:?}",
+        result.degraded_positions
     );
     result
 }
@@ -299,7 +306,7 @@ fn b6_short_position_nets_simm_sensitivities() {
 // Aggregation through `margin::portfolio_margin`.
 
 /// Build a portfolio with one unit position per instrument and run margin
-/// against `market`, asserting nothing degraded beyond the expected MO-16.
+/// against `market`, asserting nothing degraded (MO-16 is a note).
 fn run_margin_for(
     instruments: &[Arc<TestMarginableInstrument>],
     market: &MarketContext,
@@ -331,14 +338,10 @@ fn run_margin_for(
         &finstack_quant_core::FxHashMap::default(),
     )
     .expect("margin run should succeed");
-    let unexpected: Vec<_> = result
-        .degraded_positions
-        .iter()
-        .filter(|(_, message)| !message.starts_with("MO-16:"))
-        .collect();
     assert!(
-        unexpected.is_empty(),
-        "no positions should degrade: {unexpected:?}"
+        result.degraded_positions.is_empty(),
+        "no positions should degrade: {:?}",
+        result.degraded_positions
     );
     result
 }
@@ -371,11 +374,9 @@ fn calculate_sums_netting_sets_into_portfolio_totals() {
     assert_eq!(result.base_currency, Currency::USD);
     assert_eq!(result.by_netting_set.len(), 2);
     assert_eq!(result.total_positions, 2);
-    // MO-16 (no CSA) degradations are the only positions without a margin figure.
-    assert_eq!(
-        result.positions_without_margin,
-        result.degraded_positions.len()
-    );
+    // Both positions are margined; MO-16 (no CSA) is a note, not a gap.
+    assert_eq!(result.positions_without_margin, 0);
+    assert_eq!(result.notes.len(), 2);
 
     let sets = [
         &result.by_netting_set[&bilateral],
@@ -450,4 +451,74 @@ fn calculate_converts_foreign_currency_netting_set_to_base() {
         "EUR IM {eur_im} should be 1.10x USD IM {usd_im}"
     );
     assert!((mixed.total_initial_margin.amount() - (usd_im + eur_im)).abs() < 1e-6);
+}
+
+/// S9 (audit F3-7): a netting set whose hedge fails is margined on the
+/// survivors alone, which can multiply IM (here a +50k / −49k DV01 pair loses
+/// its offset). The netting-set row must say it is partial, and the
+/// informational MO-16 note (no CSA on the set) must not count either
+/// position as unmargined: only the failed hedge is without margin.
+#[test]
+fn partial_netting_set_is_flagged_and_notes_are_not_degradations() {
+    let ns = NettingSetId::bilateral("BANK", "CSA");
+    let usd = |amount: f64| Money::new(amount, Currency::USD).expect("valid money fixture");
+    let swap = Arc::new(TestMarginableInstrument::new(
+        "swap",
+        ns.clone(),
+        50_000.0,
+        usd(1.0),
+    ));
+    let hedge = Arc::new(
+        TestMarginableInstrument::new("hedge", ns, -49_000.0, usd(-1.0))
+            .with_failing_sensitivities(),
+    );
+    let as_of = test_date();
+    let mut builder = Portfolio::builder("portfolio")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new(DUMMY_ENTITY_ID));
+    for (id, instrument) in [("pos-swap", swap), ("pos-hedge", hedge)] {
+        let instrument_id = instrument.id.clone();
+        let instrument: Arc<dyn Instrument> = instrument;
+        builder = builder.position(
+            Position::new(
+                id,
+                DUMMY_ENTITY_ID,
+                instrument_id,
+                instrument,
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("position should build"),
+        );
+    }
+    let portfolio = builder.build().expect("portfolio should build");
+    let result = portfolio_margin(
+        &portfolio,
+        &MarketContext::new(),
+        as_of,
+        &finstack_quant_core::FxHashMap::default(),
+    )
+    .expect("margin run should succeed");
+    let json = serde_json::to_value(&result).expect("serialize");
+
+    assert_eq!(
+        json["netting_sets"][0]["degraded_position_ids"],
+        serde_json::json!(["pos-hedge"]),
+        "{json}"
+    );
+    let degraded: Vec<&str> = result
+        .degraded_positions
+        .iter()
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(degraded, vec!["pos-hedge"], "{json}");
+    assert_eq!(result.positions_without_margin, 1);
+    let notes = json["notes"].as_array().expect("notes list");
+    assert_eq!(notes.len(), 2, "{json}");
+    assert!(notes.iter().all(|note| {
+        note["message"]
+            .as_str()
+            .is_some_and(|message| message.starts_with("MO-16:"))
+    }));
 }

@@ -64,6 +64,13 @@ py_getters!(PyNettingSetMargin("NettingSetMargin", module = "finstack_quant.port
         .clone()
         .map(|inner| PySimmSensitivities { inner });
     is_cleared -> bool = s.inner.is_cleared();
+    is_partial -> bool = s.inner.is_partial();
+    degraded_position_ids -> Vec<String> = s
+        .inner
+        .degraded_position_ids
+        .iter()
+        .map(|id| id.as_str().to_owned())
+        .collect();
 });
 py_py_getters!(PyNettingSetMargin("NettingSetMargin", module = "finstack_quant.portfolio._margin") |s, py, 'py| {
     as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
@@ -136,6 +143,12 @@ py_getters!(PyPortfolioMarginResult("PortfolioMarginResult", module = "finstack_
     degraded_positions -> Vec<(String, String)> = s
         .inner
         .degraded_positions
+        .iter()
+        .map(|(id, message)| (id.as_str().to_owned(), message.clone()))
+        .collect();
+    notes -> Vec<(String, String)> = s
+        .inner
+        .notes
         .iter()
         .map(|(id, message)| (id.as_str().to_owned(), message.clone()))
         .collect();

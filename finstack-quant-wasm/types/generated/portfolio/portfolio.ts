@@ -5406,6 +5406,7 @@ export interface ModelParamsAttribution {
 export interface NettingSetMargin {
   as_of: DateWire;
   csa_id?: string | null;
+  degraded_position_ids?: Id[];
   im_breakdown: {
     [k: string]: Money;
   };
@@ -6349,6 +6350,7 @@ export interface PortfolioMarginResult {
   };
   degraded_positions: DegradedPosition[];
   netting_sets: NettingSetMargin[];
+  notes?: DegradedPosition[];
   positions_without_margin: number;
   total_im_transfer: Money;
   total_initial_margin: Money;

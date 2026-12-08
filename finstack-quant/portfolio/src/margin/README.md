@@ -56,11 +56,14 @@ come from `finstack-quant-margin`.
   remap policy. VM mark-to-market is FX-converted per position.
 - **Registration is opt-in.** Netting-set grouping ignores any instrument whose
   `as_marginable()` is `None` or whose `netting_set_id()` is `None`.
-- **Failures are recorded, not dropped.** A position whose sensitivities or VM
-  mark-to-market cannot be computed lands in
-  `PortfolioMarginResult::degraded_positions`.
-  `positions_without_margin` counts the distinct union of unregistered and
-  degraded positions. A position present in both groups is counted once.
+- **Failures are recorded, not dropped.** A position whose sensitivities, VM
+  mark-to-market or IM model (schedule, CCP proxy) cannot be computed lands in
+  `PortfolioMarginResult::degraded_positions`, and its netting set lists it in
+  `NettingSetMargin::degraded_position_ids` (`is_partial()`): that set's
+  figures cover the remaining positions only. `positions_without_margin`
+  counts the distinct union of unregistered and degraded positions.
+  Informational notes on margined positions (`MO-16`, a set with no margin
+  spec) go to `PortfolioMarginResult::notes` and are not counted.
 - **MPOR.** Schedule and CCP-proxy IM are rescaled from the model's margin
   period of risk to the CSA's (`amount * sqrt(target / source)`) when the CSA
   carries IM terms; a zero source MPOR is rejected.

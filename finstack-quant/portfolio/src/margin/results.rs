@@ -40,6 +40,11 @@ pub struct NettingSetMargin {
     pub sensitivities: Option<SimmSensitivities>,
     /// Breakdown by risk class (for SIMM)
     pub im_breakdown: FxHashMap<String, Money>,
+    /// Positions of this netting set whose sensitivities, VM valuation or IM
+    /// model failed, in portfolio order. When non-empty the set's IM and VM
+    /// cover the remaining positions only, which can raise or lower IM (a
+    /// failed hedge removes its offset), so the row is partial.
+    pub degraded_position_ids: Vec<PositionId>,
 }
 
 impl NettingSetMargin {
@@ -92,6 +97,7 @@ impl NettingSetMargin {
             is_approximate: false,
             sensitivities: None,
             im_breakdown: FxHashMap::default(),
+            degraded_position_ids: Vec::new(),
         })
     }
 
@@ -118,6 +124,17 @@ impl NettingSetMargin {
     #[must_use]
     pub fn is_cleared(&self) -> bool {
         self.netting_set_id.is_cleared()
+    }
+
+    /// Whether any position of this netting set failed, so its figures cover
+    /// only the remaining positions.
+    ///
+    /// # Returns
+    ///
+    /// `true` when [`Self::degraded_position_ids`] is non-empty.
+    #[must_use]
+    pub fn is_partial(&self) -> bool {
+        !self.degraded_position_ids.is_empty()
     }
 }
 
@@ -152,15 +169,20 @@ pub struct PortfolioMarginResult {
     /// Number of positions whose MTM was successfully included in a netting set.
     /// Sensitivity or collateral-model failures can still mark them degraded.
     pub total_positions: usize,
-    /// Number of distinct positions not registered for margin or marked degraded.
-    /// A position failing both MTM and sensitivity calculation is counted once.
-    /// Includes stale registered position IDs absent from the supplied portfolio.
-    /// Subtract `degraded_positions.len()` to count unregistered positions.
+    /// Number of distinct portfolio positions that are not marginable or
+    /// are listed in [`Self::degraded_positions`]. A position failing several
+    /// calculations is counted once.
     pub positions_without_margin: usize,
-    /// Positions whose sensitivity or VM valuation failed during aggregation.
-    /// Each entry pairs the position id with the originating error message.
-    /// These positions are also counted in [`Self::positions_without_margin`].
+    /// Positions whose sensitivity, VM valuation or IM model failed during
+    /// aggregation, each with the originating error message. A position can
+    /// appear more than once (one entry per failed calculation); it is counted
+    /// once in [`Self::positions_without_margin`].
     pub degraded_positions: Vec<(PositionId, String)>,
+    /// Informational notes on positions whose margin *is* included, such as
+    /// MO-16 (a netting set with no margin spec reports unadjusted VM). Unlike
+    /// [`Self::degraded_positions`], these do not count toward
+    /// [`Self::positions_without_margin`].
+    pub notes: Vec<(PositionId, String)>,
 }
 
 impl PortfolioMarginResult {
@@ -196,6 +218,7 @@ impl PortfolioMarginResult {
             total_positions: 0,
             positions_without_margin: 0,
             degraded_positions: Vec::new(),
+            notes: Vec::new(),
         }
     }
 

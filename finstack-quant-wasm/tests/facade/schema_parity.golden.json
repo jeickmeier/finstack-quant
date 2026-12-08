@@ -2192,7 +2192,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
             "type_name": "PortfolioMarginResult",
             "kind": "output",
-            "bytes": 44913
+            "bytes": 46537
           },
           {
             "path": "schemas/portfolio/1/portfolio_materialization.schema.json",
@@ -5422,7 +5422,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
             "type_name": "PortfolioMarginResult",
             "kind": "output",
-            "bytes": 44913
+            "bytes": 46537
           },
           {
             "domain": "portfolio",

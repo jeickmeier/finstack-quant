@@ -245,6 +245,41 @@ class NettingSetMargin(_FactoryOnly):
         ...
 
     @property
+    def is_partial(self) -> bool:
+        """
+        Whether any position of this netting set failed.
+
+        A partial set's IM and VM cover only its remaining positions, which
+        can raise or lower IM (a failed hedge removes its offset).
+
+        Returns
+        -------
+        bool
+            ``True`` when :attr:`degraded_position_ids` is non-empty.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def degraded_position_ids(self) -> list[str]:
+        """
+        Positions of this netting set whose sensitivities, VM or IM failed.
+
+        Returns
+        -------
+        list[str]
+            Position ids in portfolio order; empty for a complete set.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def sensitivities(self) -> SimmSensitivities | None:
         """
         Netted SIMM sensitivities the initial margin was computed from.
@@ -628,12 +663,14 @@ class PortfolioMarginResult(_FactoryOnly):
     @property
     def positions_without_margin(self) -> int:
         """
-        Number of distinct positions not registered for margin or degraded.
+        Number of distinct positions that are not marginable or are degraded.
 
         Returns
         -------
         int
-            Count including every entry of :attr:`degraded_positions`; subtract its length for the unregistered positions.
+            Distinct positions without a margin figure: not marginable, or
+            listed in :attr:`degraded_positions` (counted once each). Positions
+            with only a :attr:`notes` entry are margined and not counted.
 
         Notes
         -----
@@ -644,12 +681,32 @@ class PortfolioMarginResult(_FactoryOnly):
     @property
     def degraded_positions(self) -> list[tuple[str, str]]:
         """
-        Positions whose sensitivity or VM valuation failed during aggregation.
+        Positions whose sensitivity, VM valuation or IM model failed.
 
         Returns
         -------
         list[tuple[str, str]]
             ``(position_id, message)`` pairs in the order the failures were recorded.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def notes(self) -> list[tuple[str, str]]:
+        """
+        Informational notes on positions whose margin is included.
+
+        For example ``MO-16``: a netting set with no margin spec reports its VM
+        as the unadjusted gross MTM. Unlike :attr:`degraded_positions`, a note
+        does not mean the position is missing from the totals.
+
+        Returns
+        -------
+        list[tuple[str, str]]
+            ``(position_id, message)`` pairs.
 
         Notes
         -----
@@ -665,7 +722,8 @@ class PortfolioMarginResult(_FactoryOnly):
         ``is_cleared`` (bool), ``initial_margin``, ``variation_margin``,
         ``total_margin`` (float64, in ``currency``), ``currency`` (str, the
         base currency), ``position_count`` (int64), ``im_methodology`` (str
-        wire label) and ``is_approximate`` (bool).
+        wire label), ``is_approximate`` (bool) and ``is_partial`` (bool; a
+        position of the set failed, so its figures cover the rest only).
 
         Returns
         -------

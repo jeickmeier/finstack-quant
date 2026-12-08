@@ -63,6 +63,7 @@ fn portfolio_result(
         total_positions,
         positions_without_margin: 0,
         degraded_positions: Vec::new(),
+        notes: Vec::new(),
     }
 }
 

@@ -88,6 +88,7 @@ pub fn portfolio_margin(
         members.iter().map(map_position).collect();
 
     let mut aggregated: FxHashMap<NettingSetId, SimmSensitivities> = FxHashMap::default();
+    let mut failed_by_set: FxHashMap<NettingSetId, Vec<PositionId>> = FxHashMap::default();
     for (position_id, ns_id, sens_result) in position_sensitivities {
         match sens_result {
             Ok(sensitivities) => {
@@ -103,17 +104,34 @@ pub fn portfolio_margin(
                     error = %err,
                     "Failed to calculate SIMM sensitivities for margin aggregation"
                 );
+                failed_by_set
+                    .entry(ns_id)
+                    .or_default()
+                    .push(position_id.clone());
                 result.add_degraded_position(position_id, err.to_string());
             }
         }
     }
 
     for netting_set in netting_sets.values() {
-        let (ns_margin, degraded_positions) =
-            run.calculate_netting_set_margin(netting_set, aggregated.get(&netting_set.id))?;
+        let NettingSetOutcome {
+            margin: mut ns_margin,
+            degraded_positions,
+            notes,
+        } = run.calculate_netting_set_margin(netting_set, aggregated.get(&netting_set.id))?;
+        let mut failed = failed_by_set.remove(&netting_set.id).unwrap_or_default();
         for (position_id, message) in degraded_positions {
+            failed.push(position_id.clone());
             result.add_degraded_position(position_id, message);
         }
+        // Portfolio order, one entry per position.
+        ns_margin.degraded_position_ids = netting_set
+            .positions
+            .iter()
+            .map(|position| position.position_id.clone())
+            .filter(|id| failed.contains(id))
+            .collect();
+        result.notes.extend(notes);
         result.add_netting_set(ns_margin)?;
     }
 
@@ -137,6 +155,16 @@ pub fn portfolio_margin(
 
     run.apply_csa_im_terms(&netting_sets, &mut result, current_im_collateral)?;
     Ok(result)
+}
+
+/// One netting set's margin plus the position-level outcomes behind it.
+struct NettingSetOutcome {
+    /// The netting set's margin, before its degraded ids are filled in.
+    margin: NettingSetMargin,
+    /// Positions whose VM or IM calculation failed, with the error message.
+    degraded_positions: Vec<(PositionId, String)>,
+    /// Informational notes on included positions (MO-16).
+    notes: Vec<(PositionId, String)>,
 }
 
 /// Netting sets of one run, keyed by their identifier.
@@ -351,10 +379,11 @@ impl MarginRun<'_> {
         &self,
         netting_set: &NettingSet<'_>,
         sensitivities: Option<&SimmSensitivities>,
-    ) -> Result<(NettingSetMargin, Vec<(PositionId, String)>)> {
+    ) -> Result<NettingSetOutcome> {
         let mut total_mtm = 0.0;
         let mut position_count = 0;
         let mut degraded_positions = Vec::new();
+        let mut notes = Vec::new();
         let is_cleared = netting_set.id.is_cleared();
 
         for position in &netting_set.positions {
@@ -400,7 +429,7 @@ impl MarginRun<'_> {
         // not yet consume, so their haircut terms are not reflected in VM.
         if netting_set.margin_spec.is_none() && !is_cleared {
             for position in &netting_set.positions {
-                degraded_positions.push((
+                notes.push((
                     position.position_id.clone(),
                     format!(
                         "MO-16: netting set '{}' has no margin_spec; variation margin is the \
@@ -454,9 +483,10 @@ impl MarginRun<'_> {
                         (Money::from((0_i64, self.base_currency)), None)
                     }
                 }
-                ImMethodology::Schedule => {
-                    (self.calculate_schedule_im(netting_set, target_mpor)?, None)
-                }
+                ImMethodology::Schedule => (
+                    self.calculate_schedule_im(netting_set, target_mpor, &mut degraded_positions)?,
+                    None,
+                ),
                 ImMethodology::ClearingHouse => (
                     self.calculate_clearing_im(netting_set, target_mpor, &mut degraded_positions)?,
                     None,
@@ -486,7 +516,11 @@ impl MarginRun<'_> {
             result = result.with_simm_breakdown(sensitivities, breakdown);
         }
 
-        Ok((result, degraded_positions))
+        Ok(NettingSetOutcome {
+            margin: result,
+            degraded_positions,
+            notes,
+        })
     }
 
     /// Schedule IM for a netting set, rescaled from the schedule's MPOR to
@@ -495,50 +529,21 @@ impl MarginRun<'_> {
         &self,
         netting_set: &NettingSet<'_>,
         target_mpor: Option<u32>,
+        degraded_positions: &mut Vec<(PositionId, String)>,
     ) -> Result<Money> {
-        use finstack_quant_valuations::pricer::InstrumentType;
         let calculator = ScheduleImCalculator::from_registry_id("bcbs_iosco")?;
         let mut inputs = Vec::new();
         for position in &netting_set.positions {
-            let id = &position.position_id;
-            let instrument = &position.instrument;
-            let marginable = instrument
-                .as_marginable()
-                .ok_or_else(|| Error::invalid_input("Schedule position is not marginable"))?;
-            let exposure = marginable
-                .im_exposure_base(self.market, self.as_of)?
-                .ok_or_else(|| {
-                    Error::invalid_input(format!(
-                        "Schedule position '{id}' requires regulatory notional"
-                    ))
-                })?;
-            let expiry = instrument.expiry().ok_or_else(|| {
-                Error::invalid_input(format!(
-                    "Schedule position '{id}' requires contractual expiry"
-                ))
-            })?;
-            if expiry <= self.as_of {
-                continue;
+            // Like the CCP path, one position's failure degrades that position
+            // instead of aborting the whole portfolio run.
+            match self.schedule_input(position) {
+                Ok(Some(input)) => inputs.push(input),
+                Ok(None) => {}
+                Err(err) => degraded_positions.push((
+                    position.position_id.clone(),
+                    format!("schedule IM input failed: {err}"),
+                )),
             }
-            let years = (expiry - self.as_of).whole_days() as f64 / 365.0;
-            let class = match instrument.key() {
-                InstrumentType::Irs | InstrumentType::FiIndexTotalReturnSwap => {
-                    ScheduleAssetClass::InterestRate
-                }
-                InstrumentType::Cds | InstrumentType::CdsIndex => ScheduleAssetClass::Credit,
-                InstrumentType::EquityTotalReturnSwap => ScheduleAssetClass::Equity,
-                other => {
-                    return Err(Error::invalid_input(format!(
-                        "No approved schedule classification for {other:?}"
-                    )));
-                }
-            };
-            let notional = exposure.checked_mul_f64(position.scale_factor().abs())?;
-            let notional =
-                Money::from_model_value(self.convert_to_base(notional)?, self.base_currency)?;
-            let mtm = self.get_position_mtm(position)?;
-            let mtm = Money::from_model_value(self.convert_to_base(mtm)?, self.base_currency)?;
-            inputs.push((mtm, notional, class, years));
         }
         let amount = calculator
             .calculate_netting_set_with_ngr(&inputs, self.as_of)?
@@ -549,6 +554,54 @@ impl MarginRun<'_> {
             rescale_to_mpor(amount, calculator.mpor_days, days)?,
             self.base_currency,
         )?)
+    }
+
+    /// One position's schedule-IM input `(mtm, notional, class, years)` in base
+    /// currency, or `None` once the position has expired.
+    fn schedule_input(
+        &self,
+        position: &Position,
+    ) -> Result<Option<(Money, Money, ScheduleAssetClass, f64)>> {
+        use finstack_quant_valuations::pricer::InstrumentType;
+        let id = &position.position_id;
+        let instrument = &position.instrument;
+        let marginable = instrument
+            .as_marginable()
+            .ok_or_else(|| Error::invalid_input("Schedule position is not marginable"))?;
+        let exposure = marginable
+            .im_exposure_base(self.market, self.as_of)?
+            .ok_or_else(|| {
+                Error::invalid_input(format!(
+                    "Schedule position '{id}' requires regulatory notional"
+                ))
+            })?;
+        let expiry = instrument.expiry().ok_or_else(|| {
+            Error::invalid_input(format!(
+                "Schedule position '{id}' requires contractual expiry"
+            ))
+        })?;
+        if expiry <= self.as_of {
+            return Ok(None);
+        }
+        let years = (expiry - self.as_of).whole_days() as f64 / 365.0;
+        let class = match instrument.key() {
+            InstrumentType::Irs | InstrumentType::FiIndexTotalReturnSwap => {
+                ScheduleAssetClass::InterestRate
+            }
+            InstrumentType::Cds | InstrumentType::CdsIndex => ScheduleAssetClass::Credit,
+            InstrumentType::EquityTotalReturnSwap => ScheduleAssetClass::Equity,
+            other => {
+                return Err(Error::invalid_input(format!(
+                    "No approved schedule classification for {other:?}"
+                )));
+            }
+        };
+        let notional = exposure.checked_mul_f64(position.scale_factor().abs())?;
+        let notional =
+            Money::from_model_value(self.convert_to_base(notional)?, self.base_currency)?;
+        let mtm = self.get_position_mtm(position)?;
+        let mtm = Money::from_model_value(self.convert_to_base(mtm)?, self.base_currency)?;
+        Ok(Some((mtm, notional, class, years)))
     }
 
     /// Conservative CCP IM proxy for a cleared netting set, each position
