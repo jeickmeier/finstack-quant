@@ -175,7 +175,7 @@ pub(crate) fn carry_credit_decomposition(
         return Ok(());
     };
 
-    let market_deps = instrument.market_dependencies()?;
+    let market_deps = crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
     let credit_curves = &market_deps.curves.credit_curves;
     let discount_curves = &market_deps.curves.discount_curves;
     let credit_curve_id = match credit_curves.first() {

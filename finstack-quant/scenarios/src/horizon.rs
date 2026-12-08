@@ -1305,7 +1305,7 @@ mod tests {
         attributes: Attributes,
         origin: Date,
         initial_prices: Arc<std::sync::atomic::AtomicUsize>,
-        terminal_prices: Arc<std::sync::atomic::AtomicUsize>,
+        all_prices: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl finstack_quant_cashflows::CashflowScheduleSource for CountingEndpoints {
@@ -1355,11 +1355,11 @@ mod tests {
             as_of: Date,
         ) -> finstack_quant_core::Result<Money> {
             use std::sync::atomic::Ordering;
+            market.get_discount("USD-OIS")?;
             if as_of == self.origin {
                 self.initial_prices.fetch_add(1, Ordering::Relaxed);
-            } else if market.get_discount("USD-OIS")?.base_date() == as_of {
-                self.terminal_prices.fetch_add(1, Ordering::Relaxed);
             }
+            self.all_prices.fetch_add(1, Ordering::Relaxed);
             Money::new(100.0, Currency::USD)
         }
         fn market_dependencies(
@@ -1375,12 +1375,12 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let origin = date!(2025 - 01 - 15);
         let initial_prices = Arc::new(AtomicUsize::new(0));
-        let terminal_prices = Arc::new(AtomicUsize::new(0));
+        let all_prices = Arc::new(AtomicUsize::new(0));
         let instrument: Arc<dyn Instrument> = Arc::new(CountingEndpoints {
             attributes: Attributes::new(),
             origin,
             initial_prices: Arc::clone(&initial_prices),
-            terminal_prices: Arc::clone(&terminal_prices),
+            all_prices: Arc::clone(&all_prices),
         });
         let scenario = ScenarioSpec {
             id: "count-endpoints".into(),
@@ -1398,8 +1398,15 @@ mod tests {
             &scenario,
         )?;
         assert_eq!(result.initial_value, result.terminal_value);
+        // Each endpoint is priced once and the horizon adds no pricing of its
+        // own. The opening endpoint is the only T0 call. At T1 there are three:
+        // the closing endpoint, carry (the opening curves conditioned to T1)
+        // and the rates-family restore (the mock declares nothing, so every
+        // family counts, and only rates has data). Carry and the closing endpoint both price on T1-based
+        // curves, so they cannot be told apart by curve date; the total pins
+        // that no extra endpoint valuation happens.
         assert_eq!(initial_prices.load(Ordering::Relaxed), 1);
-        assert_eq!(terminal_prices.load(Ordering::Relaxed), 1);
+        assert_eq!(all_prices.load(Ordering::Relaxed), 4);
         Ok(())
     }
 }

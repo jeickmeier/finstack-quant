@@ -367,7 +367,8 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         ..
     } = *request;
     let recalibration_provider = CachedRecalibrationProvider::default();
-    let dependencies = instrument.market_dependencies()?;
+    let dependencies =
+        crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
 
     // Endpoint repricings remain part of the workflow's accounting even when
     // the portfolio engine prepared them. The prepared path removes duplicate

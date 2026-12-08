@@ -36,11 +36,11 @@
           "currency": "USD"
         },
         "carry": {
-          "amount": "0.1010547785893",
+          "amount": "0.1010547785887",
           "currency": "USD"
         },
         "rates_curves_pnl": {
-          "amount": "0",
+          "amount": "0.0000000000004",
           "currency": "USD"
         },
         "credit_curves_pnl": {
@@ -80,12 +80,12 @@
           "currency": "USD"
         },
         "residual": {
-          "amount": "0",
+          "amount": "0.0000000000002",
           "currency": "USD"
         },
         "carry_detail": {
           "total": {
-            "amount": "0.1010547785893",
+            "amount": "0.1010547785887",
             "currency": "USD"
           },
           "coupon_income": {
@@ -96,7 +96,7 @@
           },
           "roll_down": {
             "total": {
-              "amount": "-0.035931522780563",
+              "amount": "-0.035931522781163",
               "currency": "USD"
             }
           }
@@ -118,7 +118,7 @@
           "num_repricings": 16,
           "tolerance_abs": 1,
           "tolerance_pct": 0.1,
-          "residual_pct": 0,
+          "residual_pct": -3.310011718741883e-13,
           "rounding": {
             "ingest_scale_by_currency": {},
             "output_scale_by_currency": {},
@@ -140,18 +140,18 @@
         {
           "field": "carry",
           "amount": {
-            "amount": "0.1010547785893",
+            "amount": "0.1010547785887",
             "currency": "USD"
           },
-          "pct_of_total": -0.16724625068272464
+          "pct_of_total": -0.16724625068173163
         },
         {
           "field": "rates_curves_pnl",
           "amount": {
-            "amount": "0",
+            "amount": "0.0000000000004",
             "currency": "USD"
           },
-          "pct_of_total": 0
+          "pct_of_total": -6.620023437483766e-13
         },
         {
           "field": "credit_curves_pnl",
@@ -228,10 +228,10 @@
         {
           "field": "residual",
           "amount": {
-            "amount": "0",
+            "amount": "0.0000000000002",
             "currency": "USD"
           },
-          "pct_of_total": 0
+          "pct_of_total": -3.310011718741883e-13
         }
       ]
     },
@@ -268,11 +268,11 @@
           "currency": "USD"
         },
         "carry": {
-          "amount": "0.1010547785893",
+          "amount": "0.1010547785887",
           "currency": "USD"
         },
         "rates_curves_pnl": {
-          "amount": "0",
+          "amount": "0.0000000000006",
           "currency": "USD"
         },
         "credit_curves_pnl": {
@@ -317,7 +317,7 @@
         },
         "carry_detail": {
           "total": {
-            "amount": "0.1010547785893",
+            "amount": "0.1010547785887",
             "currency": "USD"
           },
           "coupon_income": {
@@ -328,7 +328,7 @@
           },
           "roll_down": {
             "total": {
-              "amount": "-0.035931522780563",
+              "amount": "-0.035931522781163",
               "currency": "USD"
             }
           }
@@ -351,11 +351,11 @@
               "currency": "USD"
             },
             "pv_after": {
-              "amount": "1045.7803553164356",
+              "amount": "1045.780355316435",
               "currency": "USD"
             },
             "step_pnl": {
-              "amount": "0.1010547785893",
+              "amount": "0.1010547785887",
               "currency": "USD"
             }
           },
@@ -363,7 +363,7 @@
             "step_index": 1,
             "factor": "rates_curves",
             "pv_before": {
-              "amount": "1045.7803553164356",
+              "amount": "1045.780355316435",
               "currency": "USD"
             },
             "pv_after": {
@@ -371,7 +371,7 @@
               "currency": "USD"
             },
             "step_pnl": {
-              "amount": "0",
+              "amount": "0.0000000000006",
               "currency": "USD"
             }
           },
@@ -537,18 +537,18 @@
         {
           "field": "carry",
           "amount": {
-            "amount": "0.1010547785893",
+            "amount": "0.1010547785887",
             "currency": "USD"
           },
-          "pct_of_total": -0.16724625068272464
+          "pct_of_total": -0.16724625068173163
         },
         {
           "field": "rates_curves_pnl",
           "amount": {
-            "amount": "0",
+            "amount": "0.0000000000006",
             "currency": "USD"
           },
-          "pct_of_total": 0
+          "pct_of_total": -9.930035156225647e-13
         },
         {
           "field": "credit_curves_pnl",
@@ -1060,7 +1060,7 @@
           "currency": "USD"
         },
         "carry": {
-          "amount": "0.1010547785892868",
+          "amount": "0.10105477858860468",
           "currency": "USD"
         },
         "rates_curves_pnl": {
@@ -1104,12 +1104,12 @@
           "currency": "USD"
         },
         "residual": {
-          "amount": "2.9822004608820032",
+          "amount": "2.98220046088268532",
           "currency": "USD"
         },
         "carry_detail": {
           "total": {
-            "amount": "0.1010547785892868",
+            "amount": "0.10105477858860468",
             "currency": "USD"
           },
           "coupon_income": {
@@ -1120,7 +1120,7 @@
           },
           "roll_down": {
             "total": {
-              "amount": "0.1010547785892868",
+              "amount": "0.10105477858860468",
               "currency": "USD"
             }
           }
@@ -1319,11 +1319,11 @@
           {
             "factor": "Theta",
             "repriced_pv": {
-              "amount": "1045.7803553164356",
+              "amount": "1045.780355316435",
               "currency": "USD"
             },
             "explained_pnl": {
-              "amount": "0.1010547785892868",
+              "amount": "0.10105477858860468",
               "currency": "USD"
             }
           }
@@ -1343,7 +1343,7 @@
           "num_repricings": 29,
           "tolerance_abs": 10,
           "tolerance_pct": 5,
-          "residual_pct": -4.935559236578437,
+          "residual_pct": -4.935559236579566,
           "rounding": {
             "ingest_scale_by_currency": {},
             "output_scale_by_currency": {},
@@ -1355,7 +1355,7 @@
           "execution_policy": "serial",
           "notes": [
             "Taylor attribution: -4.94% residual (6 factors, 29 repricings)",
-            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
           ]
         },
         "result_invalid": false
@@ -1366,10 +1366,10 @@
         {
           "field": "carry",
           "amount": {
-            "amount": "0.1010547785892868",
+            "amount": "0.10105477858860468",
             "currency": "USD"
           },
-          "pct_of_total": -0.1672462506827028
+          "pct_of_total": -0.1672462506815739
         },
         {
           "field": "rates_curves_pnl",
@@ -1454,10 +1454,10 @@
         {
           "field": "residual",
           "amount": {
-            "amount": "2.9822004608820032",
+            "amount": "2.98220046088268532",
             "currency": "USD"
           },
-          "pct_of_total": -4.935559236578437
+          "pct_of_total": -4.935559236579566
         }
       ]
     }
@@ -2506,12 +2506,12 @@
             }
           },
           "pull_to_par": {
-            "amount": "1330.7305270672917",
+            "amount": "1330.7305270669422",
             "currency": "USD"
           },
           "roll_down": {
             "total": {
-              "amount": "-591.294655200985",
+              "amount": "-591.2946552006355",
               "currency": "USD"
             }
           }

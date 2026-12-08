@@ -5930,7 +5930,7 @@
                 "execution_policy": "serial",
                 "notes": [
                   "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
                 ]
               },
               "result_invalid": false
@@ -6301,7 +6301,7 @@
                 "execution_policy": "serial",
                 "notes": [
                   "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
                 ]
               },
               "result_invalid": false
@@ -6574,7 +6574,7 @@
                 "execution_policy": "serial",
                 "notes": [
                   "Taylor attribution: -0.13% residual (5 factors, 28 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
                 ]
               },
               "result_invalid": false
@@ -7055,7 +7055,7 @@
                 "execution_policy": "serial",
                 "notes": [
                   "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
                 ]
               },
               "result_invalid": false
@@ -7529,7 +7529,7 @@
                 "execution_policy": "serial",
                 "notes": [
                   "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
                 ]
               },
               "result_invalid": false
@@ -7905,7 +7905,7 @@
                 "execution_policy": "serial",
                 "notes": [
                   "Taylor attribution: -0.13% residual (5 factors, 28 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
                 ]
               },
               "result_invalid": false

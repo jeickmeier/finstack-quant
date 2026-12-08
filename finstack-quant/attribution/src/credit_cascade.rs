@@ -352,7 +352,7 @@ pub(crate) fn plan_credit_cascade(
     };
 
     // Resolve hazard + discount curves from the instrument's market dependencies.
-    let market_deps = instrument.market_dependencies()?;
+    let market_deps = crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
     let credit_curves: Vec<CurveId> = market_deps.curves.credit_curves.to_vec();
     if credit_curves.is_empty() {
         return not_planned(notes, instrument.id(), "declares no hazard curves");

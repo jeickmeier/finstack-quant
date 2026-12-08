@@ -1764,7 +1764,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/horizon/cases.json",
-      "sha256": "4ca3ca2f6c1e6d6dce3310e97af2217dc3530091f988ee73f76c1b92a00fb55a"
+      "sha256": "cc9b45d696cd889013c0530ca49978ca21fa0cc87e81bef9ae5df49022b525df"
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/templates/cases.json",
@@ -1772,7 +1772,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/attribution/cases.json",
-      "sha256": "badae06baf9000a8eaa08017b4e157531d9aa415f03b018ca6d0dda7932888c7"
+      "sha256": "6994f7cda5521ac723c5e442fed522a4603f4bc08ec3eb6b9191073cce1cf33b"
     },
     {
       "path": "finstack-quant-ui/tests/analytics/explicit.json",
@@ -1844,7 +1844,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/attribution/cases.json",
-      "sha256": "6c6e128b59683b60ee76679fd8e234d400e3683bac2727e02e9d88fd433ea93c"
+      "sha256": "b79335ab44d112c737522ae4df5d88b4b6ee6deabb049d297972d60f9168e971"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/returns/cases.json",

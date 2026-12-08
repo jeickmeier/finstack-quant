@@ -78,7 +78,8 @@ impl<'a> MetricsContext<'a> {
         as_of_t0: Date,
         as_of_t1: Date,
     ) -> Result<Self> {
-        let market_deps = instrument.market_dependencies()?;
+        let market_deps =
+            crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
 
         // Discount first, then forward; first occurrence wins so a curve that
         // is both discount and projection is measured once, while preserving
@@ -340,24 +341,7 @@ fn volatility_shift(
                 measure_vol_surface_shift(id.as_str(), t0, t1, opening, closing, strike)?
             } else {
                 // Aggregate Vega without a contractual reference requires a parallel move.
-                let mut uniform: Option<f64> = None;
-                for &tenor in surface.expiries().iter().chain(closing_surface.expiries()) {
-                    for &strike in surface
-                        .secondary_values()
-                        .iter()
-                        .chain(closing_surface.secondary_values())
-                    {
-                        let movement =
-                            measure_vol_surface_shift(id.as_str(), t0, t1, tenor, tenor, strike)?;
-                        if uniform.is_some_and(|first| (first - movement).abs() > 1e-11) {
-                            return Err(finstack_quant_core::Error::Validation(format!(
-                                "Vega for '{id}' requires reference expiry/strike or bucketed risk for a non-parallel surface move"
-                            )));
-                        }
-                        uniform = Some(movement);
-                    }
-                }
-                uniform.unwrap_or(0.0)
+                crate::pnl_support::uniform_vol_surface_shift(id.as_str(), t0, t1)?
             }
         } else if t0.get_price(id.as_str()).is_ok() {
             // Scalar volatility has the same decimal convention as surface values.

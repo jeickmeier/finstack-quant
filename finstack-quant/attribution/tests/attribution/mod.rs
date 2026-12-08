@@ -13,6 +13,7 @@ mod convertible_attribution;
 mod coverage_gaps;
 mod credit_factor_linear;
 mod credit_factor_waterfall_parallel;
+mod credit_index_tranche;
 mod credit_schema_contract;
 mod factors_snapshot;
 mod fx_attribution;

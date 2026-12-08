@@ -537,7 +537,10 @@ impl<'a> WaterfallContext<'a> {
 
     /// The running market with one family advanced to its T₁ state.
     fn restore_t1_family(&self, flags: MarketRestoreFlags) -> Result<MarketContext> {
-        let dependencies = self.current_instrument.market_dependencies()?;
+        let dependencies = crate::pnl_support::attribution_dependencies(
+            self.current_instrument.as_ref(),
+            self.market_t1,
+        )?;
         let family_t1 =
             MarketSnapshot::extract_with_dependencies(self.market_t1, flags, &dependencies);
         MarketSnapshot::restore_market(&self.current_market, &family_t1, flags)

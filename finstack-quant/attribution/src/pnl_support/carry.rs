@@ -67,7 +67,12 @@ pub(crate) struct TotalReturnCarryInputs {
     pub num_repricings: usize,
 }
 
-/// Keep the opening curves and realize their projected resets through the closing cutoff.
+/// Keep the opening curves, realize their projected resets through the closing
+/// cutoff, and condition every curve to `as_of_t1` (forwards realized, credit
+/// indices re-bound). Every T₁-dated reprice of T₀ data — carry, the T₀
+/// families Parallel restores, Waterfall's running market — reads this
+/// market, so instruments that price only on curves based at the valuation
+/// date (CDS tranches) work, and the opening state is the same for all others.
 pub(crate) fn frozen_market_at_horizon(
     instrument: &dyn Instrument,
     opening: &MarketContext,
@@ -78,7 +83,8 @@ pub(crate) fn frozen_market_at_horizon(
         return Ok(opening.clone());
     }
     let schedule = instrument.cashflow_schedule(opening, as_of_t0)?;
-    finstack_quant_cashflows::fixings::project_fixings(opening, &schedule, as_of_t0, as_of_t1)
+    finstack_quant_cashflows::fixings::project_fixings(opening, &schedule, as_of_t0, as_of_t1)?
+        .condition(as_of_t1)
 }
 
 /// Gather the repricing-based pieces of the carry decomposition over `[as_of_t0, as_of_t1]`,

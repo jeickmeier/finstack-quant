@@ -368,17 +368,18 @@ fn unreplayable_hazard_curves(
     instrument: &dyn Instrument,
     market: &MarketContext,
 ) -> Result<Vec<finstack_quant_core::types::CurveId>> {
-    Ok(instrument
-        .market_dependencies()?
-        .curves
-        .credit_curves
-        .into_iter()
-        .filter(|curve_id| {
-            market
-                .get_hazard(curve_id.as_str())
-                .is_ok_and(|hazard| hazard.hazard_calibration().is_none())
-        })
-        .collect())
+    Ok(
+        crate::pnl_support::attribution_dependencies(instrument, market)?
+            .curves
+            .credit_curves
+            .into_iter()
+            .filter(|curve_id| {
+                market
+                    .get_hazard(curve_id.as_str())
+                    .is_ok_and(|hazard| hazard.hazard_calibration().is_none())
+            })
+            .collect(),
+    )
 }
 
 pub(super) fn note_warning(

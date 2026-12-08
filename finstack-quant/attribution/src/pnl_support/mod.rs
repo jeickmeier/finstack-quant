@@ -10,8 +10,9 @@ pub(crate) use carry::{
     total_return_carry_inputs,
 };
 pub(crate) use endpoints::{
-    FactorWorking, InstrumentFactorUse, compute_pnl, compute_pnl_with_fx, endpoint_values,
-    factor_money_or_invalid, finalize_attribution, instrument_at_t0, map_policy,
+    FactorWorking, InstrumentFactorUse, attribution_dependencies, compute_pnl, compute_pnl_with_fx,
+    endpoint_values, factor_money_or_invalid, finalize_attribution, instrument_at_t0, map_policy,
     measured_unless_missing, money_or_zero, seed_attribution, sensitivity_step, stamp_endpoints,
-    stamp_fx_policy, try_map_policy, validate_attribution_period, volatility_expiry_times,
+    stamp_fx_policy, try_map_policy, uniform_vol_surface_shift, validate_attribution_period,
+    volatility_expiry_times,
 };

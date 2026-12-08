@@ -12,6 +12,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Configuration for Taylor-based P&L attribution.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -231,7 +232,8 @@ pub(super) fn compute_taylor_result(
     };
 
     // Rate sensitivities (key-rate DV01 per discount curve)
-    let market_deps = instrument_t0.market_dependencies()?;
+    let market_deps =
+        crate::pnl_support::attribution_dependencies(instrument_t0.as_ref(), market_t0)?;
     // A risky discount curve belongs to the credit factor even though its
     // storage family also makes it a discount dependency.
     let mut rate_curve_ids: Vec<CurveId> = market_deps
@@ -362,45 +364,120 @@ pub(super) fn compute_taylor_result(
         acc.record("credit", curve_id.as_str(), result, repricings);
     }
 
-    // Measure each declared surface at its contractual expiry and strike.
-    let surface_dependencies: Vec<_> = market_deps
-        .volatility_dependencies
-        .iter()
-        .filter(|dep| {
-            market_t0.get_surface(dep.vol_surface_id.as_str()).is_ok()
-                || market_t1.get_surface(dep.vol_surface_id.as_str()).is_ok()
-        })
-        .cloned()
-        .collect();
-    let compute_vol =
-        |dependency: &finstack_quant_valuations::instruments::VolatilityDependency| {
-            let mut repricings = 0;
-            let result = compute_vol_factor(VolFactorInputs {
-                instrument: &instrument_t0,
-                market_t0,
-                market_t1,
-                as_of_t0,
-                pv_t0,
-                dependency,
-                config,
-                repricings: &mut repricings,
-            });
-            (dependency.vol_surface_id.clone(), result, repricings)
-        };
-    let vol_results = map_policy(execution_policy, &surface_dependencies, compute_vol);
+    // Volatility dependencies split by the store that holds them. Strike
+    // surfaces carry a vega sensitivity measured at the contractual expiry and
+    // strike. SABR cubes and FX delta-quoted surfaces have no such
+    // sensitivity/move pair, so each is attributed by restoring its T₀ state on
+    // the T₁ market and repricing (the opening quote held at its opening
+    // coordinates, as Parallel does). Scalar vol quotes are restored together.
+    let vol_t0 =
+        MarketSnapshot::extract_with_dependencies(market_t0, MarketRestoreFlags::VOL, &market_deps);
+    let vol_t1 =
+        MarketSnapshot::extract_with_dependencies(market_t1, MarketRestoreFlags::VOL, &market_deps);
+    let in_store = |id: &CurveId| {
+        let surface = vol_t0.surfaces.contains_key(id) || vol_t1.surfaces.contains_key(id);
+        let restored = vol_t0.vol_cubes.contains_key(id)
+            || vol_t1.vol_cubes.contains_key(id)
+            || vol_t0.fx_delta_vol_surfaces.contains_key(id)
+            || vol_t1.fx_delta_vol_surfaces.contains_key(id);
+        let scalar = vol_t0.volatility_scalars.contains_key(id)
+            || vol_t1.volatility_scalars.contains_key(id);
+        (surface, restored, scalar)
+    };
+    let mut surface_dependencies = Vec::new();
+    let mut restored_store_ids: Vec<CurveId> = Vec::new();
+    for dependency in &market_deps.volatility_dependencies {
+        let id = &dependency.vol_surface_id;
+        match in_store(id) {
+            (true, _, _) => surface_dependencies.push(dependency.clone()),
+            (false, true, _) => {
+                if !restored_store_ids.contains(id) {
+                    restored_store_ids.push(id.clone());
+                }
+            }
+            (false, false, true) => {}
+            // Neither market quotes this vol (an instrument priced from an
+            // implied-vol override still declares its surface): there is no
+            // market vol move to attribute.
+            (false, false, false) => acc.notes.push(format!(
+                "Taylor vol dependency '{id}' is in no volatility store of either market; \
+                 no vol move attributed"
+            )),
+        }
+    }
+    // One vol factor per surface, however many times it is declared.
+    type SurfaceGroup = (
+        CurveId,
+        Vec<finstack_quant_valuations::instruments::VolatilityDependency>,
+    );
+    let mut surface_groups: Vec<SurfaceGroup> = Vec::new();
+    for dependency in surface_dependencies {
+        match surface_groups
+            .iter_mut()
+            .find(|(id, _)| *id == dependency.vol_surface_id)
+        {
+            Some((_, group)) => group.push(dependency),
+            None => surface_groups.push((dependency.vol_surface_id.clone(), vec![dependency])),
+        }
+    }
+    let compute_vol = |(id, dependencies): &SurfaceGroup| {
+        let mut repricings = 0;
+        let result = compute_vol_factor(VolFactorInputs {
+            instrument: &instrument_t0,
+            market_t0,
+            market_t1,
+            as_of_t0,
+            pv_t0,
+            dependencies,
+            config,
+            repricings: &mut repricings,
+        });
+        (id.clone(), result, repricings)
+    };
+    let vol_results = map_policy(execution_policy, &surface_groups, compute_vol);
     for (vol_surface_id, result, repricings) in vol_results {
         acc.record("vol", vol_surface_id.as_str(), result, repricings);
     }
 
-    let scalar_vol_t0 =
-        MarketSnapshot::extract_with_dependencies(market_t0, MarketRestoreFlags::VOL, &market_deps);
-    let mut scalar_vol_restore =
-        MarketSnapshot::extract_with_dependencies(market_t1, MarketRestoreFlags::VOL, &market_deps);
-    if !scalar_vol_t0.volatility_scalars.is_empty()
-        || !scalar_vol_restore.volatility_scalars.is_empty()
-    {
+    // One reprice per cube / delta surface: the T₁ vol family with only that
+    // store at its T₀ state. A store first quoted at T₁ keeps its T₁ state
+    // (no opening quote to restore) and is noted.
+    for id in &restored_store_ids {
+        let mut restore = vol_t1.clone();
+        let cube = vol_t0.vol_cubes.get(id);
+        let delta = vol_t0.fx_delta_vol_surfaces.get(id);
+        if cube.is_none() && delta.is_none() {
+            acc.notes.push(format!(
+                "Taylor vol store '{id}' has no T0 state; its move stays in residual"
+            ));
+            continue;
+        }
+        if let Some(cube) = cube {
+            restore.vol_cubes.insert(id.clone(), Arc::clone(cube));
+        }
+        if let Some(delta) = delta {
+            restore
+                .fx_delta_vol_surfaces
+                .insert(id.clone(), Arc::clone(delta));
+        }
+        let name = format!("Vol:{id}");
+        let mut repricings = 0;
+        let result = restored_family_factor(
+            request,
+            &restore,
+            pv_t1,
+            AttributionFactor::Volatility,
+            MarketRestoreFlags::VOL,
+            &name,
+            &mut repricings,
+        );
+        acc.record("vol", &name, result, repricings);
+    }
+
+    if !vol_t0.volatility_scalars.is_empty() || !vol_t1.volatility_scalars.is_empty() {
         // T1 surfaces/cubes remain in the snapshot; only scalar vol quotes move.
-        scalar_vol_restore.volatility_scalars = scalar_vol_t0.volatility_scalars;
+        let mut scalar_vol_restore = vol_t1.clone();
+        scalar_vol_restore.volatility_scalars = vol_t0.volatility_scalars.clone();
         let mut repricings = 0;
         let result = restored_family_factor(
             request,
@@ -708,8 +785,9 @@ pub(crate) fn attribute_pnl_taylor(
     attribution.meta.notes.push(
         "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/\
          market-scalars/model-parameters/theta. Restore-and-reprice families \
-         (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the \
-         full family P&L; curve and surface contributions use sensitivity × observed move."
+         (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, \
+         FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface \
+         contributions use sensitivity × observed move."
             .to_string(),
     );
 

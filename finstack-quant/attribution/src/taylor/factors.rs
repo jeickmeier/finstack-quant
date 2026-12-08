@@ -459,14 +459,19 @@ pub(super) struct VolFactorInputs<'a> {
     pub(super) market_t1: &'a MarketContext,
     pub(super) as_of_t0: Date,
     pub(super) pv_t0: Money,
-    pub(super) dependency: &'a finstack_quant_valuations::instruments::VolatilityDependency,
+    /// Every declared dependency on one surface (same `vol_surface_id`).
+    pub(super) dependencies: &'a [finstack_quant_valuations::instruments::VolatilityDependency],
     pub(super) config: &'a TaylorAttributionConfig,
     pub(super) repricings: &'a mut usize,
 }
 
-/// Compute volatility (vega) attribution for a single vol-surface dependency.
+/// Compute volatility (vega) attribution for one vol surface.
 ///
-/// Measures both surfaces at the instrument's contractual expiry and strike.
+/// The whole surface is bumped once, however many times the instrument
+/// declares it. The vega is paired with the mean move measured at the
+/// contractual expiry and each declared reference strike; without an expiry or
+/// any strike (or on a non-strike axis) only a uniform (parallel) move can be
+/// paired, and a non-parallel move is an error.
 pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFactorResult> {
     let VolFactorInputs {
         instrument,
@@ -474,27 +479,47 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
         market_t1,
         as_of_t0,
         pv_t0,
-        dependency,
+        dependencies,
         config,
         repricings,
     } = inputs;
-    let vol_surface_id = &dependency.vol_surface_id;
-    let (expiry, strike) = instrument
-        .expiry()
-        .zip(dependency.reference_strike)
+    let vol_surface_id = dependencies
+        .first()
+        .map(|dependency| &dependency.vol_surface_id)
         .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "Taylor volatility factor requires a reference expiry and strike".into(),
-            )
+            finstack_quant_core::Error::Internal("vol factor without a dependency".into())
         })?;
     let opening = market_t0.get_surface(vol_surface_id)?;
     let closing = market_t1.get_surface(vol_surface_id)?;
-    opening.require_secondary_axis(
-        finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
-    )?;
-    let (t0, t1) = volatility_expiry_times(&opening, &closing, expiry, as_of_t0)?;
-    let vol_move =
-        100.0 * measure_vol_surface_shift(vol_surface_id, market_t0, market_t1, t0, t1, strike)?;
+    let strikes: Vec<f64> = dependencies
+        .iter()
+        .filter_map(|dependency| dependency.reference_strike)
+        .collect();
+    let strike_axis = opening.secondary_axis()
+        == finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike;
+    let native_move = match instrument.expiry() {
+        Some(expiry) if strike_axis && !strikes.is_empty() => {
+            let (t0, t1) = volatility_expiry_times(&opening, &closing, expiry, as_of_t0)?;
+            let mut total = 0.0;
+            for &strike in &strikes {
+                total += measure_vol_surface_shift(
+                    vol_surface_id,
+                    market_t0,
+                    market_t1,
+                    t0,
+                    t1,
+                    strike,
+                )?;
+            }
+            total / strikes.len() as f64
+        }
+        _ => crate::pnl_support::uniform_vol_surface_shift(
+            vol_surface_id.as_str(),
+            market_t0,
+            market_t1,
+        )?,
+    };
+    let vol_move = 100.0 * native_move;
     let bumped_up = bump_surface_vol_absolute(market_t0, vol_surface_id.as_str(), config.vol_bump)?;
     *repricings += 1;
     let pv_up = instrument.value(&bumped_up, as_of_t0)?;
@@ -548,9 +573,17 @@ pub(super) fn restored_family_factor(
 ) -> Result<TaylorFactorResult> {
     let market_with_t0 = MarketSnapshot::restore_market(request.market_t1, snapshot, flags)?;
     *repricings += 1;
-    let pv_with_t0 = request
-        .instrument
-        .value(&market_with_t0, request.as_of_t1)?;
+    // A restored vol family holds the opening quote at its opening
+    // coordinates (swaption cubes, equity effective quotes), as Parallel does.
+    let pv_with_t0 = crate::pnl_support::horizon_value(
+        request.instrument.as_ref(),
+        &market_with_t0,
+        flags
+            .contains(MarketRestoreFlags::VOL)
+            .then_some(request.market_t0),
+        request.as_of_t0,
+        request.as_of_t1,
+    )?;
     Ok(TaylorFactorResult {
         factor,
         factor_name: factor_name.to_string(),

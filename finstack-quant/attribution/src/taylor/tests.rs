@@ -1427,49 +1427,66 @@ fn volatility_expiry_times_follow_each_explicit_clock() {
     assert!((opening - 181.0 / 365.0).abs() < 1e-14);
 }
 
-/// A missing reference prevents attribution and is recorded on the result.
+/// Without a reference expiry/strike a vega pairs only with a uniform move:
+/// a parallel shift is attributed in full, a non-parallel one is recorded as a
+/// failed factor on an invalid result.
 #[test]
-fn vol_without_reference_point_reports_missing_factor() {
+fn vol_without_reference_point_needs_a_parallel_move() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
+    let run = |closing_short: f64, closing_long: f64| {
+        let market_t0 =
+            MarketContext::new().insert_surface(two_expiry_surface("VOL-X", 0.20, 0.20));
+        let market_t1 = MarketContext::new().insert_surface(two_expiry_surface(
+            "VOL-X",
+            closing_short,
+            closing_long,
+        ));
+        let mut mock = MockInstrument::new(
+            "NO-REF-VOL",
+            MockPayoff::VolSum {
+                reads: vec![("VOL-X", 1.0, 100.0)],
+                scale: 1_000_000.0,
+            },
+        );
+        mock.vol_deps = vec![VolatilityDependency::new("VOL-X", None, None)];
+        let instrument: Arc<dyn Instrument> = Arc::new(mock);
+        crate::attribute_pnl(
+            &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+            &crate::AttributionRequest {
+                execution_policy: ExecutionPolicy::Serial,
+                ..crate::AttributionRequest::new(
+                    &instrument,
+                    &market_t0,
+                    &market_t1,
+                    as_of_t0,
+                    as_of_t1,
+                    &finstack_quant_core::config::FinstackConfig::default(),
+                )
+            },
+        )
+        .expect("taylor attribution should succeed")
+    };
 
-    let market_t0 = MarketContext::new().insert_surface(two_expiry_surface("VOL-X", 0.20, 0.20));
-    let market_t1 = MarketContext::new().insert_surface(two_expiry_surface("VOL-X", 0.22, 0.22));
-
-    let mut mock = MockInstrument::new(
-        "NO-REF-VOL",
-        MockPayoff::VolSum {
-            reads: vec![("VOL-X", 1.0, 100.0)],
-            scale: 1_000_000.0,
-        },
-    );
-    mock.vol_deps = vec![VolatilityDependency::new("VOL-X", None, None)];
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
-
-    let attribution = crate::attribute_pnl(
-        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        &crate::AttributionRequest {
-            execution_policy: ExecutionPolicy::Serial,
-            ..crate::AttributionRequest::new(
-                &instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &finstack_quant_core::config::FinstackConfig::default(),
-            )
-        },
-    )
-    .expect("taylor attribution should succeed");
-
+    // Parallel +2 vol points on a linear payoff (1mm × sigma): 20,000 exactly.
+    let parallel = run(0.22, 0.22);
+    assert!(!parallel.result_invalid, "{:?}", parallel.meta.notes);
     assert!(
-        attribution
+        (parallel.vol_pnl.amount() - 20_000.0).abs() < 1e-6,
+        "vol {}",
+        parallel.vol_pnl.amount()
+    );
+
+    let twisted = run(0.22, 0.25);
+    assert!(twisted.result_invalid);
+    assert!(
+        twisted
             .meta
             .notes
             .iter()
-            .any(|n| n.contains("VOL-X") && n.contains("requires a reference expiry and strike")),
-        "metadata must identify the missing volatility reference, got {:?}",
-        attribution.meta.notes
+            .any(|n| n.contains("VOL-X") && n.contains("non-parallel surface move")),
+        "metadata must identify the unpaired vega, got {:?}",
+        twisted.meta.notes
     );
 }
 

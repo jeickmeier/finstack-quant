@@ -108,12 +108,12 @@
               }
             },
             "pull_to_par": {
-              "amount": "3715.510902290236",
+              "amount": "3715.510902290469",
               "currency": "USD"
             },
             "roll_down": {
               "total": {
-                "amount": "-1627.651714910875",
+                "amount": "-1627.651714911108",
                 "currency": "USD"
               }
             }
@@ -897,7 +897,7 @@
               "Taylor bucketed credit sensitivities failed: Model failure: Metric 'bucketed_cs01' calculation failed: Calibration error: quote-space bucketed CS01 requires a lossless calibration recipe for hazard curve 'HZ' (a curve produced by the calibration pipeline, not one built directly from hazard rates) [instrument=US912828XG33, type=bond, model=rates_credit]",
               "Taylor credit factor 'HZ' failed: Validation error: credit risk unavailable after bucket validation failed",
               "Taylor attribution: 0.98% residual (2 factors, 26 repricings)",
-              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
             ]
           },
           "result_invalid": true
