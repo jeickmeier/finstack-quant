@@ -719,7 +719,7 @@ fn compute_summary(steps: &[ReplayStep]) -> Result<ReplaySummary> {
         start_value,
         end_value,
         total_mtm_pnl,
-        max_mtm_drawdown: Money::new(max_dd, start_value.currency())?,
+        max_mtm_drawdown: Money::from_model_value(max_dd, start_value.currency())?,
         max_mtm_drawdown_pct: max_dd_pct,
         max_mtm_drawdown_peak_date: max_dd_peak_date,
         max_mtm_drawdown_trough_date: max_dd_trough_date,

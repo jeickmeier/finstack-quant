@@ -179,7 +179,10 @@ fn position_primitive_report(
                 instrument_id: exposure.instrument_id,
                 instrument_type: exposure.instrument_type,
                 quantity: exposure.quantity * position_scale,
-                value: Money::new(value.amount() * position_scale, portfolio.base_currency)?,
+                value: Money::from_model_value(
+                    value.amount() * position_scale,
+                    portfolio.base_currency,
+                )?,
                 measures: exposure
                     .measures
                     .into_iter()
@@ -224,7 +227,10 @@ fn position_primitive_report(
             instrument_id,
             instrument_type: definition.type_tag().to_string(),
             quantity: position_scale,
-            value: Money::new(value.amount() * position_scale, portfolio.base_currency)?,
+            value: Money::from_model_value(
+                value.amount() * position_scale,
+                portfolio.base_currency,
+            )?,
             measures: result
                 .measures
                 .into_iter()
@@ -273,11 +279,11 @@ fn aggregate_paths(
             });
         aggregate.net_quantity += path.quantity;
         aggregate.gross_quantity += path.quantity.abs();
-        aggregate.net_value = Money::new(
+        aggregate.net_value = Money::from_model_value(
             aggregate.net_value.amount() + path.value.amount(),
             base_currency,
         )?;
-        aggregate.gross_value = Money::new(
+        aggregate.gross_value = Money::from_model_value(
             aggregate.gross_value.amount() + path.value.amount().abs(),
             base_currency,
         )?;

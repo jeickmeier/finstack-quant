@@ -451,7 +451,7 @@ fn collapse_to_base(
         base_currency,
     )?;
     Ok((
-        Money::new(value_native.amount() * fx.rate, base_currency)?,
+        Money::from_model_value(value_native.amount() * fx.rate, base_currency)?,
         Some(fx),
     ))
 }
@@ -477,10 +477,11 @@ fn assemble_valuation(
     let by_entity: IndexMap<EntityId, Money> = entity_amounts
         .into_iter()
         .map(|(entity_id, amounts)| {
-            Money::new(neumaier_sum(amounts)?, base_currency).map(|money| (entity_id, money))
+            Money::from_model_value(neumaier_sum(amounts)?, base_currency)
+                .map(|money| (entity_id, money))
         })
         .collect::<finstack_quant_core::Result<_>>()?;
-    let total_base_currency = Money::new(
+    let total_base_currency = Money::from_model_value(
         neumaier_sum(by_entity.values().map(Money::amount))?,
         base_currency,
     )?;

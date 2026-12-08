@@ -76,8 +76,10 @@ impl NettingSetMargin {
                 "initial and variation margin currencies must match".to_string(),
             ));
         }
-        let total = initial_margin
-            .checked_add(Money::new(variation_margin.amount().max(0.0), currency)?)?;
+        let total = initial_margin.checked_add(Money::from_model_value(
+            variation_margin.amount().max(0.0),
+            currency,
+        )?)?;
         Ok(Self {
             netting_set_id,
             csa_id: None,
@@ -213,12 +215,12 @@ impl PortfolioMarginResult {
         let vm = result.variation_margin.amount();
 
         self.total_initial_margin =
-            Money::new(self.total_initial_margin.amount() + im, self.base_currency)?;
-        self.total_variation_margin = Money::new(
+            Money::from_model_value(self.total_initial_margin.amount() + im, self.base_currency)?;
+        self.total_variation_margin = Money::from_model_value(
             self.total_variation_margin.amount() + vm,
             self.base_currency,
         )?;
-        self.total_margin = Money::new(
+        self.total_margin = Money::from_model_value(
             self.total_margin.amount() + result.total_margin.amount(),
             self.base_currency,
         )?;

@@ -186,3 +186,61 @@ fn quantity_scaling_and_entity_totals() {
     );
     assert!(valuation.get_entity_value("E1").is_some());
 }
+
+/// S1 (audit F1-04): a full-precision model value below ~1e-12 must survive the
+/// base-currency collapse. `Money::new` rejects any f64 whose shortest decimal
+/// spelling needs more than 28 fractional digits, so the product
+/// `value_native × fx` used to fail with `ConversionOverflow`.
+#[test]
+fn tiny_cross_currency_value_converts_to_base() {
+    let as_of = base_date();
+    let dep = Deposit::builder()
+        .id("DEP_EUR_TINY".into())
+        .notional(Money::new(1.0, Currency::EUR).expect("valid money fixture"))
+        .start_date(as_of)
+        .maturity(as_of + Duration::days(30))
+        .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .discount_curve_id("EUR".into())
+        .fixed_rate_opt(Some(
+            rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
+        ))
+        .build()
+        .unwrap();
+    // A position of 3.1415926535e-13 units leaves a native PV whose 17
+    // significant digits sit well past the 28th decimal place.
+    let position = Position::new(
+        "POS_TINY",
+        DUMMY_ENTITY_ID,
+        "DEP_EUR_TINY",
+        Arc::new(dep),
+        3.141_592_653_5e-13,
+        PositionUnit::Units,
+    )
+    .unwrap();
+    let portfolio = Portfolio::builder("P")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(position)
+        .build()
+        .unwrap();
+
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market_with_eur_and_fx(1.10),
+        &FinstackConfig::default(),
+        &Default::default(),
+    )
+    .expect("a tiny cross-currency PV must convert, not overflow");
+
+    let pos = valuation.get_position_value("POS_TINY").unwrap();
+    let native = pos.value_native.amount();
+    assert!(native != 0.0 && native.abs() < 1e-12, "native {native}");
+    // Hand value: base = native × 1.10, rounded to Decimal's 28 places.
+    let expected = native * 1.10;
+    assert!(
+        (pos.value_base.amount() - expected).abs() <= 1e-27,
+        "base {} vs native × 1.10 = {expected}",
+        pos.value_base.amount()
+    );
+    assert!((valuation.total_base_currency.amount() - expected).abs() <= 1e-27);
+}

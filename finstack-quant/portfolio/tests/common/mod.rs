@@ -123,3 +123,9 @@ impl FxProvider for StaticFx {
 fn fx_matrix(rate: f64) -> FxMatrix {
     FxMatrix::new(Arc::new(StaticFx { rate }), None)
 }
+
+/// Create a market context with a flat USD curve and an FX matrix at the given rate.
+#[allow(dead_code)]
+pub fn market_with_usd_and_fx(rate: f64) -> MarketContext {
+    market_with_usd().insert_fx(fx_matrix(rate))
+}

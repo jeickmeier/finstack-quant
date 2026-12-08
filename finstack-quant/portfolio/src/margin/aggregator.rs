@@ -266,7 +266,7 @@ impl MarginRun<'_> {
                 .ok_or_else(|| Error::invalid_input("Missing IM terms"))?;
             let currency = csa.base_currency;
             let account = params.apply_collateral_terms(
-                Money::new(gross, currency)?,
+                Money::from_model_value(gross, currency)?,
                 current
                     .get(&id)
                     .copied()
@@ -274,16 +274,16 @@ impl MarginRun<'_> {
             )?;
             let required = self.convert_to_base(account.required_collateral)?;
             let transfer = self.convert_to_base(account.transfer)?;
-            result.total_required_im_collateral = Money::new(
+            result.total_required_im_collateral = Money::from_model_value(
                 result.total_required_im_collateral.amount() + required,
                 self.base_currency,
             )?;
-            result.total_im_transfer = Money::new(
+            result.total_im_transfer = Money::from_model_value(
                 result.total_im_transfer.amount() + transfer,
                 self.base_currency,
             )?;
             if account.segregated {
-                result.total_segregated_im = Money::new(
+                result.total_segregated_im = Money::from_model_value(
                     result.total_segregated_im.amount() + required,
                     self.base_currency,
                 )?;
@@ -410,7 +410,10 @@ impl MarginRun<'_> {
                 ));
             }
         }
-        let vm = self.apply_vm_terms(netting_set, Money::new(total_mtm, self.base_currency)?)?;
+        let vm = self.apply_vm_terms(
+            netting_set,
+            Money::from_model_value(total_mtm, self.base_currency)?,
+        )?;
 
         let method = netting_set
             .margin_spec
@@ -531,9 +534,10 @@ impl MarginRun<'_> {
                 }
             };
             let notional = exposure.checked_mul_f64(position.scale_factor().abs())?;
-            let notional = Money::new(self.convert_to_base(notional)?, self.base_currency)?;
+            let notional =
+                Money::from_model_value(self.convert_to_base(notional)?, self.base_currency)?;
             let mtm = self.get_position_mtm(position)?;
-            let mtm = Money::new(self.convert_to_base(mtm)?, self.base_currency)?;
+            let mtm = Money::from_model_value(self.convert_to_base(mtm)?, self.base_currency)?;
             inputs.push((mtm, notional, class, years));
         }
         let amount = calculator
@@ -541,7 +545,7 @@ impl MarginRun<'_> {
             .map(|r| r.amount.amount())
             .unwrap_or(0.0);
         let days = target_mpor.unwrap_or(calculator.mpor_days);
-        Ok(Money::new(
+        Ok(Money::from_model_value(
             rescale_to_mpor(amount, calculator.mpor_days, days)?,
             self.base_currency,
         )?)
@@ -595,7 +599,7 @@ impl MarginRun<'_> {
             }
         }
 
-        Ok(Money::new(total, self.base_currency)?)
+        Ok(Money::from_model_value(total, self.base_currency)?)
     }
 
     fn apply_vm_terms(&self, netting_set: &NettingSet<'_>, gross_vm: Money) -> Result<Money> {
@@ -603,7 +607,10 @@ impl MarginRun<'_> {
         // records the degradation so the unadjusted figure is not mistaken
         // for a CSA-netted call amount.
         let Some(spec) = &netting_set.margin_spec else {
-            return Ok(Money::new(-gross_vm.amount(), self.base_currency)?);
+            return Ok(Money::from_model_value(
+                -gross_vm.amount(),
+                self.base_currency,
+            )?);
         };
 
         let gross_vm =

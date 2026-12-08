@@ -59,7 +59,10 @@ pub fn convert_to_base(
         return Ok(amount);
     }
     let rate = spot_rate_to_base(amount.currency(), as_of, market, base_currency)?;
-    Ok(Money::new(amount.amount() * rate, base_currency)?)
+    Ok(Money::from_model_value(
+        amount.amount() * rate,
+        base_currency,
+    )?)
 }
 
 /// Resolve the spot FX factor from `from_currency` into `base_currency`.
@@ -190,7 +193,7 @@ pub fn convert_to_base_forward(
     )?;
     let df_base = discount_factor(market, base_currency, as_of, payment_date, discount_curves)?;
 
-    Ok(Money::new(
+    Ok(Money::from_model_value(
         spot_converted.amount() * (df_from / df_base),
         base_currency,
     )?)
@@ -253,7 +256,13 @@ pub(crate) fn raw_pv_in_base(
     if !amount.is_finite() {
         return Ok(amount);
     }
-    Ok(convert_to_base(Money::new(amount, currency)?, as_of, market, base_currency)?.amount())
+    Ok(convert_to_base(
+        Money::from_model_value(amount, currency)?,
+        as_of,
+        market,
+        base_currency,
+    )?
+    .amount())
 }
 
 #[cfg(test)]
