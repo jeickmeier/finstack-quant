@@ -17,6 +17,39 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations_fixed_income::convertible::price_convertible_bond;
 use time::Month;
 
+/// A convertible valued the day before issue. Its schedule opens with the
+/// -1,000 purchase draw on the issue date, and the pre-issue PV includes it
+/// (about 664.74 the day before issue against 1,664.71 on issue). The draw
+/// leaves PV inside the one-day window, so it is period cash: theta is
+/// PV(t1) - PV(t0) - 1,000, a roll of a few cents. Skipping the draw gave
+/// 999.97, a notional-sized jump.
+#[test]
+fn pre_issue_theta_across_issue_date_counts_the_purchase_draw() {
+    use finstack_quant_core::dates::Tenor;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let mut bond = create_standard_convertible();
+    bond.issue_date = Date::from_calendar_date(2025, Month::January, 3).unwrap();
+    bond.maturity = Date::from_calendar_date(2030, Month::January, 3).unwrap();
+    bond.metric_pricing_overrides.theta_period = Some(Tenor::parse("1D").expect("1D"));
+    let market = create_market_context();
+    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
+    let result = bond
+        .price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
+        .expect("pre-issue theta");
+    let notional = bond.notional.amount();
+    let (pv, theta) = (result.value.amount(), result.measures["theta"]);
+    assert!(
+        pv < 0.8 * notional,
+        "pre-issue PV {pv} must include the -{notional} draw"
+    );
+    assert!(
+        theta.abs() < 1.0,
+        "one-day theta across issue {theta} on notional {notional}"
+    );
+}
+
 #[test]
 fn test_currency_safety_mismatch() {
     let bond = create_standard_convertible();

@@ -814,14 +814,17 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         None
     }
 
-    /// Date of the opening notional draw, when the instrument's cashflows
-    /// carry one.
+    /// Date of an opening notional draw that the cashflow schedule carries
+    /// but the PV leaves out.
     ///
-    /// A negative notional flow on this date is the trade-level purchase or
-    /// funding cash that starts the position (a bond's issue date, a
-    /// deposit's effective start): it is not in PV and not buy-and-hold
-    /// period income, so theta and carry exclude it. The default is `None`:
-    /// no opening draw to exclude.
+    /// Period cash (theta, carry, horizon P&L) counts every economic flow
+    /// that leaves PV inside the window. A negative notional flow on this
+    /// date is skipped instead, because it never entered PV: a fixed bond's
+    /// schedule opens with the purchase price on its issue date, while its PV
+    /// values coupons and redemption only. Override only when both hold.
+    /// An instrument whose PV includes the draw before it settles (a
+    /// forward-start deposit, a convertible priced before issue) keeps the
+    /// default `None`, so the draw counts as cash once it is paid.
     fn notional_draw_date(&self) -> Option<Date> {
         None
     }

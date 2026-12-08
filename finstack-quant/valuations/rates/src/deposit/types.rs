@@ -180,10 +180,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Deposit {
         crate::RATES
     );
 
-    fn notional_draw_date(&self) -> Option<finstack_quant_core::dates::Date> {
-        self.effective_start_date().ok()
-    }
-
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }
