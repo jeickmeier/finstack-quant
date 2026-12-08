@@ -2256,14 +2256,18 @@ export interface D_0A43177Fe4B231Ba916E {
    */
   failed_instruments: [string, string][];
   /**
-   * Per-instrument carry accrual (if instruments provided), grouped by currency.
+   * Carry of each instrument over the roll, as `(instrument id, amount)`
+   * in input order, when instruments were supplied.
+   *
+   * One amount per instrument, in that instrument's PV currency:
+   * `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+   * the same window. Cash paid in another currency is converted at its
+   * payment-date FX rate. An instrument whose last payment falls inside
+   * the roll is valued at that date. The roll records crossed coupon
+   * fixings with existing observations taking priority, where theta keeps
+   * the opening projection; that is the one input in which the two differ.
    */
-  instrument_carry: [
-    string,
-    {
-      [k: string]: DCb65A07B391B5827Ea71;
-    }
-  ][];
+  instrument_carry: [string, DCb65A07B391B5827Ea71][];
   /**
    * New as-of date after roll.
    */
@@ -2273,7 +2277,8 @@ export interface D_0A43177Fe4B231Ba916E {
    */
   old_date: string;
   /**
-   * Total P&L from carry, grouped by currency.
+   * Sum of `instrument_carry` per PV currency, with no cross-currency
+   * conversion.
    */
   total_carry: {
     [k: string]: DCb65A07B391B5827Ea71;

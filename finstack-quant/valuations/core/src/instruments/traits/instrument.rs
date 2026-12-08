@@ -829,6 +829,31 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         None
     }
 
+    /// Date on which the holder's claim to `flow` leaves PV.
+    ///
+    /// Period cash (theta, carry, horizon P&L) counts a flow in the window
+    /// that contains this date, so the cash enters the window in which PV
+    /// drops it. The default is the payment date. An instrument whose PV
+    /// drops a flow before it is paid overrides this: a bond with an
+    /// ex-coupon rule drops the coupon on its ex-date, and the holder on that
+    /// date keeps the coupon as a receivable. FX conversion of the flow still
+    /// uses its payment date.
+    ///
+    /// # Arguments
+    ///
+    /// * `flow` - Scheduled cashflow from [`Self::cashflow_schedule`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the entitlement date cannot be resolved, for
+    /// example an ex-date on an unknown calendar.
+    fn cash_entitlement_date(
+        &self,
+        flow: &finstack_quant_core::cashflow::CashFlow,
+    ) -> finstack_quant_core::Result<Date> {
+        Ok(flow.get_date())
+    }
+
     /// Copy of the instrument with its own quoted FX level moved by
     /// `relative`.
     ///

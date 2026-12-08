@@ -3295,9 +3295,18 @@ class RollForwardReport(TypedDict):
     """
     Instruments whose carry calculation failed but did not abort the roll.
     """
-    instrument_carry: list[tuple[str, dict[str, Money]] | list[str | dict[str, Money]]]
+    instrument_carry: list[tuple[str, Money] | list[str | Money]]
     """
-    Per-instrument carry accrual (if instruments provided), grouped by currency.
+    Carry of each instrument over the roll, as `(instrument id, amount)`
+    in input order, when instruments were supplied.
+
+    One amount per instrument, in that instrument's PV currency:
+    `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+    the same window. Cash paid in another currency is converted at its
+    payment-date FX rate. An instrument whose last payment falls inside
+    the roll is valued at that date. The roll records crossed coupon
+    fixings with existing observations taking priority, where theta keeps
+    the opening projection; that is the one input in which the two differ.
     """
     new_date: DateWire
     """
@@ -3309,7 +3318,8 @@ class RollForwardReport(TypedDict):
     """
     total_carry: dict[str, Money]
     """
-    Total P&L from carry, grouped by currency.
+    Sum of `instrument_carry` per PV currency, with no cross-currency
+    conversion.
     """
 
 RoundingMode: TypeAlias = (

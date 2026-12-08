@@ -174,7 +174,7 @@ export default [
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/instrument_carry",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/instrument_carry",
-    "description": "Per-instrument carry accrual (if instruments provided), grouped by currency."
+    "description": "Carry of each instrument over the roll, as `(instrument id, amount)`\nin input order, when instruments were supplied.\n\nOne amount per instrument, in that instrument's PV currency:\n`PV(new_date) - PV(old_date) + period cash`, the valuations theta over\nthe same window. Cash paid in another currency is converted at its\npayment-date FX rate. An instrument whose last payment falls inside\nthe roll is valued at that date. The roll records crossed coupon\nfixings with existing observations taking priority, where theta keeps\nthe opening projection; that is the one input in which the two differ."
   },
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/instrument_carry/items",
@@ -186,11 +186,7 @@ export default [
   },
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/instrument_carry/items/prefixItems/1",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/instrument_carry/items/prefixItems/1"
-  },
-  {
-    "path": "#/$defs/d_0a43177fe4b231ba916e/properties/instrument_carry/items/prefixItems/1/additionalProperties",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/instrument_carry/items/prefixItems/1/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/instrument_carry/items/prefixItems/1",
     "ref": "#/$defs/Money",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Money"
   },
@@ -211,7 +207,7 @@ export default [
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/total_carry",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/total_carry",
-    "description": "Total P&L from carry, grouped by currency."
+    "description": "Sum of `instrument_carry` per PV currency, with no cross-currency\nconversion."
   },
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/total_carry/additionalProperties",

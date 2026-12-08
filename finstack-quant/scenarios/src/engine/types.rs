@@ -386,13 +386,20 @@ pub struct RollForwardReport {
     #[cfg_attr(feature = "json-schema", schemars(with = "i32"))]
     pub days: i64,
 
-    /// Per-instrument carry accrual (if instruments provided), grouped by currency.
-    pub instrument_carry: Vec<(
-        String,
-        IndexMap<Currency, finstack_quant_core::money::Money>,
-    )>,
+    /// Carry of each instrument over the roll, as `(instrument id, amount)`
+    /// in input order, when instruments were supplied.
+    ///
+    /// One amount per instrument, in that instrument's PV currency:
+    /// `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+    /// the same window. Cash paid in another currency is converted at its
+    /// payment-date FX rate. An instrument whose last payment falls inside
+    /// the roll is valued at that date. The roll records crossed coupon
+    /// fixings with existing observations taking priority, where theta keeps
+    /// the opening projection; that is the one input in which the two differ.
+    pub instrument_carry: Vec<(String, finstack_quant_core::money::Money)>,
 
-    /// Total P&L from carry, grouped by currency.
+    /// Sum of `instrument_carry` per PV currency, with no cross-currency
+    /// conversion.
     pub total_carry: IndexMap<Currency, finstack_quant_core::money::Money>,
     /// Instruments whose carry calculation failed but did not abort the roll.
     pub failed_instruments: Vec<(String, String)>,
@@ -553,10 +560,10 @@ impl ApplicationReport {
         TableEnvelope::new(columns, Default::default())
     }
 
-    /// Project time-roll carry by instrument and payment currency.
+    /// Project time-roll carry, one row per instrument.
     ///
-    /// Rows follow the stored instrument and currency order. The `amount`
-    /// column contains cash carry in the currency indicated by `currency`.
+    /// Rows follow the stored instrument order. The `amount` column contains
+    /// the instrument's carry in its PV currency, named by `currency`.
     /// A report without a time roll has no rows and retains its schema.
     ///
     /// # Errors
@@ -567,12 +574,10 @@ impl ApplicationReport {
         let mut amounts = Vec::new();
         let mut currencies = Vec::new();
         if let Some(roll) = &self.time_roll {
-            for (instrument_id, by_currency) in &roll.instrument_carry {
-                for (currency, money) in by_currency {
-                    ids.push(instrument_id.clone());
-                    amounts.push(money.amount());
-                    currencies.push(currency.to_string());
-                }
+            for (instrument_id, money) in &roll.instrument_carry {
+                ids.push(instrument_id.clone());
+                amounts.push(money.amount());
+                currencies.push(money.currency().to_string());
             }
         }
         let columns = vec![

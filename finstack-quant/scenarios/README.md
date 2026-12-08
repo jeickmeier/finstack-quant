@@ -258,7 +258,7 @@ A combined time-roll and solve-to-par credit scenario derives new horizon-date
 par quotes from conditional survival and calibrates a fresh replay recipe using
 surviving contractual maturities. Later rate and credit shocks validate against
 the appropriate source dependency snapshot. Carry excludes instruments whose
-endpoint valuation or cashflow collection fails and reports the reason.
+endpoint valuation or period cash fails and reports the reason.
 
 ## Schemas
 
