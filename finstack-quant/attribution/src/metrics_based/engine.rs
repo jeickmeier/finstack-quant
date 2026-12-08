@@ -185,7 +185,12 @@ pub fn attribute_pnl_metrics_based(
             .push(format!("Volatility attribution failed: {error}"));
         non_finite_detected = true;
     }
-    super::carry::apply(&inputs, &mut attribution, &mut non_finite_detected)?;
+    super::carry::apply(
+        &inputs,
+        &mut attribution,
+        realized_period_cash,
+        &mut non_finite_detected,
+    )?;
     super::rates::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::credit::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::fx::apply(&inputs, &mut attribution, &mut non_finite_detected);

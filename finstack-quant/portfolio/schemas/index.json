@@ -371,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
-      "bytes": 102417,
+      "bytes": 102561,
       "kind": "output",
       "path": "schemas/portfolio/1/replay_result.schema.json",
       "summary": "Full output of a replay run.",
@@ -380,7 +380,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
-      "bytes": 153142,
+      "bytes": 153286,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
       "summary": "Ordered portfolio scenario attribution and stressed revaluation.",

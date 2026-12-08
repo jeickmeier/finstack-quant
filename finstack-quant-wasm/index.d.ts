@@ -2022,21 +2022,13 @@ export interface AttributionNamespace {
   readonly attributePnlEnvelopeJson: typeof wasm.attributePnlEnvelopeJson;
   /**
    * Return the default waterfall factor ordering as canonical snake-case values.
-   *
-   * # Errors
-   *
-   * Rejects if the default factor identifiers cannot be serialized to
-   * JavaScript.
+   * @throws FinstackError if the default factor identifiers cannot be serialized to JavaScript.
    * @returns Default waterfall factor names in execution order.
    */
   readonly defaultWaterfallOrder: typeof wasm.defaultWaterfallOrder;
   /**
    * Return the default metric IDs used by metrics-based attribution.
-   *
-   * # Errors
-   *
-   * Rejects if the default metric identifiers cannot be serialized to
-   * JavaScript.
+   * @throws FinstackError if the default metric identifiers cannot be serialized to JavaScript.
    * @returns Default metric identifiers used by metrics-based attribution.
    */
   readonly defaultAttributionMetrics: typeof wasm.defaultAttributionMetrics;
@@ -2054,12 +2046,7 @@ export interface AttributionNamespace {
    * @param asOfT1 - Closing valuation date as an ISO-8601 string.
    * @param targetCurrency - ISO-4217 currency of the returned P&L.
    * @returns The P&L as a `Money` handle in `targetCurrency`.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if an input is malformed, kind `not_found`
-   * if a curve, market item or FX leg is missing, and kind `computation` if
-   * pricing fails.
+   * @throws FinstackError with kind `validation` if an input is malformed, kind `not_found` if a curve, market item or FX leg is missing, and kind `computation` if pricing fails.
    */
   readonly pnlBridge: typeof wasm.pnlBridge;
   /**
@@ -2074,11 +2061,7 @@ export interface AttributionNamespace {
    * # Returns
    *
    * One `PnlAttribution` object per instrument, in input order.
-   *
-   * # Errors
-   *
-   * Throws a classified `FinstackError` for malformed inputs or envelopes,
-   * or the first instrument's pricing, market-data, currency or validation error.
+   * @throws FinstackError for malformed inputs or envelopes, or the first instrument's pricing, market-data, currency or validation error.
    * @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
    * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
    * @returns One `PnlAttribution` object per instrument, in input order.
@@ -2098,12 +2081,6 @@ export interface AttributionNamespace {
    * * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.
    * * `instruments` - Ordered array of versioned instrument envelopes, each
    *   an object or a JSON string.
-   *
-   * # Errors
-   *
-   * Returns a classified error if input decoding, serialization or an
-   * instrument's attribution fails.
-   *
    * @param options - Shared ISO valuation dates, attribution method and optional execution controls.
    * @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.
    * @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.
@@ -2121,12 +2098,7 @@ export interface AttributionNamespace {
    * selection effects.
    * @param spec - `ReturnContributionSpec` (object or JSON): positions with weights and returns, weighting scheme and optional benchmark.
    * @returns Plain `ReturnContributionResult` object.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if the spec is malformed or violates the
-   * weighting/benchmark invariants (including a Brinson group with zero net
-   * weight but nonzero contribution).
+   * @throws FinstackError with kind `validation` if the spec is malformed or violates the weighting/benchmark invariants (including a Brinson group with zero net weight but nonzero contribution).
    */
   readonly attributeReturnContribution: typeof wasm.attributeReturnContribution;
   /**
@@ -2138,11 +2110,7 @@ export interface AttributionNamespace {
    * @param showZeros - Optional boolean; `true` lists every factor including
    *   zero-valued ones, while omitted or `false` hides zero-valued factors.
    * @returns Multi-line tree text.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and
-   * kind `invalid_type` if `showZeros` is not a boolean.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if `showZeros` is not a boolean.
    */
   readonly pnlAttributionExplainText: typeof wasm.pnlAttributionExplainText;
   /**
@@ -2154,11 +2122,7 @@ export interface AttributionNamespace {
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
    * @param amount - P&L amount in `total_pnl` currency units, normally one factor field (`carry`, `rates_curves_pnl`, `residual`, ...) or `total_pnl` itself.
    * @returns Signed percentage points (`25` = 25% of total P&L), or `undefined` when `total_pnl` is effectively zero and the share is undefined.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and kind
-   * `invalid_type` if `amount` is not a number.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if `amount` is not a number.
    */
   readonly pnlAttributionPctOfTotal: typeof wasm.pnlAttributionPctOfTotal;
   /**
@@ -2169,10 +2133,7 @@ export interface AttributionNamespace {
    * `residual`, so a report reads the buckets from Rust instead of naming them.
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
    * @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the `total_pnl` currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is effectively zero.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`.
    */
   readonly pnlAttributionPctOfTotalByBucket: typeof wasm.pnlAttributionPctOfTotalByBucket;
   /**
@@ -2186,11 +2147,7 @@ export interface AttributionNamespace {
    * @param pctTolerance - Optional percentage tolerance (`0.1` = 0.1%); omitted uses the run's `meta.tolerance_pct`.
    * @param absTolerance - Optional absolute tolerance in `total_pnl` currency units; omitted uses `meta.tolerance_abs`.
    * @returns `true` when the residual is within tolerance.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and kind
-   * `invalid_type` if a tolerance is not a number.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if a tolerance is not a number.
    */
   readonly pnlAttributionResidualWithinTolerance: typeof wasm.pnlAttributionResidualWithinTolerance;
   /**
@@ -2199,11 +2156,7 @@ export interface AttributionNamespace {
    * Free-function twin of Python `PnlAttribution.validate_currencies` (Rust
    * `PnlAttribution::validate_currencies`); run it before summing factors.
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution` or a
-   * factor is denominated in another currency.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution` or a factor is denominated in another currency.
    */
   readonly pnlAttributionValidateCurrencies: typeof wasm.pnlAttributionValidateCurrencies;
   /**
@@ -2214,10 +2167,7 @@ export interface AttributionNamespace {
    * method lists its sensitivities; repricing methods return an empty array.
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
    * @returns Canonical metric identifiers.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`.
    */
   readonly pnlAttributionRequiredMetrics: typeof wasm.pnlAttributionRequiredMetrics;
   readonly schema: AttributionSchemaNamespace;

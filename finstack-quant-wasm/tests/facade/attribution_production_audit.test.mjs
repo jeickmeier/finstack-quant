@@ -34,7 +34,8 @@ test('Taylor and metrics attribution count risky discount moves only as credit',
       full_cross_attribution: false,
     };
     const result = attribution.attributePnl(fixture.instrument, params);
-    assert.ok(Number(result.rates_curves_pnl.amount) === 0);
+    // Rolled-forward rate moves leave only float noise on unchanged rates.
+    assert.ok(Math.abs(Number(result.rates_curves_pnl.amount)) < 1e-6);
     assert.ok(Number(result.credit_curves_pnl.amount) < 0);
     assert.ok(
       Math.abs(Number(result.credit_curves_pnl.amount)) >

@@ -9889,10 +9889,12 @@ export interface AttributionSpec {
    */
   rounding_scale?: number | null;
   /**
-   * Strict validation mode. When omitted, official spec/execution reports
-   * default to `true` so factor pricing errors fail closed instead of
-   * being zeroed into residual. Set to `false` only for diagnostic runs
-   * that must complete with a soft-failed factor.
+   * Strict validation mode, for every method. When omitted, official
+   * spec/execution reports default to `true`: an attribution flagged
+   * invalid (a factor that could not be priced or measured) is returned as
+   * an error instead of a result whose residual absorbed the failure. Set
+   * to `false` only for diagnostic runs that must complete with a
+   * soft-failed factor.
    */
   strict_validation?: boolean | null;
   /**
@@ -21023,10 +21025,12 @@ export interface AttributionInputs {
    */
   rounding_scale?: number | null;
   /**
-   * Strict validation mode. When omitted, official spec/execution reports
-   * default to `true` so factor pricing errors fail closed instead of
-   * being zeroed into residual. Set to `false` only for diagnostic runs
-   * that must complete with a soft-failed factor.
+   * Strict validation mode, for every method. When omitted, official
+   * spec/execution reports default to `true`: an attribution flagged
+   * invalid (a factor that could not be priced or measured) is returned as
+   * an error instead of a result whose residual absorbed the failure. Set
+   * to `false` only for diagnostic runs that must complete with a
+   * soft-failed factor.
    */
   strict_validation?: boolean | null;
   /**
@@ -21107,11 +21111,13 @@ export interface AttributionMeta {
    */
   t1: DateWire;
   /**
-   * Absolute tolerance for residual validation.
+   * Absolute tolerance for residual validation, in the currency of
+   * `total_pnl`; finite and non-negative.
    */
   tolerance_abs: number;
   /**
-   * Percentage tolerance for residual validation.
+   * Relative tolerance for residual validation in **percent** of
+   * `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
    */
   tolerance_pct: number;
   [k: string]: unknown;
@@ -21245,10 +21251,12 @@ export interface AttributionOptions {
    */
   rounding_scale?: number | null;
   /**
-   * Strict validation mode. When omitted, official spec/execution reports
-   * default to `true` so factor pricing errors fail closed instead of
-   * being zeroed into residual. Set to `false` only for diagnostic runs
-   * that must complete with a soft-failed factor.
+   * Strict validation mode, for every method. When omitted, official
+   * spec/execution reports default to `true`: an attribution flagged
+   * invalid (a factor that could not be priced or measured) is returned as
+   * an error instead of a result whose residual absorbed the failure. Set
+   * to `false` only for diagnostic runs that must complete with a
+   * soft-failed factor.
    */
   strict_validation?: boolean | null;
   /**
@@ -22034,7 +22042,7 @@ export interface ScalarsAttribution {
  * | Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |
  * | Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |
  * | Metrics-based | `Vol`, `Volga` | `vol_pnl` |
- * | Metrics-based | `Fx` | `fx_pnl` |
+ * | Metrics-based | `Fx`, `FxGamma` | `fx_pnl` |
  * | Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |
  * | Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |
  * | Metrics-based | `ModelParameters` | `model_params_pnl` |

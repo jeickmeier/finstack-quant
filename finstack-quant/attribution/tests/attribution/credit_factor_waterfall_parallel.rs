@@ -926,3 +926,71 @@ fn request_path_back_solves_credit_detail_for_linear_methods() {
         );
     }
 }
+
+/// Audit 2026-12-06 Q5 / decision D4: a credit-detail failure is soft in every
+/// repricing method. A hand-built hazard curve has no calibration recipe, so
+/// the par-spread cascade cannot replay it. Parallel and Waterfall must still
+/// return their attribution, with `credit_factor_detail = None`, a note, and
+/// the same `credit_curves_pnl` as the run without a model (the linear methods
+/// already behaved this way).
+#[test]
+fn credit_detail_failure_is_soft_in_every_method() {
+    let (as_of_t0, as_of_t1) = standard_period();
+    let hand_built = |base, lambda: f64| {
+        HazardCurve::builder("ISSUER-A-HAZ")
+            .base_date(base)
+            .recovery_rate(0.4)
+            .knots([(1.0, lambda), (10.0, lambda)])
+            .day_count(DayCount::Act365F)
+            .build()
+            .expect("hand-built hazard")
+    };
+    let market_t0 = make_market_state(flat_discount(as_of_t0), hand_built(as_of_t0, 0.010));
+    let market_t1 = make_market_state(flat_discount(as_of_t1), hand_built(as_of_t1, 0.015));
+    let run = |method: AttributionMethod, with_model: bool| {
+        let spec = AttributionSpec {
+            instrument: InstrumentJson::Bond(make_bond()),
+            inputs: finstack_quant_attribution::AttributionInputs {
+                market_t0: market_t0.clone(),
+                market_t1: market_t1.clone(),
+                options: finstack_quant_attribution::AttributionOptions {
+                    credit_factor_model: with_model.then(|| {
+                        Box::new(make_model(vec![
+                            HierarchyDimension::Rating,
+                            HierarchyDimension::Region,
+                        ]))
+                    }),
+                    ..finstack_quant_attribution::AttributionOptions::new(
+                        as_of_t0, as_of_t1, method,
+                    )
+                },
+            },
+        };
+        attribute_pnl_envelope(&AttributionEnvelope::new(spec))
+            .unwrap_or_else(|e| panic!("attribution with a hand-built hazard: {e}"))
+            .result
+            .attribution
+    };
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(default_waterfall_order()),
+    ] {
+        let without = run(method.clone(), false);
+        let with = run(method.clone(), true);
+        assert!(with.credit_factor_detail.is_none(), "{method:?}");
+        assert!(
+            with.meta
+                .notes
+                .iter()
+                .any(|note| note.contains("credit_factor_detail computation failed")),
+            "{method:?}: {:?}",
+            with.meta.notes
+        );
+        assert!(
+            (with.credit_curves_pnl.amount() - without.credit_curves_pnl.amount()).abs() < 1e-9,
+            "{method:?}: credit {} with model vs {} without",
+            with.credit_curves_pnl.amount(),
+            without.credit_curves_pnl.amount()
+        );
+    }
+}

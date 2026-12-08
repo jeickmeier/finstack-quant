@@ -231,7 +231,7 @@ def test_empty_detail_dataframes_keep_schema_columns() -> None:
             method="parallel",
         ),
     )
-    expected_columns = ["kind", "factor", "sub", "key_a", "key_b", "amount", "currency"]
+    expected_columns = ["kind", "factor", "sub", "key_a", "key_b", "level", "amount", "currency"]
     for table in (
         attr.to_credit_factor_table(),
         attr.to_carry_detail_table(),
@@ -260,7 +260,7 @@ def test_attribute_pnl_typed_inputs_many_and_bridge() -> None:
     assert attr.required_metrics() == []
     assert "sub" in attr.to_long_table().column_names()
 
-    table_arrow = attribute_pnl_many(
+    batch = attribute_pnl_many(
         AttributionInputs(
             market_t0=market_t0,
             market_t1=market_t1,
@@ -270,10 +270,13 @@ def test_attribute_pnl_typed_inputs_many_and_bridge() -> None:
         ),
         [_bond_json(), _bond_json()],
     )
+    assert len(batch) == 2
+    assert batch[0].total_pnl == pytest.approx(attr.total_pnl)
+    # Full results keep notes and tolerances; the wide table is `compare`.
+    assert batch[0].notes == attr.notes
+    table_arrow = PnlAttribution.compare(batch)
     assert table_arrow.num_rows == 2
-    table = table_arrow.to_pandas()
-    assert table["total_pnl"].iloc[0] == pytest.approx(attr.total_pnl)
-    assert table_arrow.to_polars().height == 2
+    assert table_arrow.to_pandas()["total_pnl"].iloc[0] == pytest.approx(attr.total_pnl)
 
     bridge = pnl_bridge(_bond_json(), market_t0, market_t1, AS_OF_T0, AS_OF_T1, "USD")
     assert str(bridge.currency) == "USD"
@@ -308,8 +311,8 @@ def test_attribute_return_contribution_dict_entrypoint() -> None:
     }
 
     result = attribute_return_contribution(json.loads(json.dumps(spec)))
-    with pytest.raises(TypeError, match="spec must be a dict"):
-        attribute_return_contribution(json.dumps(spec))
+    # A JSON string spec is accepted like WASM's JsonInput.
+    assert attribute_return_contribution(json.dumps(spec)).to_json() == result.to_json()
     assert attribute_return_contribution(spec).portfolio_return == pytest.approx(result.portfolio_return)
     assert list(result.to_pandas().columns) == ["id", "weight", "return", "contribution", "active_contribution"]
     assert result.to_polars().columns == ["id", "weight", "return", "contribution", "active_contribution"]
@@ -497,7 +500,8 @@ def test_return_contribution_keywords_apply_to_every_spec_form() -> None:
         weighting="net_market_value",
         factors=factors,
     )
-    with pytest.raises(TypeError, match="spec must be a dict"):
+    # A JSON string spec carries its own fields, so keywords are refused.
+    with pytest.raises(ValueError, match="pass no keywords"):
         attribute_return_contribution(json.dumps({"positions": positions}), as_of="2026-01-02")
     net_frame = attribute_return_contribution(
         pd.DataFrame(positions), as_of="2026-01-02", weighting="net_market_value", factors=factors
@@ -662,13 +666,9 @@ def test_typed_attribution_reuses_snapshots_in_single_and_batch_calls() -> None:
         attribute_pnl(instrument, wire)
     expected = attribute_pnl(instrument, restored)
     assert attribute_pnl(instrument, inputs).to_json() == expected.to_json()
-    assert (
-        attribute_pnl_many(inputs, [instrument]).to_records() == attribute_pnl_many(restored, [instrument]).to_records()
-    )
-    pd.testing.assert_frame_equal(
-        attribute_pnl_many(inputs, [instrument]).to_pandas(),
-        attribute_pnl_many(restored, [instrument]).to_pandas(),
-    )
+    assert [a.to_json() for a in attribute_pnl_many(inputs, [instrument])] == [
+        a.to_json() for a in attribute_pnl_many(restored, [instrument])
+    ]
     closing.insert(DiscountCurve.flat("USD-OIS", AS_OF_T1, 0.08, "act_365f"))
     assert attribute_pnl(instrument, inputs).to_json() == expected.to_json()
 
@@ -714,3 +714,25 @@ def test_attribution_inputs_capture_native_markets_without_json(monkeypatch: pyt
     assert inputs.market_t0.to_json() == opening.to_json()
     assert inputs.market_t1.to_json() == closing.to_json()
     assert inputs.full_cross_attribution
+
+
+def test_return_contribution_accepts_index_keyed_frame_and_json_string() -> None:
+    # Audit 2026-12-06 PB1: positions keyed by the pandas index (no ``id``
+    # column) were rejected by a pandas ``rename_axis(names=...)`` TypeError.
+    frame = pd.DataFrame({"weight": [0.5, 0.5], "return": [0.01, 0.0]}, index=["A", "B"])
+    by_index = attribute_return_contribution(frame, as_of="2026-01-02")
+    assert by_index.portfolio_return == pytest.approx(0.005)
+
+    # A JSON document is accepted like WASM's JsonInput.
+    spec = {
+        "as_of": "2026-01-02",
+        "positions": [
+            {"id": "A", "weight": 0.5, "return": 0.01},
+            {"id": "B", "weight": 0.5, "return": 0.0},
+        ],
+    }
+    assert attribute_return_contribution(json.dumps(spec)).portfolio_return == pytest.approx(0.005)
+    with pytest.raises(ValueError, match="no keywords"):
+        attribute_return_contribution(json.dumps(spec), as_of="2026-01-02")
+    with pytest.raises(ValueError, match="invalid return contribution spec JSON"):
+        attribute_return_contribution("{not json")

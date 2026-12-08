@@ -1007,6 +1007,8 @@ fn directional_gamma_is_stable_for_dv01_neutral_twist() {
         kind: CurveKind::Discount,
         instrument: &instrument,
         market_t0: &opening,
+        // A same-date move: the rolled opening market is the opening one.
+        market_t0_rolled: &opening,
         market_t1: &closing,
         as_of_t0: start,
         pv_t0: instrument.value(&opening, start).unwrap(),
@@ -1523,6 +1525,9 @@ fn failed_factor_is_recorded_in_notes_and_flags_invalid() {
         &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
         &crate::AttributionRequest {
             execution_policy: ExecutionPolicy::Serial,
+            // Diagnostic run: strict validation would turn the invalid
+            // result into an error.
+            strict_validation: false,
             ..crate::AttributionRequest::new(
                 &instrument,
                 &market_t0,
@@ -1677,6 +1682,7 @@ fn theta_cashflow_failures_are_recorded_without_a_successful_theta() {
             &AttributionMethod::Taylor(config.clone()),
             &crate::AttributionRequest {
                 execution_policy: ExecutionPolicy::Serial,
+                strict_validation: false,
                 ..crate::AttributionRequest::new(
                     &instrument,
                     &market,

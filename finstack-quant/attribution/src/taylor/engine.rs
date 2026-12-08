@@ -174,6 +174,10 @@ pub(super) struct TaylorAttributionResult {
     pub theta_coupon_income: Option<Money>,
     /// All realized period receipts, including returned principal.
     pub theta_cash_paid: Option<Money>,
+    /// The repricing carry inputs (period cash, ΔAccrued, flat-yield window
+    /// value, funding) the other methods use, built on theta's frozen market.
+    /// `None` when theta failed or the inputs could not be priced.
+    pub(super) theta_carry_inputs: Option<TotalReturnCarryInputs>,
     /// Diagnostic notes accumulated during factor computation (failed factors,
     /// missing volatility references, missing T0 FX). Threaded into
     /// `PnlAttribution::meta.notes` by `attribute_pnl_taylor`.
@@ -227,6 +231,7 @@ pub(super) fn compute_taylor_result(
         pv_t1,
         theta_coupon_income: None,
         theta_cash_paid: None,
+        theta_carry_inputs: None,
         notes: Vec::new(),
         result_invalid: false,
     };
@@ -234,6 +239,7 @@ pub(super) fn compute_taylor_result(
     // Rate sensitivities (key-rate DV01 per discount curve)
     let market_deps =
         crate::pnl_support::attribution_dependencies(instrument_t0.as_ref(), market_t0)?;
+    let market_t0_rolled = opening_rolled_to(market_t0, as_of_t0, as_of_t1)?;
     // A risky discount curve belongs to the credit factor even though its
     // storage family also makes it a discount dependency.
     let mut rate_curve_ids: Vec<CurveId> = market_deps
@@ -278,6 +284,7 @@ pub(super) fn compute_taylor_result(
                     kind,
                     instrument: &instrument_t0,
                     market_t0,
+                    market_t0_rolled: &market_t0_rolled,
                     market_t1,
                     as_of_t0,
                     pv_t0,
@@ -378,6 +385,8 @@ pub(super) fn compute_taylor_result(
         let surface = vol_t0.surfaces.contains_key(id) || vol_t1.surfaces.contains_key(id);
         let restored = vol_t0.vol_cubes.contains_key(id)
             || vol_t1.vol_cubes.contains_key(id)
+            || vol_t0.vol_index_curves.contains_key(id)
+            || vol_t1.vol_index_curves.contains_key(id)
             || vol_t0.fx_delta_vol_surfaces.contains_key(id)
             || vol_t1.fx_delta_vol_surfaces.contains_key(id);
         let scalar = vol_t0.volatility_scalars.contains_key(id)
@@ -466,7 +475,8 @@ pub(super) fn compute_taylor_result(
         let surface = vol_t0.surfaces.get(id);
         let cube = vol_t0.vol_cubes.get(id);
         let delta = vol_t0.fx_delta_vol_surfaces.get(id);
-        if surface.is_none() && cube.is_none() && delta.is_none() {
+        let vol_index = vol_t0.vol_index_curves.get(id);
+        if surface.is_none() && cube.is_none() && delta.is_none() && vol_index.is_none() {
             acc.notes.push(format!(
                 "Taylor vol store '{id}' has no T0 state; its move stays in residual"
             ));
@@ -477,6 +487,11 @@ pub(super) fn compute_taylor_result(
         }
         if let Some(cube) = cube {
             restore.vol_cubes.insert(id.clone(), Arc::clone(cube));
+        }
+        if let Some(vol_index) = vol_index {
+            restore
+                .vol_index_curves
+                .insert(id.clone(), Arc::clone(vol_index));
         }
         if let Some(delta) = delta {
             restore
@@ -550,6 +565,7 @@ pub(super) fn compute_taylor_result(
                     "Taylor attribution: FX factor computation failed"
                 );
                 acc.notes.push(format!("Taylor FX factor failed: {e}"));
+                acc.result_invalid = true;
             }
         }
     }
@@ -617,6 +633,21 @@ pub(super) fn compute_taylor_result(
                 coupon_income,
                 cash_paid,
             } = outcome;
+            // The same carry inputs Parallel and Waterfall use, so the credit
+            // carry split sees ΔAccrued and the flat-yield window value.
+            match total_return_carry_inputs(
+                instrument_t0.as_ref(),
+                market_t0,
+                &frozen,
+                as_of_t0,
+                as_of_t1,
+                pv_t0.currency(),
+            ) {
+                Ok(inputs) => acc.theta_carry_inputs = Some(inputs),
+                Err(e) => acc.notes.push(format!(
+                    "Taylor carry detail inputs unavailable: {e}; carry split uses cash only"
+                )),
+            }
 
             if ownership_changed {
                 // With no common owner for per-curve moves, reprice the opening rate
@@ -710,7 +741,8 @@ pub(crate) fn attribute_pnl_taylor(
     config: &TaylorAttributionConfig,
 ) -> Result<PnlAttribution> {
     let instrument = request.instrument;
-    let taylor = compute_taylor_result(request, config)?;
+    let mut taylor = compute_taylor_result(request, config)?;
+    let mut theta_carry_inputs = taylor.theta_carry_inputs.take();
     let mut attribution = seed_attribution(
         request,
         taylor.pv_t0,
@@ -734,6 +766,7 @@ pub(crate) fn attribute_pnl_taylor(
     // instead of panicking inside `Money::new`.
     let mut non_finite_detected = false;
 
+    let mut carry_repricings = 0;
     for factor in &taylor.factors {
         let pnl_amount = factor.explained_pnl + factor.gamma_pnl.unwrap_or(0.0);
         let factor_money = factor_money_or_invalid(
@@ -763,17 +796,20 @@ pub(crate) fn attribute_pnl_taylor(
             let ci = taylor.theta_coupon_income.unwrap_or(zero);
             let cash_paid = taylor.theta_cash_paid.unwrap_or(zero);
             let theta_only = Money::new(factor_money.amount() - cash_paid.amount(), ccy)?;
-            // Taylor path: delta_accrued and flat_window_diff are unavailable (no repricing).
-            let carry_inputs = TotalReturnCarryInputs {
-                cash_paid,
-                income_cash_paid: ci,
-                delta_accrued: None,
-                flat_window_diff: None,
-                funding_cost: None,
-                num_repricings: 0,
-                warnings: Vec::new(),
+            let carry_inputs = match theta_carry_inputs.take() {
+                Some(inputs) => inputs,
+                None => TotalReturnCarryInputs {
+                    cash_paid,
+                    income_cash_paid: ci,
+                    delta_accrued: None,
+                    flat_window_diff: None,
+                    funding_cost: None,
+                    num_repricings: 0,
+                    warnings: Vec::new(),
+                },
             };
-            apply_total_return_carry(&mut attribution, theta_only, carry_inputs)?;
+            carry_repricings +=
+                apply_total_return_carry(&mut attribution, theta_only, carry_inputs)?;
             continue;
         }
         let bucket = attribution.factor_pnl_mut(&factor.factor);
@@ -795,7 +831,7 @@ pub(crate) fn attribute_pnl_taylor(
         &mut attribution,
         instrument.id(),
         "taylor",
-        taylor.num_repricings,
+        taylor.num_repricings + carry_repricings,
         10.0,
         5.0,
     );
@@ -803,7 +839,7 @@ pub(crate) fn attribute_pnl_taylor(
         "Taylor attribution: {:.2}% residual ({} factors, {} repricings)",
         attribution.meta.residual_pct,
         taylor.factors.len(),
-        taylor.num_repricings,
+        taylor.num_repricings + carry_repricings,
     ));
     attribution.meta.notes.push(
         "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/\

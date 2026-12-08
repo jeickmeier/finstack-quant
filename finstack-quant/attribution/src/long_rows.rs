@@ -16,8 +16,20 @@
 //! | `sub` | `kind` with the `factor.` prefix removed (`"by_curve"`, `"coupon_income.rates"`, ...) |
 //! | `key_a` | Primary identifier (curve id, pair label, level name, ...) |
 //! | `key_b` | Secondary key when present (tenor, `to` currency, bucket path) |
+//! | `level` | `"leaf"` or `"breakdown"` (see below) |
 //! | `amount` | Signed P&L amount as `f64` |
 //! | `currency` | ISO-4217 code of the row's own `Money` value |
+//!
+//! # Additivity
+//!
+//! A family's rows are not all additive: `rates.by_curve` and
+//! `rates.by_tenor` decompose the same total twice, and `carry.total` is the
+//! sum of its own components. Each family has exactly one additive partition,
+//! marked `level = "leaf"`; for every factor the `leaf` rows sum to the
+//! matching aggregate field (`rates` → `rates_curves_pnl`, `carry` → `carry`,
+//! ...). Every other row is `"breakdown"`: a drill-down of a leaf, never to be
+//! summed with it. `credit_factor.*` rows decompose `credit_curves_pnl` a
+//! second time (by hierarchy level) and are all `"breakdown"`.
 //!
 //! Each row's `currency` is taken from its own `Money` value. The long
 //! projection preserves mixed-currency rows; call
@@ -102,6 +114,10 @@ pub struct LongDetailRow {
     pub key_a: String,
     /// Secondary key when present: tenor, `to` currency, or bucket path.
     pub key_b: Option<String>,
+    /// `"leaf"` when the row belongs to its factor's additive partition (the
+    /// leaf rows of a factor sum to its aggregate field), `"breakdown"` for a
+    /// drill-down that must not be summed with the leaves.
+    pub level: &'static str,
     /// Signed P&L amount.
     pub amount: f64,
     /// ISO-4217 currency code of this row's own `Money` value.
@@ -124,9 +140,31 @@ impl LongDetailRow {
             sub,
             key_a: key_a.into(),
             key_b,
+            level: row_level(kind),
             amount: money.amount(),
             currency: money.currency().to_string(),
         }
+    }
+}
+
+/// The additive partition of each factor family (see the module docs).
+fn row_level(kind: &str) -> &'static str {
+    match kind {
+        "rates.by_curve"
+        | "credit.by_curve"
+        | "inflation.by_curve"
+        | "correlations.by_curve"
+        | "fx.by_pair"
+        | "vol.by_surface"
+        | "cross_factor.by_pair"
+        | "scalars.dividends"
+        | "scalars.inflation"
+        | "scalars.equity_prices"
+        | "scalars.commodity_prices"
+        | "model_params.named"
+        | "model_params.other"
+        | "carry.total" => "leaf",
+        _ => "breakdown",
     }
 }
 
@@ -762,6 +800,7 @@ mod tests {
         let expected = vec![
             LongDetailRow {
                 kind: "rates.by_curve",
+                level: row_level("rates.by_curve"),
                 factor: "rates",
                 sub: "by_curve",
                 key_a: "USD-OIS".to_string(),
@@ -771,6 +810,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "rates.by_tenor",
+                level: row_level("rates.by_tenor"),
                 factor: "rates",
                 sub: "by_tenor",
                 key_a: "USD-OIS".to_string(),
@@ -780,6 +820,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "rates.discount_total",
+                level: row_level("rates.discount_total"),
                 factor: "rates",
                 sub: "discount_total",
                 key_a: String::new(),
@@ -789,6 +830,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "rates.forward_total",
+                level: row_level("rates.forward_total"),
                 factor: "rates",
                 sub: "forward_total",
                 key_a: String::new(),
@@ -798,6 +840,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "carry.total",
+                level: row_level("carry.total"),
                 factor: "carry",
                 sub: "total",
                 key_a: "total".to_string(),
@@ -807,6 +850,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "carry.coupon_income",
+                level: row_level("carry.coupon_income"),
                 factor: "carry",
                 sub: "coupon_income",
                 key_a: "total".to_string(),
@@ -816,6 +860,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "carry.coupon_income.rates",
+                level: row_level("carry.coupon_income.rates"),
                 factor: "carry",
                 sub: "coupon_income.rates",
                 key_a: "rates_part".to_string(),
@@ -825,6 +870,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "carry.coupon_income.credit",
+                level: row_level("carry.coupon_income.credit"),
                 factor: "carry",
                 sub: "coupon_income.credit",
                 key_a: "credit_part".to_string(),
@@ -834,6 +880,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "carry.pull_to_par",
+                level: row_level("carry.pull_to_par"),
                 factor: "carry",
                 sub: "pull_to_par",
                 key_a: "pull_to_par".to_string(),
@@ -843,6 +890,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "carry.roll_down",
+                level: row_level("carry.roll_down"),
                 factor: "carry",
                 sub: "roll_down",
                 key_a: "total".to_string(),
@@ -852,6 +900,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "credit_factor.generic",
+                level: row_level("credit_factor.generic"),
                 factor: "credit_factor",
                 sub: "generic",
                 key_a: "generic".to_string(),
@@ -861,6 +910,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "credit_factor.level",
+                level: row_level("credit_factor.level"),
                 factor: "credit_factor",
                 sub: "level",
                 key_a: "rating".to_string(),
@@ -870,6 +920,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "credit_factor.level.by_bucket",
+                level: row_level("credit_factor.level.by_bucket"),
                 factor: "credit_factor",
                 sub: "level.by_bucket",
                 key_a: "rating".to_string(),
@@ -879,6 +930,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "credit_factor.adder",
+                level: row_level("credit_factor.adder"),
                 factor: "credit_factor",
                 sub: "adder",
                 key_a: "adder".to_string(),
@@ -888,6 +940,7 @@ mod tests {
             },
             LongDetailRow {
                 kind: "credit_factor.curve_shape",
+                level: row_level("credit_factor.curve_shape"),
                 factor: "credit_factor",
                 sub: "curve_shape",
                 key_a: "curve_shape".to_string(),
@@ -910,6 +963,7 @@ mod tests {
                 "factor": "rates",
                 "sub": "by_curve",
                 "key_a": "USD-OIS",
+                "level": "leaf",
                 "key_b": null,
                 "amount": 1.5,
                 "currency": "USD",

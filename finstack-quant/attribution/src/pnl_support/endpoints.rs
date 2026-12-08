@@ -228,9 +228,9 @@ where
 /// A missing curve cannot move, so it is skipped; any other measurement
 /// failure (a non-finite curve sample, an empty tenor grid) is returned so the
 /// attribution fails rather than silently averaging over fewer curves.
-pub(crate) fn measured_unless_missing(
-    measurement: finstack_quant_core::Result<f64>,
-) -> finstack_quant_core::Result<Option<f64>> {
+pub(crate) fn measured_unless_missing<T>(
+    measurement: finstack_quant_core::Result<T>,
+) -> finstack_quant_core::Result<Option<T>> {
     use finstack_quant_core::InputError;
     match measurement {
         Ok(shift) => Ok(Some(shift)),
@@ -477,7 +477,10 @@ pub(crate) fn factor_money_or_invalid(
     notes: &mut Vec<String>,
     result_invalid: &mut bool,
 ) -> Money {
-    match Money::new(amount, currency) {
+    // A factor P&L is a model output: round to Decimal's scale rather than
+    // reject sub-1e-28 float noise (e.g. a reprice difference of 1e-13 with a
+    // long binary expansion) as unrepresentable.
+    match Money::from_model_value(amount, currency) {
         Ok(money) => money,
         Err(error) => {
             notes.push(format!(
@@ -593,7 +596,7 @@ pub(crate) fn sensitivity_step(
 /// `Money` for a row component whose non-finite case is already flagged
 /// through the factor total it belongs to; falls back to zero without a note.
 pub(crate) fn money_or_zero(amount: f64, currency: Currency) -> Money {
-    Money::new(amount, currency).unwrap_or_else(|_| Money::from((0_i64, currency)))
+    Money::from_model_value(amount, currency).unwrap_or_else(|_| Money::from((0_i64, currency)))
 }
 
 /// Validate that the attribution period is well-formed: `as_of_t1 >= as_of_t0`.

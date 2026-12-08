@@ -40,6 +40,7 @@ fn detail_table(rows: &[LongDetailRow]) -> Result<TableEnvelope> {
             text(rows, "sub", |row| row.sub),
             text(rows, "key_a", |row| &row.key_a),
             optional_text(rows, "key_b", |row| row.key_b.as_deref()),
+            text(rows, "level", |row| row.level),
             amount(rows, "amount", |row| row.amount),
             text(rows, "currency", |row| &row.currency),
         ],

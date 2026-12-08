@@ -46,6 +46,7 @@ pub(crate) fn horizon_value(
 }
 
 /// Raw, repricing-derived inputs for the full-window carry decomposition.
+#[derive(Debug, Clone)]
 pub(crate) struct TotalReturnCarryInputs {
     /// All period economic cash, including principal; drives total-return addback.
     pub cash_paid: Money,
@@ -65,6 +66,30 @@ pub(crate) struct TotalReturnCarryInputs {
     pub warnings: Vec<String>,
     /// Top-level valuation calls made by this helper, including failed attempts.
     pub num_repricings: usize,
+}
+
+/// The opening market conditioned to `as_of_t1`: every curve's forwards
+/// realized, as theta rolls it. Linear methods measure rate moves from it, so
+/// their rates factor and their theta-based carry split the same total.
+///
+/// # Arguments
+///
+/// * `opening` - Market at the opening date.
+/// * `as_of_t0` - Opening date; a same-day window returns `opening` unchanged.
+/// * `as_of_t1` - Closing date the curves are conditioned to.
+///
+/// # Errors
+///
+/// Propagates curve conditioning errors.
+pub(crate) fn opening_rolled_to(
+    opening: &MarketContext,
+    as_of_t0: Date,
+    as_of_t1: Date,
+) -> Result<MarketContext> {
+    if as_of_t1 <= as_of_t0 {
+        return Ok(opening.clone());
+    }
+    opening.condition(as_of_t1)
 }
 
 /// Keep the opening curves, realize their projected resets through the closing

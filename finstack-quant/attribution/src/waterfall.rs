@@ -159,14 +159,15 @@ pub fn default_waterfall_order() -> Vec<AttributionFactor> {
 /// When `credit_factor_model` is `Some(_)` and the order contains
 /// [`AttributionFactor::CreditCurves`], the single credit step is replaced by
 /// the per-issuer hierarchy cascade (`generic → level_0 → … → level_{L-1} →
-/// adder`). Each step bumps the instrument's hazard curves by the issuer's
-/// `β·ΔF` (or `Δadder` / snap-to-T1 for the final adder), reprices, and
-/// captures step-level credit P&L. The aggregate `credit_curves_pnl` matches
-/// the no-model single-step result byte-identically because the adder step
-/// snaps the running hazard curves to T1.
+/// adder → curve_shape`). Each step bumps the instrument's hazard curves by
+/// the issuer's `β·ΔF` (or `Δadder`), reprices, and captures step-level credit
+/// P&L; the final curve-shape step snaps the running hazard curves to T1, so
+/// the aggregate `credit_curves_pnl` matches the no-model single-step result
+/// byte-identically. A cascade that cannot be planned or repriced falls back
+/// to the single credit step with a note.
 ///
 /// The reconciliation invariant
-/// `generic_pnl + Σ levels.total + adder_pnl_total ≡ credit_curves_pnl`
+/// `generic_pnl + Σ levels.total + adder_pnl_total + curve_shape_pnl ≡ credit_curves_pnl`
 /// holds at 1e-8 by construction.
 ///
 /// See `credit_cascade::plan_credit_cascade` for the multi-curve issuer averaging caveat.
@@ -174,8 +175,8 @@ pub fn default_waterfall_order() -> Vec<AttributionFactor> {
 /// # Performance
 ///
 /// When a `CreditFactorModel` is supplied with `L` hierarchy levels, the credit
-/// cascade performs `L + 2` additional repricings (PC, one per level, and
-/// Adder) compared to the single-step credit reprice without a model. For
+/// cascade performs `L + 3` repricings (generic, one per level, adder and
+/// curve shape) in place of the single-step credit reprice without a model. For
 /// typical L = 1–3 and portfolios of thousands of instruments this is
 /// acceptable; consider `MetricsBased` or `Taylor` for cost-sensitive use cases
 /// (they remain linear, no reprice).
@@ -249,14 +250,27 @@ pub(crate) fn attribute_pnl_waterfall(
     // Plan a credit cascade if a model was supplied. Use the canonical single
     // CreditCurves step when planning yields None (no issuer tag, no hazard
     // dependencies, etc.).
-    let cascade: Option<CreditCascade> = match credit_factor_model {
-        Some(model) => plan_credit_cascade(
-            model,
-            instrument,
-            market_t0,
-            market_t1,
-            &mut attribution.meta.notes,
-        )?,
+    // The detail is supplementary: a cascade that cannot be planned falls
+    // back to the single credit step with a note, as the linear methods do.
+    let mut cascade: Option<CreditCascade> = match credit_factor_model {
+        Some(model) => {
+            match plan_credit_cascade(
+                model,
+                instrument,
+                market_t0,
+                market_t1,
+                &mut attribution.meta.notes,
+            ) {
+                Ok(cascade) => cascade,
+                Err(e) => {
+                    attribution
+                        .meta
+                        .notes
+                        .push(format!("credit_factor_detail computation failed: {e}"));
+                    None
+                }
+            }
+        }
         None => None,
     };
     let mut credit_step_pnls: Vec<finstack_quant_core::money::Money> = Vec::new();
@@ -274,6 +288,7 @@ pub(crate) fn attribute_pnl_waterfall(
         as_of_t0,
         as_of_t1,
         strict_validation,
+        notes: Vec::new(),
         num_repricings: 2, // T₀ and T₁ repricings already performed
         factor_use: InstrumentFactorUse::of(instrument.as_ref()),
         recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
@@ -286,10 +301,35 @@ pub(crate) fn attribute_pnl_waterfall(
         let cascade_step = cascade
             .as_ref()
             .filter(|_| matches!(factor, AttributionFactor::CreditCurves));
+        let mut cascade_failed = false;
         let factor_pnl = match cascade_step {
-            Some(c) => ctx.apply_credit_cascade(c, &mut credit_step_pnls)?,
+            Some(c) => {
+                // Transactional: a failed cascade step leaves the running
+                // state as it was and the single credit step runs instead.
+                let saved = (
+                    ctx.current_market.clone(),
+                    ctx.current_val,
+                    ctx.num_repricings,
+                );
+                match ctx.apply_credit_cascade(c, &mut credit_step_pnls) {
+                    Ok(pnl) => pnl,
+                    Err(e) => {
+                        (ctx.current_market, ctx.current_val, ctx.num_repricings) = saved;
+                        credit_step_pnls.clear();
+                        cascade_failed = true;
+                        attribution
+                            .meta
+                            .notes
+                            .push(format!("credit_factor_detail computation failed: {e}"));
+                        ctx.apply_factor(&factor)?
+                    }
+                }
+            }
             None => ctx.apply_factor(&factor)?,
         };
+        if cascade_failed {
+            cascade = None;
+        }
         attribution.waterfall_steps.push(WaterfallStep {
             step_index,
             factor: factor.clone(),
@@ -297,7 +337,7 @@ pub(crate) fn attribute_pnl_waterfall(
             pv_after: ctx.current_val,
             step_pnl: factor_pnl,
         });
-        if cascade_step.is_some() {
+        if matches!(factor, AttributionFactor::CreditCurves) && cascade.is_some() {
             attribution.credit_curves_pnl = factor_pnl;
             continue;
         }
@@ -325,7 +365,9 @@ pub(crate) fn attribute_pnl_waterfall(
                         "Waterfall FX attribution with full translation",
                     );
                 }
-                if factor == AttributionFactor::ModelParameters && factor_pnl.amount().abs() < 1e-10
+                if factor == AttributionFactor::ModelParameters
+                    && factor_pnl.amount().abs() < 1e-10
+                    && ctx.notes.is_empty()
                 {
                     attribution
                         .meta
@@ -335,6 +377,8 @@ pub(crate) fn attribute_pnl_waterfall(
             }
         }
     }
+
+    attribution.meta.notes.append(&mut ctx.notes);
 
     // Populate credit_factor_detail when the cascade ran.
     if let (Some(c), Some(model)) = (&cascade, credit_factor_model)
@@ -373,6 +417,8 @@ struct WaterfallContext<'a> {
     as_of_t0: Date,
     as_of_t1: Date,
     strict_validation: bool,
+    /// Soft factor failures recorded when `strict_validation` is off.
+    notes: Vec<String>,
     num_repricings: usize,
     recalibration_provider: Arc<dyn RecalibrationProvider>,
 }
@@ -509,6 +555,9 @@ impl<'a> WaterfallContext<'a> {
                 if self.strict_validation {
                     return Err(e);
                 }
+                self.notes.push(format!(
+                    "Model parameters attribution failed: {e}; its P&L stays in residual"
+                ));
                 tracing::warn!(
                     error = %e,
                     factor = ?factor,
@@ -640,6 +689,7 @@ mod tests {
             as_of_t0: date!(2025 - 01 - 15),
             as_of_t1: date!(2025 - 01 - 16),
             strict_validation: false,
+            notes: Vec::new(),
             num_repricings: 0,
             recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
         };
@@ -685,6 +735,7 @@ mod tests {
             as_of_t0: date!(2025 - 01 - 15),
             as_of_t1: date!(2025 - 01 - 16),
             strict_validation: false,
+            notes: Vec::new(),
             num_repricings: 0,
             recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
         };

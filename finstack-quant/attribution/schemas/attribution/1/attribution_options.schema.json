@@ -3287,7 +3287,7 @@
       ]
     },
     "strict_validation": {
-      "description": "Strict validation mode. When omitted, official spec/execution reports\ndefault to `true` so factor pricing errors fail closed instead of\nbeing zeroed into residual. Set to `false` only for diagnostic runs\nthat must complete with a soft-failed factor.",
+      "description": "Strict validation mode, for every method. When omitted, official\nspec/execution reports default to `true`: an attribution flagged\ninvalid (a factor that could not be priced or measured) is returned as\nan error instead of a result whose residual absorbed the failure. Set\nto `false` only for diagnostic runs that must complete with a\nsoft-failed factor.",
       "type": [
         "boolean",
         "null"

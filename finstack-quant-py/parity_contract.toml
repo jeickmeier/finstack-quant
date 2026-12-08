@@ -1302,11 +1302,13 @@ schema = { python = "finstack_quant.attribution.schema", status = "exists", note
 #   - the typed dispatcher attribute_pnl(&AttributionMethod, &AttributionRequest)
 #     with AttributionRequest, attribute_pnl_metrics_based,
 #     translate_to_target_currency and CreditFactorDetailOptions (the host
-#     `attribute_pnl` shares only the name: both hosts run
-#     AttributionSpec::execute); the per-method implementations are
+#     `attribute_pnl` shares only the name: Python runs the batch
+#     attribute_pnl_many with one instrument and WASM runs
+#     AttributionInputs::attribute_pnl); the per-method implementations are
 #     pub(crate). pnl_bridge and attribute_pnl_many ARE bound in Python
-#     (pnl_bridge returns Money; attribute_pnl_many returns a DataFrame of
-#     wide rows)
+#     (pnl_bridge returns Money; attribute_pnl_many returns
+#     list[PnlAttribution], as WASM returns PnlAttribution[]; the wide table
+#     is PnlAttribution.compare)
 #   - per-factor detail structs (CarryDetail, RatesCurvesAttribution,
 #     CreditFactorAttribution, and the rest of types::detail) — reachable
 #     from hosts as serde payloads on PnlAttribution detail getters
@@ -1323,8 +1325,8 @@ schema = { python = "finstack_quant.attribution.schema", status = "exists", note
 # Python passes the same typed AttributionInputs to attribute_pnl and
 # attribute_pnl_many. Instruments enter separately through their versioned
 # envelopes. attribute_pnl_envelope takes an AttributionEnvelope.
-# attribute_return_contribution accepts a dict or DataFrame and converts it to
-# the typed Rust spec.
+# attribute_return_contribution accepts a dict, a JSON string or a DataFrame
+# and converts it to the typed Rust spec.
 [crates.attribution.module_symbols.schema]
 public = ["get", "index", "validate"]
 

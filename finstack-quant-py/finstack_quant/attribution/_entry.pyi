@@ -79,19 +79,23 @@ class AttributionInputs:
             such as ``carry``, ``rates_curves``, and ``credit_curves``.
         model_params_t0 : ModelParamsSnapshot | None
             Opening model inputs used to isolate revaluation from model parameter
-            changes. With ``None``, Rust derives the opening snapshot.
+            changes. With ``None``, the opening parameters are taken from the
+            instrument itself, so model-parameter P&L is zero.
         tolerance_abs : float | None
             Absolute residual validation tolerance in reporting currency units,
             or ``None`` to use the attribution engine default.
         tolerance_pct : float | None
-            Percentage residual validation tolerance as a decimal fraction of
-            total P&L, or ``None`` to use the attribution engine default.
+            Relative residual validation tolerance in percent of ``|total P&L|``
+            (``0.1`` means 0.1%), or ``None`` to use the attribution engine
+            default. Must be finite and non-negative.
         metrics : Sequence[str] | None
             Metric identifiers to compute for metrics-based attribution, or
             ``None`` to use :func:`default_attribution_metrics`.
         strict_validation : bool | None
-            Whether factor pricing errors fail closed instead of being absorbed
-            into residual. Defaults to ``True`` when omitted.
+            Whether an attribution flagged invalid (a factor that could not be
+            priced or measured, in any method) raises instead of being returned
+            with the failure absorbed into residual. Defaults to ``True`` when
+            omitted; pass ``False`` for diagnostic runs.
         rounding_scale : int | None
             Decimal places for currency output and ingest rounding overrides,
             or ``None`` to use the currency defaults.
@@ -269,7 +273,8 @@ class AttributionInputs:
         Returns
         -------
         ModelParamsSnapshot | None
-            The authored model-parameter snapshot or ``None`` when Rust derives it.
+            The authored model-parameter snapshot, or ``None`` when the
+            instrument's own parameters are used (zero model-parameter P&L).
 
         Raises
         ------
@@ -296,7 +301,7 @@ class AttributionInputs:
         Returns
         -------
         float | None
-            Relative tolerance as a decimal fraction of total P&L, or ``None`` when defaulted.
+            Relative tolerance in percent of ``|total P&L|``, or ``None`` when defaulted.
         """
         ...
 
@@ -318,7 +323,7 @@ class AttributionInputs:
         Returns
         -------
         bool | None
-            Whether factor pricing errors fail closed, or ``None`` when the default ``True`` applies.
+            Whether an invalid attribution raises, or ``None`` when the default ``True`` applies.
         """
         ...
 
@@ -543,7 +548,7 @@ def attribute_pnl(instrument: _InstrumentInput, inputs: AttributionInputs) -> Pn
     """
     ...
 
-def attribute_pnl_many(inputs: AttributionInputs, instruments: Sequence[_InstrumentInput]) -> ArrowTable:
+def attribute_pnl_many(inputs: AttributionInputs, instruments: Sequence[_InstrumentInput]) -> list[PnlAttribution]:
     """Run one attribution request against an ordered set of instruments.
 
     Parameters
@@ -556,9 +561,10 @@ def attribute_pnl_many(inputs: AttributionInputs, instruments: Sequence[_Instrum
 
     Returns
     -------
-    ArrowTable
-        One row per instrument with factor P&L, residual and attribution metadata
-        in instrument order. Columns are present even when the input is empty.
+    list[PnlAttribution]
+        One full attribution per instrument, in instrument order, with its
+        notes, tolerances and detail payloads. Use
+        :meth:`PnlAttribution.compare` for one wide table row per result.
 
     Raises
     ------
@@ -576,8 +582,8 @@ def attribute_pnl_many(inputs: AttributionInputs, instruments: Sequence[_Instrum
     >>> from finstack_quant.attribution import AttributionInputs, attribute_pnl_many
     >>> from finstack_quant.core.market_data import MarketContext
     >>> inputs = AttributionInputs(MarketContext(), MarketContext(), "2025-01-15", "2025-01-16", "parallel")
-    >>> attribute_pnl_many(inputs, []).column_names()[:3]
-    ['instrument_id', 'method', 't0']
+    >>> attribute_pnl_many(inputs, [])
+    []
     """
     ...
 
@@ -680,7 +686,7 @@ def attribute_pnl_envelope(envelope: AttributionEnvelope) -> AttributionResultEn
     ...
 
 def attribute_return_contribution(
-    spec: dict[str, Any] | pd.DataFrame | pl.DataFrame | Any,
+    spec: dict[str, Any] | str | pd.DataFrame | pl.DataFrame | Any,
     as_of: datetime.date | str | None = None,
     weighting: str | None = None,
     factors: list[dict[str, Any]] | pd.DataFrame | pl.DataFrame | Any | None = None,
@@ -690,10 +696,11 @@ def attribute_return_contribution(
 
     Parameters
     ----------
-    spec : dict[str, Any] or pandas.DataFrame or polars.DataFrame or Any
+    spec : dict[str, Any] or str or pandas.DataFrame or polars.DataFrame or Any
         A ``dict`` carries ``as_of``, ``positions``, optional
         ``factors`` and ``weighting`` exactly as the wire schema (``as_of``
-        may be a ``datetime.date`` in the dict form). A DataFrame (pandas or
+        may be a ``datetime.date`` in the dict form). A ``str`` is that
+        document as JSON and takes no keywords. A DataFrame (pandas or
         Polars) or Arrow table is one position per row with columns ``id`` (or
         the pandas index), exactly one of ``market_value`` / ``weight``,
         ``return``, optional ``benchmark_weight`` / ``benchmark_return``, and
@@ -754,8 +761,11 @@ def attribute_return_contribution(
     Raises
     ------
     ValueError
-        If the spec is malformed; ``as_of`` is missing for a DataFrame; a
-        keyword duplicates a spec field; ``weighting`` or ``factors`` is
+        If the spec is malformed (including invalid JSON); ``as_of`` is
+        missing for a DataFrame; a keyword is passed with a JSON string spec
+        or duplicates a spec field; position ids repeat; the market values
+        are all zero, or net market value is negative under
+        ``"net_market_value"`` weighting; ``weighting`` or ``factors`` is
         invalid;
         required identifiers or positions are empty; numeric inputs are
         non-finite, or a derived weight, contribution, or aggregate overflows;
@@ -764,7 +774,8 @@ def attribute_return_contribution(
         not sum to one; or a Brinson group has zero net weight but nonzero
         return contribution. Split offsetting long/short positions into distinct groups.
     TypeError
-        If ``spec`` is none of ``dict``, ``str``, ``pandas.DataFrame``.
+        If ``spec`` is none of ``dict``, ``str``, a pandas or Polars
+        ``DataFrame``, or an Arrow table.
     RuntimeError
         If result serialization fails or an internal post-validation invariant
         is violated.

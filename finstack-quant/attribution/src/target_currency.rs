@@ -97,6 +97,31 @@ pub fn translate_to_target_currency(
     if native_currency == target_currency {
         return Ok(());
     }
+    // The opening position the FX translation applies to is the attribution's
+    // own opening value when it recorded one; a caller value that disagrees
+    // (an unscaled value after `scale`, a value from another market) would
+    // move total, translation and opening value together with a clean
+    // residual, so it is rejected.
+    // Compared as amounts: the same value can carry a different decimal
+    // scale after rounding or scaling.
+    if let Some(pv_t0) = attribution.pv_t0
+        && (pv_t0.currency() != val_t0.currency()
+            || (pv_t0.amount() - val_t0.amount()).abs() > 1e-9 * pv_t0.amount().abs().max(1.0))
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "translate_to_target_currency: val_t0 {val_t0} disagrees with the attribution's \
+             recorded opening value {pv_t0}"
+        )));
+    }
+    // A translated result already carries its opening-position FX move;
+    // translating again would overwrite it and push the first move into the
+    // residual.
+    if attribution.fx_translation_pnl.amount().abs() > 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "translate_to_target_currency: the attribution is already translated to \
+             {native_currency}; translate the native-currency result instead"
+        )));
+    }
     // Mutate a clone so a failed conversion leaves the original unchanged.
     let mut translated = attribution.clone();
 

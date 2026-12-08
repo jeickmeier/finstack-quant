@@ -45,8 +45,11 @@ pub struct AttributionRequest<'a> {
     /// Scheduling policy for independent factor repricings. Waterfall is
     /// always serial and stamps `Serial` regardless of this value.
     pub execution_policy: ExecutionPolicy,
-    /// Waterfall only: fail when a factor cannot be isolated instead of
-    /// recording a warning. Defaults to `true`.
+    /// Fail closed: an attribution any method flags invalid (a factor that
+    /// could not be priced or measured, a non-finite amount) is returned as an
+    /// error instead of a result whose residual absorbed the failure.
+    /// Waterfall also stops at the first factor it cannot isolate. Defaults to
+    /// `true`; set `false` for diagnostic runs that must complete.
     pub strict_validation: bool,
     /// Parallel only: also compute the full cross-factor decomposition.
     pub full_cross_attribution: bool,
@@ -177,6 +180,25 @@ pub fn attribute_pnl(
     };
     attribution.meta.rounding = RoundingContext::from(request.config);
     attribution.compute_residual()?;
+    if request.strict_validation && attribution.result_invalid {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "strict validation: the {method} attribution of '{}' is invalid: {}",
+            request.instrument.id(),
+            attribution.meta.notes.join("; ")
+        )));
+    }
+    for (label, tolerance) in [
+        ("tolerance_abs", request.tolerance_abs),
+        ("tolerance_pct", request.tolerance_pct),
+    ] {
+        if let Some(value) = tolerance
+            && !(value.is_finite() && value >= 0.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{label} must be finite and non-negative, got {value}"
+            )));
+        }
+    }
     if let Some(tolerance) = request.tolerance_abs {
         attribution.meta.tolerance_abs = tolerance;
     }
@@ -220,14 +242,16 @@ pub fn attribute_pnl(
         .target_currency
         .filter(|target| *target != attribution.total_pnl.currency())
     {
-        let val_t0 = match attribution.pv_t0 {
-            Some(value) => value,
-            None => {
-                attribution.meta.num_repricings += 1;
-                pnl_support::instrument_at_t0(request.instrument, request.model_params_t0)?
-                    .value(request.market_t0, request.as_of_t0)?
-            }
-        };
+        // Every method stamps the opening value unless its two endpoints are
+        // priced in different currencies, which a single translation cannot
+        // reconcile.
+        let val_t0 = attribution.pv_t0.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "target-currency translation of '{}' needs one native currency, but its \
+                 endpoints are priced in different currencies",
+                request.instrument.id()
+            ))
+        })?;
         translate_to_target_currency(
             &mut attribution,
             val_t0,

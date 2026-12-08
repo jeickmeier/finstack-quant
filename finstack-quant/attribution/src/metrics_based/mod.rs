@@ -6,15 +6,19 @@
 //!
 //! # Algorithm
 //!
-//! 1. **Carry**: Total-return Theta over the matching attribution horizon
-//! 2. **RatesCurves**:
+//! 1. **Carry**: `CarryTotal + FundingCost` when supplied, else total-return
+//!    Theta, over the matching attribution horizon (or the instrument's
+//!    remaining life when it terminates inside the window)
+//! 2. **RatesCurves** (moves measured against the opening curve conditioned
+//!    to T₁, the roll theta uses, so a pure roll-down is no move):
 //!    - Per-curve (if BucketedDv01 available): Σ(DV01_i × Δr_i) for each curve i
 //!    - Fallback (aggregate DV01): DV01 × avg(Δr_i)
 //!    - Second-order: ½ × Convexity × (Δr)² (if available)
 //!   3. **CreditCurves**:
 //!    - First-order: CS01 × Δs
 //!    - Second-order: ½ × CS-Gamma × (Δs)² (if available)
-//!   4. **Fx**: FX01 × Δfx
+//!   4. **Fx**: FX01 × Δfx% on the primary pair (`fx_exposure()`, else the first
+//!      declared pair); an FX option's Delta × Δrate + ½ Gamma × Δrate²
 //!   5. **Volatility**:
 //!    - First-order: Vega × Δσ
 //!    - Second-order: ½ × Volga × (Δσ)²
@@ -23,10 +27,12 @@
 //!   6. **Market Scalars** (for options):
 //!    - First-order: Delta × Δspot
 //!    - Second-order: ½ × Gamma × (Δspot)²
+//!    - A Delta with no declared spot or FX pair is a forward-rate delta
+//!      already attributed through DV01, and is not applied again
 //!   7. **Inflation**:
 //!    - First-order: Inflation01 × Δi
 //!    - Second-order: ½ × InflationConvexity × (Δi)²
-//!   8. **ModelParameters**: Param01 metrics × param_shift
+//!   8. **ModelParameters**: full reprice with the T₀ parameters on the T₁ market
 //!   9. **Residual**: Total P&L - sum(approximations)
 //!
 //! Aggregate Delta/Gamma and spot cross-Gamma use the first declared market scalar,

@@ -172,10 +172,12 @@ pub struct AttributionOptions {
     /// If not provided, a default set will be used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<Vec<String>>,
-    /// Strict validation mode. When omitted, official spec/execution reports
-    /// default to `true` so factor pricing errors fail closed instead of
-    /// being zeroed into residual. Set to `false` only for diagnostic runs
-    /// that must complete with a soft-failed factor.
+    /// Strict validation mode, for every method. When omitted, official
+    /// spec/execution reports default to `true`: an attribution flagged
+    /// invalid (a factor that could not be priced or measured) is returned as
+    /// an error instead of a result whose residual absorbed the failure. Set
+    /// to `false` only for diagnostic runs that must complete with a
+    /// soft-failed factor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strict_validation: Option<bool>,
     /// Rounding scale override (number of decimal places)

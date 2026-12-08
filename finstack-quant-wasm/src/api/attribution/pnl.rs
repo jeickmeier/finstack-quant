@@ -106,11 +106,7 @@ pub fn attribute_pnl_envelope_json(
 }
 
 /// Return the default waterfall factor ordering as canonical snake-case values.
-///
-/// # Errors
-///
-/// Rejects if the default factor identifiers cannot be serialized to
-/// JavaScript.
+/// @throws FinstackError if the default factor identifiers cannot be serialized to JavaScript.
 /// @returns Default waterfall factor names in execution order.
 #[wasm_bindgen(js_name = defaultWaterfallOrder, unchecked_return_type = "string[]")]
 pub fn default_waterfall_order() -> Result<JsValue, JsValue> {
@@ -122,11 +118,7 @@ pub fn default_waterfall_order() -> Result<JsValue, JsValue> {
 }
 
 /// Return the default metric IDs used by metrics-based attribution.
-///
-/// # Errors
-///
-/// Rejects if the default metric identifiers cannot be serialized to
-/// JavaScript.
+/// @throws FinstackError if the default metric identifiers cannot be serialized to JavaScript.
 /// @returns Default metric identifiers used by metrics-based attribution.
 #[wasm_bindgen(js_name = defaultAttributionMetrics, unchecked_return_type = "string[]")]
 pub fn default_attribution_metrics() -> Result<JsValue, JsValue> {
@@ -150,12 +142,7 @@ pub fn default_attribution_metrics() -> Result<JsValue, JsValue> {
 /// @param asOfT1 - Closing valuation date as an ISO-8601 string.
 /// @param targetCurrency - ISO-4217 currency of the returned P&L.
 /// @returns The P&L as a `Money` handle in `targetCurrency`.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if an input is malformed, kind `not_found`
-/// if a curve, market item or FX leg is missing, and kind `computation` if
-/// pricing fails.
+/// @throws FinstackError with kind `validation` if an input is malformed, kind `not_found` if a curve, market item or FX leg is missing, and kind `computation` if pricing fails.
 #[wasm_bindgen(js_name = pnlBridge)]
 pub fn pnl_bridge(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
@@ -205,11 +192,7 @@ pub fn pnl_bridge(
 /// # Returns
 ///
 /// One `PnlAttribution` object per instrument, in input order.
-///
-/// # Errors
-///
-/// Throws a classified `FinstackError` for malformed inputs or envelopes,
-/// or the first instrument's pricing, market-data, currency or validation error.
+/// @throws FinstackError for malformed inputs or envelopes, or the first instrument's pricing, market-data, currency or validation error.
 /// @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
 /// @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
 /// @returns One `PnlAttribution` object per instrument, in input order.
@@ -283,12 +266,6 @@ struct PnlReportRow<'a> {
 /// * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.
 /// * `instruments` - Ordered array of versioned instrument envelopes, each
 ///   an object or a JSON string.
-///
-/// # Errors
-///
-/// Returns a classified error if input decoding, serialization or an
-/// instrument's attribution fails.
-///
 /// @param options - Shared ISO valuation dates, attribution method and optional execution controls.
 /// @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.
 /// @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.
@@ -333,12 +310,7 @@ pub fn attribute_pnl_many_with_report(
 /// selection effects.
 /// @param spec - `ReturnContributionSpec` (object or JSON): positions with weights and returns, weighting scheme and optional benchmark.
 /// @returns Plain `ReturnContributionResult` object.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if the spec is malformed or violates the
-/// weighting/benchmark invariants (including a Brinson group with zero net
-/// weight but nonzero contribution).
+/// @throws FinstackError with kind `validation` if the spec is malformed or violates the weighting/benchmark invariants (including a Brinson group with zero net weight but nonzero contribution).
 #[wasm_bindgen(js_name = attributeReturnContribution, unchecked_return_type = "ReturnContributionResult")]
 pub fn attribute_return_contribution(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] spec: JsValue,

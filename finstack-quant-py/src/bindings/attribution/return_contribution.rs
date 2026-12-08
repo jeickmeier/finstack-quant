@@ -67,10 +67,10 @@ fn positions_from_dataframe(
     };
     let frame =
         if is_pandas_dataframe(frame)? && !table_column_names(frame)?.iter().any(|c| c == "id") {
-            let kwargs = PyDict::new(py);
-            kwargs.set_item("names", "id")?;
+            // The index becomes the `id` column (positional `mapper`; the
+            // `names=` keyword is not accepted by every pandas version).
             frame
-                .call_method("rename_axis", (), Some(&kwargs))?
+                .call_method1("rename_axis", ("id",))?
                 .call_method0("reset_index")?
         } else {
             frame.clone()
@@ -124,6 +124,17 @@ pub(crate) fn extract_return_contribution_spec(
         }
         return py_to_serde(py, dict.as_any(), "return contribution spec");
     }
+    if let Ok(text) = spec.cast::<pyo3::types::PyString>() {
+        // A JSON spec, as WASM accepts: keywords would be ambiguous with the
+        // document's own fields.
+        if as_of.is_some() || weighting.is_some() || factors.is_some() {
+            return Err(value_error(
+                "a JSON string spec carries as_of, weighting and factors itself; pass no keywords",
+            ));
+        }
+        return serde_json::from_str(text.to_str()?)
+            .map_err(|e| value_error(format!("invalid return contribution spec JSON: {e}")));
+    }
     if crate::bindings::dataframe_utils::is_dataframe_like(spec)? {
         let as_of = as_of.ok_or_else(|| {
             value_error("as_of is required when spec is a DataFrame or Arrow table")
@@ -142,7 +153,7 @@ pub(crate) fn extract_return_contribution_spec(
         });
     }
     Err(type_error(
-        "spec must be a dict, or a pandas DataFrame, Polars DataFrame, or Arrow table of positions",
+        "spec must be a dict, a JSON string, or a pandas DataFrame, Polars DataFrame, or Arrow table of positions",
     ))
 }
 

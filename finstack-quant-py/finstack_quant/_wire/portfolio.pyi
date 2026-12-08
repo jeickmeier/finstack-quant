@@ -3657,7 +3657,7 @@ class SensitivityStep(TypedDict):
     | Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |
     | Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |
     | Metrics-based | `Vol`, `Volga` | `vol_pnl` |
-    | Metrics-based | `Fx` | `fx_pnl` |
+    | Metrics-based | `Fx`, `FxGamma` | `fx_pnl` |
     | Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |
     | Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |
     | Metrics-based | `ModelParameters` | `model_params_pnl` |
@@ -6895,11 +6895,13 @@ class AttributionMeta(TypedDict):
     """
     tolerance_abs: float
     """
-    Absolute tolerance for residual validation.
+    Absolute tolerance for residual validation, in the currency of
+    `total_pnl`; finite and non-negative.
     """
     tolerance_pct: float
     """
-    Percentage tolerance for residual validation.
+    Relative tolerance for residual validation in **percent** of
+    `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
     """
 
 class CreditCarryByLevel(TypedDict):

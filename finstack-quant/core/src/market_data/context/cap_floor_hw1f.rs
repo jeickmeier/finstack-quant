@@ -105,6 +105,25 @@ impl MarketContext {
         Ok(())
     }
 
+    /// Every installed cap/floor Hull–White calibration, in key order.
+    ///
+    /// Attribution snapshots these with the volatility family so a model
+    /// change between two markets is attributed rather than left in residual.
+    pub fn cap_floor_hw1f_models(&self) -> impl Iterator<Item = &CapFloorHullWhiteModel> {
+        self.cap_floor_hw1f_models.values()
+    }
+
+    /// Remove every installed cap/floor Hull–White calibration.
+    ///
+    /// Used before installing a complete replacement set, so models present
+    /// only in the replaced market do not survive.
+    pub fn clear_cap_floor_hw1f_models_mut(&mut self) {
+        if !self.cap_floor_hw1f_models.is_empty() {
+            self.cap_floor_hw1f_models = Arc::default();
+            self.invalidate_scratch_tokens();
+        }
+    }
+
     /// Read a complete cap/floor Hull–White calibration for an exact strip.
     ///
     /// # Arguments

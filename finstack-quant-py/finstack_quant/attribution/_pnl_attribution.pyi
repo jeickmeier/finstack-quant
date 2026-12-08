@@ -1153,6 +1153,9 @@ class PnlAttribution(_FactoryOnly):
                 equity_id, level_name, sub-component name).
             key_b: secondary key when present (tenor, ``to``-currency, bucket
                 path); ``None`` otherwise.
+            level: ``"leaf"`` for the factor's additive rows (the leaf rows of
+                a factor sum to its aggregate field) or ``"breakdown"`` for a
+                drill-down that must not be summed with them.
             amount: float P&L amount.
             currency: 3-letter currency code.
 
@@ -1231,7 +1234,7 @@ class PnlAttribution(_FactoryOnly):
         Export the carry decomposition as a typed long :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns (``kind``, ``factor``, ``sub``, ``key_a``, ``key_b``,
-        ``amount``, ``currency``) are the same as :meth:`to_long_table`
+        ``level``, ``amount``, ``currency``) are the same as :meth:`to_long_table`
         but the kind values are limited to the ``"carry.*"`` family.
 
         Returns an empty table when ``carry_detail`` is not populated.

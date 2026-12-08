@@ -1,6 +1,6 @@
 //! P&L attribution entry points and JSON helpers.
 
-use crate::bindings::attribution::pnl_attribution::{PyPnlAttribution, wide_attribution_table};
+use crate::bindings::attribution::pnl_attribution::PyPnlAttribution;
 use crate::bindings::attribution::result_envelope::PyAttributionResultEnvelope;
 use crate::bindings::attribution::return_contribution::{
     PyReturnContributionResult, extract_return_contribution_spec,
@@ -8,7 +8,6 @@ use crate::bindings::attribution::return_contribution::{
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{extract_instrument, parse_label};
 use crate::bindings::json_bridge::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
@@ -328,7 +327,7 @@ pub(super) fn attribute_pnl_many(
     py: Python<'_>,
     inputs: &PyAttributionInputs,
     instruments: Vec<Bound<'_, PyAny>>,
-) -> PyResult<PyArrowTable> {
+) -> PyResult<Vec<PyPnlAttribution>> {
     let payloads = instruments
         .iter()
         .map(prepare_instrument)
@@ -343,7 +342,10 @@ pub(super) fn attribute_pnl_many(
             )
         })
         .map_err(core_to_py)?;
-    wide_attribution_table(&attributions)
+    Ok(attributions
+        .into_iter()
+        .map(|inner| PyPnlAttribution { inner })
+        .collect())
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "pnl_bridge")]

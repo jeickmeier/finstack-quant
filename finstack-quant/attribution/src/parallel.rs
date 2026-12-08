@@ -533,18 +533,16 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
             continue;
         };
         num_repricings += 1;
-        // Carry is not a restore factor. Discount and forward both land in
-        // rates on the full-cross path, so factor P&L adds into its field.
-        if spec.factor != AttributionFactor::Carry {
-            let field = attribution.factor_pnl_mut(&spec.factor);
-            *field = field.checked_add(pnl)?;
-        }
+        // Discount and forward both land in rates on the full-cross path, so
+        // factor P&L adds into its field.
+        let field = attribution.factor_pnl_mut(&spec.factor);
+        *field = field.checked_add(pnl)?;
         match spec.factor {
             AttributionFactor::CreditCurves => val_with_t0_credit = Some(reprice),
             AttributionFactor::Fx => stamp_fx_policy(
                 &mut attribution,
                 ccy,
-                "Combined FX exposure and translation P&L (see parallel.rs for details)",
+                "Parallel FX-exposure P&L: pricing impact of the T0 FX matrix restored on T1",
             ),
             _ => {}
         }
@@ -626,65 +624,80 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
     // instrument's T1 valuation (modulo non-issuer hazard curves) and the
     // telescope closes to `credit_curves_pnl` without any residual back-solve,
     // so cross-bp convexity never leaks into `curve_shape_pnl`.
-    if let Some(model) = credit_factor_model
-        && let Some(cascade) = plan_credit_cascade(
-            model,
-            instrument,
-            market_t0,
-            market_t1,
-            &mut attribution.meta.notes,
-        )?
-    {
-        // T1 market with T0 hazard for the issuer's curves.
-        let market_t0_credit = MarketSnapshot::restore_market(
-            market_t1,
-            &credit_snapshot,
-            MarketRestoreFlags::HAZARD,
-        )?;
-
-        // Base value for the cascade: exactly the reference point
-        // `credit_curves_pnl` is measured against. Reuse the credit
-        // factor's reprice when present; otherwise reprice once here.
-        let base_credit_val = match val_with_t0_credit {
-            Some(v) => v,
-            None => {
-                num_repricings += 1;
-                instrument.value(&market_t0_credit, as_of_t1)?
-            }
-        };
-
-        // Reprice each step's end-state market. Standalone attribution
-        // can fan these out; portfolio callers pass `Serial` so the
-        // outer position loop owns Rayon.
-        let steps = cascade.steps_with_cumulative_bp();
-        let reprice_step = |(step, cumulative_bp): &(&CreditCascadeStep, f64)| {
-            let market_step = cascade.step_market(
-                step,
-                *cumulative_bp,
-                market_t0,
-                &market_t0_credit,
+    // The detail is supplementary: a cascade that cannot be planned or
+    // repriced (no calibration recipe, no discount curve) leaves
+    // `credit_factor_detail` empty with a note, as the linear methods do;
+    // `credit_curves_pnl` is unaffected.
+    if let Some(model) = credit_factor_model {
+        let mut detail_notes = Vec::new();
+        let mut detail_repricings = 0;
+        let detail = (|| -> Result<Option<crate::CreditFactorAttribution>> {
+            let Some(cascade) =
+                plan_credit_cascade(model, instrument, market_t0, market_t1, &mut detail_notes)?
+            else {
+                return Ok(None);
+            };
+            // T1 market with T0 hazard for the issuer's curves.
+            let market_t0_credit = MarketSnapshot::restore_market(
                 market_t1,
-                &recalibration_provider,
+                &credit_snapshot,
+                MarketRestoreFlags::HAZARD,
             )?;
-            instrument.value(&market_step, as_of_t1)
-        };
-        let step_values: Vec<Money> = try_map_policy(execution_policy, &steps, reprice_step)?;
-        num_repricings += step_values.len();
 
-        // Telescope to per-step P&Ls: V_k − V_{k−1}, V_0 = base_credit_val.
-        let mut step_pnls: Vec<Money> = Vec::with_capacity(cascade.steps.len());
-        let mut prev = base_credit_val;
-        for v in &step_values {
-            step_pnls.push(compute_pnl(prev, *v, ccy, market_t1, as_of_t1)?);
-            prev = *v;
+            // Base value for the cascade: exactly the reference point
+            // `credit_curves_pnl` is measured against. Reuse the credit
+            // factor's reprice when present; otherwise reprice once here.
+            let base_credit_val = match val_with_t0_credit {
+                Some(v) => v,
+                None => {
+                    detail_repricings += 1;
+                    instrument.value(&market_t0_credit, as_of_t1)?
+                }
+            };
+
+            // Reprice each step's end-state market. Standalone attribution
+            // can fan these out; portfolio callers pass `Serial` so the
+            // outer position loop owns Rayon.
+            let steps = cascade.steps_with_cumulative_bp();
+            let reprice_step = |(step, cumulative_bp): &(&CreditCascadeStep, f64)| {
+                let market_step = cascade.step_market(
+                    step,
+                    *cumulative_bp,
+                    market_t0,
+                    &market_t0_credit,
+                    market_t1,
+                    &recalibration_provider,
+                )?;
+                instrument.value(&market_step, as_of_t1)
+            };
+            let step_values: Vec<Money> = try_map_policy(execution_policy, &steps, reprice_step)?;
+            detail_repricings += step_values.len();
+
+            // Telescope to per-step P&Ls: V_k − V_{k−1}, V_0 = base_credit_val.
+            let mut step_pnls: Vec<Money> = Vec::with_capacity(cascade.steps.len());
+            let mut prev = base_credit_val;
+            for v in &step_values {
+                step_pnls.push(compute_pnl(prev, *v, ccy, market_t1, as_of_t1)?);
+                prev = *v;
+            }
+
+            build_credit_factor_attribution(
+                model,
+                &cascade,
+                credit_factor_detail_options,
+                &step_pnls,
+            )
+            .map(Some)
+        })();
+        num_repricings += detail_repricings;
+        attribution.meta.notes.extend(detail_notes);
+        match detail {
+            Ok(detail) => attribution.credit_factor_detail = detail,
+            Err(e) => attribution
+                .meta
+                .notes
+                .push(format!("credit_factor_detail computation failed: {e}")),
         }
-
-        attribution.credit_factor_detail = Some(build_credit_factor_attribution(
-            model,
-            &cascade,
-            credit_factor_detail_options,
-            &step_pnls,
-        )?);
     }
 
     note_skipped_empty_t0_factors(

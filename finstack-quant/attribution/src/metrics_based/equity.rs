@@ -79,6 +79,8 @@ pub(super) fn apply_spot(
                     market_scalar_ids.len()
                 ));
             }
+        } else if market_scalar_ids.is_empty() {
+            apply_fx_spot_delta(inputs, attribution, delta, non_finite_detected);
         } else {
             *non_finite_detected = true;
             attribution.meta.notes.push(
@@ -86,4 +88,64 @@ pub(super) fn apply_spot(
             );
         }
     }
+}
+
+/// Delta of an instrument that declares no market scalar.
+///
+/// For an FX option the underlying is its FX pair: `Delta × ΔS + ½ Γ ΔS²`,
+/// with `ΔS` the absolute move of the pair rate (quote per base), lands in
+/// `fx_pnl` (where Parallel puts the same move). An instrument that also
+/// reports `Fx01` has its FX move attributed there already. Without an FX pair
+/// the Delta is a forward-rate delta (swaptions, caps/floors, IR future
+/// options) whose move the rates factor attributes through DV01, so it is not
+/// applied again.
+fn apply_fx_spot_delta(
+    inputs: &MetricsContext<'_>,
+    attribution: &mut PnlAttribution,
+    delta: f64,
+    non_finite_detected: &mut bool,
+) {
+    if inputs.val_t0.measures.contains_key(MetricId::Fx01.as_str()) {
+        attribution
+            .meta
+            .notes
+            .push("Delta not applied: the FX move is attributed through Fx01".into());
+        return;
+    }
+    let Some(spot_shift) = inputs.shifts.fx_spot_diff else {
+        attribution.meta.notes.push(
+            "Delta not applied: no declared spot or FX pair; its forward-rate move is \
+             attributed through DV01 in the rates factor"
+                .into(),
+        );
+        return;
+    };
+    let mut total = delta * spot_shift;
+    push_first_order_step(
+        attribution,
+        "Fx",
+        FactorWorking::Scalar {
+            unit: MoveUnit::PriceUnit,
+            sensitivity: delta,
+            market_move: spot_shift,
+        },
+        total,
+    );
+    if let Some(&gamma) = inputs.val_t0.measures.get(MetricId::Gamma.as_str()) {
+        let gamma_pnl = 0.5 * gamma * spot_shift * spot_shift;
+        total += gamma_pnl;
+        push_second_order_step(
+            attribution,
+            "FxGamma",
+            MoveUnit::PriceUnit,
+            spot_shift,
+            gamma_pnl,
+        );
+    }
+    attribution.fx_pnl = inputs.money(
+        total,
+        "FX spot (delta/gamma) P&L",
+        attribution,
+        non_finite_detected,
+    );
 }

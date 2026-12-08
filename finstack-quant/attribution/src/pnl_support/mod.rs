@@ -7,7 +7,7 @@ mod tests;
 
 pub(crate) use carry::{
     TotalReturnCarryInputs, apply_total_return_carry, frozen_market_at_horizon, horizon_value,
-    total_return_carry_inputs,
+    opening_rolled_to, total_return_carry_inputs,
 };
 pub(crate) use endpoints::{
     FactorWorking, InstrumentFactorUse, attribution_dependencies, compute_pnl, compute_pnl_with_fx,

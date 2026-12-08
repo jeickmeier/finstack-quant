@@ -13,13 +13,11 @@
 //! parallel ΔS_i shift on every credit curve.
 //!
 //! To preserve `credit_curves_pnl` *byte-identically* against the no-model
-//! single-step in the presence of non-parallel hazard curve moves, the final
-//! `Adder` step swaps the running hazard curves for the T1 hazard curves
-//! wholesale (instead of merely bumping by `Δadder_i` bp). The step is still
-//! labelled "Adder" — the bp-bump portion exactly equals `Δadder_i` for
-//! parallel moves; for non-parallel moves the residual tenor structure is
-//! absorbed into Adder, so all credit
-//! roll-down / curve-shape effects flow into the per-issuer adder.
+//! single-step in the presence of non-parallel hazard curve moves, a final
+//! `CurveShape` step swaps the running hazard curves for the T1 hazard curves
+//! wholesale. The `Adder` step is a parallel `Δadder_i` bp bump like the
+//! other steps; the residual tenor structure of a non-parallel move lands in
+//! `curve_shape_pnl`, not in the adder.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -109,10 +107,9 @@ pub(crate) fn credit_factor_model_id(model: &CreditFactorModel) -> Result<String
 /// enough to warrant a `tracing::warn!`. Expressed as a fraction of the
 /// total credit P&L (sum of |generic| + Σ|level| + |adder|).
 ///
-/// The adder step absorbs whatever residual hazard-curve shape remains after
-/// the parallel cascade steps (see module-level docs). A large adder
-/// magnitude indicates significant non-parallel curve moves that the
-/// hierarchy decomposition could not explain.
+/// A large adder magnitude indicates issuer-specific spread moves the
+/// hierarchy factors could not explain; non-parallel shape lands in the
+/// separate `CurveShape` step (see module-level docs).
 pub(crate) const ADDER_MAGNITUDE_WARN_RATIO: f64 = 0.05;
 
 /// Minimum factor-series/par-spread scale ratio treated as a unit
@@ -329,10 +326,10 @@ pub(crate) fn apply_curve_shape_residual(
 /// When the instrument has multiple hazard curves for the same issuer, the
 /// cascade uses the simple average ΔS across curves (in bp). This is exact for
 /// single-curve issuers and an approximation otherwise; all curves are shifted
-/// by the same bp at each step. The Adder step's snap-to-T1 absorbs any
-/// residual curve-shape differences so reconciliation remains exact, but the
-/// split between level-k and Adder for multi-curve divergent moves is
-/// approximate.
+/// by the same bp at each step. The final `CurveShape` step's snap-to-T1
+/// absorbs any residual curve-shape differences so reconciliation remains
+/// exact, but the split between level-k and Adder for multi-curve divergent
+/// moves is approximate.
 pub(crate) fn plan_credit_cascade(
     model: &CreditFactorModel,
     instrument: &Arc<dyn Instrument>,

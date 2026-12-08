@@ -599,7 +599,12 @@ fn taylor_attempts_fx_delta_vol_surface_store() {
         .unwrap();
     let instrument: Arc<dyn Instrument> = Arc::new(option);
     let config = finstack_quant_core::config::FinstackConfig::default();
-    let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
+    // A diagnostic run: the result is flagged invalid, so strict validation
+    // would turn it into an error.
+    let request = AttributionRequest {
+        strict_validation: false,
+        ..AttributionRequest::new(&instrument, &opening, &closing, start, end, &config)
+    };
     // An `FxDeltaVolSurface` prices only when its expiry clock equals the
     // valuation date, so no method can reprice the option at T1 on the T0
     // surface yet (FX options have no held-opening-quote theta state, unlike
@@ -619,6 +624,21 @@ fn taylor_attempts_fx_delta_vol_surface_store() {
         "the delta store must be attempted and its failure recorded: {:?}",
         pnl.meta.notes
     );
+
+    // Decision D5: under the default strict validation an invalid result is
+    // an error in every method, not a result with the failure in residual.
+    let strict = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
+    for method in [
+        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+        AttributionMethod::Parallel,
+    ] {
+        let error = attribute_pnl(&method, &strict).expect_err("strict validation");
+        assert!(
+            error.to_string().contains("strict validation")
+                || error.to_string().contains("expiry_clock"),
+            "{method:?}: {error}"
+        );
+    }
 }
 
 /// A range accrual declares its vol surface twice (lower and upper bound) and

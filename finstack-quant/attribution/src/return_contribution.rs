@@ -351,11 +351,18 @@ impl ReturnContributionSpec {
             ));
         }
 
+        let mut seen = std::collections::HashSet::with_capacity(self.positions.len());
         for position in &self.positions {
             if position.id.trim().is_empty() {
                 return Err(Error::Validation(
                     "return contribution position id must not be empty".to_string(),
                 ));
+            }
+            if !seen.insert(position.id.as_str()) {
+                return Err(Error::Validation(format!(
+                    "return contribution position id '{}' appears more than once",
+                    position.id
+                )));
             }
             if !position.period_return.is_finite() {
                 return Err(Error::Validation(format!(
@@ -552,7 +559,20 @@ fn market_value_weights(
                     .to_string(),
             ));
         }
-        return Ok(vec![0.0; positions.len()]);
+        return Err(Error::Validation(
+            "return contribution market values are all zero, so market-value weights are \
+             undefined"
+                .to_string(),
+        ));
+    }
+    // Decision D6: a return on negative net capital has no unambiguous sign
+    // (a gain divided by a negative denominator reports as a loss), so a
+    // net-short book is rejected rather than reported with flipped signs.
+    if matches!(weighting, ReturnContributionWeighting::NetMarketValue) && denominator < 0.0 {
+        return Err(Error::Validation(format!(
+            "return contribution net market value is negative ({denominator}); net-MV weights \
+             would flip the sign of every contribution. Use gross weighting for net-short books"
+        )));
     }
 
     // Audit fix: a small-but-nonzero net on a long/short book divides every

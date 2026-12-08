@@ -109,6 +109,8 @@ pub(super) struct CurveFactorInputs<'a> {
     pub(super) kind: CurveKind,
     pub(super) instrument: &'a Arc<dyn Instrument>,
     pub(super) market_t0: &'a MarketContext,
+    /// The opening market conditioned to T₁; rate moves are measured from it.
+    pub(super) market_t0_rolled: &'a MarketContext,
     pub(super) market_t1: &'a MarketContext,
     pub(super) as_of_t0: Date,
     pub(super) pv_t0: Money,
@@ -134,6 +136,7 @@ pub(super) fn compute_curve_factor(inputs: CurveFactorInputs<'_>) -> Result<Tayl
         kind,
         instrument,
         market_t0,
+        market_t0_rolled,
         market_t1,
         as_of_t0,
         pv_t0,
@@ -141,11 +144,12 @@ pub(super) fn compute_curve_factor(inputs: CurveFactorInputs<'_>) -> Result<Tayl
         config,
         repricings,
     } = inputs;
-    // Realized per-tenor moves on the standard bucket grid (bp).
+    // Realized per-tenor moves on the standard bucket grid (bp), measured from
+    // the forward-rolled opening curve so a pure roll-down is no move.
     let per_tenor_move_bp: Vec<f64> = match kind {
         CurveKind::Discount => {
             let (curve_t0, curve_t1) = (
-                market_t0.get_discount(curve_id.as_str())?,
+                market_t0_rolled.get_discount(curve_id.as_str())?,
                 market_t1.get_discount(curve_id.as_str())?,
             );
             STANDARD_BUCKETS_YEARS
@@ -161,7 +165,7 @@ pub(super) fn compute_curve_factor(inputs: CurveFactorInputs<'_>) -> Result<Tayl
         }
         CurveKind::Forward => crate::metrics_based::shifts::measure_forward_curve_tenor_shifts_bp(
             curve_id.as_str(),
-            market_t0,
+            market_t0_rolled,
             market_t1,
             &STANDARD_BUCKETS_YEARS,
         )?,

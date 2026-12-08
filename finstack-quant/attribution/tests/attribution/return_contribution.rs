@@ -244,9 +244,11 @@ fn return_contribution_rejects_zero_portfolio_weight_for_benchmark_relative() {
         ]
     });
 
+    // An all-zero book has no market-value weights at all, so it is rejected
+    // before benchmark-relative weights are considered.
     let err = attribute_return_contribution_json(&spec.to_string())
         .expect_err("benchmark-relative attribution requires normalized portfolio weights");
-    assert!(err.to_string().contains("portfolio weights"));
+    assert!(err.to_string().contains("all zero"), "{err}");
 }
 
 /// Audit fix: `net_market_value` weighting on a near-flat long/short book
@@ -586,5 +588,65 @@ fn return_contribution_group_table_preserves_order_and_nulls() {
     assert_eq!(
         empty.columns[2].data,
         TableColumnData::NullableFloat64(vec![])
+    );
+}
+
+/// Audit 2026-12-06 Q8 (decision D6) and return-contribution validation gaps.
+#[test]
+fn return_contribution_rejects_ill_defined_books() {
+    let run = |spec: Value| {
+        let spec: ReturnContributionSpec = serde_json::from_value(spec).expect("spec shape");
+        attribute_return_contribution(&spec)
+    };
+    // Long 40 at +10% and short −100 at −5% earn +9, but the net market value
+    // is −60: net-MV weights would report −15%.
+    let net_short = run(json!({
+        "as_of": "2026-09-29",
+        "weighting": "net_market_value",
+        "positions": [
+            {"id": "LONG", "market_value": 40.0, "return": 0.10},
+            {"id": "SHORT", "market_value": -100.0, "return": -0.05}
+        ]
+    }));
+    let error = net_short.expect_err("a net-short book has no net-MV weights");
+    assert!(error.to_string().contains("negative"), "{error}");
+
+    // The same book under gross weighting is fine: 40·0.10/140 + (−100)(−0.05)/140.
+    let gross = run(json!({
+        "as_of": "2026-09-29",
+        "positions": [
+            {"id": "LONG", "market_value": 40.0, "return": 0.10},
+            {"id": "SHORT", "market_value": -100.0, "return": -0.05}
+        ]
+    }))
+    .expect("gross weighting");
+    assert!((gross.portfolio_return - 9.0 / 140.0).abs() < 1e-12);
+
+    let duplicate = run(json!({
+        "as_of": "2026-09-29",
+        "positions": [
+            {"id": "A", "weight": 0.5, "return": 0.01},
+            {"id": "A", "weight": 0.5, "return": 0.02}
+        ]
+    }));
+    assert!(
+        duplicate
+            .expect_err("duplicate ids")
+            .to_string()
+            .contains("more than once")
+    );
+
+    let all_zero = run(json!({
+        "as_of": "2026-09-29",
+        "positions": [
+            {"id": "A", "market_value": 0.0, "return": 0.01},
+            {"id": "B", "market_value": 0.0, "return": 0.02}
+        ]
+    }));
+    assert!(
+        all_zero
+            .expect_err("all-zero book")
+            .to_string()
+            .contains("all zero")
     );
 }

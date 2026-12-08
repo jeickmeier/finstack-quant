@@ -146,9 +146,15 @@ fn store_available_greeks(
             .computed
             .entry(MetricId::ThetaRollDown)
             .or_insert(theta);
+        // One theta day on the configured basis, in calendar days: a
+        // trading-day theta (252/yr) covers 365/252 calendar days, so a
+        // consumer pairing it with a calendar window sees the mismatch.
+        let calendar_days = context
+            .get_metric_pricing_overrides()
+            .map_or(1.0, |overrides| 365.0 / overrides.theta_days_per_year());
         context
             .computed
             .entry(MetricId::ThetaPeriodDays)
-            .or_insert(1.0);
+            .or_insert(calendar_days);
     }
 }
