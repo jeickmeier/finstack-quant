@@ -11,12 +11,15 @@ use crate::error::{Error, Result};
 use crate::interpolation::calculate_interpolation_weights;
 use crate::spec::{CurveKind, OperationSpec, TenorMatchMode};
 use crate::warning::Warning;
+use finstack_quant_calibration::recalibration::hazard_tenor_pillar_time;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::bumps::{
     BumpMode, BumpSpec, BumpType, BumpUnits, Bumpable, MarketBump, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
-use finstack_quant_core::market_data::term_structures::{ForwardCurve, InflationCurve, PriceCurve};
+use finstack_quant_core::market_data::term_structures::{
+    ForwardCurve, HazardCurve, InflationCurve, PriceCurve,
+};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump,
@@ -121,13 +124,57 @@ enum BumpDelivery {
     SolveToPar,
 }
 
+/// How a node tenor label maps to a time on the curve's knot axis.
+#[derive(Clone, Copy)]
+enum NodeClock<'a> {
+    /// Anniversary of `as_of` measured in `day_count` (direct-shift curves).
+    Anniversary { as_of: Date, day_count: DayCount },
+    /// A quote-calibrated hazard curve: tenors follow the curve's own quoting
+    /// rule ([`hazard_tenor_pillar_time`]), so `"5Y"` on a tenor-quoted curve
+    /// is its CDS roll-date pillar. A curve calibrated from date pillars has
+    /// no tenor rule and uses the anniversary clock.
+    Hazard {
+        curve: &'a HazardCurve,
+        as_of: Date,
+        day_count: DayCount,
+    },
+}
+
+impl NodeClock<'_> {
+    /// Curve time of `tenor` and its `to_years_approx` alias for knot matching.
+    fn years(&self, tenor: &Tenor) -> Result<(f64, f64)> {
+        let (as_of, day_count) = match *self {
+            Self::Anniversary { as_of, day_count } => (as_of, day_count),
+            Self::Hazard {
+                curve,
+                as_of,
+                day_count,
+            } => {
+                if let Some(t) = hazard_tenor_pillar_time(curve, tenor)? {
+                    return Ok((t, t));
+                }
+                (as_of, day_count)
+            }
+        };
+        let years = tenor
+            .to_years_with_context(
+                as_of,
+                None,
+                BusinessDayConvention::Unadjusted,
+                day_count,
+                finstack_quant_core::dates::DayCountContext::default(),
+            )
+            .map_err(|e| Error::Internal(e.to_string()))?;
+        Ok((years, tenor.to_years_approx()))
+    }
+}
+
 fn resolve_bump_targets(
     curve_id: &str,
     nodes: &[(String, f64)],
     knots: &[f64],
     match_mode: TenorMatchMode,
-    as_of: finstack_quant_core::dates::Date,
-    day_count: DayCount,
+    clock: NodeClock<'_>,
     delivery: BumpDelivery,
 ) -> Result<BumpTargetResult> {
     // Interpolate nodes are split jointly onto pillars by `min_norm_pillar_bumps`
@@ -148,16 +195,7 @@ fn resolve_bump_targets(
             (0.0, 0.0)
         } else {
             let tenor = Tenor::parse(tenor_str).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-            let tenor_years_ctx = tenor
-                .to_years_with_context(
-                    as_of,
-                    None,
-                    BusinessDayConvention::Unadjusted,
-                    day_count,
-                    finstack_quant_core::dates::DayCountContext::default(),
-                )
-                .map_err(|e| Error::Internal(e.to_string()))?;
-            (tenor_years_ctx, tenor.to_years_approx())
+            clock.years(&tenor)?
         };
 
         let add = *bp;
@@ -773,8 +811,10 @@ pub(crate) fn curve_node_effects(
                 nodes,
                 &knots,
                 match_mode,
-                as_of,
-                base_curve.day_count(),
+                NodeClock::Anniversary {
+                    as_of,
+                    day_count: base_curve.day_count(),
+                },
                 BumpDelivery::Direct,
             )?;
             calibrate_native_interpolant(
@@ -810,8 +850,10 @@ pub(crate) fn curve_node_effects(
                 nodes,
                 &knots,
                 match_mode,
-                as_of,
-                base_curve.day_count(),
+                NodeClock::Anniversary {
+                    as_of,
+                    day_count: base_curve.day_count(),
+                },
                 BumpDelivery::Direct,
             )?;
             calibrate_native_interpolant(
@@ -845,8 +887,11 @@ pub(crate) fn curve_node_effects(
                 nodes,
                 &knots,
                 match_mode,
-                as_of,
-                base_curve.day_count(),
+                NodeClock::Hazard {
+                    curve: base_curve.as_ref(),
+                    as_of,
+                    day_count: base_curve.day_count(),
+                },
                 BumpDelivery::SolveToPar,
             )?;
             let bump_req = QuoteBump::TenorsBp(result.targets);
@@ -871,8 +916,10 @@ pub(crate) fn curve_node_effects(
                 nodes,
                 &knots,
                 match_mode,
-                as_of,
-                base_curve.day_count(),
+                NodeClock::Anniversary {
+                    as_of,
+                    day_count: base_curve.day_count(),
+                },
                 BumpDelivery::Direct,
             )?;
             calibrate_native_interpolant(
@@ -937,8 +984,10 @@ pub(crate) fn commodity_curve_node_pct_effects(
         nodes,
         &knots,
         match_mode,
-        as_of,
-        base_curve.day_count(),
+        NodeClock::Anniversary {
+            as_of,
+            day_count: base_curve.day_count(),
+        },
         BumpDelivery::Direct,
     )?;
     calibrate_native_interpolant(
@@ -999,8 +1048,10 @@ pub(crate) fn vol_index_node_effects(
         nodes,
         &knots,
         match_mode,
-        as_of,
-        base_curve.day_count(),
+        NodeClock::Anniversary {
+            as_of,
+            day_count: base_curve.day_count(),
+        },
         BumpDelivery::Direct,
     )?;
 
@@ -1680,8 +1731,10 @@ mod tests {
             &nodes,
             &[1.0, 3.0, 5.0],
             TenorMatchMode::Interpolate,
-            date!(2025 - 01 - 01),
-            DayCount::Thirty360,
+            NodeClock::Anniversary {
+                as_of: date!(2025 - 01 - 01),
+                day_count: DayCount::Thirty360,
+            },
             BumpDelivery::SolveToPar,
         )
         .expect("targets resolve");
@@ -1765,8 +1818,10 @@ mod tests {
             &nodes,
             &[1.0, 3.0, 5.0],
             TenorMatchMode::Interpolate,
-            date!(2025 - 01 - 01),
-            DayCount::Thirty360,
+            NodeClock::Anniversary {
+                as_of: date!(2025 - 01 - 01),
+                day_count: DayCount::Thirty360,
+            },
             BumpDelivery::SolveToPar,
         )
         .err()
