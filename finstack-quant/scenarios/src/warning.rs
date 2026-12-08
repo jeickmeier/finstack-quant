@@ -59,14 +59,6 @@ pub enum Warning {
         reason: String,
     },
 
-    /// Statement node had no forecast values to modify.
-    StatementNodeNoValues {
-        /// Statement node identifier.
-        node_id: String,
-        /// Operation that was attempted (e.g. `"forecast_percent"`).
-        op: String,
-    },
-
     /// Statement operation failed.
     StatementOpFailed {
         /// Statement node identifier.
@@ -209,10 +201,6 @@ impl fmt::Display for Warning {
                 curve_id,
                 reason,
             } => write!(f, "Rate binding {node_id}->{curve_id}: {reason}"),
-            Warning::StatementNodeNoValues { node_id, op } => write!(
-                f,
-                "Statement node '{node_id}' has no forecast values to modify (op: {op})"
-            ),
             Warning::StatementOpFailed {
                 node_id,
                 op,

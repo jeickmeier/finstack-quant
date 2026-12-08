@@ -4311,6 +4311,11 @@ class OperationSpecVolSurfaceBucketPct(TypedDict):
 class OperationSpecStmtForecastPercent(TypedDict):
     """
     Statement forecast percent change.
+
+    Scales every forecast period of the node: explicit forecast values in
+    place and, for a node with a forecast spec, each spec-driven period's
+    evaluated value, written back as an explicit value. A node with neither
+    is a validation error; actual periods are never changed.
     """
 
     kind: Literal["stmt_forecast_percent"]
@@ -4326,6 +4331,10 @@ class OperationSpecStmtForecastPercent(TypedDict):
 class OperationSpecStmtForecastAssign(TypedDict):
     """
     Statement forecast value assignment.
+
+    Assigns the value to every forecast period of the node, including the
+    spec-driven periods of a node with a forecast spec. A node with neither
+    explicit forecast values nor a forecast spec is a validation error.
     """
 
     kind: Literal["stmt_forecast_assign"]
@@ -7509,21 +7518,6 @@ class WarningRateBindingFailed(TypedDict):
     Underlying error message.
     """
 
-class WarningStatementNodeNoValues(TypedDict):
-    """
-    Statement node had no forecast values to modify.
-    """
-
-    kind: Literal["statement_node_no_values"]
-    node_id: str
-    """
-    Statement node identifier.
-    """
-    op: str
-    """
-    Operation that was attempted (e.g. `"forecast_percent"`).
-    """
-
 class WarningStatementOpFailed(TypedDict):
     """
     Statement operation failed.
@@ -7696,7 +7690,6 @@ Warning: TypeAlias = (
     | WarningUnresolvedTarget
     | WarningRateBindingNoForecastValues
     | WarningRateBindingFailed
-    | WarningStatementNodeNoValues
     | WarningStatementOpFailed
     | WarningModelEvaluation
     | WarningModelReevaluationFailed

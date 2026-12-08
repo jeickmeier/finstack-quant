@@ -328,6 +328,11 @@ pub enum OperationSpec {
 
     /// Statement forecast percent change.
     ///
+    /// Scales every forecast period of the node: explicit forecast values in
+    /// place and, for a node with a forecast spec, each spec-driven period's
+    /// evaluated value, written back as an explicit value. A node with neither
+    /// is a validation error; actual periods are never changed.
+    ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
@@ -345,6 +350,10 @@ pub enum OperationSpec {
     },
 
     /// Statement forecast value assignment.
+    ///
+    /// Assigns the value to every forecast period of the node, including the
+    /// spec-driven periods of a node with a forecast spec. A node with neither
+    /// explicit forecast values nor a forecast spec is a validation error.
     ///
     /// # Example
     /// ```rust

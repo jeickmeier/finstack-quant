@@ -496,6 +496,13 @@ class OperationSpec(_FactoryOnly):
         """
         Statement forecast percent change.
 
+        Scales every forecast period of the node: explicit forecast values in
+        place and, for a node with a forecast spec, each spec-driven period's
+        evaluated value, written back as an explicit value. Actual periods are
+        never changed. Applying a scenario raises ``ValueError`` when the node
+        has neither explicit forecast values nor a forecast spec, and
+        ``KeyError`` when the node does not exist.
+
         Parameters
         ----------
         node_id : str
@@ -524,6 +531,11 @@ class OperationSpec(_FactoryOnly):
     def stmt_forecast_assign(cls, node_id: str, value: float) -> OperationSpec:
         """
         Statement forecast value assignment.
+
+        Assigns the value to every forecast period of the node, including the
+        spec-driven periods of a node with a forecast spec. Applying a scenario
+        raises ``ValueError`` when the node has neither explicit forecast values
+        nor a forecast spec, and ``KeyError`` when the node does not exist.
 
         Parameters
         ----------

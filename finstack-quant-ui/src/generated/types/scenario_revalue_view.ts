@@ -462,18 +462,6 @@ export type DB3A70F30000C75370Aed =
       [k: string]: unknown;
     }
   | {
-      kind: "statement_node_no_values";
-      /**
-       * Statement node identifier.
-       */
-      node_id: string;
-      /**
-       * Operation that was attempted (e.g. `"forecast_percent"`).
-       */
-      op: string;
-      [k: string]: unknown;
-    }
-  | {
       kind: "statement_op_failed";
       /**
        * Statement node identifier.

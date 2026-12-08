@@ -4162,21 +4162,6 @@ class WarningRateBindingFailed(TypedDict):
     Underlying error message.
     """
 
-class WarningStatementNodeNoValues(TypedDict):
-    """
-    Statement node had no forecast values to modify.
-    """
-
-    kind: Literal["statement_node_no_values"]
-    node_id: str
-    """
-    Statement node identifier.
-    """
-    op: str
-    """
-    Operation that was attempted (e.g. `"forecast_percent"`).
-    """
-
 class WarningStatementOpFailed(TypedDict):
     """
     Statement operation failed.
@@ -4349,7 +4334,6 @@ Warning: TypeAlias = (
     | WarningUnresolvedTarget
     | WarningRateBindingNoForecastValues
     | WarningRateBindingFailed
-    | WarningStatementNodeNoValues
     | WarningStatementOpFailed
     | WarningModelEvaluation
     | WarningModelReevaluationFailed

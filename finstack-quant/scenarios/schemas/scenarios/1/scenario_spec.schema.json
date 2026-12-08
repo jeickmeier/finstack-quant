@@ -1836,7 +1836,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Statement forecast percent change.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StmtForecastPercent {\n    node_id: \"Revenue\".into(),\n    pct: -5.0, // -5% revenue decrease\n};\n```",
+          "description": "Statement forecast percent change.\n\nScales every forecast period of the node: explicit forecast values in\nplace and, for a node with a forecast spec, each spec-driven period's\nevaluated value, written back as an explicit value. A node with neither\nis a validation error; actual periods are never changed.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StmtForecastPercent {\n    node_id: \"Revenue\".into(),\n    pct: -5.0, // -5% revenue decrease\n};\n```",
           "properties": {
             "kind": {
               "const": "stmt_forecast_percent",
@@ -1861,7 +1861,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Statement forecast value assignment.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StmtForecastAssign {\n    node_id: \"Revenue\".into(),\n    value: 1_000_000.0,\n};\n```",
+          "description": "Statement forecast value assignment.\n\nAssigns the value to every forecast period of the node, including the\nspec-driven periods of a node with a forecast spec. A node with neither\nexplicit forecast values nor a forecast spec is a validation error.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StmtForecastAssign {\n    node_id: \"Revenue\".into(),\n    value: 1_000_000.0,\n};\n```",
           "properties": {
             "kind": {
               "const": "stmt_forecast_assign",

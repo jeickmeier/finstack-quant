@@ -3339,29 +3339,6 @@
           "type": "object"
         },
         {
-          "description": "Statement node had no forecast values to modify.",
-          "properties": {
-            "kind": {
-              "const": "statement_node_no_values",
-              "type": "string"
-            },
-            "node_id": {
-              "description": "Statement node identifier.",
-              "type": "string"
-            },
-            "op": {
-              "description": "Operation that was attempted (e.g. `\"forecast_percent\"`).",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "node_id",
-            "op"
-          ],
-          "type": "object"
-        },
-        {
           "description": "Statement operation failed.",
           "properties": {
             "kind": {

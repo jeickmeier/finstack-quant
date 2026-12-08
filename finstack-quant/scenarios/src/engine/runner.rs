@@ -25,8 +25,8 @@ use std::sync::Arc;
 
 /// Apply one rate binding, recording a warning instead of a hard error.
 ///
-/// Returns `true` when the binding update succeeded (including the no-forecast
-/// case) and `false` when it failed.
+/// Returns `true` when the binding assigned at least one forecast value, and
+/// `false` when it had no forecast period to assign or failed.
 pub(super) fn apply_rate_binding(
     binding: &RateBindingSpec,
     model: &mut FinancialModelSpec,
@@ -35,14 +35,14 @@ pub(super) fn apply_rate_binding(
     warnings: &mut Vec<Warning>,
 ) -> bool {
     match crate::adapters::statements::update_rate_from_binding(binding, model, market, calendar) {
-        Ok(true) => true,
-        Ok(false) => {
+        Ok(0) => {
             warnings.push(Warning::RateBindingNoForecastValues {
                 node_id: binding.node_id.as_str().to_string(),
                 curve_id: binding.curve_id.as_str().to_string(),
             });
-            true
+            false
         }
+        Ok(_) => true,
         Err(e) => {
             warnings.push(Warning::RateBindingFailed {
                 node_id: binding.node_id.as_str().to_string(),
@@ -90,7 +90,7 @@ pub(super) fn statement_model<'m>(
 }
 
 pub(super) fn record_forecast_result(
-    result: Result<bool>,
+    result: Result<usize>,
     node_id: &NodeId,
     op: &str,
     applied: &mut usize,
@@ -98,14 +98,11 @@ pub(super) fn record_forecast_result(
     warnings: &mut Vec<Warning>,
 ) {
     match result {
-        Ok(true) => {
+        Ok(0) => {}
+        Ok(_) => {
             *applied += 1;
             *applied_stmt_ops += 1;
         }
-        Ok(false) => warnings.push(Warning::StatementNodeNoValues {
-            node_id: node_id.as_str().to_string(),
-            op: op.to_string(),
-        }),
         Err(e) => warnings.push(Warning::StatementOpFailed {
             node_id: node_id.as_str().to_string(),
             op: op.to_string(),
@@ -115,14 +112,17 @@ pub(super) fn record_forecast_result(
 }
 
 /// Fail before any mutation when a statement operation or rate binding names
-/// a model node or curve that does not exist.
+/// a model node or curve that does not exist, or a forecast shock has nothing
+/// to change.
 ///
 /// Statement and rate-binding operations run after the market is committed,
 /// so these lookups are checked up front: a forecast shock or binding on a
 /// missing node is [`Error::NodeNotFound`](crate::error::Error::NodeNotFound),
 /// and a binding to a curve in neither the discount nor the forward
 /// collection is [`Error::MarketDataNotFound`](crate::error::Error::MarketDataNotFound).
-/// Scenario operations never add curves, so the opening market decides.
+/// A forecast shock on a node with no explicit forecast value and no forecast
+/// spec is a validation error. Scenario operations never add curves or remove
+/// forecast periods, so the opening market and model decide.
 fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Result<()> {
     let standing = ctx
         .rate_bindings
@@ -139,10 +139,18 @@ fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Resul
     });
     let bindings: Vec<&RateBindingSpec> = standing.chain(operation_bindings).collect();
     if let Some(model) = ctx.model.as_deref() {
-        for node_id in nodes.chain(bindings.iter().map(|binding| &binding.node_id)) {
-            if model.get_node(node_id.as_str()).is_none() {
+        for node_id in nodes {
+            if !crate::adapters::statements::has_forecast_targets(model, node_id.as_str())? {
+                return Err(crate::error::Error::Validation(format!(
+                    "Statement node '{node_id}' has no forecast period to shock: it holds no \
+                     explicit forecast value and has no forecast spec"
+                )));
+            }
+        }
+        for binding in &bindings {
+            if model.get_node(binding.node_id.as_str()).is_none() {
                 return Err(crate::error::Error::NodeNotFound {
-                    node_id: node_id.as_str().to_string(),
+                    node_id: binding.node_id.as_str().to_string(),
                 });
             }
         }
@@ -617,6 +625,8 @@ impl ScenarioEngine {
                                 model,
                                 node_id.as_str(),
                                 pct,
+                                ctx.market,
+                                ctx.as_of,
                             ),
                             node_id,
                             "forecast_percent",
