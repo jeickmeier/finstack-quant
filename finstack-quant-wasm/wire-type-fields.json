@@ -7046,7 +7046,6 @@
     "inst_type",
     "instrument_id",
     "kind",
-    "label",
     "node_id",
     "op",
     "reason",

@@ -4342,6 +4342,9 @@ class OperationSpecStmtForecastAssign(TypedDict):
 class OperationSpecInstrumentSpreadBpByAttr(TypedDict):
     """
     Instrument spread shock by exact attribute match (FI only).
+
+    Matches whose pricer cannot read the scenario spread are left unchanged
+    and reported, as for [`OperationSpec::InstrumentSpreadBpByType`].
     """
 
     attrs: dict[str, str]
@@ -4375,6 +4378,11 @@ class OperationSpecInstrumentPricePctByType(TypedDict):
 class OperationSpecInstrumentSpreadBpByType(TypedDict):
     """
     Instrument spread shock by type.
+
+    Only instruments whose pricer reads the scenario spread take the shock
+    (today bonds with no options, no credit curve and no price-pinning
+    quote). Any other match is left unchanged, is not counted as applied and
+    raises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).
     """
 
     bp: float
@@ -7556,21 +7564,25 @@ class WarningFxTriangulationInconsistent(TypedDict):
     """
     kind: Literal["fx_triangulation_inconsistent"]
 
-class WarningInstrumentShockFallback(TypedDict):
+class WarningInstrumentShockNotApplied(TypedDict):
     """
-    Instrument shock fell back to attribute metadata because no pricing
-    override was exposed by the instrument's pricer.
+    A matched instrument's pricer cannot honour the shock, so it was left
+    unchanged: not counted in `operations_applied` and not listed in
+    `changed_instrument_indices`. A price shock needs scenario pricing
+    overrides; a spread shock also needs the pricer to read the scenario
+    spread (today only bonds with no options, no credit curve and no
+    price-pinning quote do).
     """
 
     inst_type: InstrumentType
     """
-    Canonical instrument type that could not apply the shock directly.
+    Canonical type of the instrument that could not take the shock.
     """
-    kind: Literal["instrument_shock_fallback"]
-    label: str
+    instrument_id: str
     """
-    Instrument label (id / name / unidentified).
+    Identifier of the instrument left unchanged.
     """
+    kind: Literal["instrument_shock_not_applied"]
     shock_kind: str
     """
     Whether the shock is a price (`"price"`) or spread (`"spread"`).
@@ -7687,7 +7699,7 @@ Warning: TypeAlias = (
     | WarningModelEvaluation
     | WarningModelReevaluationFailed
     | WarningFxTriangulationInconsistent
-    | WarningInstrumentShockFallback
+    | WarningInstrumentShockNotApplied
     | WarningInstrumentShockNoMatch
     | WarningCorrelationShockNoMatch
     | WarningCorrelationClamped

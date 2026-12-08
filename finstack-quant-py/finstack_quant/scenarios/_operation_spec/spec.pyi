@@ -586,6 +586,12 @@ class OperationSpec(_FactoryOnly):
         """
         Instrument spread shock (additive basis points) by exact attribute match.
 
+        Only instruments whose pricer reads a scenario spread take the shock
+        (today a bond with no options, no credit curve and no price-pinning
+        quote). Any other matched instrument is left unchanged, is not counted
+        in ``operations_applied`` and is reported by an
+        ``instrument_shock_not_applied`` warning.
+
         Parameters
         ----------
         attrs : Mapping[str, str] | Sequence[tuple[str, str]]
@@ -645,6 +651,12 @@ class OperationSpec(_FactoryOnly):
     def instrument_spread_bp_by_type(cls, instrument_types: list[str], bp: float) -> OperationSpec:
         """
         Instrument spread shock by ``InstrumentType`` (snake_case strings).
+
+        Only instruments whose pricer reads a scenario spread take the shock
+        (today a bond with no options, no credit curve and no price-pinning
+        quote). Any other matched instrument is left unchanged, is not counted
+        in ``operations_applied`` and is reported by an
+        ``instrument_shock_not_applied`` warning.
 
         Parameters
         ----------

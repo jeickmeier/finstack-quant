@@ -395,6 +395,9 @@ pub enum OperationSpec {
 
     /// Instrument spread shock by exact attribute match (FI only).
     ///
+    /// Matches whose pricer cannot read the scenario spread are left unchanged
+    /// and reported, as for [`OperationSpec::InstrumentSpreadBpByType`].
+    ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
@@ -448,13 +451,18 @@ pub enum OperationSpec {
 
     /// Instrument spread shock by type.
     ///
+    /// Only instruments whose pricer reads the scenario spread take the shock
+    /// (today bonds with no options, no credit curve and no price-pinning
+    /// quote). Any other match is left unchanged, is not counted as applied and
+    /// raises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).
+    ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
     /// use finstack_quant_valuations::pricer::InstrumentType;
     ///
     /// let op = OperationSpec::InstrumentSpreadBpByType {
-    ///     instrument_types: vec![InstrumentType::Cds],
+    ///     instrument_types: vec![InstrumentType::Bond],
     ///     bp: 100.0,
     /// };
     /// ```

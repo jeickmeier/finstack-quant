@@ -3674,18 +3674,18 @@
           "type": "object"
         },
         {
-          "description": "Instrument shock fell back to attribute metadata because no pricing\noverride was exposed by the instrument's pricer.",
+          "description": "A matched instrument's pricer cannot honour the shock, so it was left\nunchanged: not counted in `operations_applied` and not listed in\n`changed_instrument_indices`. A price shock needs scenario pricing\noverrides; a spread shock also needs the pricer to read the scenario\nspread (today only bonds with no options, no credit curve and no\nprice-pinning quote do).",
           "properties": {
             "inst_type": {
               "$ref": "#/$defs/InstrumentType",
-              "description": "Canonical instrument type that could not apply the shock directly."
+              "description": "Canonical type of the instrument that could not take the shock."
             },
-            "kind": {
-              "const": "instrument_shock_fallback",
+            "instrument_id": {
+              "description": "Identifier of the instrument left unchanged.",
               "type": "string"
             },
-            "label": {
-              "description": "Instrument label (id / name / unidentified).",
+            "kind": {
+              "const": "instrument_shock_not_applied",
               "type": "string"
             },
             "shock_kind": {
@@ -3697,7 +3697,7 @@
             "kind",
             "shock_kind",
             "inst_type",
-            "label"
+            "instrument_id"
           ],
           "type": "object"
         },

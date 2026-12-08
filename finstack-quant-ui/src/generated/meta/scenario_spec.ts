@@ -363,7 +363,7 @@ export default [
   {
     "path": "#/$defs/d_4a1bd77a72c86da677de/oneOf/16",
     "source": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json#/$defs/OperationSpec/oneOf/16",
-    "description": "Instrument spread shock by exact attribute match (FI only).\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse indexmap::IndexMap;\n\nlet mut attrs = IndexMap::new();\nattrs.insert(\"rating\".into(), \"CCC\".into());\n\nlet op = OperationSpec::InstrumentSpreadBpByAttr {\n    attrs,\n    bp: 50.0,\n};\n```\n\nMatching semantics:\n- Only instrument metadata key/value pairs are considered (the `meta` map on\n  `Attributes`); tag sets are ignored.\n- Attribute keys/values compared case-insensitively\n- AND semantics (all provided pairs must match metadata)\n- An empty attribute map is rejected at validation time. Use\n  [`OperationSpec::InstrumentSpreadBpByType`] with an explicit list of\n  instrument types to apply a broad shock."
+    "description": "Instrument spread shock by exact attribute match (FI only).\n\nMatches whose pricer cannot read the scenario spread are left unchanged\nand reported, as for [`OperationSpec::InstrumentSpreadBpByType`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse indexmap::IndexMap;\n\nlet mut attrs = IndexMap::new();\nattrs.insert(\"rating\".into(), \"CCC\".into());\n\nlet op = OperationSpec::InstrumentSpreadBpByAttr {\n    attrs,\n    bp: 50.0,\n};\n```\n\nMatching semantics:\n- Only instrument metadata key/value pairs are considered (the `meta` map on\n  `Attributes`); tag sets are ignored.\n- Attribute keys/values compared case-insensitively\n- AND semantics (all provided pairs must match metadata)\n- An empty attribute map is rejected at validation time. Use\n  [`OperationSpec::InstrumentSpreadBpByType`] with an explicit list of\n  instrument types to apply a broad shock."
   },
   {
     "path": "#/$defs/d_4a1bd77a72c86da677de/oneOf/16/properties/attrs",
@@ -415,7 +415,7 @@ export default [
   {
     "path": "#/$defs/d_4a1bd77a72c86da677de/oneOf/18",
     "source": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json#/$defs/OperationSpec/oneOf/18",
-    "description": "Instrument spread shock by type.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_valuations::pricer::InstrumentType;\n\nlet op = OperationSpec::InstrumentSpreadBpByType {\n    instrument_types: vec![InstrumentType::Cds],\n    bp: 100.0,\n};\n```"
+    "description": "Instrument spread shock by type.\n\nOnly instruments whose pricer reads the scenario spread take the shock\n(today bonds with no options, no credit curve and no price-pinning\nquote). Any other match is left unchanged, is not counted as applied and\nraises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_valuations::pricer::InstrumentType;\n\nlet op = OperationSpec::InstrumentSpreadBpByType {\n    instrument_types: vec![InstrumentType::Bond],\n    bp: 100.0,\n};\n```"
   },
   {
     "path": "#/$defs/d_4a1bd77a72c86da677de/oneOf/18/properties/bp",

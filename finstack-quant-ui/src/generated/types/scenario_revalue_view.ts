@@ -511,7 +511,7 @@ export type DB3A70F30000C75370Aed =
     }
   | {
       /**
-       * Canonical instrument type that could not apply the shock directly.
+       * Canonical type of the instrument that could not take the shock.
        */
       inst_type:
         | "bond"
@@ -593,11 +593,11 @@ export type DB3A70F30000C75370Aed =
         | "volatility_index_future_option"
         | "asset_backed_facility"
         | "structured_credit_tranche";
-      kind: "instrument_shock_fallback";
       /**
-       * Instrument label (id / name / unidentified).
+       * Identifier of the instrument left unchanged.
        */
-      label: string;
+      instrument_id: string;
+      kind: "instrument_shock_not_applied";
       /**
        * Whether the shock is a price (`"price"`) or spread (`"spread"`).
        */

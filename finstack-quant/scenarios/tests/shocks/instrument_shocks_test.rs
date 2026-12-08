@@ -128,9 +128,7 @@ fn test_instrument_type_price_shock_matching() {
                 shock
             );
         } else {
-            // Fallback for instruments without scenario_overrides
-            let meta = &instrument.attributes().meta;
-            assert!(meta.contains_key("scenario_price_shock_decimal"));
+            panic!("bonds expose scenario pricing overrides");
         }
     }
 }
@@ -887,5 +885,99 @@ fn test_attr_filter_ignores_tags_uses_meta_only() {
             .any(|w| w.to_string().contains("No instruments matched")),
         "expected no match when only tags overlap: {:?}",
         report.warnings
+    );
+}
+
+/// M2 / D3: the CDS pricer reads no scenario spread override, so a spread shock
+/// on a CDS cannot be honoured. It must be skipped honestly: no operation
+/// counted, no changed instrument index, one `InstrumentShockNotApplied`
+/// warning naming the CDS, and PV unchanged (no inert metadata written).
+#[test]
+fn spread_shock_on_cds_is_reported_not_applied() {
+    use finstack_quant_scenarios::Warning;
+    use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
+
+    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let mut market = MarketContext::new();
+    let cds = CreditDefaultSwap::example().expect("cds example");
+    let cds_id = cds.id().to_string();
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(cds)];
+    let scenario = ScenarioSpec {
+        id: "cds_spread".into(),
+        operations: vec![OperationSpec::InstrumentSpreadBpByType {
+            instrument_types: vec![InstrumentType::Cds],
+            bp: 100.0,
+        }],
+        ..Default::default()
+    };
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        rate_bindings: None,
+        calendar: None,
+        as_of: base_date,
+    };
+    let report = ScenarioEngine::new().apply(&scenario, &mut ctx).unwrap();
+
+    assert_eq!(report.operations_applied, 0, "seen {report:?}");
+    assert!(report.changes.changed_instrument_indices.is_empty());
+    assert_eq!(
+        report.warnings,
+        vec![Warning::InstrumentShockNotApplied {
+            shock_kind: "spread".into(),
+            inst_type: InstrumentType::Cds,
+            instrument_id: cds_id,
+        }]
+    );
+    assert!(
+        !instruments[0]
+            .attributes()
+            .meta
+            .contains_key("scenario_spread_shock_bp"),
+        "no inert metadata may be written"
+    );
+}
+
+/// The SVB case: an attribute filter whose only match is a CDS reports the
+/// CDS as not applied, and only that. It did match, so no no-match warning.
+#[test]
+fn attr_spread_shock_matching_only_a_cds_reports_one_not_applied_warning() {
+    use finstack_quant_scenarios::Warning;
+    use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
+
+    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let mut market = MarketContext::new();
+    let mut cds = CreditDefaultSwap::example().expect("cds example");
+    cds.attributes = Attributes::new().with_meta("sector", "regional_banks");
+    let cds_id = cds.id().to_string();
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(cds)];
+    let scenario = ScenarioSpec {
+        id: "svb_spread".into(),
+        operations: vec![OperationSpec::InstrumentSpreadBpByAttr {
+            attrs: IndexMap::from([("sector".to_string(), "regional_banks".to_string())]),
+            bp: 150.0,
+        }],
+        ..Default::default()
+    };
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        rate_bindings: None,
+        calendar: None,
+        as_of: base_date,
+    };
+    let report = ScenarioEngine::new().apply(&scenario, &mut ctx).unwrap();
+
+    assert_eq!(report.operations_applied, 0);
+    assert!(report.changes.changed_instrument_indices.is_empty());
+    assert_eq!(
+        report.warnings,
+        vec![Warning::InstrumentShockNotApplied {
+            shock_kind: "spread".into(),
+            inst_type: InstrumentType::Cds,
+            instrument_id: cds_id,
+        }]
     );
 }

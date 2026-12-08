@@ -751,24 +751,24 @@ export default [
   {
     "path": "#/$defs/d_9f32c296492d66417e76/oneOf/9",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/9",
-    "description": "Instrument shock fell back to attribute metadata because no pricing\noverride was exposed by the instrument's pricer."
+    "description": "A matched instrument's pricer cannot honour the shock, so it was left\nunchanged: not counted in `operations_applied` and not listed in\n`changed_instrument_indices`. A price shock needs scenario pricing\noverrides; a spread shock also needs the pricer to read the scenario\nspread (today only bonds with no options, no credit curve and no\nprice-pinning quote do)."
   },
   {
     "path": "#/$defs/d_9f32c296492d66417e76/oneOf/9/properties/inst_type",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/9/properties/inst_type",
-    "description": "Canonical instrument type that could not apply the shock directly.",
+    "description": "Canonical type of the instrument that could not take the shock.",
     "ref": "#/$defs/InstrumentType",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/InstrumentType"
   },
   {
-    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/9/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/9/properties/kind",
-    "const": "instrument_shock_fallback"
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/9/properties/instrument_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/9/properties/instrument_id",
+    "description": "Identifier of the instrument left unchanged."
   },
   {
-    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/9/properties/label",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/9/properties/label",
-    "description": "Instrument label (id / name / unidentified)."
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/9/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/9/properties/kind",
+    "const": "instrument_shock_not_applied"
   },
   {
     "path": "#/$defs/d_9f32c296492d66417e76/oneOf/9/properties/shock_kind",

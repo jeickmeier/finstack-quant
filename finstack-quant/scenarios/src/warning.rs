@@ -90,15 +90,19 @@ pub enum Warning {
         detail: String,
     },
 
-    /// Instrument shock fell back to attribute metadata because no pricing
-    /// override was exposed by the instrument's pricer.
-    InstrumentShockFallback {
+    /// A matched instrument's pricer cannot honour the shock, so it was left
+    /// unchanged: not counted in `operations_applied` and not listed in
+    /// `changed_instrument_indices`. A price shock needs scenario pricing
+    /// overrides; a spread shock also needs the pricer to read the scenario
+    /// spread (today only bonds with no options, no credit curve and no
+    /// price-pinning quote do).
+    InstrumentShockNotApplied {
         /// Whether the shock is a price (`"price"`) or spread (`"spread"`).
         shock_kind: String,
-        /// Canonical instrument type that could not apply the shock directly.
+        /// Canonical type of the instrument that could not take the shock.
         inst_type: InstrumentType,
-        /// Instrument label (id / name / unidentified).
-        label: String,
+        /// Identifier of the instrument left unchanged.
+        instrument_id: String,
     },
 
     /// Instrument shock found no instruments matching the filter.
@@ -191,16 +195,15 @@ impl fmt::Display for Warning {
             Warning::ModelReevaluationFailed { reason } => {
                 write!(f, "Model re-evaluation: {reason}")
             }
-            Warning::InstrumentShockFallback {
+            Warning::InstrumentShockNotApplied {
                 shock_kind,
                 inst_type,
-                label,
+                instrument_id,
             } => write!(
                 f,
-                "Instrument {shock_kind} shock fell back to metadata for instrument '{label}' \
-                 (type {inst_type}): the pricer does not expose get_scenario_pricing_overrides_mut(), \
-                 so the shock is recorded under scenario_{shock_kind}_shock_* but will not affect \
-                 valuation unless the downstream consumer reads that metadata."
+                "Instrument {shock_kind} shock not applied to '{instrument_id}' (type \
+                 {inst_type}): its pricer cannot honour a scenario {shock_kind} shock, so the \
+                 instrument is unchanged."
             ),
             Warning::InstrumentShockNoMatch { filter_desc } => {
                 write!(f, "No instruments matched attribute filter {filter_desc}")
@@ -233,15 +236,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn instrument_fallback_serializes_canonical_instrument_type() {
-        let warning = Warning::InstrumentShockFallback {
-            shock_kind: "price".to_string(),
+    fn instrument_not_applied_serializes_canonical_instrument_type() {
+        let warning = Warning::InstrumentShockNotApplied {
+            shock_kind: "spread".to_string(),
             inst_type: InstrumentType::Bond,
-            label: "BOND-1".to_string(),
+            instrument_id: "BOND-1".to_string(),
         };
 
         let json = serde_json::to_value(warning).expect("warning should serialize");
-        assert_eq!(json["kind"], "instrument_shock_fallback");
+        assert_eq!(json["kind"], "instrument_shock_not_applied");
         assert_eq!(json["inst_type"], "bond");
     }
 }
