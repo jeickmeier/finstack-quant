@@ -91,7 +91,7 @@
 
 ## Observed choice and rationale at the audit revision
 
-Observed choice: adjust only stored values belonging to periods marked non-actual, preserving actual historical values and money currencies. Rate bindings calculate one dimensionless scalar from a curve and assign it to every existing forecast entry in the selected node. They do not derive period-specific forward rates for each forecast period.
+Observed choice: adjust only stored values belonging to periods marked non-actual, preserving actual historical values and money currencies. Rate bindings calculate one dimensionless scalar from a curve and assign it to every forecast period of the selected node: each explicit forecast entry and, for a node with a forecast spec, each spec-driven forecast period (as an explicit value, which outranks the spec). They do not derive period-specific forward rates for each forecast period.
 
 ## Forecast algorithm and outcome
 
@@ -111,7 +111,7 @@ The tenor boundary check concerns the queried start for forwards, not a separate
 
 ## Selection and evidence
 
-Existing context bindings run after market shocks; inline bindings and percent/assignment operations then run in their original order. Binding failures become warnings; absence of any statement model is a hard error. `reevaluate_model` invokes a new default `Evaluator`, returns its warnings and discards calculated results. The model remains the shocked input specification, not a materialized output statement.
+Existing context bindings run after market shocks; inline bindings and percent/assignment operations then run in their original order. A missing statement model, a missing node and a binding to a curve in neither the discount nor the forward collection are errors raised before any mutation; other binding failures become warnings. The engine does not evaluate the model (the discarded phase-4 re-evaluation was deleted); the model remains the shocked input specification, and callers evaluate it for results.
 
 Owning source: [adapters/statements.rs](../../../../finstack-quant/scenarios/src/adapters/statements.rs), [engine ordering](../../../../finstack-quant/scenarios/src/engine/mod.rs). Inspected unit tests preserve actual values and compare discount/forward conversions to accumulation formulas, including Act365F-to-Act360 output. [Statement integration tests](../../../../finstack-quant/scenarios/tests/integration/statement_test.rs) locate monetary-node rejection and nonmutating invalid-rate-conversion assertions. These are conversion/contract checks; they do not validate an accounting forecast policy.
 

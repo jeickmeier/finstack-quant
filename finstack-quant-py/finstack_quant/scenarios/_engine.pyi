@@ -731,12 +731,17 @@ def apply_scenario(
     TypeError
         If ``scenario`` is not a ``ScenarioSpec``.
     ValueError
-        If an input fails to parse or validate, or the scenario contains
-        instrument-scoped operations and ``instruments`` is ``None`` (the Rust
-        engine rejects it after validating the scenario).
+        If an input fails to parse or validate (including an identifier with
+        leading or trailing whitespace), the scenario contains
+        instrument-scoped operations and ``instruments`` is ``None``, a
+        statement operation or rate binding has no model, or a forecast shock
+        targets a node with no explicit forecast value and no forecast spec.
+        These are raised before the market is changed.
     KeyError
-        If the scenario references market data, statement nodes, tenors or
-        instruments that do not exist.
+        If the scenario references curves, surfaces, statement nodes,
+        rate-binding curves, tenors or instruments that do not exist. An
+        equity id or instrument filter that resolves to nothing is not an
+        error: it is an ``unresolved_target`` warning and is not counted.
     RuntimeError
         If the engine fails internally.
 

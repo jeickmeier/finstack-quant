@@ -41,9 +41,12 @@ fn extract_instruments(
 /// semantic validation (the same `FinancialModelSpec::from_json` check the
 /// statements exports and Python `apply_scenario` apply), an invalid ISO
 /// `as_of` date, an invalid scenario operation, missing market objects or
-/// hierarchy context, statement-model execution failures, failure to encode
-/// the mutated contexts, or failure to serialize the application envelope to
-/// JavaScript.
+/// hierarchy context, a statement operation or rate binding without a model
+/// or naming a missing node or curve, a forecast shock with no forecast
+/// period to change, failure to encode the mutated contexts, or failure to
+/// serialize the application envelope to JavaScript. An equity id or
+/// instrument filter that resolves to nothing is an `unresolved_target`
+/// warning, not an error.
 /// @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
 /// @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.
@@ -115,7 +118,7 @@ pub fn apply_scenario(
 /// @param asOf - ISO-8601 opening valuation date used for pricing and time rolls.
 /// @param instrumentJson - Canonical v1 instrument JSON. Rust loads it only when the scenario needs instruments.
 /// @returns The application report, canonical shocked market JSON, effective date and instrument JSON. Market and time-roll-only applications preserve the supplied instrument text.
-/// @throws Error when the scenario, market, date or required instrument is invalid, an operation fails or shocked contexts cannot be serialized.
+/// @throws Error when the scenario, market, date or required instrument is invalid, an operation fails, a statement node or rate-binding curve is missing, or shocked contexts cannot be serialized. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
 #[wasm_bindgen(
     js_name = applyMarketScenario,
     unchecked_return_type = "{ report: ApplicationReport; marketJson: string; asOf: string; instrumentJson: string }"

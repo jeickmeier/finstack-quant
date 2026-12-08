@@ -4130,7 +4130,8 @@ class WarningUnresolvedTarget(TypedDict):
 class WarningRateBindingNoForecastValues(TypedDict):
     """
     Rate binding produced no statement update because the target node has
-    no explicit forecast values.
+    no forecast period to assign: no explicit forecast value and no
+    forecast spec. The binding is not counted as applied.
     """
 
     curve_id: str

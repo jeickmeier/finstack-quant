@@ -3335,7 +3335,7 @@ export default [
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/2",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/2",
-    "description": "Rate binding produced no statement update because the target node has\nno explicit forecast values."
+    "description": "Rate binding produced no statement update because the target node has\nno forecast period to assign: no explicit forecast value and no\nforecast spec. The binding is not counted as applied."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/2/properties/curve_id",

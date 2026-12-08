@@ -402,7 +402,10 @@ impl ScenarioEngine {
     /// errors for an invalid spec, unsupported operation data, hierarchy
     /// expansion failures, missing or wrong-kind active market objects, or
     /// hierarchy-targeted operations without an attached hierarchy. A
-    /// statement operation or rate binding naming a missing model node returns
+    /// statement operation or rate binding without a model, or a forecast
+    /// shock on a node with no explicit forecast value and no forecast spec,
+    /// is a validation error before any mutation. A statement operation or
+    /// rate binding naming a missing model node returns
     /// `NodeNotFound`, and a rate binding to a missing curve returns
     /// `MarketDataNotFound`, both before any mutation. An equity id or
     /// instrument filter that resolves to nothing is not an error: it is

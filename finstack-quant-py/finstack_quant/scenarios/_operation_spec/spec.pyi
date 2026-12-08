@@ -78,9 +78,11 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         ids : list[str]
-            Equity identifier strings.
+            Equity identifier strings, with no leading or trailing whitespace.
+            An id absent from the market is reported as an
+            ``unresolved_target`` warning and not counted.
         pct : float
-            Percent shock applied to each price.
+            Percent shock applied to each price; ``-100`` wipes it to zero.
 
         Returns
         -------
@@ -571,7 +573,9 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         binding : RateBindingSpec
-            Rate binding configuration.
+            Rate binding configuration. Applying a scenario raises
+            ``KeyError`` when its node is missing from the model or its curve
+            from both the discount and forward collections.
 
         Returns
         -------

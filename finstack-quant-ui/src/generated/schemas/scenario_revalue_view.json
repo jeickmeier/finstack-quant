@@ -2955,7 +2955,7 @@
           "type": "object"
         },
         {
-          "description": "Rate binding produced no statement update because the target node has\nno explicit forecast values.",
+          "description": "Rate binding produced no statement update because the target node has\nno forecast period to assign: no explicit forecast value and no\nforecast spec. The binding is not counted as applied.",
           "properties": {
             "curve_id": {
               "description": "Curve identifier from which the rate would have been extracted.",

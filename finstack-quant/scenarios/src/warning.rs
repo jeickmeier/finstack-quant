@@ -41,7 +41,8 @@ pub enum Warning {
     },
 
     /// Rate binding produced no statement update because the target node has
-    /// no explicit forecast values.
+    /// no forecast period to assign: no explicit forecast value and no
+    /// forecast spec. The binding is not counted as applied.
     RateBindingNoForecastValues {
         /// Statement node identifier.
         node_id: String,
@@ -202,7 +203,7 @@ impl fmt::Display for Warning {
             },
             Warning::RateBindingNoForecastValues { node_id, curve_id } => write!(
                 f,
-                "Rate binding {node_id}->{curve_id}: node has no forecast values to assign"
+                "Rate binding {node_id}->{curve_id}: node has no forecast period to assign"
             ),
             Warning::RateBindingFailed {
                 node_id,
