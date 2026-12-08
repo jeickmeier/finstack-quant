@@ -1208,3 +1208,134 @@ fn several_failing_par_cds_ops_report_the_first_op_in_order() {
         );
     }
 }
+
+/// Two interpolated nodes that share a pillar are delivered by one joint
+/// minimum-norm pillar solve, each pillar sent once: the result equals an
+/// exact-pillar shock with the hand-solved pillar bumps.
+#[test]
+fn par_cds_interpolated_nodes_sharing_a_pillar_solve_jointly() {
+    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let discount = DiscountCurve::builder("USD-OIS")
+        .base_date(base_date)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(vec![(0.0, 1.0), (1.0, 0.95), (5.0, 0.80), (10.0, 0.60)])
+        .build()
+        .unwrap();
+    let hazard = calibrate_test_hazard(
+        base_date,
+        &discount,
+        "USD-CDS",
+        0.4,
+        &[("1Y", 60.0), ("3Y", 90.0), ("5Y", 120.0)],
+    );
+    let knots = hazard.knots().to_vec();
+    assert_eq!(knots.len(), 3);
+    let market = MarketContext::new()
+        .insert(discount)
+        .expect("insert market curve")
+        .insert(hazard.clone())
+        .expect("insert market curve");
+
+    let node_op = |nodes: Vec<(String, f64)>, match_mode| OperationSpec::CurveNodeBp {
+        curve_kind: CurveKind::ParCDS,
+        curve_id: "USD-CDS".into(),
+        discount_curve_id: Some("USD-OIS".into()),
+        nodes,
+        match_mode,
+    };
+
+    let mut interpolated = market.clone();
+    apply_par_cds(
+        &mut interpolated,
+        base_date,
+        &regression_scenario(
+            "interpolated",
+            vec![node_op(
+                vec![("2Y".into(), 10.0), ("4Y".into(), 10.0)],
+                TenorMatchMode::Interpolate,
+            )],
+        ),
+    );
+
+    // Hand solve: rows w = (a0, a1, 0) at 2Y and (0, b1, b2) at 4Y on the
+    // curve's own pillar times; x = Wᵀ(WWᵀ)⁻¹ r with r = (10, 10).
+    let day_count = hazard.day_count();
+    let years = |tenor: &str| {
+        day_count
+            .year_fraction(
+                base_date,
+                Tenor::parse(tenor)
+                    .unwrap()
+                    .add_to_date(
+                        base_date,
+                        None,
+                        finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
+                    )
+                    .unwrap(),
+                finstack_quant_core::dates::DayCountContext::default(),
+            )
+            .unwrap()
+    };
+    let (t2, t4) = (years("2Y"), years("4Y"));
+    let a1 = (t2 - knots[0]) / (knots[1] - knots[0]);
+    let a0 = 1.0 - a1;
+    let b2 = (t4 - knots[1]) / (knots[2] - knots[1]);
+    let b1 = 1.0 - b2;
+    let (g11, g12, g22) = (a0 * a0 + a1 * a1, a1 * b1, b1 * b1 + b2 * b2);
+    let det = g11 * g22 - g12 * g12;
+    let l1 = (g22 * 10.0 - g12 * 10.0) / det;
+    let l2 = (g11 * 10.0 - g12 * 10.0) / det;
+    let pillar_bumps = [a0 * l1, a1 * l1 + b1 * l2, b2 * l2];
+    assert!(
+        (pillar_bumps[1] - 40.0 / 3.0).abs() < 0.1,
+        "{pillar_bumps:?}"
+    );
+
+    // An all-zero interpolated request sends no quote bump and leaves the curve as is.
+    let mut zero = market.clone();
+    apply_par_cds(
+        &mut zero,
+        base_date,
+        &regression_scenario(
+            "zero",
+            vec![node_op(
+                vec![("2Y".into(), 0.0)],
+                TenorMatchMode::Interpolate,
+            )],
+        ),
+    );
+    for &t in &knots {
+        let got = zero.get_hazard("USD-CDS").unwrap().hazard_rate(t).unwrap();
+        let base = hazard.hazard_rate(t).unwrap();
+        assert!((got - base).abs() < 1e-10, "t={t}: {got} vs {base}");
+    }
+
+    let mut exact = market;
+    apply_par_cds(
+        &mut exact,
+        base_date,
+        &regression_scenario(
+            "exact",
+            vec![node_op(
+                vec![
+                    ("1Y".into(), pillar_bumps[0]),
+                    ("3Y".into(), pillar_bumps[1]),
+                    ("5Y".into(), pillar_bumps[2]),
+                ],
+                TenorMatchMode::Exact,
+            )],
+        ),
+    );
+
+    for &t in &knots {
+        let got = interpolated
+            .get_hazard("USD-CDS")
+            .unwrap()
+            .hazard_rate(t)
+            .unwrap();
+        let want = exact.get_hazard("USD-CDS").unwrap().hazard_rate(t).unwrap();
+        assert!((got - want).abs() < 1e-10, "t={t}: {got} vs {want}");
+    }
+}
