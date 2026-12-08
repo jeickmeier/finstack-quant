@@ -2227,7 +2227,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 47880
+            "bytes": 47936
           },
           {
             "path": "schemas/portfolio/1/portfolio_spec.schema.json",
@@ -5462,7 +5462,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 47880
+            "bytes": 47936
           },
           {
             "domain": "portfolio",

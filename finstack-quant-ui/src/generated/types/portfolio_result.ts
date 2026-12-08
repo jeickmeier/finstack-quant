@@ -1040,7 +1040,8 @@ export interface D_4387Faa8406186F84585 {
  * `delta::<underlying>` whose producer declares an aggregation basis
  * ([`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases)):
  * a `factor_quantity` key such as an equity's `delta::AAPL` (a share count)
- * is summed without FX conversion, a money key is FX-converted, and an
+ * is summed without FX conversion, a money key such as
+ * `bucketed_vega::<surface>::<expiry>::<strike>` is FX-converted, and an
  * undeclared factor-qualified key is listed on
  * [`PortfolioMetrics::unaggregated_metrics`] instead of being summed.
  * Instrument-specific measures such as yield and duration remain in
