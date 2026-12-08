@@ -112,10 +112,10 @@ export function MarketScenarioReport({
       </p>
     );
   const roll = report.time_roll;
-  const carry: Carry[] = (roll?.instrument_carry ?? []).flatMap(
-    ([id, amounts]) =>
-      Object.values(amounts).map((money) => ({ id, money: money as Money })),
-  );
+  const carry: Carry[] = (roll?.instrument_carry ?? []).map(([id, money]) => ({
+    id,
+    money: money as Money,
+  }));
   return (
     <div
       className="finstack-market-scenario-report flex flex-col gap-4 font-sans text-sm text-foreground"
@@ -177,7 +177,7 @@ export function MarketScenarioReport({
             caption="Instrument carry"
             data={carry}
             columns={carryColumns}
-            getRowId={(row) => `${row.id}:${row.money.currency}`}
+            getRowId={(row) => row.id}
             emptyState="No instrument carry returned"
             density={density}
           />

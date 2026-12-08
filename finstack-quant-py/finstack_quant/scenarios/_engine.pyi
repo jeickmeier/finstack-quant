@@ -336,13 +336,15 @@ class ApplicationReport(_FactoryOnly):
 
     def to_carry_table(self) -> ArrowTable:
         """
-        Export per-instrument carry from the time roll as an :class:`~finstack_quant.core.table.ArrowTable`, one row per instrument and currency.
+        Export per-instrument carry from the time roll as an :class:`~finstack_quant.core.table.ArrowTable`, one row per instrument.
 
         Returns
         -------
         ArrowTable
-            Columns ``instrument_id``, ``amount`` (carry P&L as a float) and
-            ``currency`` (ISO-4217 code). Empty when the scenario had no
+            Columns ``instrument_id``, ``amount`` (carry P&L as a float, in
+            the instrument's PV currency, with any cash paid in another
+            currency converted at its payment-date FX rate) and ``currency``
+            (ISO-4217 code of that PV currency). Empty when the scenario had no
             ``time_roll_forward`` or no instruments were supplied.
 
         Raises
