@@ -54,8 +54,9 @@ pub struct PositionValue {
     /// Linear scaling factor to apply to summable risk measures.
     ///
     /// This mirrors the economic position size and sign used for PV scaling,
-    /// but is kept separate so non-summable metrics such as YTM remain
-    /// unscaled at the position drill-down level.
+    /// but is kept separate so ratios and levels such as YTM remain unscaled
+    /// at the position drill-down level. Size-linear measures, including the
+    /// unqualified Greeks, are multiplied by it.
     pub metric_scale: f64,
 
     /// Whether every risk metric requested *of this position* was computed

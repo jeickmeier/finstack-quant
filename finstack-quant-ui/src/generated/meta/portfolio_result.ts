@@ -507,7 +507,7 @@ export default [
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/by_position",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/by_position",
-    "description": "Raw metrics by position (all metrics), with explicit native currency context."
+    "description": "Metrics by position (all metrics), with explicit native currency context.\n\nSize-linear measures (sensitivities and the unqualified Greeks\n`delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the\nposition's signed quantity scale. Ratios and levels (`ytm`,\n`duration`, prices) stay per unit."
   },
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/by_position/additionalProperties",
@@ -2176,7 +2176,7 @@ export default [
   {
     "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metrics",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/metrics",
-    "description": "Raw metric values for the position."
+    "description": "Metric values for the position: size-linear measures position-sized,\nratios and levels per unit."
   },
   {
     "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metrics/additionalProperties",
@@ -3240,7 +3240,7 @@ export default [
   {
     "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/metric_scale",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionValue/properties/metric_scale",
-    "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so non-summable metrics such as YTM remain\nunscaled at the position drill-down level.",
+    "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so ratios and levels such as YTM remain unscaled\nat the position drill-down level. Size-linear measures, including the\nunqualified Greeks, are multiplied by it.",
     "format": "double"
   },
   {

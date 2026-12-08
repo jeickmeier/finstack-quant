@@ -2528,7 +2528,7 @@
           "type": "array"
         },
         "metric_scale": {
-          "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so non-summable metrics such as YTM remain\nunscaled at the position drill-down level.",
+          "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so ratios and levels such as YTM remain unscaled\nat the position drill-down level. Size-linear measures, including the\nunqualified Greeks, are multiplied by it.",
           "format": "double",
           "type": "number"
         },

@@ -6402,7 +6402,12 @@ export interface PortfolioMetrics {
     [k: string]: AggregatedMetric;
   };
   /**
-   * Raw metrics by position (all metrics), with explicit native currency context.
+   * Metrics by position (all metrics), with explicit native currency context.
+   *
+   * Size-linear measures (sensitivities and the unqualified Greeks
+   * `delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the
+   * position's signed quantity scale. Ratios and levels (`ytm`,
+   * `duration`, prices) stay per unit.
    */
   by_position: {
     [k: string]: PositionMetrics;
@@ -6448,7 +6453,8 @@ export interface PositionMetrics {
    */
   currency: Currency;
   /**
-   * Raw metric values for the position.
+   * Metric values for the position: size-linear measures position-sized,
+   * ratios and levels per unit.
    */
   metrics: {
     [k: string]: number;
@@ -6996,8 +7002,9 @@ export interface PositionValue {
    * Linear scaling factor to apply to summable risk measures.
    *
    * This mirrors the economic position size and sign used for PV scaling,
-   * but is kept separate so non-summable metrics such as YTM remain
-   * unscaled at the position drill-down level.
+   * but is kept separate so ratios and levels such as YTM remain unscaled
+   * at the position drill-down level. Size-linear measures, including the
+   * unqualified Greeks, are multiplied by it.
    */
   metric_scale: number;
   /**

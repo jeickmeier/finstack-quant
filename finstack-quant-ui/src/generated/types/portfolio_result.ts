@@ -972,7 +972,12 @@ export interface D_4387Faa8406186F84585 {
     [k: string]: D_97356Da37E043F45Cd2F;
   };
   /**
-   * Raw metrics by position (all metrics), with explicit native currency context.
+   * Metrics by position (all metrics), with explicit native currency context.
+   *
+   * Size-linear measures (sensitivities and the unqualified Greeks
+   * `delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the
+   * position's signed quantity scale. Ratios and levels (`ytm`,
+   * `duration`, prices) stay per unit.
    */
   by_position: {
     [k: string]: D_9B659Acc39Ed3D59936D;
@@ -1218,7 +1223,8 @@ export interface D_9B659Acc39Ed3D59936D {
     | "ZWG"
     | "ZWL";
   /**
-   * Raw metric values for the position.
+   * Metric values for the position: size-linear measures position-sized,
+   * ratios and levels per unit.
    */
   metrics: {
     [k: string]: number;
@@ -1597,8 +1603,9 @@ export interface D_9Dd4A741B7Fdcbfadbb3 {
    * Linear scaling factor to apply to summable risk measures.
    *
    * This mirrors the economic position size and sign used for PV scaling,
-   * but is kept separate so non-summable metrics such as YTM remain
-   * unscaled at the position drill-down level.
+   * but is kept separate so ratios and levels such as YTM remain unscaled
+   * at the position drill-down level. Size-linear measures, including the
+   * unqualified Greeks, are multiplied by it.
    */
   metric_scale: number;
   /**

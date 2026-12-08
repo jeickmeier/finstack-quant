@@ -411,3 +411,37 @@ fn metrics_use_the_valuation_fx_rate() {
     let total = metrics.get_total("dv01").unwrap();
     assert!((total - 920.0).abs() < 1e-9, "dv01 total {total}");
 }
+
+/// S3 (audit F1-03, owner decision D1): a position row is position-sized.
+/// A short 100-lot position whose per-unit delta is 0.5 has delta −50; the
+/// row used to show the per-unit 0.5 while `dv01` on the same row was scaled.
+/// Ratios such as `ytm` stay per unit.
+#[test]
+fn position_level_greeks_are_position_sized() {
+    let mut measures = IndexMap::new();
+    measures.insert(MetricId::Delta, 0.5);
+    measures.insert(MetricId::Gamma, 0.02);
+    measures.insert(MetricId::Vega, 12.0);
+    measures.insert(MetricId::Ytm, 0.045);
+    measures.insert(MetricId::custom("widget_level"), 7.0);
+    let portfolio = single_fixed_metric_book(Currency::USD, Currency::USD, -100.0, measures);
+    let market = market_with_usd();
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market,
+        &FinstackConfig::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
+    let row = &metrics.get_position_metrics("POS_FIXED").unwrap().metrics;
+    // Hand values: −100 × 0.5, −100 × 0.02, −100 × 12; ytm unchanged.
+    assert_eq!(row.get(&MetricId::Delta), Some(&-50.0));
+    assert_eq!(row.get(&MetricId::Gamma), Some(&-2.0));
+    assert_eq!(row.get(&MetricId::Vega), Some(&-1_200.0));
+    assert_eq!(row.get(&MetricId::Ytm), Some(&0.045));
+    // A level that is not quantity-linear stays per unit.
+    assert_eq!(row.get(&MetricId::custom("widget_level")), Some(&7.0));
+    // Unqualified Greeks still have no portfolio total.
+    assert!(metrics.get_total("delta").is_none());
+}

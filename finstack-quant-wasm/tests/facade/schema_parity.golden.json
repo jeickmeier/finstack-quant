@@ -2227,7 +2227,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 45542
+            "bytes": 45909
           },
           {
             "path": "schemas/portfolio/1/portfolio_spec.schema.json",
@@ -2269,14 +2269,14 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 102417
+            "bytes": 102493
           },
           {
             "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 153142
+            "bytes": 153218
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
@@ -2290,7 +2290,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 88134
+            "bytes": 88210
           },
           {
             "path": "schemas/portfolio/1/sector_period.schema.json",
@@ -5462,7 +5462,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 45542
+            "bytes": 45909
           },
           {
             "domain": "portfolio",
@@ -5510,7 +5510,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 102417
+            "bytes": 102493
           },
           {
             "domain": "portfolio",
@@ -5518,7 +5518,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 153142
+            "bytes": 153218
           },
           {
             "domain": "portfolio",
@@ -5534,7 +5534,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 88134
+            "bytes": 88210
           },
           {
             "domain": "portfolio",

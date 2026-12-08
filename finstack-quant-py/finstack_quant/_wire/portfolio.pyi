@@ -2356,7 +2356,8 @@ class PositionMetrics(TypedDict):
     """
     metrics: dict[str, float]
     """
-    Raw metric values for the position.
+    Metric values for the position: size-linear measures position-sized,
+    ratios and levels per unit.
     """
 
 class PositionUnitNotional(TypedDict):
@@ -2458,8 +2459,9 @@ class PositionValueDict(TypedDict):
     Linear scaling factor to apply to summable risk measures.
 
     This mirrors the economic position size and sign used for PV scaling,
-    but is kept separate so non-summable metrics such as YTM remain
-    unscaled at the position drill-down level.
+    but is kept separate so ratios and levels such as YTM remain unscaled
+    at the position drill-down level. Size-linear measures, including the
+    unqualified Greeks, are multiplied by it.
     """
     position_id: Id
     """
@@ -6092,7 +6094,12 @@ class PortfolioMetricsDict(TypedDict):
     """
     by_position: dict[str, PositionMetrics]
     """
-    Raw metrics by position (all metrics), with explicit native currency context.
+    Metrics by position (all metrics), with explicit native currency context.
+
+    Size-linear measures (sensitivities and the unqualified Greeks
+    `delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the
+    position's signed quantity scale. Ratios and levels (`ytm`,
+    `duration`, prices) stay per unit.
     """
     degraded_positions: NotRequired[list[Id]]
     """

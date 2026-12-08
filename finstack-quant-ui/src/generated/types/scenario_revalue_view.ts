@@ -2606,8 +2606,9 @@ export interface DE33F6Bff4D9598Cfee56 {
    * Linear scaling factor to apply to summable risk measures.
    *
    * This mirrors the economic position size and sign used for PV scaling,
-   * but is kept separate so non-summable metrics such as YTM remain
-   * unscaled at the position drill-down level.
+   * but is kept separate so ratios and levels such as YTM remain unscaled
+   * at the position drill-down level. Size-linear measures, including the
+   * unqualified Greeks, are multiplied by it.
    */
   metric_scale: number;
   /**

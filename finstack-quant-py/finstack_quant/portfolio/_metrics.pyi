@@ -87,7 +87,11 @@ class PortfolioMetrics(_FactoryOnly):
     @property
     def by_position(self) -> dict[str, Any]:
         """
-        Raw per-position metric values keyed by position id.
+        Per-position metric values keyed by position id.
+
+        Size-linear measures, including the unqualified Greeks ``delta``,
+        ``gamma`` and ``vega``, are position-sized (multiplied by the signed
+        position quantity); ratios and levels such as ``ytm`` stay per unit.
 
         Returns
         -------

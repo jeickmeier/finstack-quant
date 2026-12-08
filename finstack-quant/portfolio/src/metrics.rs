@@ -90,7 +90,12 @@ pub struct PortfolioMetrics {
     /// Aggregated metrics (summable only)
     pub aggregated: IndexMap<MetricId, AggregatedMetric>,
 
-    /// Raw metrics by position (all metrics), with explicit native currency context.
+    /// Metrics by position (all metrics), with explicit native currency context.
+    ///
+    /// Size-linear measures (sensitivities and the unqualified Greeks
+    /// `delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the
+    /// position's signed quantity scale. Ratios and levels (`ytm`,
+    /// `duration`, prices) stay per unit.
     pub by_position: IndexMap<PositionId, PositionMetrics>,
 
     /// Positions whose non-finite metric values were excluded from aggregation.
@@ -130,7 +135,8 @@ pub struct PortfolioMetrics {
 pub struct PositionMetrics {
     /// Native currency for this position's valuation and non-summable metrics.
     pub currency: Currency,
-    /// Raw metric values for the position.
+    /// Metric values for the position: size-linear measures position-sized,
+    /// ratios and levels per unit.
     pub metrics: IndexMap<MetricId, f64>,
 }
 
@@ -363,17 +369,29 @@ fn fx_rate_for_position(
         })
 }
 
-/// Scale a position metric by the position size when it is additive.
+/// Scale a position metric by the position size when it is linear in size.
 ///
-/// Only metrics on the `is_additive_metric` allowlist (currency-denominated and
-/// linear in position size, including bucketed composite keys) scale; ratios such
-/// as `ytm` or `duration` are size-independent and pass through unchanged.
+/// Every metric on the `is_additive_metric` allowlist (currency-denominated
+/// and linear, including bucketed composite keys) scales, and so do the
+/// unqualified Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`,
+/// `bucketed_vega`): they are linear in size but have no portfolio total
+/// because their risk factor is unnamed. Ratios and levels such as `ytm`,
+/// `duration` or a per-share price are size-independent and pass through.
 fn scale_position_metric(metric_id: &MetricId, value: f64, metric_scale: f64) -> f64 {
-    if is_additive_metric(metric_id) {
+    if is_additive_metric(metric_id) || is_unqualified_greek(metric_id) {
         value * metric_scale
     } else {
         value
     }
+}
+
+/// Unqualified Greeks: linear in position size but not summable across
+/// positions, because the underlying or surface they refer to is unnamed.
+fn is_unqualified_greek(metric_id: &MetricId) -> bool {
+    matches!(
+        metric_id.as_str(),
+        "delta" | "gamma" | "vega" | "vanna" | "volga" | "bucketed_vega"
+    )
 }
 
 /// Collected per-position metric data ready for aggregation.
