@@ -719,3 +719,125 @@ fn inflation_node_below_first_pillar_has_a_clear_error() {
         "{message}"
     );
 }
+
+/// m3: node tenors are measured from the curve's own base date. The curve is
+/// based 2025-01-01 with its 6M knot at 181/365; the scenario runs on
+/// 2025-03-01, where as_of + 6M would be 184/365. A +10bp "6M" Interpolate
+/// node must land entirely on the curve's 6M knot: its continuous zero moves
+/// by exactly 10bp and the 1Y zero does not move.
+#[test]
+fn node_tenors_are_measured_from_the_curve_base_date() {
+    use finstack_quant_core::math::Compounding;
+
+    let curve_base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let as_of = Date::from_calendar_date(2025, Month::March, 1).unwrap();
+    let t6m = 181.0 / 365.0;
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(curve_base)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(vec![(0.0, 1.0), (t6m, 0.98), (1.0, 0.96), (2.0, 0.92)])
+        .build()
+        .unwrap();
+    let base_zero = |t: f64| curve.zero_rate(t, Compounding::Continuous).unwrap();
+    let (z6m, z1y) = (base_zero(t6m), base_zero(1.0));
+    let mut market = MarketContext::new().insert(curve.clone()).expect("market");
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        rate_bindings: None,
+        calendar: None,
+        as_of,
+    };
+    ScenarioEngine::new()
+        .apply(
+            &ScenarioSpec {
+                id: "node_6m".into(),
+                operations: vec![OperationSpec::CurveNodeBp {
+                    curve_kind: CurveKind::Discount,
+                    curve_id: "USD-OIS".into(),
+                    discount_curve_id: None,
+                    nodes: vec![("6M".into(), 10.0)],
+                    match_mode: TenorMatchMode::Interpolate,
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect("apply");
+    let shocked = market.get_discount("USD-OIS").unwrap();
+    let d6m = shocked.zero_rate(t6m, Compounding::Continuous).unwrap() - z6m;
+    let d1y = shocked.zero_rate(1.0, Compounding::Continuous).unwrap() - z1y;
+    assert!(
+        (d6m - 0.0010).abs() < 1e-12,
+        "6M zero moved {d6m}, expected 0.0010"
+    );
+    assert!(d1y.abs() < 1e-12, "1Y zero moved {d1y}, expected 0");
+}
+
+/// m3: roll-plus-shock horizon specs keep working, on the curve's own axis.
+/// The inflation curve (base 2025-01-01) has its first pillar at 3M = 90/365
+/// with CPI 300·1.02^(90/365). After a 1M roll to 2025-02-01 the curve keeps
+/// its base date; "3M" from the rolled date would be 89/365 and match no
+/// pillar, but measured from the curve base it is the 90/365 pillar. +10bp
+/// moves annual CPI growth there from 2% to 2.1%: CPI 300·1.021^(90/365).
+#[test]
+fn roll_then_inflation_node_shock_resolves_on_the_curve_axis() {
+    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let t3m = 90.0 / 365.0;
+    let curve = InflationCurve::builder("US_CPI")
+        .base_date(base_date)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .knots(vec![
+            (0.0, 300.0),
+            (t3m, 300.0 * 1.02_f64.powf(t3m)),
+            (5.0, 330.0),
+        ])
+        .build()
+        .unwrap();
+    let mut market = MarketContext::new().insert(curve).expect("market");
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        rate_bindings: None,
+        calendar: None,
+        as_of: base_date,
+    };
+    ScenarioEngine::new()
+        .apply(
+            &ScenarioSpec {
+                id: "roll_then_cpi".into(),
+                operations: vec![
+                    OperationSpec::TimeRollForward {
+                        period: "1M".into(),
+                        apply_shocks: true,
+                        roll_mode: Default::default(),
+                    },
+                    OperationSpec::CurveNodeBp {
+                        curve_kind: CurveKind::Inflation,
+                        curve_id: "US_CPI".into(),
+                        discount_curve_id: None,
+                        nodes: vec![("3M".into(), 10.0)],
+                        match_mode: TenorMatchMode::Exact,
+                    },
+                ],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect("roll then node shock applies");
+    let shocked = market.get_inflation_curve("US_CPI").unwrap();
+    assert_eq!(
+        shocked.base_date(),
+        base_date,
+        "the roll keeps the base date"
+    );
+    let cpi = shocked.cpi_levels()[1];
+    let want = 300.0 * 1.021_f64.powf(t3m);
+    assert!((cpi - want).abs() < 1e-9, "seen {cpi}, expected {want}");
+}

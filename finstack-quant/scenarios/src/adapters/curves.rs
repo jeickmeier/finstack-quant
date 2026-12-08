@@ -28,16 +28,15 @@ use finstack_quant_valuations::recalibration::{
 /// Shared market snapshot for curve-effect generation without a mutable context.
 pub(crate) struct CurveApplyCtx<'a> {
     market: &'a MarketContext,
-    as_of: Date,
     env: &'a HazardApplyEnv<'a>,
 }
 
 impl<'a> CurveApplyCtx<'a> {
-    /// Borrow the market snapshot and valuation date of an execution context.
+    /// Borrow the market snapshot of an execution context. Node tenors are
+    /// measured from each curve's own base date, so no valuation date is kept.
     pub(crate) fn new(ctx: &'a ExecutionContext<'_>, env: &'a HazardApplyEnv<'a>) -> Self {
         Self {
             market: ctx.market,
-            as_of: ctx.as_of,
             env,
         }
     }
@@ -127,7 +126,10 @@ enum BumpDelivery {
 /// How a node tenor label maps to a time on the curve's knot axis.
 #[derive(Clone, Copy)]
 enum NodeClock<'a> {
-    /// Anniversary of `as_of` measured in `day_count` (direct-shift curves).
+    /// Anniversary of `as_of`, the curve's own base date, measured in
+    /// `day_count`. Knots are times from the base date, so a node tenor is
+    /// too: after a time roll a curve that keeps its old base date is still
+    /// addressed on its own axis.
     Anniversary { as_of: Date, day_count: DayCount },
     /// A quote-calibrated hazard curve: tenors follow the curve's own quoting
     /// rule ([`hazard_tenor_pillar_time`]), so `"5Y"` on a tenor-quoted curve
@@ -692,7 +694,6 @@ fn par_cds_effects(
 pub(crate) fn generate_replace_curve_effects(
     op: &OperationSpec,
     market: &MarketContext,
-    as_of: Date,
     env: &HazardApplyEnv<'_>,
 ) -> Result<Vec<ScenarioEffect>> {
     match op {
@@ -706,7 +707,7 @@ pub(crate) fn generate_replace_curve_effects(
             curve_id,
             discount_curve_id.as_ref(),
             *bp,
-            &CurveApplyCtx { market, as_of, env },
+            &CurveApplyCtx { market, env },
         ),
         OperationSpec::CurveNodeBp {
             curve_kind,
@@ -720,7 +721,7 @@ pub(crate) fn generate_replace_curve_effects(
             discount_curve_id.as_ref(),
             nodes,
             *match_mode,
-            &CurveApplyCtx { market, as_of, env },
+            &CurveApplyCtx { market, env },
         ),
         _ => Err(Error::Internal(format!(
             "parallel replace-curve dispatch received a non-replace op: {op:?}"
@@ -798,7 +799,6 @@ pub(crate) fn curve_node_effects(
     ctx: &CurveApplyCtx<'_>,
 ) -> Result<Vec<ScenarioEffect>> {
     let market = ctx.market;
-    let as_of = ctx.as_of;
     let env = ctx.env;
     match curve_kind {
         CurveKind::Discount => {
@@ -813,7 +813,7 @@ pub(crate) fn curve_node_effects(
                 &knots,
                 match_mode,
                 NodeClock::Anniversary {
-                    as_of,
+                    as_of: base_curve.base_date(),
                     day_count: base_curve.day_count(),
                 },
                 BumpDelivery::Direct,
@@ -852,7 +852,7 @@ pub(crate) fn curve_node_effects(
                 &knots,
                 match_mode,
                 NodeClock::Anniversary {
-                    as_of,
+                    as_of: base_curve.base_date(),
                     day_count: base_curve.day_count(),
                 },
                 BumpDelivery::Direct,
@@ -890,7 +890,7 @@ pub(crate) fn curve_node_effects(
                 match_mode,
                 NodeClock::Hazard {
                     curve: base_curve.as_ref(),
-                    as_of,
+                    as_of: base_curve.base_date(),
                     day_count: base_curve.day_count(),
                 },
                 BumpDelivery::SolveToPar,
@@ -912,7 +912,7 @@ pub(crate) fn curve_node_effects(
 
             let knots: Vec<f64> = base_curve.knots().to_vec();
             let clock = NodeClock::Anniversary {
-                as_of,
+                as_of: base_curve.base_date(),
                 day_count: base_curve.day_count(),
             };
             // The base CPI at t = 0 is fixed, so an interpolated node below the
@@ -997,7 +997,6 @@ pub(crate) fn commodity_curve_node_pct_effects(
     nodes: &[(String, f64)],
     match_mode: TenorMatchMode,
     market: &MarketContext,
-    as_of: Date,
 ) -> Result<Vec<ScenarioEffect>> {
     let base_curve = market
         .get_price_curve(curve_id.as_str())
@@ -1010,7 +1009,7 @@ pub(crate) fn commodity_curve_node_pct_effects(
         &knots,
         match_mode,
         NodeClock::Anniversary {
-            as_of,
+            as_of: base_curve.base_date(),
             day_count: base_curve.day_count(),
         },
         BumpDelivery::Direct,
@@ -1061,7 +1060,6 @@ pub(crate) fn vol_index_node_effects(
     match_mode: TenorMatchMode,
     ctx: &ExecutionContext,
 ) -> Result<Vec<ScenarioEffect>> {
-    let as_of = ctx.as_of;
     let base_curve = ctx
         .market
         .get_vol_index_curve(curve_id.as_str())
@@ -1074,7 +1072,7 @@ pub(crate) fn vol_index_node_effects(
         &knots,
         match_mode,
         NodeClock::Anniversary {
-            as_of,
+            as_of: base_curve.base_date(),
             day_count: base_curve.day_count(),
         },
         BumpDelivery::Direct,
@@ -1678,7 +1676,6 @@ mod tests {
             &[("1Y".into(), -120.0)],
             TenorMatchMode::Exact,
             ctx.market,
-            as_of,
         )
         .expect("exact commodity node bump should apply");
         let bumped = effects
@@ -1722,7 +1719,6 @@ mod tests {
             &[("3Y".into(), 10.0)],
             TenorMatchMode::Interpolate,
             ctx.market,
-            as_of,
         )
         .expect("interpolated commodity node bump should apply");
         let bumped = effects
