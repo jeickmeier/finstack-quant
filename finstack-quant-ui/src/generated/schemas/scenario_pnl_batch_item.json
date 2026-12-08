@@ -20,8 +20,7 @@
           "all_dirty": true,
           "as_of_changed": false,
           "changed_instrument_indices": [],
-          "market_targets": [],
-          "portfolio_shape_changed": false
+          "market_targets": []
         },
         "expanded_operations": 1,
         "operations_applied": 1,
@@ -591,42 +590,6 @@
           "type": "object"
         },
         {
-          "description": "Model evaluator emitted a warning during re-evaluation.",
-          "properties": {
-            "detail": {
-              "description": "Free-text detail from the evaluator (already includes context).",
-              "type": "string"
-            },
-            "kind": {
-              "const": "model_evaluation",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "detail"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "Model re-evaluation failed.",
-          "properties": {
-            "kind": {
-              "const": "model_reevaluation_failed",
-              "type": "string"
-            },
-            "reason": {
-              "description": "Underlying error message.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "reason"
-          ],
-          "type": "object"
-        },
-        {
           "description": "FX shock left a non-pivot direct quote inconsistent with the pivot-\ntriangulated cross.",
           "properties": {
             "detail": {
@@ -872,17 +835,12 @@
             "$ref": "#/$defs/d_3aecc8cf7202ad79b690"
           },
           "type": "array"
-        },
-        "portfolio_shape_changed": {
-          "description": "Whether instruments were inserted, removed, or reordered.\n\nScenario operations do not change portfolio shape, so this stays `false`.",
-          "type": "boolean"
         }
       },
       "required": [
         "market_targets",
         "changed_instrument_indices",
         "as_of_changed",
-        "portfolio_shape_changed",
         "all_dirty"
       ],
       "type": "object"

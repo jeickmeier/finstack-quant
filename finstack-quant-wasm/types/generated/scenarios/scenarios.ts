@@ -4370,22 +4370,6 @@ export type Warning =
     }
   | {
       /**
-       * Free-text detail from the evaluator (already includes context).
-       */
-      detail: string;
-      kind: "model_evaluation";
-      [k: string]: unknown;
-    }
-  | {
-      kind: "model_reevaluation_failed";
-      /**
-       * Underlying error message.
-       */
-      reason: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
        * Free-text detail naming the inconsistent pair and computed values.
        */
       detail: string;
@@ -19297,12 +19281,6 @@ export interface ScenarioChangeManifest {
    * Concrete market-data targets changed by applied effects.
    */
   market_targets: ScenarioMarketTarget[];
-  /**
-   * Whether instruments were inserted, removed, or reordered.
-   *
-   * Scenario operations do not change portfolio shape, so this stays `false`.
-   */
-  portfolio_shape_changed: boolean;
 }
 /**
  * Metadata bundle that accompanies valuation outputs.
@@ -20582,7 +20560,10 @@ export interface ScenarioSpec {
    * Resolution mode for hierarchy-targeted operations.
    *
    * Only relevant when operations use hierarchy targeting.
-   * Default: [`ResolutionMode::MostSpecificWins`].
+   * Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
+   * expansion at the deepest matched depth of a target survives, so two
+   * operations that reach a curve at the same depth (e.g. two composed
+   * scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
    */
   resolution_mode?: ResolutionMode;
 }

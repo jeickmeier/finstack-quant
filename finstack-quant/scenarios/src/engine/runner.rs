@@ -94,15 +94,11 @@ pub(super) fn record_forecast_result(
     node_id: &NodeId,
     op: &str,
     applied: &mut usize,
-    applied_stmt_ops: &mut usize,
     warnings: &mut Vec<Warning>,
 ) {
     match result {
         Ok(0) => {}
-        Ok(_) => {
-            *applied += 1;
-            *applied_stmt_ops += 1;
-        }
+        Ok(_) => *applied += 1,
         Err(e) => warnings.push(Warning::StatementOpFailed {
             node_id: node_id.as_str().to_string(),
             op: op.to_string(),
@@ -111,9 +107,9 @@ pub(super) fn record_forecast_result(
     }
 }
 
-/// Fail before any mutation when a statement operation or rate binding names
-/// a model node or curve that does not exist, or a forecast shock has nothing
-/// to change.
+/// Fail before any mutation when a statement operation or rate binding has no
+/// model, names a model node or curve that does not exist, or a forecast shock
+/// has nothing to change.
 ///
 /// Statement and rate-binding operations run after the market is committed,
 /// so these lookups are checked up front: a forecast shock or binding on a
@@ -138,6 +134,17 @@ fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Resul
         _ => None,
     });
     let bindings: Vec<&RateBindingSpec> = standing.chain(operation_bindings).collect();
+    let has_statement_ops = spec.operations.iter().any(|op| {
+        matches!(
+            op,
+            OperationSpec::StmtForecastPercent { .. } | OperationSpec::StmtForecastAssign { .. }
+        )
+    });
+    if ctx.model.is_none() && (has_statement_ops || !bindings.is_empty()) {
+        return Err(crate::error::Error::missing_statement_model(
+            "statement operation or rate binding",
+        ));
+    }
     if let Some(model) = ctx.model.as_deref() {
         for node_id in nodes {
             if !crate::adapters::statements::has_forecast_targets(model, node_id.as_str())? {
@@ -362,7 +369,9 @@ impl ScenarioEngine {
     ///    quote-replay effects flush preceding bumps before application.
     /// 2. Rate bindings update (if configured)
     /// 3. Statement forecast adjustments
-    /// 4. Statement re-evaluation
+    ///
+    /// The engine does not evaluate the statement model; callers that want
+    /// results evaluate the returned model.
     ///
     /// If a [`crate::spec::OperationSpec::TimeRollForward`] sets
     /// `apply_shocks = false`, the engine returns immediately after phase 0 and
@@ -574,7 +583,6 @@ impl ScenarioEngine {
         *ctx.market = candidate_market;
         ctx.as_of = committed_as_of;
 
-        let has_rate_bindings = ctx.rate_bindings.is_some();
         let deferred_stmts: Vec<StatementOp<'_>> = expanded_ops
             .iter()
             .filter_map(StatementOp::from_operation)
@@ -597,7 +605,6 @@ impl ScenarioEngine {
             }
         }
 
-        let mut applied_stmt_ops = 0usize;
         {
             let _span = tracing::info_span!("phase_3_statements").entered();
             for statement_op in deferred_stmts {
@@ -615,7 +622,6 @@ impl ScenarioEngine {
                             &mut warnings,
                         ) {
                             applied += 1;
-                            applied_stmt_ops += 1;
                         }
                     }
                     StatementOp::ForecastPercent { node_id, pct } => {
@@ -631,7 +637,6 @@ impl ScenarioEngine {
                             node_id,
                             "forecast_percent",
                             &mut applied,
-                            &mut applied_stmt_ops,
                             &mut warnings,
                         );
                     }
@@ -646,22 +651,10 @@ impl ScenarioEngine {
                             node_id,
                             "forecast_assign",
                             &mut applied,
-                            &mut applied_stmt_ops,
                             &mut warnings,
                         );
                     }
                 }
-            }
-        }
-
-        if applied_stmt_ops > 0 || has_rate_bindings {
-            let _span = tracing::info_span!("phase_4_reevaluate").entered();
-            let model = statement_model(&mut ctx.model, "statement re-evaluation")?;
-            match crate::adapters::statements::reevaluate_model(model) {
-                Ok(eval_warnings) => warnings.extend(eval_warnings),
-                Err(e) => warnings.push(Warning::ModelReevaluationFailed {
-                    reason: e.to_string(),
-                }),
             }
         }
 

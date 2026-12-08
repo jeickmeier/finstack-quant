@@ -42,7 +42,6 @@
           ],
           "changed_instrument_indices": [],
           "as_of_changed": false,
-          "portfolio_shape_changed": false,
           "all_dirty": false
         },
         "applied_shocks": [
@@ -408,7 +407,6 @@
           ],
           "changed_instrument_indices": [],
           "as_of_changed": true,
-          "portfolio_shape_changed": false,
           "all_dirty": true
         },
         "applied_shocks": [
@@ -786,7 +784,6 @@
           "market_targets": [],
           "changed_instrument_indices": [],
           "as_of_changed": false,
-          "portfolio_shape_changed": false,
           "all_dirty": false
         },
         "warnings": [

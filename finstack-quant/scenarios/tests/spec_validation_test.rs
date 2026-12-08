@@ -246,7 +246,7 @@ fn operation_validate_rejects_curve_node_and_binding_shape_errors() {
             .validate()
             .expect_err("blank rate binding tenor should fail")
             .to_string()
-            .contains("RateBinding tenor cannot be empty")
+            .contains("RateBinding tenor: must not be blank")
     );
     assert!(
         blank_roll

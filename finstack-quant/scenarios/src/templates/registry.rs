@@ -13,8 +13,12 @@ struct RegisteredTemplate {
 }
 
 impl RegisteredTemplate {
-    /// Assemble the composite scenario from a template document: id and name
-    /// from the metadata, operations from the components in order.
+    /// Assemble the composite scenario from a template document with
+    /// [`compose_scenarios`](crate::compose_scenarios): operations in metadata
+    /// component order (component priorities do not reorder a template), the
+    /// components' shared resolution mode, at most one time roll. Id and name
+    /// come from the metadata, description and priority from the composite
+    /// fields.
     fn from_document(document: JsonTemplateDocument) -> Result<Self> {
         document.validate()?;
 
@@ -25,22 +29,27 @@ impl RegisteredTemplate {
             ..
         } = document;
 
-        let composite_operations = components
-            .iter()
-            .flat_map(|spec| spec.operations.iter().cloned())
-            .collect::<Vec<_>>();
-        let components: IndexMap<String, ScenarioSpec> = components
-            .into_iter()
-            .map(|spec| (spec.id.clone(), spec))
-            .collect();
         let composite_spec = ScenarioSpec {
             id: metadata.id.clone(),
             name: Some(metadata.name.clone()),
             description: composite.description,
-            operations: composite_operations,
             priority: composite.priority,
-            resolution_mode: finstack_quant_core::market_data::hierarchy::ResolutionMode::default(),
+            // Component priorities do not reorder a template: the composite
+            // runs components in metadata order, so they compose at one priority.
+            ..crate::compose_scenarios(
+                components
+                    .iter()
+                    .map(|spec| ScenarioSpec {
+                        priority: 0,
+                        ..spec.clone()
+                    })
+                    .collect(),
+            )?
         };
+        let components: IndexMap<String, ScenarioSpec> = components
+            .into_iter()
+            .map(|spec| (spec.id.clone(), spec))
+            .collect();
         composite_spec.validate()?;
 
         Ok(Self {

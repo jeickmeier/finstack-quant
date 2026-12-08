@@ -1492,7 +1492,10 @@ export interface ScenarioSpecWire {
    * Resolution mode for hierarchy-targeted operations.
    *
    * Only relevant when operations use hierarchy targeting.
-   * Default: [`ResolutionMode::MostSpecificWins`].
+   * Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
+   * expansion at the deepest matched depth of a target survives, so two
+   * operations that reach a curve at the same depth (e.g. two composed
+   * scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
    */
   resolution_mode?: "most_specific_wins" | "cumulative";
 }

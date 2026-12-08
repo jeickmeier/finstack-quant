@@ -4181,28 +4181,6 @@ class WarningStatementOpFailed(TypedDict):
     Underlying error message.
     """
 
-class WarningModelEvaluation(TypedDict):
-    """
-    Model evaluator emitted a warning during re-evaluation.
-    """
-
-    detail: str
-    """
-    Free-text detail from the evaluator (already includes context).
-    """
-    kind: Literal["model_evaluation"]
-
-class WarningModelReevaluationFailed(TypedDict):
-    """
-    Model re-evaluation failed.
-    """
-
-    kind: Literal["model_reevaluation_failed"]
-    reason: str
-    """
-    Underlying error message.
-    """
-
 class WarningFxTriangulationInconsistent(TypedDict):
     """
     FX shock left a non-pivot direct quote inconsistent with the pivot-
@@ -4369,8 +4347,6 @@ Warning: TypeAlias = (
     | WarningRateBindingNoForecastValues
     | WarningRateBindingFailed
     | WarningStatementOpFailed
-    | WarningModelEvaluation
-    | WarningModelReevaluationFailed
     | WarningFxTriangulationInconsistent
     | WarningInstrumentShockNotApplied
     | WarningCorrelationShockNoMatch
@@ -6505,12 +6481,6 @@ class ScenarioChangeManifest(TypedDict):
     market_targets: list[ScenarioMarketTarget]
     """
     Concrete market-data targets changed by applied effects.
-    """
-    portfolio_shape_changed: bool
-    """
-    Whether instruments were inserted, removed, or reordered.
-
-    Scenario operations do not change portfolio shape, so this stays `false`.
     """
 
 class ShockMagnitudeUniform(TypedDict):

@@ -1411,7 +1411,7 @@
           "uri": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
           "pointer": "#",
           "source": "finstack-quant/scenarios/schemas/scenarios/1/scenario_spec.schema.json",
-          "sha256": "5f2a6cd8b74a19bb15018809728f49fc4da2af586111ceb4232fb7b712e3b91a",
+          "sha256": "54b839d0c0f6c3905b1a1a8e85ddd3ab334797d1e26bdeb8c43bbd48e0275fea",
           "description": "Bare scenario specification: the ordered operations the scenario engine applies."
         }
       ]
@@ -2164,7 +2164,7 @@
           "uri": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
           "pointer": "#",
           "source": "finstack-quant/portfolio/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
-          "sha256": "f109b3412733ea237e21e7f988d0ecbc9bbdf4d6a273303fae6f024f38fd319f",
+          "sha256": "c6e30f8db364c54ad3d172911a8f47ad17f4a79edf69386f723a1fc8cc4fd77e",
           "description": "One scenario's P&L with its provenance: one entry of `scenario_pnl`."
         }
       ]

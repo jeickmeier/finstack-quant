@@ -2,7 +2,6 @@
 
 use crate::error::{Error, Result};
 use crate::spec::RateBindingSpec;
-use crate::warning::Warning;
 use finstack_quant_core::dates::{BusinessDayConvention, HolidayCalendar, Tenor};
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -387,23 +386,6 @@ fn convert_continuous_rate(
     }
 
     Ok(converted)
-}
-
-/// Re-evaluate the financial model to propagate scenario changes.
-///
-/// Returns structured [`Warning`]s for any evaluator notes encountered.
-pub fn reevaluate_model(model: &mut FinancialModelSpec) -> Result<Vec<Warning>> {
-    let mut evaluator = Evaluator::new();
-    let results = evaluator.evaluate(model)?;
-    let warnings: Vec<Warning> = results
-        .meta
-        .warnings
-        .iter()
-        .map(|w| Warning::ModelEvaluation {
-            detail: format!("{w:?}"),
-        })
-        .collect();
-    Ok(warnings)
 }
 
 #[cfg(test)]

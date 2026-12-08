@@ -152,8 +152,8 @@ class ApplicationReport(_FactoryOnly):
         -------
         dict[str, Any]
             Invalidation record with ``market_targets``,
-            ``changed_instrument_indices``, ``as_of_changed``,
-            ``portfolio_shape_changed``, and ``all_dirty`` keys, used
+            ``changed_instrument_indices``, ``as_of_changed`` and
+            ``all_dirty`` keys, used
             downstream for precise cache invalidation.
 
         Notes

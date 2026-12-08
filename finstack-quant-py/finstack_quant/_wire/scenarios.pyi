@@ -7539,28 +7539,6 @@ class WarningStatementOpFailed(TypedDict):
     Underlying error message.
     """
 
-class WarningModelEvaluation(TypedDict):
-    """
-    Model evaluator emitted a warning during re-evaluation.
-    """
-
-    detail: str
-    """
-    Free-text detail from the evaluator (already includes context).
-    """
-    kind: Literal["model_evaluation"]
-
-class WarningModelReevaluationFailed(TypedDict):
-    """
-    Model re-evaluation failed.
-    """
-
-    kind: Literal["model_reevaluation_failed"]
-    reason: str
-    """
-    Underlying error message.
-    """
-
 class WarningFxTriangulationInconsistent(TypedDict):
     """
     FX shock left a non-pivot direct quote inconsistent with the pivot-
@@ -7727,8 +7705,6 @@ Warning: TypeAlias = (
     | WarningRateBindingNoForecastValues
     | WarningRateBindingFailed
     | WarningStatementOpFailed
-    | WarningModelEvaluation
-    | WarningModelReevaluationFailed
     | WarningFxTriangulationInconsistent
     | WarningInstrumentShockNotApplied
     | WarningCorrelationShockNoMatch
@@ -11227,12 +11203,6 @@ class ScenarioChangeManifest(TypedDict):
     """
     Concrete market-data targets changed by applied effects.
     """
-    portfolio_shape_changed: bool
-    """
-    Whether instruments were inserted, removed, or reordered.
-
-    Scenario operations do not change portfolio shape, so this stays `false`.
-    """
 
 class ShiftingInterestSpec(TypedDict):
     """
@@ -14256,7 +14226,10 @@ class ScenarioSpecDict(TypedDict):
     Resolution mode for hierarchy-targeted operations.
 
     Only relevant when operations use hierarchy targeting.
-    Default: [`ResolutionMode::MostSpecificWins`].
+    Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
+    expansion at the deepest matched depth of a target survives, so two
+    operations that reach a curve at the same depth (e.g. two composed
+    scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
     """
 
 class ScheduleParamsDict(TypedDict):

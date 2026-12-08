@@ -129,7 +129,7 @@ falls back to `ResolutionMode::Cumulative` when they disagree.
   base correlation, vol surface, equity price, FX pair). These are post-expansion
   identifiers, never unresolved hierarchy paths.
 + `changed_instrument_indices` — zero-based indices of mutated instruments.
-+ `as_of_changed`, `portfolio_shape_changed`, `all_dirty`.
++ `as_of_changed`, `all_dirty`.
 
 `all_dirty` is set for an effective time roll, because date-sensitive values can
 move without any explicit market target changing. Downstream selective

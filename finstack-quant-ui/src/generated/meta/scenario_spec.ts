@@ -2668,7 +2668,7 @@ export default [
     "path": "#/properties/resolution_mode",
     "source": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json#/properties/resolution_mode",
     "default": "most_specific_wins",
-    "description": "Resolution mode for hierarchy-targeted operations.\n\nOnly relevant when operations use hierarchy targeting.\nDefault: [`ResolutionMode::MostSpecificWins`].",
+    "description": "Resolution mode for hierarchy-targeted operations.\n\nOnly relevant when operations use hierarchy targeting.\nDefault: [`ResolutionMode::MostSpecificWins`]. Under it, every\nexpansion at the deepest matched depth of a target survives, so two\noperations that reach a curve at the same depth (e.g. two composed\nscenarios each shocking `Rates/USD` by +25bp) both apply and stack.",
     "ref": "#/$defs/ResolutionMode",
     "resolvedRef": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json#/$defs/ResolutionMode"
   }

@@ -222,19 +222,17 @@ impl RateBindingSpec {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::Error::Validation`] when `node_id` or
-    /// `curve_id` is blank, `tenor` is not accepted by
+    /// Returns [`crate::error::Error::Validation`] when `node_id`, `curve_id`
+    /// or `tenor` is blank or padded with whitespace, or `tenor` is not accepted by
     /// [`finstack_quant_core::dates::Tenor::parse`]. Invalid persisted
     /// `day_count` values are rejected directly by serde.
     pub fn validate(&self) -> crate::error::Result<()> {
         check_id(self.node_id.as_str(), "node_id")?;
         check_id(self.curve_id.as_str(), "curve_id")?;
-        if self.tenor.trim().is_empty() {
-            return Err(crate::error::Error::Validation(
-                "RateBinding tenor cannot be empty".into(),
-            ));
-        }
-        finstack_quant_core::dates::Tenor::parse(self.tenor.trim())
+        check_id(&self.tenor, "RateBinding tenor")?;
+        // Parsed exactly as application parses it: a padded tenor is rejected
+        // here rather than failing after the market is committed.
+        finstack_quant_core::dates::Tenor::parse(&self.tenor)
             .map_err(|error| crate::error::Error::InvalidTenor(error.to_string()))?;
         Ok(())
     }

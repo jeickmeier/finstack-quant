@@ -232,3 +232,56 @@ fn rate_binding_to_missing_curve_errors() {
         assert_eq!(model.get_node("Rate").expect("node").values, before);
     }
 }
+
+/// m4: a statement operation without a model fails before the market changes:
+/// the curve shock ahead of it is not committed (DF(1Y) stays 0.96).
+#[test]
+fn statement_op_without_model_errors_before_the_market_changes() {
+    let mut market = MarketContext::new().insert(usd_ois()).expect("market");
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        rate_bindings: None,
+        calendar: None,
+        as_of: as_of(),
+    };
+    ScenarioEngine::new()
+        .apply(
+            &spec(vec![
+                OperationSpec::CurveParallelBp {
+                    curve_kind: CurveKind::Discount,
+                    curve_id: "USD-OIS".into(),
+                    discount_curve_id: None,
+                    bp: 100.0,
+                },
+                OperationSpec::StmtForecastPercent {
+                    node_id: "Revenue".into(),
+                    pct: 10.0,
+                },
+            ]),
+            &mut ctx,
+        )
+        .expect_err("a statement op needs a model");
+    let df = market
+        .get_discount("USD-OIS")
+        .expect("curve")
+        .df(1.0)
+        .expect("df");
+    assert!((df - 0.96).abs() < 1e-15, "market changed: DF(1Y) = {df}");
+}
+
+/// m14: validation and application parse the binding tenor the same way, so a
+/// padded tenor is rejected up front instead of failing after the market
+/// commit.
+#[test]
+fn padded_rate_binding_tenor_fails_validation() {
+    let binding = RateBindingSpec {
+        node_id: "Rate".into(),
+        curve_id: "USD-OIS".into(),
+        tenor: " 1Y".into(),
+        compounding: Compounding::Continuous,
+        day_count: None,
+    };
+    assert!(binding.validate().is_err(), "' 1Y' must be rejected");
+}

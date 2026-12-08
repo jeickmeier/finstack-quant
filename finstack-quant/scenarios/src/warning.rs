@@ -69,18 +69,6 @@ pub enum Warning {
         reason: String,
     },
 
-    /// Model evaluator emitted a warning during re-evaluation.
-    ModelEvaluation {
-        /// Free-text detail from the evaluator (already includes context).
-        detail: String,
-    },
-
-    /// Model re-evaluation failed.
-    ModelReevaluationFailed {
-        /// Underlying error message.
-        reason: String,
-    },
-
     /// FX shock left a non-pivot direct quote inconsistent with the pivot-
     /// triangulated cross.
     FxTriangulationInconsistent {
@@ -225,10 +213,6 @@ impl fmt::Display for Warning {
                 op,
                 reason,
             } => write!(f, "Statement {op} for node {node_id}: {reason}"),
-            Warning::ModelEvaluation { detail } => write!(f, "Model evaluation: {detail}"),
-            Warning::ModelReevaluationFailed { reason } => {
-                write!(f, "Model re-evaluation: {reason}")
-            }
             Warning::InstrumentShockNotApplied {
                 shock_kind,
                 inst_type,

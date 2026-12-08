@@ -40,7 +40,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -108,7 +107,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -303,7 +301,6 @@
           ],
           "changed_instrument_indices": [],
           "as_of_changed": false,
-          "portfolio_shape_changed": false,
           "all_dirty": false
         },
         "applied_shocks": [
@@ -374,7 +371,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -442,7 +438,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [

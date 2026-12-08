@@ -5991,8 +5991,7 @@
     "all_dirty",
     "as_of_changed",
     "changed_instrument_indices",
-    "market_targets",
-    "portfolio_shape_changed"
+    "market_targets"
   ],
   "ScenarioDefinition": [
     "forecast_overrides",

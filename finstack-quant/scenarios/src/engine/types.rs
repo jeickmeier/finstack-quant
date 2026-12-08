@@ -142,10 +142,6 @@ pub struct ScenarioChangeManifest {
     pub changed_instrument_indices: Vec<usize>,
     /// Whether the execution context's effective valuation date changed.
     pub as_of_changed: bool,
-    /// Whether instruments were inserted, removed, or reordered.
-    ///
-    /// Scenario operations do not change portfolio shape, so this stays `false`.
-    pub portfolio_shape_changed: bool,
     /// Whether callers must conservatively treat every dependency as dirty.
     ///
     /// This is set for effective time rolls because date-sensitive values can
