@@ -39,6 +39,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         Some(self.issue_date)
     }
 
+    /// A coupon under an ex-coupon rule leaves PV on its ex-date (see
+    /// `Bond::entitled_cashflow`); every other flow on its payment date.
+    fn cash_entitlement_date(
+        &self,
+        flow: &finstack_quant_core::cashflow::CashFlow,
+    ) -> finstack_quant_core::Result<Date> {
+        match self.accrual_config().ex_coupon {
+            Some(rule) if flow.get_kind().is_coupon() => rule.ex_date(flow.get_date()),
+            _ => Ok(flow.get_date()),
+        }
+    }
+
     fn cashflow_export_terms(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
