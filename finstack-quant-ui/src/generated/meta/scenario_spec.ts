@@ -235,7 +235,7 @@ export default [
   {
     "path": "#/$defs/d_4a1bd77a72c86da677de/oneOf/11",
     "source": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json#/$defs/OperationSpec/oneOf/11",
-    "description": "Parallel percent shift to a volatility surface.\n\nShocks are **sticky-strike** multiplicative grid moves: each stored\n`(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.\nRun surface diagnostics separately on the shocked artifact.\n\n`pct` must satisfy `pct >= -100` (`-100%` collapses vols to `0.0`;\n`pct < -100` fails validation).\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::VolSurfaceParallelPct {\n    vol_surface_id: \"SPX\".into(),\n    pct: 10.0, // +10% volatility increase\n};\n```"
+    "description": "Parallel percent shift to a volatility surface.\n\nShocks are **sticky-strike** multiplicative grid moves: each stored\n`(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.\nEach calendar-arbitrage violation on the shocked grid (total variance\nfalling with expiry in a column) is reported as a\n`VolSurfaceCalendarArbitrage` warning; the shock still applies.\n\n`pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses\nvols to `0.0`; `pct < -100` fails validation).\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::VolSurfaceParallelPct {\n    vol_surface_id: \"SPX\".into(),\n    pct: 10.0, // +10% volatility increase\n};\n```"
   },
   {
     "path": "#/$defs/d_4a1bd77a72c86da677de/oneOf/11/properties/kind",

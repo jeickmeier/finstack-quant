@@ -4263,10 +4263,12 @@ class OperationSpecVolSurfaceParallelPct(TypedDict):
 
     Shocks are **sticky-strike** multiplicative grid moves: each stored
     `(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.
-    Run surface diagnostics separately on the shocked artifact.
+    Each calendar-arbitrage violation on the shocked grid (total variance
+    falling with expiry in a column) is reported as a
+    `VolSurfaceCalendarArbitrage` warning; the shock still applies.
 
-    `pct` must satisfy `pct >= -100` (`-100%` collapses vols to `0.0`;
-    `pct < -100` fails validation).
+    `pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses
+    vols to `0.0`; `pct < -100` fails validation).
     """
 
     kind: Literal["vol_surface_parallel_pct"]
@@ -7657,6 +7659,40 @@ class WarningInterpolatedNodeBumpFirstOrder(TypedDict):
     """
     kind: Literal["interpolated_node_bump_first_order"]
 
+class WarningVolSurfaceCalendarArbitrage(TypedDict):
+    """
+    A shocked volatility surface has calendar arbitrage on its stored grid:
+    in one column, total variance `σ²·t` falls from an expiry to the next.
+    The shock still applies. The check is a fixed-strike heuristic
+    (see `VolSurface::calendar_violations`); one warning per adjacent pair.
+    """
+
+    earlier_expiry: float
+    """
+    Earlier expiry, in years.
+    """
+    earlier_total_variance: float
+    """
+    Total variance at the earlier expiry.
+    """
+    kind: Literal["vol_surface_calendar_arbitrage"]
+    later_expiry: float
+    """
+    Later expiry, in years.
+    """
+    later_total_variance: float
+    """
+    Total variance at the later expiry, below the earlier one.
+    """
+    secondary_value: float
+    """
+    Secondary-axis coordinate of the column (strike or underlying tenor).
+    """
+    vol_surface_id: str
+    """
+    Volatility-surface identifier.
+    """
+
 class WarningVolSurfaceBucketEmptySelection(TypedDict):
     """
     Vol-surface bucket shock selected zero grid points (no-op).
@@ -7699,6 +7735,7 @@ Warning: TypeAlias = (
     | WarningCorrelationClamped
     | WarningTenorExtrapolated
     | WarningInterpolatedNodeBumpFirstOrder
+    | WarningVolSurfaceCalendarArbitrage
     | WarningVolSurfaceBucketEmptySelection
     | WarningTimeRollInstrumentFailed
 )

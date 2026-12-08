@@ -2502,6 +2502,54 @@
           "type": "object"
         },
         {
+          "description": "A shocked volatility surface has calendar arbitrage on its stored grid:\nin one column, total variance `σ²·t` falls from an expiry to the next.\nThe shock still applies. The check is a fixed-strike heuristic\n(see `VolSurface::calendar_violations`); one warning per adjacent pair.",
+          "properties": {
+            "earlier_expiry": {
+              "description": "Earlier expiry, in years.",
+              "format": "double",
+              "type": "number"
+            },
+            "earlier_total_variance": {
+              "description": "Total variance at the earlier expiry.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "vol_surface_calendar_arbitrage",
+              "type": "string"
+            },
+            "later_expiry": {
+              "description": "Later expiry, in years.",
+              "format": "double",
+              "type": "number"
+            },
+            "later_total_variance": {
+              "description": "Total variance at the later expiry, below the earlier one.",
+              "format": "double",
+              "type": "number"
+            },
+            "secondary_value": {
+              "description": "Secondary-axis coordinate of the column (strike or underlying tenor).",
+              "format": "double",
+              "type": "number"
+            },
+            "vol_surface_id": {
+              "description": "Volatility-surface identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "vol_surface_id",
+            "secondary_value",
+            "earlier_expiry",
+            "later_expiry",
+            "earlier_total_variance",
+            "later_total_variance"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Vol-surface bucket shock selected zero grid points (no-op).",
           "properties": {
             "kind": {

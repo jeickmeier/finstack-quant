@@ -169,6 +169,22 @@ const FLAT_NODE_EXPIRY: f64 = 1.0;
 /// Secondary coordinate of the single node a flat surface stores.
 const FLAT_NODE_SECONDARY: f64 = 1.0;
 
+/// One calendar-arbitrage violation found by [`VolSurface::calendar_violations`]:
+/// total variance falls between two adjacent stored expiries of one column.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalendarViolation {
+    /// Secondary-axis coordinate of the column (strike or underlying tenor).
+    pub secondary_value: f64,
+    /// Earlier expiry, in years.
+    pub earlier_expiry: f64,
+    /// Later expiry, in years.
+    pub later_expiry: f64,
+    /// Total variance `σ²·t` at the earlier expiry.
+    pub earlier_total_variance: f64,
+    /// Total variance `σ²·t` at the later expiry, strictly below the earlier one.
+    pub later_total_variance: f64,
+}
+
 /// Volatility surface defined on an expiry × secondary-coordinate grid.
 ///
 /// Internally stores annual volatilities in row-major order as a boxed slice.
@@ -427,6 +443,46 @@ impl VolSurface {
                 vol,
             )
         })
+    }
+
+    /// Calendar-arbitrage check on the stored grid: in each secondary column,
+    /// total variance `σ²·t` must not decrease from one expiry to the next.
+    ///
+    /// This is a heuristic in fixed strike (or fixed underlying tenor): the
+    /// no-arbitrage condition holds in forward moneyness, so with a drifting
+    /// forward a fixed-strike decrease is a strong signal, not a proof, and a
+    /// flat sticky-strike shock can create or remove one. Only stored nodes
+    /// are compared; interpolated reads are not checked. For a normal surface
+    /// the variance is in underlying units squared. A flat surface has one
+    /// node and never violates.
+    ///
+    /// # Returns
+    ///
+    /// Every adjacent expiry pair whose later total variance is strictly below
+    /// the earlier one, in column order then expiry order. Empty when the grid
+    /// is calendar-consistent.
+    #[must_use]
+    pub fn calendar_violations(&self) -> Vec<CalendarViolation> {
+        let n_secondary = self.secondary_values.len();
+        let mut violations = Vec::new();
+        for (column, &secondary_value) in self.secondary_values.iter().enumerate() {
+            for row in 1..self.expiries.len() {
+                let (t0, t1) = (self.expiries[row - 1], self.expiries[row]);
+                let v0 = self.vols[(row - 1) * n_secondary + column];
+                let v1 = self.vols[row * n_secondary + column];
+                let (w0, w1) = (v0 * v0 * t0, v1 * v1 * t1);
+                if w1 < w0 {
+                    violations.push(CalendarViolation {
+                        secondary_value,
+                        earlier_expiry: t0,
+                        later_expiry: t1,
+                        earlier_total_variance: w0,
+                        later_total_variance: w1,
+                    });
+                }
+            }
+        }
+        violations
     }
 
     /// Semantic meaning of the secondary axis.
@@ -1592,5 +1648,39 @@ mod displacement_tests {
                 .bump_point_absolute_in_place(2.0, 100.0, 0.01)
                 .is_err()
         );
+    }
+
+    /// Column 100: 20% at 0.5y then 22% at 1y is consistent (0.02 < 0.0484).
+    /// Column 110: 32% at 0.5y (0.0512) then 22% at 1y (0.0484) falls.
+    #[test]
+    fn calendar_violations_flag_falling_total_variance_per_column() {
+        let surface = VolSurface::builder("CAL")
+            .expiries(&[0.5, 1.0])
+            .secondary_values(&[100.0, 110.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.20, 0.32])
+            .row(&[0.22, 0.22])
+            .build()
+            .expect("valid surface");
+        let violations = surface.calendar_violations();
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        let v = &violations[0];
+        assert_eq!(
+            (v.secondary_value, v.earlier_expiry, v.later_expiry),
+            (110.0, 0.5, 1.0)
+        );
+        assert!((v.earlier_total_variance - 0.0512).abs() < 1e-15);
+        assert!((v.later_total_variance - 0.0484).abs() < 1e-15);
+
+        let flat = VolSurface::flat(
+            "FLAT",
+            0.2,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::BlackLognormal,
+        )
+        .expect("flat");
+        assert!(flat.calendar_violations().is_empty());
     }
 }

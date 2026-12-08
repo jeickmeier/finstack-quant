@@ -140,6 +140,25 @@ pub enum Warning {
         detail: String,
     },
 
+    /// A shocked volatility surface has calendar arbitrage on its stored grid:
+    /// in one column, total variance `σ²·t` falls from an expiry to the next.
+    /// The shock still applies. The check is a fixed-strike heuristic
+    /// (see `VolSurface::calendar_violations`); one warning per adjacent pair.
+    VolSurfaceCalendarArbitrage {
+        /// Volatility-surface identifier.
+        vol_surface_id: String,
+        /// Secondary-axis coordinate of the column (strike or underlying tenor).
+        secondary_value: f64,
+        /// Earlier expiry, in years.
+        earlier_expiry: f64,
+        /// Later expiry, in years.
+        later_expiry: f64,
+        /// Total variance at the earlier expiry.
+        earlier_total_variance: f64,
+        /// Total variance at the later expiry, below the earlier one.
+        later_total_variance: f64,
+    },
+
     /// Vol-surface bucket shock selected zero grid points (no-op).
     VolSurfaceBucketEmptySelection {
         /// Volatility-surface identifier.
@@ -227,6 +246,19 @@ impl fmt::Display for Warning {
                 instrument_id,
                 detail,
             } => write!(f, "Correlation bump for '{instrument_id}': {detail}"),
+            Warning::VolSurfaceCalendarArbitrage {
+                vol_surface_id,
+                secondary_value,
+                earlier_expiry,
+                later_expiry,
+                earlier_total_variance,
+                later_total_variance,
+            } => write!(
+                f,
+                "Vol surface '{vol_surface_id}': calendar arbitrage at secondary \
+                 {secondary_value}: total variance falls from {earlier_total_variance:.6} at \
+                 {earlier_expiry:.4}y to {later_total_variance:.6} at {later_expiry:.4}y"
+            ),
             Warning::VolSurfaceBucketEmptySelection { vol_surface_id } => write!(
                 f,
                 "Vol surface '{vol_surface_id}': bucket shock matched zero grid points (empty selector)"

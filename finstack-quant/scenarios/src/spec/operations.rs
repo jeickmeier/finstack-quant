@@ -275,10 +275,12 @@ pub enum OperationSpec {
     ///
     /// Shocks are **sticky-strike** multiplicative grid moves: each stored
     /// `(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.
-    /// Run surface diagnostics separately on the shocked artifact.
+    /// Each calendar-arbitrage violation on the shocked grid (total variance
+    /// falling with expiry in a column) is reported as a
+    /// `VolSurfaceCalendarArbitrage` warning; the shock still applies.
     ///
-    /// `pct` must satisfy `pct >= -100` (`-100%` collapses vols to `0.0`;
-    /// `pct < -100` fails validation).
+    /// `pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses
+    /// vols to `0.0`; `pct < -100` fails validation).
     ///
     /// # Example
     /// ```rust

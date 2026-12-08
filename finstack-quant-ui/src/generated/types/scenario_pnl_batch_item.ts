@@ -637,6 +637,34 @@ export type D_9F32C296492D66417E76 =
       [k: string]: unknown;
     }
   | {
+      /**
+       * Earlier expiry, in years.
+       */
+      earlier_expiry: number;
+      /**
+       * Total variance at the earlier expiry.
+       */
+      earlier_total_variance: number;
+      kind: "vol_surface_calendar_arbitrage";
+      /**
+       * Later expiry, in years.
+       */
+      later_expiry: number;
+      /**
+       * Total variance at the later expiry, below the earlier one.
+       */
+      later_total_variance: number;
+      /**
+       * Secondary-axis coordinate of the column (strike or underlying tenor).
+       */
+      secondary_value: number;
+      /**
+       * Volatility-surface identifier.
+       */
+      vol_surface_id: string;
+      [k: string]: unknown;
+    }
+  | {
       kind: "vol_surface_bucket_empty_selection";
       /**
        * Volatility-surface identifier.

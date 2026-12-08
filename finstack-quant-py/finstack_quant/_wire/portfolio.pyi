@@ -4301,6 +4301,40 @@ class WarningInterpolatedNodeBumpFirstOrder(TypedDict):
     """
     kind: Literal["interpolated_node_bump_first_order"]
 
+class WarningVolSurfaceCalendarArbitrage(TypedDict):
+    """
+    A shocked volatility surface has calendar arbitrage on its stored grid:
+    in one column, total variance `σ²·t` falls from an expiry to the next.
+    The shock still applies. The check is a fixed-strike heuristic
+    (see `VolSurface::calendar_violations`); one warning per adjacent pair.
+    """
+
+    earlier_expiry: float
+    """
+    Earlier expiry, in years.
+    """
+    earlier_total_variance: float
+    """
+    Total variance at the earlier expiry.
+    """
+    kind: Literal["vol_surface_calendar_arbitrage"]
+    later_expiry: float
+    """
+    Later expiry, in years.
+    """
+    later_total_variance: float
+    """
+    Total variance at the later expiry, below the earlier one.
+    """
+    secondary_value: float
+    """
+    Secondary-axis coordinate of the column (strike or underlying tenor).
+    """
+    vol_surface_id: str
+    """
+    Volatility-surface identifier.
+    """
+
 class WarningVolSurfaceBucketEmptySelection(TypedDict):
     """
     Vol-surface bucket shock selected zero grid points (no-op).
@@ -4343,6 +4377,7 @@ Warning: TypeAlias = (
     | WarningCorrelationClamped
     | WarningTenorExtrapolated
     | WarningInterpolatedNodeBumpFirstOrder
+    | WarningVolSurfaceCalendarArbitrage
     | WarningVolSurfaceBucketEmptySelection
     | WarningTimeRollInstrumentFailed
 )

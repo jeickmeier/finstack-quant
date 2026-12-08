@@ -586,12 +586,42 @@ export default [
   {
     "path": "#/$defs/d_9f32c296492d66417e76/oneOf/13",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/13",
-    "description": "Vol-surface bucket shock selected zero grid points (no-op)."
+    "description": "A shocked volatility surface has calendar arbitrage on its stored grid:\nin one column, total variance `σ²·t` falls from an expiry to the next.\nThe shock still applies. The check is a fixed-strike heuristic\n(see `VolSurface::calendar_violations`); one warning per adjacent pair."
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/13/properties/earlier_expiry",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/13/properties/earlier_expiry",
+    "description": "Earlier expiry, in years.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/13/properties/earlier_total_variance",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/13/properties/earlier_total_variance",
+    "description": "Total variance at the earlier expiry.",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_9f32c296492d66417e76/oneOf/13/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/13/properties/kind",
-    "const": "vol_surface_bucket_empty_selection"
+    "const": "vol_surface_calendar_arbitrage"
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/13/properties/later_expiry",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/13/properties/later_expiry",
+    "description": "Later expiry, in years.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/13/properties/later_total_variance",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/13/properties/later_total_variance",
+    "description": "Total variance at the later expiry, below the earlier one.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/13/properties/secondary_value",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/13/properties/secondary_value",
+    "description": "Secondary-axis coordinate of the column (strike or underlying tenor).",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_9f32c296492d66417e76/oneOf/13/properties/vol_surface_id",
@@ -601,21 +631,36 @@ export default [
   {
     "path": "#/$defs/d_9f32c296492d66417e76/oneOf/14",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/14",
-    "description": "An instrument's valuation failed while computing carry during a\n`TimeRollForward` operation. The instrument is excluded from the\nroll-forward carry aggregation but the roll itself proceeds."
-  },
-  {
-    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/14/properties/instrument_id",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/14/properties/instrument_id",
-    "description": "Instrument identifier."
+    "description": "Vol-surface bucket shock selected zero grid points (no-op)."
   },
   {
     "path": "#/$defs/d_9f32c296492d66417e76/oneOf/14/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/14/properties/kind",
+    "const": "vol_surface_bucket_empty_selection"
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/14/properties/vol_surface_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/14/properties/vol_surface_id",
+    "description": "Volatility-surface identifier."
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/15",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/15",
+    "description": "An instrument's valuation failed while computing carry during a\n`TimeRollForward` operation. The instrument is excluded from the\nroll-forward carry aggregation but the roll itself proceeds."
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/15/properties/instrument_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/15/properties/instrument_id",
+    "description": "Instrument identifier."
+  },
+  {
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/15/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/15/properties/kind",
     "const": "time_roll_instrument_failed"
   },
   {
-    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/14/properties/reason",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/14/properties/reason",
+    "path": "#/$defs/d_9f32c296492d66417e76/oneOf/15/properties/reason",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json#/$defs/Warning/oneOf/15/properties/reason",
     "description": "Underlying valuation error message."
   },
   {
