@@ -1682,7 +1682,7 @@ export type MarketDependency =
 /**
  * Availability reason for a position that contributes no supported ordinary quote rows.
  */
-export type OrdinaryDeltaStatus = "unsupported_instrument" | "zero_quantity";
+export type OrdinaryDeltaStatus = "unsupported_instrument" | "zero_quantity" | "missing_csr_bridge";
 /**
  * The held and rebuilt views of an ordinary GIRR yield curve.
  */
@@ -6285,7 +6285,10 @@ export interface PortfolioFrtbSensitivitiesResult {
    */
   positions_mapped: number;
   /**
-   * Positions that were outside this workflow in portfolio order.
+   * Positions with a delta family missing from this result, in portfolio
+   * order: positions outside the workflow entirely, and admitted bonds whose
+   * CSR delta has no source ([`OrdinaryDeltaStatus::MissingCsrBridge`];
+   * these are also counted in `positions_mapped` for GIRR).
    */
   positions_unmapped: FrtbUnmappedPosition[];
   /**

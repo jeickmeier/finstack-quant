@@ -2037,7 +2037,7 @@ OptimizationStatus: TypeAlias = (
 Status of an optimization run.
 """
 
-OrdinaryDeltaStatus: TypeAlias = Literal["unsupported_instrument", "zero_quantity"]
+OrdinaryDeltaStatus: TypeAlias = Literal["unsupported_instrument", "zero_quantity", "missing_csr_bridge"]
 """
 Availability reason for a position that contributes no supported ordinary quote rows.
 """
@@ -8179,7 +8179,10 @@ class PortfolioFrtbSensitivitiesResultDict(TypedDict):
     """
     positions_unmapped: list[FrtbUnmappedPosition]
     """
-    Positions that were outside this workflow in portfolio order.
+    Positions with a delta family missing from this result, in portfolio
+    order: positions outside the workflow entirely, and admitted bonds whose
+    CSR delta has no source ([`OrdinaryDeltaStatus::MissingCsrBridge`];
+    these are also counted in `positions_mapped` for GIRR).
     """
     sensitivities: FrtbSensitivities
     """

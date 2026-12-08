@@ -2185,7 +2185,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
             "type_name": "PortfolioFrtbSensitivitiesResult",
             "kind": "output",
-            "bytes": 89052
+            "bytes": 89647
           },
           {
             "path": "schemas/portfolio/1/portfolio_margin_result.schema.json",
@@ -5414,7 +5414,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
             "type_name": "PortfolioFrtbSensitivitiesResult",
             "kind": "output",
-            "bytes": 89052
+            "bytes": 89647
           },
           {
             "domain": "portfolio",

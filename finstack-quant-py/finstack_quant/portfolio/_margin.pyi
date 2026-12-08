@@ -1547,7 +1547,7 @@ class PortfolioFrtbConfig:
 
 class _FrtbUnmappedPosition(TypedDict):
     position_id: str
-    reason: Literal["unsupported_instrument", "zero_quantity"]
+    reason: Literal["unsupported_instrument", "zero_quantity", "missing_csr_bridge"]
 
 class PortfolioFrtbSensitivitiesResult(_FactoryOnly):
     """Ordinary GIRR and single-name CDS CSR results from one portfolio.
@@ -1622,7 +1622,12 @@ class PortfolioFrtbSensitivitiesResult(_FactoryOnly):
 
     @property
     def positions_unmapped(self) -> list[_FrtbUnmappedPosition]:
-        """Get the positions outside the two-grid workflow.
+        """Get the positions with a delta family missing from this result.
+
+        These are positions outside the two-grid workflow (``"unsupported_instrument"``,
+        ``"zero_quantity"``) and admitted bonds whose non-securitisation CSR delta
+        has no source (``"missing_csr_bridge"``). Such a bond still contributes
+        GIRR and is counted in :attr:`positions_mapped`.
 
         Returns
         -------

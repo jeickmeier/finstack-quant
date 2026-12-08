@@ -1940,6 +1940,11 @@
           "const": "zero_quantity",
           "description": "The position has zero signed size.",
           "type": "string"
+        },
+        {
+          "const": "missing_csr_bridge",
+          "description": "A bond admitted for GIRR whose non-securitisation CSR delta (MAR21\napplies it to every bond) has no source here: the only CSR route is\nsingle-name CDS. The position still contributes GIRR and is counted in\n`positions_mapped`; its CSR delta is missing from the result.",
+          "type": "string"
         }
       ]
     },
@@ -3110,7 +3115,7 @@
       "type": "integer"
     },
     "positions_unmapped": {
-      "description": "Positions that were outside this workflow in portfolio order.",
+      "description": "Positions with a delta family missing from this result, in portfolio\norder: positions outside the workflow entirely, and admitted bonds whose\nCSR delta has no source ([`OrdinaryDeltaStatus::MissingCsrBridge`];\nthese are also counted in `positions_mapped` for GIRR).",
       "items": {
         "$ref": "#/$defs/FrtbUnmappedPosition"
       },

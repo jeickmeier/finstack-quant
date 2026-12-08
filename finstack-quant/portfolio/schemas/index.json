@@ -263,7 +263,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
-      "bytes": 89052,
+      "bytes": 89647,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
       "summary": "Qualified ordinary portfolio delta grids, evidence and position coverage.",

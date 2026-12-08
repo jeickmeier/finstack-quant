@@ -32,6 +32,11 @@ pub enum OrdinaryDeltaStatus {
     UnsupportedInstrument,
     /// The position has zero signed size.
     ZeroQuantity,
+    /// A bond admitted for GIRR whose non-securitisation CSR delta (MAR21
+    /// applies it to every bond) has no source here: the only CSR route is
+    /// single-name CDS. The position still contributes GIRR and is counted in
+    /// `positions_mapped`; its CSR delta is missing from the result.
+    MissingCsrBridge,
 }
 
 /// Position reported outside the admitted ordinary delta grids.
@@ -58,14 +63,20 @@ pub struct PortfolioFrtbSensitivitiesResult {
     #[serde(with = "finstack_quant_core::wire::count")]
     #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
     pub positions_mapped: usize,
-    /// Positions that were outside this workflow in portfolio order.
+    /// Positions with a delta family missing from this result, in portfolio
+    /// order: positions outside the workflow entirely, and admitted bonds whose
+    /// CSR delta has no source ([`OrdinaryDeltaStatus::MissingCsrBridge`];
+    /// these are also counted in `positions_mapped` for GIRR).
     pub positions_unmapped: Vec<FrtbUnmappedPosition>,
 }
 
 /// Extract the ordinary GIRR and single-name CDS CSR quote grids for a trading book.
 ///
 /// The route admits bonds with ordinary rate curves, money-market deposits,
-/// interest-rate swaps, and ordinary single-name CDS. Dependent credit curves
+/// interest-rate swaps, and ordinary single-name CDS. A bond contributes GIRR
+/// only: its non-securitisation CSR delta has no source here, so it is also
+/// listed in `positions_unmapped` as
+/// [`OrdinaryDeltaStatus::MissingCsrBridge`]. Dependent credit curves
 /// on instruments besides single-name CDS and inflation-linked cashflows use
 /// other regulatory bridges. This result covers only the two named delta
 /// families. Pass other required factors separately to the aggregation engine.
@@ -113,6 +124,12 @@ pub fn portfolio_frtb_sensitivities(
                 reason,
             });
         } else {
+            if key == InstrumentType::Bond {
+                positions_unmapped.push(FrtbUnmappedPosition {
+                    position_id: position.position_id.clone(),
+                    reason: OrdinaryDeltaStatus::MissingCsrBridge,
+                });
+            }
             active.push(position.clone());
         }
     }
