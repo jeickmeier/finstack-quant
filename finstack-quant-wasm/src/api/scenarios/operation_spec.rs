@@ -50,7 +50,9 @@ fn operation(value: &JsValue) -> Result<OperationSpec, JsValue> {
 ///
 /// # Errors
 ///
-/// Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an unknown curve family.
+/// Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an
+/// unknown curve family, the commodity family (commodity curves take percentage shocks) or a
+/// non-finite bp.
 #[wasm_bindgen(js_name = parallelBpMany, unchecked_return_type = "OperationSpec[]")]
 pub fn parallel_bp_many(
     #[wasm_bindgen(js_name = "curveKind", unchecked_param_type = "CurveKind")] curve_kind: JsValue,

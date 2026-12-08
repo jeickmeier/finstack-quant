@@ -197,7 +197,8 @@ def price_instrument(
         ``metric_pricing_overrides`` (a ``MetricPricingOverridesPatch`` dict):
         metric-time overrides merged into
         ``instrument.spec.metric_pricing_overrides`` before pricing:
-        ``theta_period`` (a tenor; in dict form ``{"count": 1, "unit": "weeks"}``),
+        ``theta_period`` (a tenor object such as ``{"count": 1, "unit": "weeks"}``;
+        a tenor string such as ``"1W"`` is rejected in this dict),
         ``breakeven_config`` (``{"target": "z_spread", "mode": "linear"}``),
         ``bump_config``, ``bond_risk_basis``, ``theta_day_basis``, ``var_config``.
         Only the keys present replace stored controls, individual

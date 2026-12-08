@@ -166,7 +166,8 @@ def parallel_bp_many(
     Parameters
     ----------
     curve_kind : CurveKind | str
-        Typed family or canonical discount, forward, par_cds, inflation or commodity family.
+        Typed family or canonical discount, forward, par_cds or inflation
+        family. Commodity curves take percentage shocks and are rejected.
     curve_ids : list[str]
         Identifiers in execution order; an empty list produces no operations.
     bp : float
@@ -182,7 +183,8 @@ def parallel_bp_many(
     Raises
     ------
     ValueError
-        If the curve family is unsupported, bp is non-finite, or an identifier is invalid.
+        If the curve family is unsupported (including commodity), bp is
+        non-finite, or an identifier is invalid.
     TypeError
         If identifiers are not strings or bp is not numeric.
 

@@ -708,8 +708,8 @@ def apply_scenario(
         Typed instruments (``Bond``, ``CreditDefaultSwap``, ...) or canonical
         instrument-envelope dicts. Required when the scenario contains
         instrument-scoped operations; also used for carry under
-        ``time_roll_forward``. Shocked copies are returned as canonical envelope JSON strings in
-        ``ApplicationResult.instruments``.
+        ``time_roll_forward``. Shocked copies are returned as canonical
+        instrument-envelope dicts in ``ApplicationResult.instruments``.
     config : FinstackConfig | None, default None
         Library configuration (rounding policy stamped into ``report.meta``);
         ``None`` uses the library default.

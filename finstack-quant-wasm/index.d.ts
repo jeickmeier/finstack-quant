@@ -12321,7 +12321,9 @@ export interface ScenariosNamespace {
    *
    * # Errors
    *
-   * Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an unknown curve family.
+   * Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an
+   * unknown curve family, the commodity family (commodity curves take percentage shocks) or a
+   * non-finite bp.
    */
   readonly parallelBpMany: typeof wasm.parallelBpMany;
   /**

@@ -89,7 +89,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -110,7 +110,7 @@ class OperationSpec(_FactoryOnly):
         ----------
         attrs : Mapping[str, str] | Sequence[tuple[str, str]]
             Attribute key-value pairs that must all match; insertion order is
-            preserved. Must be non-empty (validated on apply).
+            preserved. Must be non-empty (validated when the ``ScenarioSpec`` is built).
         pct : float
             Percent shock applied to matched instruments (``-5.0`` = -5%).
 
@@ -121,7 +121,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -240,7 +240,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -308,7 +308,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -377,7 +377,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -413,7 +413,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -442,7 +442,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -481,7 +481,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -517,7 +517,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -553,7 +553,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -580,7 +580,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -619,7 +619,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -713,7 +713,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -742,7 +742,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------

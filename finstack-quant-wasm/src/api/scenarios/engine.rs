@@ -138,7 +138,7 @@ pub fn apply_market_scenario(
         instrument_json: String,
     }
 
-    let spec = scenario_spec(&scenario_json, "spec")?;
+    let spec = scenario_spec(&scenario_json, "scenarioJson")?;
     let market_json = json_text(&market_json, "marketJson")?;
     let as_of = js_string(&as_of, "asOf")?;
     let market = load_market_text(&market_json)?;
