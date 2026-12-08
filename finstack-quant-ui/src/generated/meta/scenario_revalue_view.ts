@@ -3255,7 +3255,7 @@ export default [
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11",
-    "description": "A shocked volatility surface has calendar arbitrage on its stored grid:\nin one column, total variance `σ²·t` falls from an expiry to the next.\nThe shock still applies. The check is a fixed-strike heuristic\n(see `VolSurface::calendar_violations`); one warning per adjacent pair."
+    "description": "A shocked strike volatility surface has calendar arbitrage on its\nstored grid: in one strike column, total variance `σ²·t` falls from an\nexpiry to the next. The shock still applies. The check is a\nfixed-strike heuristic (see `VolSurface::calendar_violations`), run\nonly on unshifted strike surfaces; one warning per adjacent pair."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/earlier_expiry",
@@ -3289,7 +3289,7 @@ export default [
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/secondary_value",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11/properties/secondary_value",
-    "description": "Secondary-axis coordinate of the column (strike or underlying tenor).",
+    "description": "Strike of the column.",
     "format": "double"
   },
   {

@@ -94,7 +94,9 @@ comparison for unshifted Black strike surfaces.
 Current behaviour (scenarios audit 2026-12-06 M7, owner decision D2): the
 calendar check lives in core as `VolSurface::calendar_violations()`, a
 fixed-grid heuristic comparing `σ²·t` at adjacent stored expiries of each
-column. After every surface shock the scenario adapter maps each violation on
+strike column of an unshifted strike surface (Black or normal); tenor-axis
+and shifted Black surfaces have no fixed-strike calendar condition and are
+not checked. After every surface shock the scenario adapter maps each violation on
 the shocked surface to one `VolSurfaceCalendarArbitrage` warning and still
 applies the shock. Exactly -100% is accepted and sets the selected vols to
 zero (which falls in total variance after any positive earlier expiry and is

@@ -4,7 +4,8 @@
 //! `(expiry, secondary_value)` grid. They do not re-mark along a sticky-delta
 //! convention.
 //!
-//! After a shock the stored grid is checked for calendar arbitrage
+//! After a shock the stored grid of an unshifted strike surface is checked
+//! for calendar arbitrage
 //! ([`VolSurface::calendar_violations`](finstack_quant_core::market_data::surfaces::VolSurface::calendar_violations)):
 //! each violation is a [`Warning::VolSurfaceCalendarArbitrage`], and the shock
 //! still applies. A shock of exactly -100% is accepted and sets the selected
@@ -574,6 +575,39 @@ mod tests {
             "{earlier}"
         );
         assert!((later - 0.0484).abs() < 1e-12, "{later}");
+        Ok(())
+    }
+
+    /// A tenor-axis (swaption) surface whose σ²t falls at long expiries takes
+    /// a parallel +10% shock with no calendar warning: a column there is a
+    /// fixed underlying tenor, not a strike.
+    #[test]
+    fn tenor_axis_surface_shock_does_not_warn_calendar() -> crate::error::Result<()> {
+        let surface = VolSurface::builder("SWPN")
+            .expiries(&[20.0, 30.0])
+            .secondary_values(&[10.0])
+            .secondary_axis(VolSurfaceAxis::Tenor)
+            .quote_type(VolQuoteType::Normal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.0060])
+            .row(&[0.0045])
+            .build()?;
+        let mut market = MarketContext::new().insert_surface(surface);
+        let ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            rate_bindings: None,
+            calendar: None,
+            as_of: date!(2025 - 01 - 01),
+        };
+        let effects = vol_effects(&CurveId::from("SWPN"), None, None, 10.0, &ctx)?;
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, ScenarioEffect::Warning(_))),
+            "{effects:?}"
+        );
         Ok(())
     }
 }

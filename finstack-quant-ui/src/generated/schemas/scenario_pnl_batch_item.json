@@ -718,7 +718,7 @@
           "type": "object"
         },
         {
-          "description": "A shocked volatility surface has calendar arbitrage on its stored grid:\nin one column, total variance `σ²·t` falls from an expiry to the next.\nThe shock still applies. The check is a fixed-strike heuristic\n(see `VolSurface::calendar_violations`); one warning per adjacent pair.",
+          "description": "A shocked strike volatility surface has calendar arbitrage on its\nstored grid: in one strike column, total variance `σ²·t` falls from an\nexpiry to the next. The shock still applies. The check is a\nfixed-strike heuristic (see `VolSurface::calendar_violations`), run\nonly on unshifted strike surfaces; one warning per adjacent pair.",
           "properties": {
             "earlier_expiry": {
               "description": "Earlier expiry, in years.",
@@ -745,7 +745,7 @@
               "type": "number"
             },
             "secondary_value": {
-              "description": "Secondary-axis coordinate of the column (strike or underlying tenor).",
+              "description": "Strike of the column.",
               "format": "double",
               "type": "number"
             },

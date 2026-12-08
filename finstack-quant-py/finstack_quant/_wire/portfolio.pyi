@@ -4281,10 +4281,11 @@ class WarningInterpolatedNodeBumpFirstOrder(TypedDict):
 
 class WarningVolSurfaceCalendarArbitrage(TypedDict):
     """
-    A shocked volatility surface has calendar arbitrage on its stored grid:
-    in one column, total variance `σ²·t` falls from an expiry to the next.
-    The shock still applies. The check is a fixed-strike heuristic
-    (see `VolSurface::calendar_violations`); one warning per adjacent pair.
+    A shocked strike volatility surface has calendar arbitrage on its
+    stored grid: in one strike column, total variance `σ²·t` falls from an
+    expiry to the next. The shock still applies. The check is a
+    fixed-strike heuristic (see `VolSurface::calendar_violations`), run
+    only on unshifted strike surfaces; one warning per adjacent pair.
     """
 
     earlier_expiry: float
@@ -4306,7 +4307,7 @@ class WarningVolSurfaceCalendarArbitrage(TypedDict):
     """
     secondary_value: float
     """
-    Secondary-axis coordinate of the column (strike or underlying tenor).
+    Strike of the column.
     """
     vol_surface_id: str
     """

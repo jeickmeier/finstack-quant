@@ -128,14 +128,15 @@ pub enum Warning {
         detail: String,
     },
 
-    /// A shocked volatility surface has calendar arbitrage on its stored grid:
-    /// in one column, total variance `σ²·t` falls from an expiry to the next.
-    /// The shock still applies. The check is a fixed-strike heuristic
-    /// (see `VolSurface::calendar_violations`); one warning per adjacent pair.
+    /// A shocked strike volatility surface has calendar arbitrage on its
+    /// stored grid: in one strike column, total variance `σ²·t` falls from an
+    /// expiry to the next. The shock still applies. The check is a
+    /// fixed-strike heuristic (see `VolSurface::calendar_violations`), run
+    /// only on unshifted strike surfaces; one warning per adjacent pair.
     VolSurfaceCalendarArbitrage {
         /// Volatility-surface identifier.
         vol_surface_id: String,
-        /// Secondary-axis coordinate of the column (strike or underlying tenor).
+        /// Strike of the column.
         secondary_value: f64,
         /// Earlier expiry, in years.
         earlier_expiry: f64,
@@ -239,7 +240,7 @@ impl fmt::Display for Warning {
                 later_total_variance,
             } => write!(
                 f,
-                "Vol surface '{vol_surface_id}': calendar arbitrage at secondary \
+                "Vol surface '{vol_surface_id}': calendar arbitrage at strike \
                  {secondary_value}: total variance falls from {earlier_total_variance:.6} at \
                  {earlier_expiry:.4}y to {later_total_variance:.6} at {later_expiry:.4}y"
             ),

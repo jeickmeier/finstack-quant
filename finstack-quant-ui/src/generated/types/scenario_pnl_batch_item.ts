@@ -639,7 +639,7 @@ export type D_9F32C296492D66417E76 =
        */
       later_total_variance: number;
       /**
-       * Secondary-axis coordinate of the column (strike or underlying tenor).
+       * Strike of the column.
        */
       secondary_value: number;
       /**

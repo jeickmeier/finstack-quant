@@ -170,10 +170,11 @@ const FLAT_NODE_EXPIRY: f64 = 1.0;
 const FLAT_NODE_SECONDARY: f64 = 1.0;
 
 /// One calendar-arbitrage violation found by [`VolSurface::calendar_violations`]:
-/// total variance falls between two adjacent stored expiries of one column.
+/// total variance falls between two adjacent stored expiries of one strike
+/// column.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalendarViolation {
-    /// Secondary-axis coordinate of the column (strike or underlying tenor).
+    /// Strike of the column.
     pub secondary_value: f64,
     /// Earlier expiry, in years.
     pub earlier_expiry: f64,
@@ -445,33 +446,45 @@ impl VolSurface {
         })
     }
 
-    /// Calendar-arbitrage check on the stored grid: in each secondary column,
-    /// total variance `σ²·t` must not decrease from one expiry to the next.
+    /// Calendar-arbitrage check on the stored grid of a strike surface: in
+    /// each strike column, total variance `σ²·t` must not decrease from one
+    /// expiry to the next.
     ///
-    /// This is a heuristic in fixed strike (or fixed underlying tenor): the
-    /// no-arbitrage condition holds in forward moneyness, so with a drifting
-    /// forward a fixed-strike decrease is a strong signal, not a proof, and a
-    /// flat sticky-strike shock can create or remove one. Only stored nodes
-    /// are compared; interpolated reads are not checked. For a normal surface
-    /// the variance is in underlying units squared. A flat surface has one
-    /// node and never violates.
+    /// This is a heuristic in fixed strike: the no-arbitrage condition holds
+    /// in forward moneyness, so with a drifting forward a fixed-strike
+    /// decrease is a strong signal, not a proof, and a flat sticky-strike
+    /// shock can create or remove one. Only stored nodes are compared;
+    /// interpolated reads are not checked. For a normal surface the variance
+    /// is in underlying units squared. A decrease within a relative `1e-12`
+    /// of the earlier variance is rounding and is not reported.
+    ///
+    /// Surfaces with no fixed-strike calendar condition return no violations:
+    /// a tenor-axis surface (a column is a fixed underlying tenor, where
+    /// falling `σ²·t` at long expiries is normal), a shifted Black surface
+    /// (each expiry has its own displacement, so columns are not one strike in
+    /// shifted space) and a flat surface (one node).
     ///
     /// # Returns
     ///
-    /// Every adjacent expiry pair whose later total variance is strictly below
-    /// the earlier one, in column order then expiry order. Empty when the grid
-    /// is calendar-consistent.
+    /// Every adjacent expiry pair whose later total variance is below the
+    /// earlier one, in column order then expiry order. Empty when the grid is
+    /// calendar-consistent or the check does not apply.
     #[must_use]
     pub fn calendar_violations(&self) -> Vec<CalendarViolation> {
-        let n_secondary = self.secondary_values.len();
         let mut violations = Vec::new();
+        if self.secondary_axis != VolSurfaceAxis::Strike
+            || self.quote_type == VolQuoteType::ShiftedBlackLognormal
+        {
+            return violations;
+        }
+        let n_secondary = self.secondary_values.len();
         for (column, &secondary_value) in self.secondary_values.iter().enumerate() {
             for row in 1..self.expiries.len() {
                 let (t0, t1) = (self.expiries[row - 1], self.expiries[row]);
                 let v0 = self.vols[(row - 1) * n_secondary + column];
                 let v1 = self.vols[row * n_secondary + column];
                 let (w0, w1) = (v0 * v0 * t0, v1 * v1 * t1);
-                if w1 < w0 {
+                if w1 < w0 - 1e-12 * w0 {
                     violations.push(CalendarViolation {
                         secondary_value,
                         earlier_expiry: t0,
@@ -1682,5 +1695,22 @@ mod displacement_tests {
         )
         .expect("flat");
         assert!(flat.calendar_violations().is_empty());
+    }
+
+    /// A tenor-axis surface with σ²t falling at long expiries (60bp at 20Y,
+    /// 45bp at 30Y: 7.2e-4 > 6.075e-4) has no fixed-strike calendar condition.
+    #[test]
+    fn calendar_violations_skip_tenor_axis_surfaces() {
+        let surface = VolSurface::builder("SWPN")
+            .expiries(&[20.0, 30.0])
+            .secondary_values(&[10.0])
+            .secondary_axis(VolSurfaceAxis::Tenor)
+            .quote_type(VolQuoteType::Normal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.0060])
+            .row(&[0.0045])
+            .build()
+            .expect("valid surface");
+        assert!(surface.calendar_violations().is_empty());
     }
 }

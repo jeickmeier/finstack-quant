@@ -4451,7 +4451,7 @@ export type Warning =
        */
       later_total_variance: number;
       /**
-       * Secondary-axis coordinate of the column (strike or underlying tenor).
+       * Strike of the column.
        */
       secondary_value: number;
       /**
