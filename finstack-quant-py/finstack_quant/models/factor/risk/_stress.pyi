@@ -112,7 +112,9 @@ class StressPositionEntry(_FactoryOnly):
         Returns
         -------
         float
-            Average P&L across tail scenarios.
+            Average P&L across tail scenarios, weighted by tail mass: the tail
+            holds exactly ``(1 - confidence) * n`` of probability, boundary
+            ties at a fractional weight, as historical expected shortfall does.
 
         Notes
         -----
@@ -603,7 +605,7 @@ class StressAttribution(_FactoryOnly):
     @property
     def n_tail_scenarios(self) -> int:
         """
-        Number of scenarios classified as tail scenarios.
+        Number of scenarios carrying tail weight (boundary ties included).
 
         Returns
         -------

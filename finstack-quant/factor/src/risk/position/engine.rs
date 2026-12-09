@@ -667,31 +667,15 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
 
     // ES integrates exactly (1-confidence) of the empirical probability
     // mass. Including an entire fractional boundary observation changes
-    // the risk measure when the same empirical sample is duplicated.
-    let raw_tail_mass = (1.0 - confidence) * n_scenarios as f64;
-    let tail_mass = if (raw_tail_mass - raw_tail_mass.round()).abs()
-        < super::super::TAIL_COUNT_SNAP_TOLERANCE
-    {
-        raw_tail_mass.round()
-    } else {
-        raw_tail_mass
-    };
-    let boundary_pnl = portfolio_pnls[var_idx].1;
-    let before_boundary = portfolio_pnls.partition_point(|(_, pnl)| *pnl < boundary_pnl);
-    let after_boundary = portfolio_pnls.partition_point(|(_, pnl)| *pnl <= boundary_pnl);
-    let boundary_weight =
-        (tail_mass - before_boundary as f64) / (after_boundary - before_boundary) as f64;
-
-    // All scenarios tied at the boundary receive the same fractional
-    // weight, so position allocation cannot depend on their input order.
+    // the risk measure when the same empirical sample is duplicated. All
+    // scenarios tied at the boundary receive the same fractional weight, so
+    // position allocation cannot depend on their input order.
+    let tail = super::super::kernel::TailWeights::new(confidence, portfolio_pnls);
+    let tail_mass = tail.tail_mass;
     let mut raw_portfolio_es = 0.0;
     let mut component_es_vec = vec![0.0; n];
-    for (rank, &(s, pnl)) in portfolio_pnls[..after_boundary].iter().enumerate() {
-        let weight = if rank < before_boundary {
-            1.0
-        } else {
-            boundary_weight
-        };
+    for (rank, &(s, pnl)) in portfolio_pnls[..tail.after_boundary].iter().enumerate() {
+        let weight = tail.weight(rank);
         raw_portfolio_es += weight * pnl;
         let row_start = s * n;
         for i in 0..n {

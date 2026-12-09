@@ -207,8 +207,9 @@ pub fn evaluate_risk_budget(
                 f64::NEG_INFINITY
             }
         } else {
-            // Both zero.
-            1.0
+            // No budget and no use: nothing consumed, so no utilization
+            // (and no breach under any threshold).
+            0.0
         };
 
         // Over-budget only on the consuming side: a diversifier's excess
@@ -357,6 +358,26 @@ mod tests {
             &target_pct,
             Some(utilization_threshold),
         )
+    }
+
+    /// S18 (F4-9). A position with no budget (target 0) that uses none
+    /// (component 0) has utilization 0 and does not breach. Portfolio VaR −10:
+    /// A uses −9 of a 100% target (utilization 0.9, not above 0.9).
+    ///
+    /// (Before: 0/0 reported utilization 1.0, a breach under threshold 0.9.)
+    #[test]
+    fn zero_target_with_zero_use_is_not_a_breach() {
+        let result = evaluate_risk_budget(
+            vec!["A".into(), "B".into()],
+            &[-9.0, 0.0],
+            &[1.0, 0.0],
+            -10.0,
+            0.9,
+        )
+        .expect("budget");
+        assert_eq!(result.positions[1].utilization, 0.0);
+        assert!(!result.positions[1].breach);
+        assert!(!result.has_breach);
     }
 
     fn sample_decomposition() -> PositionRiskDecomposition {

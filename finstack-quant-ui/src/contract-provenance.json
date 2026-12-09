@@ -2655,7 +2655,7 @@
           "uri": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
           "pointer": "#",
           "source": "finstack-quant/models/schemas/models/1/position_risk_report.schema.json",
-          "sha256": "0c5d72f617455e6ab528727f5ff96e1bb551671219bd9d163fe91ad4e05ad4aa",
+          "sha256": "3d071c57f1f5b9cdc048964ad82d2be1495ff8c5a2a913948fcea0f0b9d4b8ce",
           "description": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution."
         }
       ]

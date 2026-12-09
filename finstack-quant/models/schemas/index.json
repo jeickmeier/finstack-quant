@@ -704,7 +704,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
-      "bytes": 17841,
+      "bytes": 18189,
       "kind": "output",
       "path": "schemas/models/1/position_risk_report.schema.json",
       "summary": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
@@ -920,7 +920,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/stress_attribution.schema.json",
-      "bytes": 4259,
+      "bytes": 4607,
       "kind": "output",
       "path": "schemas/models/1/stress_attribution.schema.json",
       "summary": "Per-position attribution of portfolio losses in tail scenarios.",

@@ -4827,7 +4827,9 @@ class StressPositionEntryDict(TypedDict):
 
     avg_tail_pnl: float
     """
-    Average P&L contribution in tail scenarios.
+    Average P&L contribution in tail scenarios, weighted by tail mass
+    (boundary ties at a fractional weight), so it equals the position's
+    historical expected-shortfall contribution.
     """
     pct_of_tail_loss: float
     """
@@ -7076,7 +7078,10 @@ class StressAttributionDict(TypedDict):
 
     n_tail_scenarios: int
     """
-    Number of tail scenarios analyzed.
+    Number of tail scenarios analyzed: every scenario carrying tail
+    weight. The tail holds exactly `(1 − confidence)·n` of probability
+    mass, as historical expected shortfall does, so scenarios tied at the
+    boundary P&L share a fractional weight.
     """
     position_contributions: list[StressPositionEntry]
     """

@@ -40,7 +40,6 @@ pub use types::{
 #[cfg(test)]
 pub(super) use kernel::historical_sample_pnls;
 use kernel::{
-    MinTail, PreparedHistoricalScenarios, TAIL_COUNT_SNAP_TOLERANCE, VARIANCE_TOLERANCE,
-    matvec_square, signed_sigma_multiplier, tail_multipliers, tail_scenario_count,
-    validated_variance,
+    MinTail, PreparedHistoricalScenarios, VARIANCE_TOLERANCE, matvec_square,
+    signed_sigma_multiplier, tail_multipliers, tail_scenario_count, validated_variance,
 };
