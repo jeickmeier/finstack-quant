@@ -12,8 +12,12 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+    Dv01CalculatorConfig, UnifiedDv01Calculator,
+};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_valuations_fixed_income::bond::Bond;
+use std::sync::Arc;
 use time::macros::date;
 
 /// Build a realistic multi-tenor discount curve for bucketed DV01 tests.
@@ -122,12 +126,12 @@ fn test_plain_bond_quoted_price_bucketed_dv01_nonzero() {
     );
 }
 
-/// Regression: a plain bond WITHOUT a quoted price still produces non-zero
-/// bucketed DV01 (the no-quote path is unchanged).
+/// Compare the registered discounting model's fixed schedule against a full
+/// rebuild on each up/down move, including the parallel and individual buckets.
 #[test]
-fn test_plain_bond_no_quote_bucketed_dv01_nonzero() {
+fn fixed_bond_dv01_matches_full_repricing_in_every_bucket() {
     let as_of = date!(2024 - 03 - 15);
-    let bond = build_plain_bond(as_of); // no pricing_overrides set
+    let bond = build_plain_bond(date!(2022 - 12 - 01));
 
     let market = MarketContext::new()
         .insert(build_multi_tenor_curve(as_of))
@@ -157,4 +161,24 @@ fn test_plain_bond_no_quote_bucketed_dv01_nonzero() {
         agg.abs() > 1e-6,
         "no-quote bucketed_dv01 aggregate should be non-zero, got {agg}"
     );
+
+    let mut reference = MetricContext::new(
+        Arc::new(bond),
+        Arc::new(market),
+        as_of,
+        result.value,
+        MetricContext::default_config(),
+    );
+    let parallel = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())
+        .calculate(&mut reference)
+        .expect("full parallel repricing");
+    let total = UnifiedDv01Calculator::new(Dv01CalculatorConfig::triangular_key_rate())
+        .calculate(&mut reference)
+        .expect("full key-rate repricing");
+    assert_eq!(result.measures["dv01"], parallel);
+    assert_eq!(agg, total);
+    assert_eq!(reference.computed.len(), 11);
+    for (key, expected) in reference.computed {
+        assert_eq!(result.measures[&key], expected, "{key}");
+    }
 }
