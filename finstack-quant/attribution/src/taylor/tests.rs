@@ -1003,15 +1003,12 @@ fn directional_gamma_is_stable_for_dv01_neutral_twist() {
         1.0,
     )
     .unwrap();
+    // A same-date move: the horizon is the opening market.
+    let horizon = Horizon::build(&instrument, &opening, start, start).unwrap();
     let factor = compute_curve_factor(CurveFactorInputs {
         kind: CurveKind::Discount,
-        instrument: &instrument,
-        market_t0: &opening,
-        // A same-date move: the rolled opening market is the opening one.
-        market_t0_rolled: &opening,
+        horizon: &horizon,
         market_t1: &closing,
-        as_of_t0: start,
-        pv_t0: instrument.value(&opening, start).unwrap(),
         curve_id: &CurveId::new("HEDGE"),
         config: &TaylorAttributionConfig {
             include_gamma: true,
@@ -1985,4 +1982,51 @@ fn taylor_buckets_model_param_move_into_model_params_pnl() {
         "residual should shrink once the model-param move is attributed, got {}",
         attribution.residual
     );
+}
+
+/// Rate sensitivities are measured on curves conditioned to T₁: a key-rate
+/// bucket there must shift the T₁-clock zero rate at its own tenor only, keep
+/// the T₁ base date, and the buckets together must make a parallel shift.
+#[test]
+fn key_rate_bumps_on_a_rolled_curve_use_the_closing_clock() {
+    use finstack_quant_core::math::Compounding;
+    let start = date!(2025 - 01 - 15);
+    let horizon = date!(2025 - 04 - 15);
+    let id = CurveId::new("USD-OIS");
+    let opening = MarketContext::new()
+        .insert(flat_zero_curve("USD-OIS", start, 0.03))
+        .unwrap();
+    let rolled = opening.condition(horizon).unwrap();
+    assert_eq!(rolled.get_discount("USD-OIS").unwrap().base_date(), horizon);
+    let zero = |market: &MarketContext, t: f64| {
+        market
+            .get_discount("USD-OIS")
+            .unwrap()
+            .zero_rate(t, Compounding::Continuous)
+            .unwrap()
+    };
+    let two_years = STANDARD_BUCKETS_YEARS
+        .iter()
+        .position(|t| *t == 2.0)
+        .unwrap();
+    let target = rolled.curve_target(&id).unwrap();
+    let bumped = rolled
+        .bump([target.into_bump(key_rate_bump_on_grid(
+            &STANDARD_BUCKETS_YEARS,
+            two_years,
+            1.0,
+        ))])
+        .unwrap();
+    assert_eq!(bumped.get_discount("USD-OIS").unwrap().base_date(), horizon);
+    assert!(((zero(&bumped, 2.0) - zero(&rolled, 2.0)) * 1e4 - 1.0).abs() < 1e-9);
+    assert!(((zero(&bumped, 10.0) - zero(&rolled, 10.0)) * 1e4).abs() < 1e-9);
+
+    let ones = vec![1.0; STANDARD_BUCKETS_YEARS.len()];
+    let parallel = bump_curve_direction(&rolled, &id, &STANDARD_BUCKETS_YEARS, &ones, 1.0).unwrap();
+    for t in [0.1, 0.5, 1.7, 4.0, 12.0, 25.0] {
+        assert!(
+            ((zero(&parallel, t) - zero(&rolled, t)) * 1e4 - 1.0).abs() < 1e-9,
+            "tenor {t}"
+        );
+    }
 }

@@ -190,9 +190,11 @@ pub(super) struct TaylorAttributionResult {
 
 /// Compute the detailed Taylor factor decomposition.
 ///
-/// Uses bump-and-reprice at T0 to compute first-order sensitivities, then
-/// multiplies by the observed market move between T0 and T1 to obtain
-/// factor-level explained P&L.
+/// Theta carries the opening market to the [`Horizon`] (the opening curves
+/// rolled to T1, valued at T1). Rate, forward and vol sensitivities are
+/// bump-and-reprice measured there and multiplied by the observed move from
+/// the rolled opening market to T1. Credit sensitivities are quote-space CS01s
+/// measured at T0, where the hazard curves' calibration quotes live.
 ///
 /// # Arguments
 ///
@@ -236,10 +238,26 @@ pub(super) fn compute_taylor_result(
         result_invalid: false,
     };
 
-    // Rate sensitivities (key-rate DV01 per discount curve)
     let market_deps =
         crate::pnl_support::attribution_dependencies(instrument_t0.as_ref(), market_t0)?;
-    let market_t0_rolled = opening_rolled_to(market_t0, as_of_t0, as_of_t1)?;
+    // Theta's endpoint and the expansion point of the rate and vol
+    // sensitivities. Without it neither theta nor those factors has a base.
+    acc.num_repricings += 1;
+    let horizon = match Horizon::build(&instrument_t0, market_t0, as_of_t0, as_of_t1) {
+        Ok(horizon) => Some(horizon),
+        Err(e) => {
+            tracing::warn!(error = %e, "Taylor attribution: horizon valuation failed");
+            acc.notes.push(format!(
+                "Taylor horizon valuation (opening market rolled to {as_of_t1}) failed: {e}; \
+                 theta and the rate and vol sensitivities are unavailable; total P&L \
+                 excludes period cash receipts"
+            ));
+            acc.result_invalid = true;
+            None
+        }
+    };
+
+    // Rate sensitivities (key-rate DV01 per discount curve)
     // A risky discount curve belongs to the credit factor even though its
     // storage family also makes it a discount dependency.
     let mut rate_curve_ids: Vec<CurveId> = market_deps
@@ -268,7 +286,7 @@ pub(super) fn compute_taylor_result(
             independent_forwards.push(id.clone());
         }
     }
-    if !ownership_changed {
+    if let (false, Some(horizon)) = (ownership_changed, horizon.as_ref()) {
         // Key-rate DV01 per discount curve, then per projection curve.
         for (kind, factor_kind, curve_ids) in [
             (CurveKind::Discount, "rate", rate_curve_ids.as_slice()),
@@ -282,12 +300,8 @@ pub(super) fn compute_taylor_result(
                 let mut repricings = 0;
                 let result = compute_curve_factor(CurveFactorInputs {
                     kind,
-                    instrument: &instrument_t0,
-                    market_t0,
-                    market_t0_rolled: &market_t0_rolled,
+                    horizon,
                     market_t1,
-                    as_of_t0,
-                    pv_t0,
                     curve_id,
                     config,
                     repricings: &mut repricings,
@@ -448,23 +462,25 @@ pub(super) fn compute_taylor_result(
         .into_iter()
         .partition(|(id, dependencies)| has_reference(id, dependencies));
     restored_store_ids.extend(unreferenced.into_iter().map(|(id, _)| id));
-    let compute_vol = |(id, dependencies): &SurfaceGroup| {
-        let mut repricings = 0;
-        let result = compute_vol_factor(VolFactorInputs {
-            instrument: &instrument_t0,
-            market_t0,
-            market_t1,
-            as_of_t0,
-            pv_t0,
-            dependencies,
-            config,
-            repricings: &mut repricings,
-        });
-        (id.clone(), result, repricings)
-    };
-    let vol_results = map_policy(execution_policy, &surface_groups, compute_vol);
-    for (vol_surface_id, result, repricings) in vol_results {
-        acc.record("vol", vol_surface_id.as_str(), result, repricings);
+    if let Some(horizon) = horizon.as_ref() {
+        let compute_vol = |(id, dependencies): &SurfaceGroup| {
+            let mut repricings = 0;
+            let result = compute_vol_factor(VolFactorInputs {
+                instrument: &instrument_t0,
+                market_t0,
+                market_t1,
+                as_of_t0,
+                horizon,
+                dependencies,
+                config,
+                repricings: &mut repricings,
+            });
+            (id.clone(), result, repricings)
+        };
+        let vol_results = map_policy(execution_policy, &surface_groups, compute_vol);
+        for (vol_surface_id, result, repricings) in vol_results {
+            acc.record("vol", vol_surface_id.as_str(), result, repricings);
+        }
     }
 
     // One reprice per cube, delta surface or unreferenced strike surface: the
@@ -615,21 +631,18 @@ pub(super) fn compute_taylor_result(
         acc.record("model-parameter", "ModelParameters", result, 0);
     }
 
-    // Theta (time decay): reprice at T1 date with T0 market. The outcome
-    // also carries `coupon_income` so `attribute_pnl_taylor` can split theta
-    // into PV-only and coupon components without re-collecting cashflows.
-    match compute_theta_factor(
-        &instrument_t0,
-        market_t0,
-        as_of_t0,
-        as_of_t1,
-        pv_t0,
-        &mut acc.num_repricings,
-    ) {
+    // Theta (time decay): the horizon value less the opening value plus
+    // period cash. The outcome also carries `coupon_income` so
+    // `attribute_pnl_taylor` can split theta into PV-only and coupon
+    // components without re-collecting cashflows.
+    let Some(horizon) = horizon else {
+        return Ok(acc);
+    };
+    match compute_theta_factor(&instrument_t0, market_t0, &horizon, pv_t0) {
         Ok(outcome) => {
+            let frozen = &horizon.market;
             let ThetaFactorOutcome {
                 factor: result,
-                frozen,
                 coupon_income,
                 cash_paid,
             } = outcome;
@@ -638,7 +651,7 @@ pub(super) fn compute_taylor_result(
             match total_return_carry_inputs(
                 instrument_t0.as_ref(),
                 market_t0,
-                &frozen,
+                frozen,
                 as_of_t0,
                 as_of_t1,
                 pv_t0.currency(),
@@ -652,7 +665,7 @@ pub(super) fn compute_taylor_result(
             if ownership_changed {
                 // With no common owner for per-curve moves, reprice the opening rate
                 // family on the closing date. This already includes fixing surprises.
-                let snapshot = MarketSnapshot::extract(&frozen, MarketRestoreFlags::RATES);
+                let snapshot = MarketSnapshot::extract(frozen, MarketRestoreFlags::RATES);
                 let mut repricings = 0;
                 let combined = restored_family_factor(
                     request,
@@ -671,7 +684,7 @@ pub(super) fn compute_taylor_result(
                         .to_string(),
                 );
             } else {
-                record_fixing_factor(&mut acc, request, &frozen, pv_t1);
+                record_fixing_factor(&mut acc, request, frozen, pv_t1);
             }
             acc.theta_coupon_income = Some(coupon_income);
             acc.theta_cash_paid = Some(cash_paid);
@@ -715,7 +728,10 @@ pub(super) fn compute_taylor_result(
 /// for this standalone path, which reports in the instrument's pricing currency.
 ///
 /// The result uses bump-and-reprice first-order factor P&Ls and any configured
-/// gamma term. The residual reconciles actual repriced P&L less explained
+/// gamma term. Rate, forward and vol sensitivities are measured at the
+/// horizon (the opening market rolled to T1, valued at T1), so they see the
+/// instrument as it is at the end of the window; credit CS01s are measured at
+/// T0. The residual reconciles actual repriced P&L less explained
 /// factor P&L; factor computations that fail internally are recorded through
 /// the result metadata/residual rather than aborting the entire attribution
 /// whenever the base repricing remains available. `execution_policy` is copied
@@ -846,7 +862,8 @@ pub(crate) fn attribute_pnl_taylor(
          market-scalars/model-parameters/theta. Restore-and-reprice families \
          (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, \
          FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface \
-         contributions use sensitivity × observed move."
+         contributions use sensitivity × observed move. Rate, forward and vol sensitivities \
+         are measured at the horizon (opening market rolled to T1); credit CS01s at T0."
             .to_string(),
     );
 

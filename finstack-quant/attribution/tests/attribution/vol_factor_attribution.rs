@@ -425,7 +425,16 @@ fn equity_carry_holds_the_opening_quote_and_vol_restore_uses_its_own_date() {
             (pnl.carry.amount() - expected_carry).abs() < 1e-6,
             "{method:?}"
         );
-        if !matches!(method, AttributionMethod::Taylor(_)) {
+        if matches!(method, AttributionMethod::Taylor(_)) {
+            // Vega is measured at the horizon with the opening quote held
+            // and bumped, so one vol point of move is first-order exact up
+            // to volga.
+            assert!(
+                ((pnl.vol_pnl.amount() - expected_vol) / expected_vol).abs() < 0.01,
+                "Taylor vol {} vs {expected_vol}",
+                pnl.vol_pnl.amount()
+            );
+        } else {
             // Curves and spot are unchanged economically across the snapshots.
             assert!(
                 (pnl.vol_pnl.amount() - expected_vol).abs() < 1e-5,

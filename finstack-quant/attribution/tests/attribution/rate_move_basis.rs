@@ -83,3 +83,62 @@ fn linear_methods_book_no_rates_pnl_when_the_curve_rolls_down_its_forwards() {
         );
     }
 }
+
+/// Taylor measures DV01 at the horizon (the opening curves rolled to T1,
+/// valued at T1), so over a long window it sees the bond's shortened
+/// duration. With a T0 DV01 a one-year bond's rates P&L over three months
+/// overstates the move's effect by about a quarter and leaves it in residual.
+/// What remains without gamma is the convexity term, about 0.2% here.
+#[test]
+fn taylor_dv01_is_measured_at_the_horizon() {
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::types::CurveId;
+    let as_of_t0 = date!(2025 - 01 - 15);
+    let as_of_t1 = date!(2025 - 04 - 15);
+    let bond = Bond::fixed(
+        "SHORT-BOND",
+        Money::new(10_000_000.0, Currency::USD).unwrap(),
+        Rate::from_decimal(0.045).unwrap(),
+        date!(2025 - 01 - 01),
+        date!(2026 - 01 - 15),
+        StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    let instrument: Arc<dyn Instrument> = Arc::new(bond);
+    let market_t0 = MarketContext::new().insert(sloped_curve(as_of_t0)).unwrap();
+    let rolled = market_t0.condition(as_of_t1).unwrap();
+    let market_t1 = rolled
+        .bump([MarketBump::DiscountCurve {
+            id: CurveId::new("USD-OIS"),
+            spec: BumpSpec::parallel_bp(50.0),
+        }])
+        .unwrap();
+    let exact = instrument.value(&market_t1, as_of_t1).unwrap().amount()
+        - instrument.value(&rolled, as_of_t1).unwrap().amount();
+    let config = FinstackConfig::default();
+    let request = AttributionRequest::new(
+        &instrument,
+        &market_t0,
+        &market_t1,
+        as_of_t0,
+        as_of_t1,
+        &config,
+    );
+    let pnl = attribute_pnl(
+        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+        &request,
+    )
+    .unwrap();
+    assert!(
+        ((pnl.rates_curves_pnl.amount() - exact) / exact).abs() < 0.01,
+        "rates {} vs horizon reprice {exact}; notes {:?}",
+        pnl.rates_curves_pnl.amount(),
+        pnl.meta.notes
+    );
+    assert!(
+        pnl.residual.amount().abs() < 0.01 * exact.abs(),
+        "residual {}",
+        pnl.residual.amount()
+    );
+}

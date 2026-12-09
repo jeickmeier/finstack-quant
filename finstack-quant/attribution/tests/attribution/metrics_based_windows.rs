@@ -130,3 +130,34 @@ fn metrics_based_accepts_theta_capped_at_expiry_inside_the_window() {
         pnl.meta.notes
     );
 }
+
+/// Taylor measures rate and vol sensitivities at the horizon. An option that
+/// expires inside the window has none left there: the call still prices and
+/// books no rate or vol P&L.
+#[test]
+fn taylor_prices_an_option_that_expires_inside_the_window() {
+    use finstack_quant_attribution::TaylorAttributionConfig;
+    let as_of_t0 = date!(2025 - 01 - 02);
+    let expiry = date!(2025 - 01 - 12);
+    let as_of_t1 = date!(2025 - 02 - 01);
+    let instrument: Arc<dyn Instrument> = Arc::new(option(expiry));
+    let market_t0 = market(as_of_t0, 100.0);
+    let market_t1 = market(as_of_t1, 101.0);
+    let config = FinstackConfig::default();
+    let request = AttributionRequest::new(
+        &instrument,
+        &market_t0,
+        &market_t1,
+        as_of_t0,
+        as_of_t1,
+        &config,
+    );
+    let pnl = attribute_pnl(
+        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+        &request,
+    )
+    .unwrap_or_else(|e| panic!("Taylor over an expiring window: {e}"));
+    assert!(!pnl.result_invalid, "{:?}", pnl.meta.notes);
+    assert!(pnl.rates_curves_pnl.amount().abs() < 1e-9, "{pnl:?}");
+    assert!(pnl.vol_pnl.amount().abs() < 1e-9, "{pnl:?}");
+}

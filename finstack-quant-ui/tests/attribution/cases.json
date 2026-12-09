@@ -1064,7 +1064,7 @@
           "currency": "USD"
         },
         "rates_curves_pnl": {
-          "amount": "-0.0000000000001859825788745876",
+          "amount": "-0.0000000000001861973897917607",
           "currency": "USD"
         },
         "credit_curves_pnl": {
@@ -1104,7 +1104,7 @@
           "currency": "USD"
         },
         "residual": {
-          "amount": "2.982200460882871302578874588",
+          "amount": "2.982200460882871517389791761",
           "currency": "USD"
         },
         "carry_detail": {
@@ -1142,7 +1142,7 @@
               {
                 "tenor_years": 0.25,
                 "sensitivity": {
-                  "amount": "-0.000019671973745971627",
+                  "amount": "-0.00003267006411533657",
                   "currency": "USD"
                 },
                 "market_move": 4.475586568020162e-12
@@ -1150,7 +1150,7 @@
               {
                 "tenor_years": 0.5,
                 "sensitivity": {
-                  "amount": "-0.001182710769512596",
+                  "amount": "-0.0011763684466359337",
                   "currency": "USD"
                 },
                 "market_move": 0
@@ -1158,7 +1158,7 @@
               {
                 "tenor_years": 1,
                 "sensitivity": {
-                  "amount": "-0.004156861842716353",
+                  "amount": "-0.0041564704629308835",
                   "currency": "USD"
                 },
                 "market_move": 0
@@ -1166,7 +1166,7 @@
               {
                 "tenor_years": 2,
                 "sensitivity": {
-                  "amount": "-0.009111887961466891",
+                  "amount": "-0.009093735190504049",
                   "currency": "USD"
                 },
                 "market_move": 0
@@ -1174,7 +1174,7 @@
               {
                 "tenor_years": 3,
                 "sensitivity": {
-                  "amount": "-0.021383658043532705",
+                  "amount": "-0.021396617233335746",
                   "currency": "USD"
                 },
                 "market_move": 0
@@ -1182,7 +1182,7 @@
               {
                 "tenor_years": 5,
                 "sensitivity": {
-                  "amount": "-0.3827175130039677",
+                  "amount": "-0.3830399951102663",
                   "currency": "USD"
                 },
                 "market_move": 4.85722573273506e-13
@@ -1190,7 +1190,7 @@
               {
                 "tenor_years": 7,
                 "sensitivity": {
-                  "amount": "-0.0005072185567769338",
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "market_move": 0
@@ -1229,7 +1229,7 @@
               }
             ],
             "explained_pnl": {
-              "amount": "-0.0000000000001859825788745876",
+              "amount": "-0.0000000000001861973897917607",
               "currency": "USD"
             }
           },
@@ -1343,7 +1343,7 @@
           "num_repricings": 32,
           "tolerance_abs": 10,
           "tolerance_pct": 5,
-          "residual_pct": -4.9355592365798735,
+          "residual_pct": -4.935559236579874,
           "rounding": {
             "ingest_scale_by_currency": {},
             "output_scale_by_currency": {},
@@ -1356,7 +1356,7 @@
           "notes": [
             "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
             "Taylor attribution: -4.94% residual (6 factors, 32 repricings)",
-            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move."
+            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward and vol sensitivities are measured at the horizon (opening market rolled to T1); credit CS01s at T0."
           ]
         },
         "result_invalid": false
@@ -1375,10 +1375,10 @@
         {
           "field": "rates_curves_pnl",
           "amount": {
-            "amount": "-0.0000000000001859825788745876",
+            "amount": "-0.0000000000001861973897917607",
             "currency": "USD"
           },
-          "pct_of_total": 3.0780225777836073e-13
+          "pct_of_total": 3.08157771104939e-13
         },
         {
           "field": "credit_curves_pnl",
@@ -1455,10 +1455,10 @@
         {
           "field": "residual",
           "amount": {
-            "amount": "2.982200460882871302578874588",
+            "amount": "2.982200460882871517389791761",
             "currency": "USD"
           },
-          "pct_of_total": -4.9355592365798735
+          "pct_of_total": -4.935559236579874
         }
       ]
     }

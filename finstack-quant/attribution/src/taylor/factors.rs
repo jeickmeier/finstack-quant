@@ -30,16 +30,87 @@ pub(super) struct KeyRateBucket {
     pub(super) move_bp: f64,
 }
 
+/// The point the rate and vol sensitivities expand around: the opening market
+/// rolled to the closing date, where theta ends.
+///
+/// Its market keeps the opening curves, projects their in-window resets and
+/// conditions every curve to `as_of_t1` ([`frozen_market_at_horizon`]); `pv`
+/// is the instrument's value there, theta's closing value. Measuring
+/// sensitivities here rather than at T₀ lets them see the instrument as it is
+/// at T₁ (a bond's shorter duration, an option's shorter expiry), so theta
+/// plus `Σ sensitivity × move` reaches the closing value without the aging
+/// error a T₀ sensitivity carries over a long window. A same-day window is
+/// the opening market and value unchanged.
+pub(super) struct Horizon<'a> {
+    instrument: &'a Arc<dyn Instrument>,
+    /// The opening market rolled to `as_of_t1`.
+    pub(super) market: MarketContext,
+    opening: &'a MarketContext,
+    as_of_t0: Date,
+    as_of_t1: Date,
+    /// The instrument's value on `market` at `as_of_t1`.
+    pub(super) pv: Money,
+}
+
+impl<'a> Horizon<'a> {
+    /// Roll `opening` to `as_of_t1` and value `instrument` there.
+    pub(super) fn build(
+        instrument: &'a Arc<dyn Instrument>,
+        opening: &'a MarketContext,
+        as_of_t0: Date,
+        as_of_t1: Date,
+    ) -> Result<Self> {
+        let market = frozen_market_at_horizon(instrument.as_ref(), opening, as_of_t0, as_of_t1)?;
+        let pv = horizon_value(
+            instrument.as_ref(),
+            &market,
+            Some(opening),
+            as_of_t0,
+            as_of_t1,
+        )?;
+        Ok(Self {
+            instrument,
+            market,
+            opening,
+            as_of_t0,
+            as_of_t1,
+            pv,
+        })
+    }
+
+    /// Value a bumped horizon market the way `pv` was valued: at `as_of_t1`,
+    /// with an equity option or swaption holding its opening vol state.
+    pub(super) fn value(&self, market: &MarketContext) -> Result<Money> {
+        self.value_with_opening(market, self.opening)
+    }
+
+    /// As [`Self::value`], with the opening vol state read from `opening`
+    /// (a vol bump moves the held opening quote with the surface).
+    pub(super) fn value_with_opening(
+        &self,
+        market: &MarketContext,
+        opening: &MarketContext,
+    ) -> Result<Money> {
+        horizon_value(
+            self.instrument.as_ref(),
+            market,
+            Some(opening),
+            self.as_of_t0,
+            self.as_of_t1,
+        )
+    }
+}
+
 /// Curvature along the observed factor move, including cross-bucket terms.
 /// The largest coordinate is bumped by at most `bump_bp`; normalization is
 /// independent of signed sensitivities and therefore stable for hedged books.
+/// `centre` is the unbumped value `value` reproduces.
 pub(super) fn directional_gamma_pnl(
-    instrument: &Arc<dyn Instrument>,
-    as_of_t0: Date,
-    pv_t0: Money,
+    centre: Money,
     bump_bp: f64,
     moves_bp: &[f64],
     bumped_market: impl Fn(f64) -> Result<MarketContext>,
+    value: impl Fn(&MarketContext) -> Result<Money>,
     repricings: &mut usize,
 ) -> Result<f64> {
     let max_move = moves_bp.iter().map(|m| m.abs()).fold(0.0_f64, f64::max);
@@ -49,11 +120,11 @@ pub(super) fn directional_gamma_pnl(
     let scale = (bump_bp / max_move).min(1.0);
     let bumped_up = bumped_market(scale)?;
     *repricings += 1;
-    let up = instrument.value(&bumped_up, as_of_t0)?;
+    let up = value(&bumped_up)?;
     let bumped_down = bumped_market(-scale)?;
     *repricings += 1;
-    let down = instrument.value(&bumped_down, as_of_t0)?;
-    Ok(0.5 * (up.amount() - 2.0 * pv_t0.amount() + down.amount()) / scale.powi(2))
+    let down = value(&bumped_down)?;
+    Ok(0.5 * (up.amount() - 2.0 * centre.amount() + down.amount()) / scale.powi(2))
 }
 
 /// Triangular key-rate bump spec for bucket `i` of the tenor grid `tenors`.
@@ -103,17 +174,14 @@ pub(super) enum CurveKind {
     Forward,
 }
 
-/// Inputs of [`compute_curve_factor`]: the shared T0/T1 endpoints plus the curve
-/// being attributed and its repricing counter.
+/// Inputs of [`compute_curve_factor`]: the horizon the sensitivities are
+/// measured at, the closing market, the curve being attributed and its
+/// repricing counter.
 pub(super) struct CurveFactorInputs<'a> {
     pub(super) kind: CurveKind,
-    pub(super) instrument: &'a Arc<dyn Instrument>,
-    pub(super) market_t0: &'a MarketContext,
-    /// The opening market conditioned to T₁; rate moves are measured from it.
-    pub(super) market_t0_rolled: &'a MarketContext,
+    /// Expansion point; its market is also the base of the rate moves.
+    pub(super) horizon: &'a Horizon<'a>,
     pub(super) market_t1: &'a MarketContext,
-    pub(super) as_of_t0: Date,
-    pub(super) pv_t0: Money,
     pub(super) curve_id: &'a CurveId,
     pub(super) config: &'a TaylorAttributionConfig,
     pub(super) repricings: &'a mut usize,
@@ -131,19 +199,19 @@ pub(super) struct CurveFactorInputs<'a> {
 /// key-rate bump shocks):
 ///
 ///   explained = Σ_bucket  DV01_bucket × Δr_bucket
+///
+/// DV01s are measured at the [`Horizon`]: the opening curves rolled to T₁,
+/// valued at T₁. Bucket tenors and moves are on the T₁ clock.
 pub(super) fn compute_curve_factor(inputs: CurveFactorInputs<'_>) -> Result<TaylorFactorResult> {
     let CurveFactorInputs {
         kind,
-        instrument,
-        market_t0,
-        market_t0_rolled,
+        horizon,
         market_t1,
-        as_of_t0,
-        pv_t0,
         curve_id,
         config,
         repricings,
     } = inputs;
+    let market_t0_rolled = &horizon.market;
     // Realized per-tenor moves on the standard bucket grid (bp), measured from
     // the forward-rolled opening curve so a pure roll-down is no move.
     let per_tenor_move_bp: Vec<f64> = match kind {
@@ -173,22 +241,26 @@ pub(super) fn compute_curve_factor(inputs: CurveFactorInputs<'_>) -> Result<Tayl
 
     let mut buckets: Vec<KeyRateBucket> = Vec::with_capacity(STANDARD_BUCKETS_YEARS.len());
     for (i, &move_bp) in per_tenor_move_bp.iter().enumerate() {
-        let target = market_t0.curve_target(curve_id)?;
-        let up = market_t0.bump([target.clone().into_bump(key_rate_bump_on_grid(
-            &STANDARD_BUCKETS_YEARS,
-            i,
-            config.rate_bump_bp,
-        ))])?;
+        let target = horizon.market.curve_target(curve_id)?;
+        let up = horizon
+            .market
+            .bump([target.clone().into_bump(key_rate_bump_on_grid(
+                &STANDARD_BUCKETS_YEARS,
+                i,
+                config.rate_bump_bp,
+            ))])?;
         *repricings += 1;
-        let pv_up = instrument.value(&up, as_of_t0)?;
+        let pv_up = horizon.value(&up)?;
 
-        let down = market_t0.bump([target.into_bump(key_rate_bump_on_grid(
-            &STANDARD_BUCKETS_YEARS,
-            i,
-            -config.rate_bump_bp,
-        ))])?;
+        let down = horizon
+            .market
+            .bump([target.into_bump(key_rate_bump_on_grid(
+                &STANDARD_BUCKETS_YEARS,
+                i,
+                -config.rate_bump_bp,
+            ))])?;
         *repricings += 1;
-        let pv_down = instrument.value(&down, as_of_t0)?;
+        let pv_down = horizon.value(&down)?;
 
         let dv01 = (pv_up.amount() - pv_down.amount()) / (2.0 * config.rate_bump_bp);
         buckets.push(KeyRateBucket { dv01, move_bp });
@@ -201,20 +273,19 @@ pub(super) fn compute_curve_factor(inputs: CurveFactorInputs<'_>) -> Result<Tayl
     )?;
     let gamma_pnl = if config.include_gamma {
         Some(directional_gamma_pnl(
-            instrument,
-            as_of_t0,
-            pv_t0,
+            horizon.pv,
             config.rate_bump_bp,
             &per_tenor_move_bp,
             |scale| {
                 bump_curve_direction(
-                    market_t0,
+                    &horizon.market,
                     curve_id,
                     &STANDARD_BUCKETS_YEARS,
                     &per_tenor_move_bp,
                     scale,
                 )
             },
+            |market| horizon.value(market),
             repricings,
         )?)
     } else {
@@ -372,8 +443,6 @@ pub(super) fn compute_credit_factor(inputs: CreditFactorInputs<'_>) -> Result<Ta
         )?;
         let gamma_pnl = if config.include_gamma {
             Some(directional_gamma_pnl(
-                instrument,
-                as_of_t0,
                 pv_t0,
                 config.credit_spread_bump_bp,
                 &shifts,
@@ -386,6 +455,7 @@ pub(super) fn compute_credit_factor(inputs: CreditFactorInputs<'_>) -> Result<Ta
                         recalibration_provider,
                     )
                 },
+                |market| instrument.value(market, as_of_t0),
                 repricings,
             )?)
         } else {
@@ -454,15 +524,16 @@ pub(super) fn compute_credit_factor(inputs: CreditFactorInputs<'_>) -> Result<Ta
     })
 }
 
-/// Inputs of [`compute_vol_factor`]: the shared T0/T1 endpoints plus the
-/// vol-surface dependency, the instrument's reference expiry (years, Act/365)
-/// and its repricing counter.
+/// Inputs of [`compute_vol_factor`]: the T0/T1 markets the vol move is
+/// measured between, the horizon the vega is measured at, the surface's
+/// declared dependencies and the repricing counter.
 pub(super) struct VolFactorInputs<'a> {
     pub(super) instrument: &'a Arc<dyn Instrument>,
     pub(super) market_t0: &'a MarketContext,
     pub(super) market_t1: &'a MarketContext,
     pub(super) as_of_t0: Date,
-    pub(super) pv_t0: Money,
+    /// Expansion point of the vega.
+    pub(super) horizon: &'a Horizon<'a>,
     /// Every declared dependency on one surface (same `vol_surface_id`).
     pub(super) dependencies: &'a [finstack_quant_valuations::instruments::VolatilityDependency],
     pub(super) config: &'a TaylorAttributionConfig,
@@ -472,7 +543,9 @@ pub(super) struct VolFactorInputs<'a> {
 /// Compute volatility (vega) attribution for one vol surface.
 ///
 /// The whole surface is bumped once, however many times the instrument
-/// declares it. The vega is paired with the mean move measured at the
+/// declares it, at the [`Horizon`]: the surface is bumped in both the rolled
+/// and the opening market, so an option holding its opening vol quote moves
+/// with the bump. The vega is paired with the mean move measured at the
 /// contractual expiry and each declared reference strike. Callers route a
 /// surface without that reference point to the restore-and-reprice path.
 pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFactorResult> {
@@ -481,7 +554,7 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
         market_t0,
         market_t1,
         as_of_t0,
-        pv_t0,
+        horizon,
         dependencies,
         config,
         repricings,
@@ -509,21 +582,29 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
              unreferenced surfaces are repriced"
         )));
     };
-    let (t0, t1) = volatility_expiry_times(&opening, &closing, expiry, as_of_t0)?;
-    let mut total = 0.0;
-    for &strike in &strikes {
-        total += measure_vol_surface_shift(vol_surface_id, market_t0, market_t1, t0, t1, strike)?;
-    }
-    let native_move = total / strikes.len() as f64;
+    // An option that expires inside the window has no vega at the horizon
+    // and no closing quote at its expiry: its vol move is zero.
+    let native_move = if expiry <= horizon.as_of_t1 && horizon.as_of_t1 > as_of_t0 {
+        0.0
+    } else {
+        let (t0, t1) = volatility_expiry_times(&opening, &closing, expiry, as_of_t0)?;
+        let mut total = 0.0;
+        for &strike in &strikes {
+            total +=
+                measure_vol_surface_shift(vol_surface_id, market_t0, market_t1, t0, t1, strike)?;
+        }
+        total / strikes.len() as f64
+    };
     let vol_move = 100.0 * native_move;
-    let bumped_up = bump_surface_vol_absolute(market_t0, vol_surface_id.as_str(), config.vol_bump)?;
+    let value_bumped = |bump: f64| {
+        let rolled = bump_surface_vol_absolute(&horizon.market, vol_surface_id.as_str(), bump)?;
+        let opening = bump_surface_vol_absolute(market_t0, vol_surface_id.as_str(), bump)?;
+        horizon.value_with_opening(&rolled, &opening)
+    };
     *repricings += 1;
-    let pv_up = instrument.value(&bumped_up, as_of_t0)?;
-
-    let bumped_down =
-        bump_surface_vol_absolute(market_t0, vol_surface_id.as_str(), -config.vol_bump)?;
+    let pv_up = value_bumped(config.vol_bump)?;
     *repricings += 1;
-    let pv_down = instrument.value(&bumped_down, as_of_t0)?;
+    let pv_down = value_bumped(-config.vol_bump)?;
 
     // The ledger reports Vega per 0.01 native sigma and Volga per (0.01 sigma)².
     let vol_bump_points = config.vol_bump * 100.0;
@@ -534,7 +615,7 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
         // Volga in $ per vol-point²: use vol_bump_points consistently.
         //   volga [$/pt²] = ΔΔP / (vol_bump_points)²
         //   gamma_pnl [$] = 0.5 × volga × vol_move_points²
-        let volga = (pv_up.amount() - 2.0 * pv_t0.amount() + pv_down.amount())
+        let volga = (pv_up.amount() - 2.0 * horizon.pv.amount() + pv_down.amount())
             / (vol_bump_points * vol_bump_points);
         Some(0.5 * volga * vol_move * vol_move)
     } else {
@@ -648,7 +729,6 @@ pub(super) fn compute_model_params_factor(
 /// is non-deterministic).
 pub(super) struct ThetaFactorOutcome {
     pub(super) factor: TaylorFactorResult,
-    pub(super) frozen: MarketContext,
     pub(super) coupon_income: Money,
     pub(super) cash_paid: Money,
 }
@@ -682,27 +762,18 @@ pub(super) fn record_fixing_factor(
     acc.record("rate fixing", name, result, 1);
 }
 
-/// Compute theta (time decay + realized cashflows) by repricing at T1 date
-/// with T0 market, then adding all economic receipts in the period.
+/// Compute theta (time decay + realized cashflows): the horizon value less
+/// the opening value, plus all economic receipts in the period.
 pub(super) fn compute_theta_factor(
     instrument: &Arc<dyn Instrument>,
     market_t0: &MarketContext,
-    as_of_t0: Date,
-    as_of_t1: Date,
+    horizon: &Horizon<'_>,
     pv_t0: Money,
-    repricings: &mut usize,
 ) -> Result<ThetaFactorOutcome> {
     use finstack_quant_valuations::metrics::collect_period_cash;
 
-    *repricings += 1;
-    let frozen = frozen_market_at_horizon(instrument.as_ref(), market_t0, as_of_t0, as_of_t1)?;
-    let pv_t0_at_t1 = crate::pnl_support::horizon_value(
-        instrument.as_ref(),
-        &frozen,
-        Some(market_t0),
-        as_of_t0,
-        as_of_t1,
-    )?;
+    let (as_of_t0, as_of_t1) = (horizon.as_of_t0, horizon.as_of_t1);
+    let pv_t0_at_t1 = horizon.pv;
     let pv_diff = pv_t0_at_t1.amount() - pv_t0.amount();
 
     let cash = collect_period_cash(
@@ -722,7 +793,6 @@ pub(super) fn compute_theta_factor(
             gamma_pnl: None,
             working: FactorWorking::Repriced { pv: pv_t0_at_t1 },
         },
-        frozen,
         coupon_income: cash.income,
         cash_paid: cash.total,
     })

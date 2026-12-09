@@ -59,9 +59,11 @@ pub enum AttributionMethod {
 
     /// Sensitivity-based Taylor expansion (first/second order).
     ///
-    /// Computes sensitivities at T₀ via bump-and-reprice, then multiplies by
-    /// observed market moves to decompose P&L. Optionally includes second-order
-    /// gamma/convexity terms.
+    /// Computes sensitivities via bump-and-reprice, then multiplies by
+    /// observed market moves to decompose P&L. Rate, forward and vol
+    /// sensitivities are measured at the horizon (the opening market rolled to
+    /// T₁, where theta ends); credit CS01s at T₀. Optionally includes
+    /// second-order gamma/convexity terms.
     Taylor(TaylorAttributionConfig),
 }
 
