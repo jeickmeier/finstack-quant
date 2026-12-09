@@ -79,16 +79,15 @@ mod tests {
         assert!(pv.amount().abs() < roll.notional.amount());
     }
 
+    /// Settlement day: the leg leaves PV and its invoice and the pool it
+    /// delivers or receives (at market on the settlement date) enter period
+    /// cash, so a zero-rate one-day theta across either settlement is zero.
     #[test]
-    fn roll_mark_and_cash_reconcile_with_the_delivered_pool() {
+    fn settlement_period_cash_includes_the_delivered_pool_at_market() {
         use finstack_quant_valuations_core::instruments::Instrument;
         use finstack_quant_valuations_core::metrics::collect_period_cash;
 
         let roll = DollarRoll::example().expect("dollar roll");
-        let cases = [
-            (roll.front_leg().expect("front leg"), -1.0),
-            (roll.back_leg().expect("back leg"), 1.0),
-        ];
         let base = time::macros::date!(2024 - 01 - 01);
         let discount = DiscountCurve::builder("USD-OIS")
             .base_date(base)
@@ -102,19 +101,65 @@ mod tests {
             .insert(discount)
             .expect("discount curve");
         assert!(!roll.includes_valuation_date_cashflows());
-        for (leg, delivered_sign) in cases {
+        for leg in [
+            roll.front_leg().expect("front leg"),
+            roll.back_leg().expect("back leg"),
+        ] {
             let payment = leg.effective_settlement_date().expect("settlement date");
             let start = payment.previous_day().expect("day before delivery");
             let currency = roll.notional.currency();
             let opening = roll.value(&market, start).expect("open dollar roll");
             let closing = roll.value(&market, payment).expect("remaining dollar roll");
             let cash = collect_period_cash(&roll, &market, start, payment, currency)
-                .expect("settlement invoice");
-            let pool = crate::tba::pricer::resolve_assumed_pool(&leg).expect("delivery pool");
-            let delivery = pool.value(&market, payment).expect("delivered pool value");
-            let closing_position = closing.amount() + delivered_sign * delivery.amount();
+                .expect("settlement cash");
             assert_ne!(cash.total.amount(), 0.0);
-            assert!((opening.amount() - closing_position - cash.total.amount()).abs() < 1e-6);
+            let theta = closing.amount() - opening.amount() + cash.total.amount();
+            assert!(theta.abs() < 1e-6, "settlement-day theta {theta}");
         }
+    }
+
+    /// On a sloped curve the delivered pool is valued with the valuation-date
+    /// market, so the settling front leg contributes `(P - T) * (DF - 1)`:
+    /// its forward value `P - T` was carried at `DF(t0, settle)` and is now
+    /// realised undiscounted. The back leg contributes its own one-day roll.
+    #[test]
+    fn front_settlement_theta_on_a_sloped_curve_realises_the_discounted_forward() {
+        use finstack_quant_core::dates::Tenor;
+        use finstack_quant_core::market_data::traits::Discounting;
+        use finstack_quant_valuations_core::instruments::Instrument;
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        let mut roll = DollarRoll::example().expect("dollar roll");
+        roll.metric_pricing_overrides.theta_period = Some(Tenor::parse("1D").expect("1D"));
+        let settle = roll.effective_front_settlement_date().expect("front");
+        let as_of = settle.previous_day().expect("day before");
+        let market = create_test_market(as_of);
+        let theta = roll
+            .price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
+            .expect("theta")
+            .measures["theta"];
+
+        let df = market
+            .get_discount("USD-OIS")
+            .expect("curve")
+            .df_between_dates(as_of, settle)
+            .expect("df");
+        assert!(df < 1.0);
+        let front = roll.front_leg().expect("front leg");
+        let back = roll.back_leg().expect("back leg");
+        let front_forward = price_tba(&front, &market, as_of).expect("front").amount() / df;
+        let back_roll = price_tba(
+            &back,
+            &market.condition(settle).expect("rolled market"),
+            settle,
+        )
+        .expect("back t1")
+        .amount()
+            - price_tba(&back, &market, as_of).expect("back t0").amount();
+        let expected = front_forward * (df - 1.0) + back_roll;
+        assert!(
+            (theta - expected).abs() < 1e-6,
+            "theta {theta}, expected {expected}"
+        );
     }
 }

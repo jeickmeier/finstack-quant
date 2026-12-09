@@ -404,12 +404,7 @@ const BAND_DATES_PER_CASE: usize = 3;
 
 /// `(fixture, roll start)` pairs known to break the notional band, with the
 /// reason. A new breach, or a listed pair that stops breaching, fails the test.
-const KNOWN_BAND_BREACHES: &[(&str, &str, &str)] = &[
-    // The front leg's settlement on the next day swings theta by the
-    // settlement amount, and the back leg's swings it back.
-    ("registry/dollar_roll", "2026-03-11", "TBA leg settlement"),
-    ("registry/dollar_roll", "2026-04-12", "TBA leg settlement"),
-];
+const KNOWN_BAND_BREACHES: &[(&str, &str, &str)] = &[];
 
 /// One-day theta across each of a registry example's next cashflow dates
 /// stays below half its largest principal flow.
