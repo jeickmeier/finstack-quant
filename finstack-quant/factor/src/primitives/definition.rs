@@ -64,6 +64,55 @@ pub struct FactorDefinition {
     pub description: Option<String>,
 }
 
+impl FactorDefinition {
+    /// Whether the factor's exposure comes from the factor assignment rather
+    /// than its own mapping: a credit hierarchy factor, written as a
+    /// [`FactorType::Credit`] factor whose [`MarketMapping::CurveParallel`]
+    /// names no curve. The matcher supplies each position's issuer curve and
+    /// loading.
+    #[must_use]
+    pub fn is_assignment_driven(&self) -> bool {
+        matches!(self.factor_type, FactorType::Credit)
+            && matches!(
+                &self.market_mapping,
+                MarketMapping::CurveParallel { curve_ids, .. } if curve_ids.is_empty()
+            )
+    }
+
+    /// Check that the mapping names at least one market object to bump.
+    ///
+    /// A mapping with an empty curve, ticker, surface or tenor-weight list
+    /// bumps nothing, so every position's exposure to the factor would be a
+    /// silent zero. Assignment-driven credit factors
+    /// ([`Self::is_assignment_driven`]) are exempt.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error naming the factor when its mapping names no
+    /// market object.
+    pub fn validate_mapping(&self) -> finstack_quant_core::Result<()> {
+        let empty = match &self.market_mapping {
+            MarketMapping::CurveParallel { curve_ids, .. } => {
+                curve_ids.is_empty() && !self.is_assignment_driven()
+            }
+            MarketMapping::CurveBucketed { tenor_weights, .. } => tenor_weights.is_empty(),
+            MarketMapping::EquitySpot { tickers } => tickers.is_empty(),
+            MarketMapping::VolShift {
+                vol_surface_ids, ..
+            } => vol_surface_ids.is_empty(),
+            MarketMapping::FxRate { .. } => false,
+        };
+        if empty {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "factor '{}' maps to no market object (empty list in {:?}); its exposure \
+                 would be zero for every position",
+                self.id, self.market_mapping
+            )));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

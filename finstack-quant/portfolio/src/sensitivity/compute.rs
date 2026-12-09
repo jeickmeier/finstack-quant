@@ -13,9 +13,7 @@ use crate::Portfolio;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_factor::{
-    BumpSizeConfig, FactorDefinition, FactorType, MarketMapping, SensitivityMatrix,
-};
+use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, SensitivityMatrix};
 use finstack_quant_valuations::instruments::Instrument;
 
 /// Engine rows for `portfolio`: `(position_id, instrument, scale_factor)` in
@@ -39,31 +37,16 @@ pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrum
         .collect()
 }
 
-/// Whether `factor` is a hierarchy credit factor: a [`FactorType::Credit`]
-/// factor whose [`MarketMapping::CurveParallel`] names no curves.
-///
-/// Such a factor has no market bump of its own; its exposure comes from the
-/// per-position issuer CS01 scaled by the calibrated beta of the factor
-/// assignment, which only [`crate::factor_model::FactorModel`] holds.
-///
-/// # Arguments
-///
-/// * `factor` - Factor definition to classify.
-pub(crate) fn uses_assignment_driven_credit_shock(factor: &FactorDefinition) -> bool {
-    matches!(factor.factor_type, FactorType::Credit)
-        && matches!(
-            factor.market_mapping,
-            MarketMapping::CurveParallel { ref curve_ids, .. } if curve_ids.is_empty()
-        )
-}
-
-/// Reject hierarchy credit factors, whose exposure the free engines cannot
-/// compute (every cell would silently be zero).
-fn reject_assignment_driven_credit_factors(factors: &[FactorDefinition]) -> Result<()> {
-    match factors
-        .iter()
-        .find(|factor| uses_assignment_driven_credit_shock(factor))
-    {
+/// Reject factors the free engines cannot give an exposure (every cell would
+/// silently be zero): hierarchy credit factors, and mappings that name no
+/// market object.
+fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
+    for factor in factors {
+        if !factor.is_assignment_driven() {
+            factor.validate_mapping()?;
+        }
+    }
+    match factors.iter().find(|factor| factor.is_assignment_driven()) {
         Some(factor) => Err(Error::Validation(format!(
             "credit factor '{}' maps to no curve (a credit hierarchy factor); its exposure \
              comes from the factor assignment, so compute it with \
@@ -142,7 +125,7 @@ pub fn compute_factor_sensitivities(
     as_of: Date,
     bump_config: Option<BumpSizeConfig>,
 ) -> Result<SensitivityMatrix> {
-    reject_assignment_driven_credit_factors(factors)?;
+    reject_factors_without_exposure(factors)?;
     DeltaBasedEngine::new(bump_config.unwrap_or_default()).compute_sensitivities(
         &portfolio_rows(portfolio),
         factors,
@@ -213,7 +196,7 @@ pub fn compute_pnl_profiles(
     bump_config: Option<BumpSizeConfig>,
     n_points: Option<usize>,
 ) -> Result<Vec<FactorPnlProfile>> {
-    reject_assignment_driven_credit_factors(factors)?;
+    reject_factors_without_exposure(factors)?;
     FullRepricingEngine::new(
         bump_config.unwrap_or_default(),
         n_points.unwrap_or(DEFAULT_PNL_SCENARIO_POINTS),
@@ -241,6 +224,7 @@ mod tests {
     use finstack_quant_factor::{
         FactorCovarianceMatrix, FactorId, FactorModelConfig, RiskMeasure, UnmatchedPolicy,
     };
+    use finstack_quant_factor::{FactorType, MarketMapping};
     use finstack_quant_valuations::instruments::equity::spot::Equity;
     use std::sync::Arc;
 

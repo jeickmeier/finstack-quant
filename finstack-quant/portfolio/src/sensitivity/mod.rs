@@ -21,8 +21,8 @@ mod json;
 mod repricing_engine;
 mod traits;
 
+pub(crate) use compute::portfolio_rows;
 pub use compute::{compute_factor_sensitivities, compute_pnl_profiles};
-pub(crate) use compute::{portfolio_rows, uses_assignment_driven_credit_shock};
 pub(crate) use credit::{bump_credit_spreads, shift_credit_curves};
 pub use delta_engine::DeltaBasedEngine;
 pub(crate) use delta_engine::bump_factor_market;

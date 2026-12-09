@@ -3,9 +3,7 @@
 use super::super::assignment::{FactorAssignmentReport, assign_position_factors};
 use super::super::dependencies::factor_dependencies;
 use crate::error::{Error, Result};
-use crate::sensitivity::{
-    DeltaBasedEngine, exact_factor_market_keys, portfolio_rows, uses_assignment_driven_credit_shock,
-};
+use crate::sensitivity::{DeltaBasedEngine, exact_factor_market_keys, portfolio_rows};
 pub(super) use crate::sensitivity::{bump_credit_spreads, shift_credit_curves};
 use crate::{Portfolio, dependencies::MarketFactorKey};
 use finstack_quant_core::currency::Currency;
@@ -271,7 +269,7 @@ impl FactorModel {
                     }
                     continue;
                 };
-                if !uses_assignment_driven_credit_shock(&self.factors[factor_idx]) {
+                if !self.factors[factor_idx].is_assignment_driven() {
                     continue;
                 }
                 let bump_size = self.bump_config.bump_size_for_factor(
@@ -541,7 +539,7 @@ impl FactorModel {
             let Some(shift) = stress_by_id.get(&factor.id).copied() else {
                 continue;
             };
-            let resolved_curve_ids = if uses_assignment_driven_credit_shock(factor) {
+            let resolved_curve_ids = if factor.is_assignment_driven() {
                 let curve_betas =
                     self.credit_curves_matched_to_factor(portfolio, &stressed, &factor.id)?;
                 stressed = shift_credit_curves(&stressed, &curve_betas, shift)?;

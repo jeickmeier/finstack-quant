@@ -295,7 +295,8 @@ def compute_factor_sensitivities(
         If ``portfolio`` or ``market`` is not its typed class.
     ValueError
         If the factors, bump configuration or date is malformed,
-        a factor is a credit hierarchy factor, a mapped hazard curve has no
+        a factor is a credit hierarchy factor or names no market object (an
+        empty curve, ticker, surface or tenor-weight list), a mapped hazard curve has no
         calibration recipe (a curve built from hazard knots has no par spreads
         to shock), or a factor cannot be bumped or priced.
     KeyError
@@ -357,7 +358,8 @@ def compute_pnl_profiles(
         If ``portfolio`` or ``market`` is not its typed class.
     ValueError
         If the factors, bump configuration or date is malformed;
-        a factor is a credit hierarchy factor; a mapped hazard curve has no
+        a factor is a credit hierarchy factor or names no market object; a
+        mapped hazard curve has no
         calibration recipe; ``n_points`` is less than ``3``, greater than
         ``1001`` or even; or a factor cannot be bumped or priced.
     KeyError

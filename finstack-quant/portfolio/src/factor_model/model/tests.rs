@@ -1732,3 +1732,29 @@ fn curve_mapped_credit_factor_without_a_recipe_fails() {
         .expect_err("no recipe, no par spreads");
     assert!(err.to_string().contains("INDEX-HZ"), "{err}");
 }
+
+/// S15 (S-3). The free sensitivity entry point takes factors with no config:
+/// an equity factor with no tickers bumps nothing and would report a zero
+/// column, so it is rejected naming the factor.
+#[test]
+fn free_sensitivities_reject_a_factor_naming_no_market_object() {
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    let portfolio = credit_bond_portfolio(as_of, &curve_id, &[("bond", 1.0)]);
+    let factor = FactorDefinition {
+        id: FactorId::new("equity::typo"),
+        factor_type: FactorType::Equity,
+        market_mapping: MarketMapping::EquitySpot { tickers: vec![] },
+        description: None,
+    };
+    let err = crate::sensitivity::compute_factor_sensitivities(
+        &portfolio,
+        &[factor],
+        &market,
+        as_of,
+        None,
+    )
+    .expect_err("empty mapping");
+    assert!(err.to_string().contains("equity::typo"), "{err}");
+}

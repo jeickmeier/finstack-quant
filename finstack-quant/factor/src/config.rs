@@ -279,7 +279,8 @@ impl FactorModelConfig {
     /// # Errors
     ///
     /// Returns a validation error when covariance axes do not exactly match the
-    /// ordered factor definitions, matching rules emit undeclared factor IDs,
+    /// ordered factor definitions, a factor's mapping names no market object
+    /// ([`FactorDefinition::validate_mapping`]), matching rules emit undeclared factor IDs,
     /// issuer rows are duplicated, or a confidence-bearing risk measure is
     /// outside its accepted range.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
@@ -298,6 +299,9 @@ impl FactorModelConfig {
             )));
         }
         self.risk_measure.validate()?;
+        for factor in &self.factors {
+            factor.validate_mapping()?;
+        }
         self.validate_matching_factor_ids()
     }
 
@@ -348,6 +352,72 @@ mod tests {
     };
     use finstack_quant_core::market_data::bumps::BumpUnits;
     use finstack_quant_core::types::CurveId;
+
+    /// S15 (S-3). A mapping that names no market object bumps nothing, so its
+    /// exposure column is silently zero; only a credit hierarchy factor (a
+    /// `Credit` factor with no curves) legitimately has an empty mapping.
+    #[test]
+    fn mappings_that_name_no_market_object_are_rejected() {
+        let config = |factor_type: FactorType, market_mapping: MarketMapping| FactorModelConfig {
+            factors: vec![FactorDefinition {
+                id: FactorId::new("F"),
+                factor_type,
+                market_mapping,
+                description: None,
+            }],
+            covariance: FactorCovarianceMatrix::new(vec![FactorId::new("F")], vec![0.04])
+                .expect("covariance"),
+            matching: MatchingConfig::MappingTable(vec![]),
+            risk_measure: RiskMeasure::Variance,
+            bump_config: None,
+            unmatched_policy: None,
+        };
+        let empty = [
+            (
+                FactorType::Rates,
+                MarketMapping::CurveParallel {
+                    curve_ids: vec![],
+                    units: BumpUnits::RateBp,
+                },
+            ),
+            (
+                FactorType::Rates,
+                MarketMapping::CurveBucketed {
+                    curve_id: CurveId::new("USD-OIS"),
+                    tenor_weights: vec![],
+                },
+            ),
+            (
+                FactorType::Equity,
+                MarketMapping::EquitySpot { tickers: vec![] },
+            ),
+            (
+                FactorType::Volatility,
+                MarketMapping::VolShift {
+                    vol_surface_ids: vec![],
+                    units: BumpUnits::Fraction,
+                },
+            ),
+        ];
+        for (factor_type, mapping) in empty {
+            let err = config(factor_type, mapping.clone())
+                .validate()
+                .expect_err("empty mapping");
+            assert!(err.to_string().contains("'F'"), "{mapping:?}: {err}");
+        }
+        // A credit hierarchy factor takes its curves from the assignment.
+        assert!(
+            config(
+                FactorType::Credit,
+                MarketMapping::CurveParallel {
+                    curve_ids: vec![],
+                    units: BumpUnits::RateBp,
+                },
+            )
+            .validate()
+            .is_ok()
+        );
+    }
 
     #[test]
     fn test_unmatched_policy_default() {
