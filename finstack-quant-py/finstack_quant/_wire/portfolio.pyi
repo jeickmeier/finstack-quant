@@ -8233,6 +8233,13 @@ class PortfolioOptimizationResultDict(TypedDict):
     """
     Pre‑trade weights (current portfolio state).
     """
+    degraded_positions: NotRequired[list[Id]]
+    """
+    Positions whose pricing failed, so that their PV came from the PV-only
+    fallback and they reported no metrics: any metric the problem reads
+    entered as missing (see [`Self::missing_metric_positions`]). Only under
+    the `Zero` and `Exclude` policies; `Strict` fails instead.
+    """
     implied_quantities: dict[str, float]
     """
     Implied target quantities for each position (units / face / notional).
@@ -8257,6 +8264,13 @@ class PortfolioOptimizationResultDict(TypedDict):
     meta: ResultsMeta
     """
     Configuration and numerical provenance from the solve.
+    """
+    missing_metric_positions: NotRequired[list[Id]]
+    """
+    Positions missing an input the objective or a metric bound reads, in
+    decision order: under `Zero` the coefficient was filled with 0, under
+    `Exclude` the position was frozen at its current weight. A position on
+    [`Self::degraded_positions`] is listed here when it lacks such an input.
     """
     objective_value: NonFiniteF64Wire
     """

@@ -2206,7 +2206,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_result.schema.json",
             "type_name": "PortfolioOptimizationResult",
             "kind": "output",
-            "bytes": 18977
+            "bytes": 19814
           },
           {
             "path": "schemas/portfolio/1/portfolio_optimization_spec.schema.json",
@@ -5438,7 +5438,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_result.schema.json",
             "type_name": "PortfolioOptimizationResult",
             "kind": "output",
-            "bytes": 18977
+            "bytes": 19814
           },
           {
             "domain": "portfolio",

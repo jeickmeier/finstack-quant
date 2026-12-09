@@ -182,6 +182,8 @@ fn optimization_result_examples() -> Result<Vec<Value>> {
         }],
         constraint_slacks: slacks,
         binding_constraints: Vec::new(),
+        degraded_positions: Vec::new(),
+        missing_metric_positions: Vec::new(),
     };
     let value = serde_json::to_value(&result).map_err(|error| {
         finstack_quant_core::Error::Internal(format!(

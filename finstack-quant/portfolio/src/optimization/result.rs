@@ -172,6 +172,18 @@ pub struct PortfolioOptimizationResult {
     /// Names of the approximately binding constraints (slack ≈ 0), in slack
     /// order; empty for an infeasible solve.
     pub binding_constraints: Vec<String>,
+    /// Positions whose pricing failed, so that their PV came from the PV-only
+    /// fallback and they reported no metrics: any metric the problem reads
+    /// entered as missing (see [`Self::missing_metric_positions`]). Only under
+    /// the `Zero` and `Exclude` policies; `Strict` fails instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub degraded_positions: Vec<PositionId>,
+    /// Positions missing an input the objective or a metric bound reads, in
+    /// decision order: under `Zero` the coefficient was filled with 0, under
+    /// `Exclude` the position was frozen at its current weight. A position on
+    /// [`Self::degraded_positions`] is listed here when it lacks such an input.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_metric_positions: Vec<PositionId>,
     /// Optional user-supplied problem label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -449,6 +461,8 @@ mod tests {
             ],
             constraint_slacks,
             binding_constraints: vec!["budget".to_string()],
+            degraded_positions: Vec::new(),
+            missing_metric_positions: Vec::new(),
             label: None,
         }
     }

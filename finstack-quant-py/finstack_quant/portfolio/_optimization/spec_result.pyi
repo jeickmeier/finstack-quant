@@ -1065,6 +1065,47 @@ class PortfolioOptimizationResult(_FactoryOnly):
         """
         ...
 
+    @property
+    def degraded_positions(self) -> list[str]:
+        """
+        Positions whose pricing failed, so their PV came from the PV-only fallback.
+
+        Such a position reported no metrics, so any metric the objective or a
+        bound reads entered the problem as missing (see
+        :attr:`missing_metric_positions`). Populated under the ``zero`` and
+        ``exclude`` missing-metric policies; ``strict`` raises instead.
+
+        Returns
+        -------
+        list[str]
+            Position IDs in decision order; empty when every position priced.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def missing_metric_positions(self) -> list[str]:
+        """
+        Positions missing an input that the objective or a metric bound reads.
+
+        Under the ``zero`` policy the coefficient was filled with 0; under
+        ``exclude`` the position was frozen at its current weight. Includes
+        degraded positions that lack such an input.
+
+        Returns
+        -------
+        list[str]
+            Position IDs in decision order; empty when every input was present.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     def to_trade_list(self) -> list[TradeSpec]:
         """
         Convert weight deltas into trade specifications.

@@ -9,7 +9,8 @@ use super::result::{
     OptimizationStatus, PortfolioOptimizationResult, binding_constraint_names, trade_list,
 };
 use super::types::{
-    MetricExpr, MissingMetricPolicy, PV_PER_UNIT_TOL, PerPositionMetric, WeightingScheme,
+    GROSS_BASE_TOL, MetricExpr, MissingMetricPolicy, PV_PER_UNIT_TOL, PerPositionMetric,
+    WeightingScheme,
 };
 use crate::error::{Error, Result};
 use crate::metrics::{MeasureKind, measure_kind};
@@ -151,6 +152,18 @@ fn per_position_metric_raw(
     }
 }
 
+/// Name of the input a `PerPositionMetric` reads, for error messages.
+fn metric_label(metric: &PerPositionMetric) -> String {
+    match metric {
+        PerPositionMetric::Metric(id) => format!("metric '{}'", id.as_str()),
+        PerPositionMetric::CustomKey(key) => format!("measure '{key}'"),
+        PerPositionMetric::Attribute(key) => format!("attribute '{key}'"),
+        PerPositionMetric::PvBase => "pv_base".to_string(),
+        PerPositionMetric::AttributeIndicator(_) => "attribute indicator".to_string(),
+        PerPositionMetric::Constant(_) => "constant".to_string(),
+    }
+}
+
 fn expression_value(
     metric: &PerPositionMetric,
     filter: Option<&super::universe::PositionFilter>,
@@ -176,9 +189,11 @@ fn expression_value(
     match (raw, missing_policy) {
         (Some(v), _) => Ok(Some(v)),
         (None, MissingMetricPolicy::Zero | MissingMetricPolicy::Exclude) => Ok(Some(0.0)),
-        (None, MissingMetricPolicy::Strict) => {
-            Err(Error::invalid_input("required metric missing for position"))
-        }
+        (None, MissingMetricPolicy::Strict) => Err(Error::invalid_input(format!(
+            "required input {} missing for position '{}' (MissingMetricPolicy::Strict)",
+            metric_label(metric),
+            item.position_id
+        ))),
     }
 }
 
@@ -541,6 +556,18 @@ fn assemble_and_solve(
     }
 }
 
+/// Ids of the decision items satisfying `predicate`, in decision order.
+fn positions_where(
+    items: &[DecisionItem],
+    predicate: impl Fn(&DecisionItem) -> bool,
+) -> Vec<PositionId> {
+    items
+        .iter()
+        .filter(|item| predicate(item))
+        .map(|item| item.position_id.clone())
+        .collect()
+}
+
 /// Reconstruct the portfolio-level result from a solved LP model.
 ///
 /// This covers the post-solve steps of [`optimize`]: optimal weights,
@@ -718,6 +745,8 @@ fn reconstruct_result(
         trades,
         constraint_slacks,
         binding_constraints,
+        degraded_positions: positions_where(decision_items, |item| item.metrics_failed),
+        missing_metric_positions: positions_where(decision_items, |item| item.missing_inputs),
         label: problem.label.clone(),
     })
 }
@@ -745,6 +774,11 @@ fn reconstruct_result(
 ///   currency amount (an unqualified Greek, a factor quantity), or a
 ///   currency measure sits on a position whose weight cannot carry it (zero
 ///   PV under `ValueWeight`, zero deal notional under `NotionalWeight`)
+/// - `ValueWeight` or `NotionalWeight` has positions to trade but the starting
+///   book's gross PV or notional is zero (an empty book of candidates), so no
+///   target weight could be sized into a quantity
+/// - `MissingMetricPolicy::Strict` and an input the problem reads is missing;
+///   the error names the position and the input
 /// - The LP backend fails or returns an invalid solution
 pub fn optimize(
     problem: &PortfolioOptimizationProblem,
@@ -784,6 +818,28 @@ pub fn optimize(
     }
 
     let n_vars = decision_items.len();
+
+    // F4-13: ValueWeight and NotionalWeight turn a target weight into a
+    // quantity through the starting book's gross PV or notional. With none
+    // (an empty or all-zero book) every traded quantity would be 0 while the
+    // weights look optimal, so ask for a capital base instead.
+    if reconstruction_denominator(problem.weighting, denominators) <= GROSS_BASE_TOL
+        && let Some(item) = decision_items.iter().find(|item| !item.is_held)
+    {
+        return Err(Error::invalid_input(format!(
+            "{:?} sizes trades against the starting book's gross {}, which is zero \
+             (an empty or all-zero book), so '{}' and every other traded position \
+             would get quantity 0; seed the book with a position carrying the capital \
+             base, or use UnitScaling with an explicit Budget",
+            problem.weighting,
+            if matches!(problem.weighting, WeightingScheme::NotionalWeight) {
+                "notional"
+            } else {
+                "PV"
+            },
+            item.position_id
+        )));
+    }
 
     // D3: with no explicit Budget, Σw = Σw₀ (the starting net share). Under
     // UnitScaling a sum of multipliers is not a budget, so one must be given
@@ -855,6 +911,10 @@ pub fn optimize(
                 trades: Vec::new(),
                 constraint_slacks: IndexMap::new(),
                 binding_constraints: Vec::new(),
+                degraded_positions: positions_where(&decision_items, |item| item.metrics_failed),
+                missing_metric_positions: positions_where(&decision_items, |item| {
+                    item.missing_inputs
+                }),
                 label: problem.label.clone(),
             });
         }
@@ -920,6 +980,8 @@ mod tests {
             is_held: false,
             current_quantity: 1.0,
             unit: crate::position::PositionUnit::Units,
+            metrics_failed: false,
+            missing_inputs: false,
         };
         Ok(expression_value(metric, None, &item, feat, missing_policy)?.unwrap_or(f64::NAN))
     }
@@ -1031,6 +1093,8 @@ mod tests {
                 is_held: false,
                 current_quantity: 1.0,
                 unit: PositionUnit::Units,
+                metrics_failed: false,
+                missing_inputs: false,
             },
             DecisionItem {
                 position_id: PositionId::from("MISSING"),
@@ -1039,6 +1103,8 @@ mod tests {
                 is_held: true,
                 current_quantity: 1.0,
                 unit: PositionUnit::Units,
+                metrics_failed: false,
+                missing_inputs: false,
             },
         ];
         let expr = MetricExpr::WeightedSum {

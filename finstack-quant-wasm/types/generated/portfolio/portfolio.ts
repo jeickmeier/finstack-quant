@@ -6541,6 +6541,13 @@ export interface PortfolioOptimizationResult {
     [k: string]: number;
   };
   /**
+   * Positions whose pricing failed, so that their PV came from the PV-only
+   * fallback and they reported no metrics: any metric the problem reads
+   * entered as missing (see [`Self::missing_metric_positions`]). Only under
+   * the `Zero` and `Exclude` policies; `Strict` fails instead.
+   */
+  degraded_positions?: Id[];
+  /**
    * Implied target quantities for each position (units / face / notional).
    *
    * Reconstruction depends on the weighting scheme and is always written
@@ -6567,6 +6574,13 @@ export interface PortfolioOptimizationResult {
    * Configuration and numerical provenance from the solve.
    */
   meta: ResultsMeta;
+  /**
+   * Positions missing an input the objective or a metric bound reads, in
+   * decision order: under `Zero` the coefficient was filled with 0, under
+   * `Exclude` the position was frozen at its current weight. A position on
+   * [`Self::degraded_positions`] is listed here when it lacks such an input.
+   */
+  missing_metric_positions?: Id[];
   /**
    * Objective value at the solution.
    *

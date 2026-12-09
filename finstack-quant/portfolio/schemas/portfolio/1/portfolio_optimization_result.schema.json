@@ -409,6 +409,13 @@
       "description": "Pre‑trade weights (current portfolio state).",
       "type": "object"
     },
+    "degraded_positions": {
+      "description": "Positions whose pricing failed, so that their PV came from the PV-only\nfallback and they reported no metrics: any metric the problem reads\nentered as missing (see [`Self::missing_metric_positions`]). Only under\nthe `Zero` and `Exclude` policies; `Strict` fails instead.",
+      "items": {
+        "$ref": "#/$defs/Id"
+      },
+      "type": "array"
+    },
     "implied_quantities": {
       "additionalProperties": {
         "format": "double",
@@ -427,6 +434,13 @@
     "meta": {
       "$ref": "#/$defs/ResultsMeta",
       "description": "Configuration and numerical provenance from the solve."
+    },
+    "missing_metric_positions": {
+      "description": "Positions missing an input the objective or a metric bound reads, in\ndecision order: under `Zero` the coefficient was filled with 0, under\n`Exclude` the position was frozen at its current weight. A position on\n[`Self::degraded_positions`] is listed here when it lacks such an input.",
+      "items": {
+        "$ref": "#/$defs/Id"
+      },
+      "type": "array"
     },
     "objective_value": {
       "$ref": "#/$defs/NonFiniteF64Wire",

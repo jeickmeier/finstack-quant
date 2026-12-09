@@ -361,6 +361,18 @@ py_getters!(PyPortfolioOptimizationResult("PortfolioOptimizationResult", module 
     is_feasible -> bool = s.inner.is_feasible();
     objective_value -> f64 = s.inner.objective_value;
     turnover -> f64 = s.inner.turnover;
+    degraded_positions -> Vec<String> = s
+        .inner
+        .degraded_positions
+        .iter()
+        .map(|id| id.as_str().to_owned())
+        .collect();
+    missing_metric_positions -> Vec<String> = s
+        .inner
+        .missing_metric_positions
+        .iter()
+        .map(|id| id.as_str().to_owned())
+        .collect();
 });
 serde_getters!(
     PyPortfolioOptimizationResult(

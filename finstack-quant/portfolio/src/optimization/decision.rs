@@ -68,6 +68,11 @@ pub(crate) struct DecisionItem {
     /// [`crate::position::Position::quantity`] after ValueWeight /
     /// NotionalWeight reconstruction.
     pub unit: PositionUnit,
+    /// Whether this position's pricing failed and its PV came from the
+    /// PV-only fallback (its valuation carries a `risk_error`).
+    pub metrics_failed: bool,
+    /// Whether an input the objective or a metric bound reads is missing.
+    pub missing_inputs: bool,
 }
 
 /// Per‑decision‑variable features used to build linear forms.
@@ -328,6 +333,8 @@ pub(crate) fn build_decision_space(
             is_held,
             current_quantity: position.quantity,
             unit: position.unit,
+            metrics_failed: pv_entry.risk_error.is_some(),
+            missing_inputs: missing_required_metrics,
         });
 
         // UnitScaling variables are nonnegative multipliers, including for
@@ -470,6 +477,8 @@ pub(crate) fn build_decision_space(
                 && matches!(problem.missing_metric_policy, MissingMetricPolicy::Exclude),
             current_quantity: 0.0,
             unit: candidate.unit,
+            metrics_failed: val_entry.risk_error.is_some(),
+            missing_inputs: missing_required_metrics,
         });
 
         let candidate_min_weight = if problem.trade_universe.allow_short_candidates

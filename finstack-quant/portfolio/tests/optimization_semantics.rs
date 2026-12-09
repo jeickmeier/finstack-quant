@@ -11,9 +11,9 @@ use finstack_quant_core::dates::create_date;
 use finstack_quant_core::money::Money;
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::optimization::{
-    Constraint, Inequality, MetricExpr, Objective, OptimizationStatus, PerPositionMetric,
-    PortfolioOptimizationProblem, PositionFilter, TradeType, TradeUniverse, WeightingScheme,
-    optimize,
+    CandidatePosition, Constraint, Inequality, MetricExpr, MissingMetricPolicy, Objective,
+    OptimizationStatus, PerPositionMetric, PortfolioOptimizationProblem, PositionFilter, TradeType,
+    TradeUniverse, WeightingScheme, optimize,
 };
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
@@ -428,4 +428,142 @@ fn disjoint_user_bounds_on_one_position_are_an_error() {
     )
     .expect_err("[0, 0.4] ∩ [0.5, 0.9] is empty");
     assert!(err.to_string().contains("'A'"), "{err}");
+}
+
+fn duration_objective() -> Objective {
+    Objective::Minimize(MetricExpr::ValueWeightedAverage {
+        metric: PerPositionMetric::Metric(MetricId::DurationMod),
+        filter: None,
+    })
+}
+
+/// Two bonds, the second of whose metric pricing fails while its PV prices.
+fn book_with_failing_metrics() -> Portfolio {
+    book(vec![
+        metric_position("GOOD", usd(100.0), &[("duration_mod", 5.0)], 1.0, 0.0),
+        Position::new(
+            "FAILING",
+            "ENT_A",
+            "FAILING",
+            Arc::new(
+                MetricInstrument::new(
+                    "FAILING",
+                    usd(100.0),
+                    [(MetricId::DurationMod, 7.0)].into_iter().collect(),
+                )
+                .with_failing_metrics(),
+            ),
+            1.0,
+            PositionUnit::Units,
+        )
+        .expect("position"),
+    ])
+}
+
+/// S13 (F4-3). Under the default Zero policy a bond whose metric pricing
+/// fails would enter with duration 0 and take the whole book; the run still
+/// solves (w_FAILING = 1, objective 0), but the result lists the position as
+/// degraded and as zero-filled, so the caller can see the optimum rests on a
+/// failed input.
+#[test]
+fn failed_metric_pricing_is_listed_on_the_result() {
+    let problem =
+        PortfolioOptimizationProblem::new(book_with_failing_metrics(), duration_objective());
+
+    let result = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect("optimize");
+
+    assert_eq!(result.status, OptimizationStatus::Optimal);
+    assert_eq!(
+        result
+            .degraded_positions
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        ["FAILING"]
+    );
+    assert_eq!(
+        result
+            .missing_metric_positions
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        ["FAILING"]
+    );
+}
+
+/// S13 (F4-3, F4-12). Under Strict a failed computation is an error naming
+/// the position.
+#[test]
+fn failed_metric_pricing_is_an_error_under_strict() {
+    let mut problem =
+        PortfolioOptimizationProblem::new(book_with_failing_metrics(), duration_objective());
+    problem.missing_metric_policy = MissingMetricPolicy::Strict;
+
+    let err = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect_err("strict run fails on a failed metric");
+    assert!(err.to_string().contains("FAILING"), "{err}");
+}
+
+/// S13 (F4-12). Under Strict an absent metric (one the position does not
+/// report) is an error naming the position and the metric.
+#[test]
+fn strict_missing_metric_error_names_position_and_metric() {
+    let portfolio = book(vec![
+        metric_position("GOOD", usd(100.0), &[("duration_mod", 5.0)], 1.0, 0.0),
+        metric_position("BARE", usd(100.0), &[], 1.0, 0.0),
+    ]);
+    let mut problem = PortfolioOptimizationProblem::new(portfolio, duration_objective());
+    problem.missing_metric_policy = MissingMetricPolicy::Strict;
+
+    let message = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect_err("absent metric under Strict")
+    .to_string();
+    assert!(
+        message.contains("BARE") && message.contains("duration_mod"),
+        "{message}"
+    );
+}
+
+/// S13 (F4-13). An empty book with two candidates under ValueWeight has no
+/// gross PV to turn target weights into quantities (q = w · 0 / pv = 0 for
+/// every candidate), so the run asks for a capital base instead of
+/// reporting an Optimal solution that trades nothing.
+#[test]
+fn empty_book_with_candidates_needs_a_capital_base() {
+    let portfolio = book(vec![]);
+    let candidate = |id: &str, preference: f64| {
+        CandidatePosition::new(
+            id,
+            "ENT_A",
+            Arc::new(MetricInstrument::new(id, usd(100.0), IndexMap::new())),
+            PositionUnit::Units,
+        )
+        .with_attribute("pref", preference)
+    };
+    let universe = TradeUniverse::default()
+        .with_candidate(candidate("CAND_A", 1.0))
+        .with_candidate(candidate("CAND_B", 0.0));
+    let problem =
+        PortfolioOptimizationProblem::new(portfolio, prefer()).with_trade_universe(universe);
+
+    let err = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect_err("no gross to size candidates against");
+    assert!(err.to_string().contains("gross"), "{err}");
 }

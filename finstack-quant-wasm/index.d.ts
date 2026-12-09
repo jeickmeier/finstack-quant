@@ -11568,8 +11568,11 @@ export interface PortfolioNamespace {
    * invalid, a required market-dependent valuation fails, an expression sums a
    * measure that grows with size but is not a currency amount (`delta`,
    * `delta::AAPL`), a currency measure sits on a position whose weight cannot
-   * carry it (zero PV under `value_weight`), the solver cannot produce a
-   * result, or the result cannot be converted to a JavaScript value.
+   * carry it (zero PV under `value_weight`), `value_weight` or
+   * `notional_weight` has positions to trade but the starting book's gross PV
+   * or notional is zero (an empty book of candidates), the `strict` policy
+   * meets a missing input, the solver cannot produce a result, or the result
+   * cannot be converted to a JavaScript value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly optimizePortfolio: typeof wasm.optimizePortfolio;

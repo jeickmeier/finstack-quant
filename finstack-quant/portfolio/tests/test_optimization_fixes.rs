@@ -118,6 +118,7 @@ pub(crate) struct MetricInstrument {
     value: Money,
     measures: IndexMap<MetricId, f64>,
     attributes: Attributes,
+    failing_metrics: bool,
 }
 
 finstack_quant_valuations::impl_empty_cashflow_provider!(
@@ -132,7 +133,14 @@ impl MetricInstrument {
             value,
             measures,
             attributes: Attributes::new(),
+            failing_metrics: false,
         }
+    }
+
+    /// Metric pricing fails while the PV-only `base_value` still succeeds.
+    pub(crate) fn with_failing_metrics(mut self) -> Self {
+        self.failing_metrics = true;
+        self
     }
 }
 
@@ -191,6 +199,11 @@ impl Instrument for MetricInstrument {
         _metrics: &[MetricId],
         _options: finstack_quant_valuations::instruments::PricingOptions,
     ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
+        if self.failing_metrics {
+            return Err(
+                finstack_quant_core::Error::Validation("metric pricing fails".to_string()).into(),
+            );
+        }
         Ok(ValuationResult::stamped(self.id(), as_of, self.value)
             .with_measures(self.measures.clone()))
     }
@@ -549,9 +562,13 @@ fn test_notional_weighting() -> Result<(), Box<dyn std::error::Error>> {
 fn test_candidate_batching() -> Result<(), Box<dyn std::error::Error>> {
     let as_of = create_date(2024, Month::January, 1)?;
 
-    let portfolio = Portfolio::builder("EMPTY_PORTFOLIO")
+    // One existing position carries the capital base the candidates are
+    // sized against.
+    let portfolio = Portfolio::builder("SEEDED_PORTFOLIO")
         .base_currency(Currency::USD)
         .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(regression_position("SEED", 100.0, 1.0, PositionUnit::Units))
         .build()?;
 
     // The objective is incidental — this test exercises candidate batch
@@ -597,7 +614,7 @@ fn test_candidate_batching() -> Result<(), Box<dyn std::error::Error>> {
     let result = optimize(&problem, &market, &config)?;
 
     assert!(result.status.is_feasible());
-    assert_eq!(result.optimal_weights.len(), 10);
+    assert_eq!(result.optimal_weights.len(), 11);
 
     Ok(())
 }
@@ -836,9 +853,13 @@ fn m7_existing_short_accepts_negative_weight_bounds() -> Result<(), Box<dyn std:
 fn m8_candidate_entity_filters_apply_to_metric_constraints()
 -> Result<(), Box<dyn std::error::Error>> {
     let as_of = create_date(2024, Month::January, 1)?;
-    let portfolio = Portfolio::builder("EMPTY")
+    // One existing position carries the capital base (gross PV 100) that
+    // ValueWeight sizes the candidates against.
+    let portfolio = Portfolio::builder("SEEDED")
         .base_currency(Currency::USD)
         .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(regression_position("SEED", 100.0, 1.0, PositionUnit::Units))
         .build()?;
     let non_target = CandidatePosition::new(
         "NON_TARGET_CAND",
@@ -896,6 +917,8 @@ fn m8_candidate_entity_filters_apply_to_metric_constraints()
         result.status
     );
     assert_eq!(result.optimal_weights.get("TARGET_CAND"), Some(&1.0));
+    // w = 1 of gross 100 at PV 100 per unit: one unit.
+    assert_eq!(result.implied_quantities.get("TARGET_CAND"), Some(&1.0));
     Ok(())
 }
 
