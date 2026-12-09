@@ -601,7 +601,8 @@ impl FactorModel {
             let resolved_curve_ids = if factor.is_assignment_driven() {
                 let curve_betas =
                     self.credit_curves_matched_to_factor(portfolio, &stressed, &factor.id)?;
-                stressed = shift_credit_curves(&stressed, &curve_betas, shift)?;
+                stressed = shift_credit_curves(&stressed, &curve_betas, shift)
+                    .map_err(credit_spread_error)?;
                 Some(
                     curve_betas
                         .into_iter()
@@ -670,6 +671,16 @@ impl FactorModel {
             }
         }
         Ok(curve_betas.into_iter().collect())
+    }
+}
+
+/// A credit-spread bump's invalid input (a hazard curve with no calibration
+/// recipe, unparsable recipe parameters) is a portfolio validation error on
+/// the factor-model path; other core failures keep their own kind.
+fn credit_spread_error(error: finstack_quant_core::Error) -> Error {
+    match error {
+        finstack_quant_core::Error::Validation(message) => Error::invalid_input(message),
+        other => Error::Core(other),
     }
 }
 
@@ -804,8 +815,10 @@ impl<'a> CreditBumpContexts<'a> {
             bump_bits: bump_size.to_bits(),
         };
         if !self.contexts.contains_key(&key) {
-            let up_curve = bump_credit_spreads(self.base, curve_id, bump_size)?;
-            let down_curve = bump_credit_spreads(self.base, curve_id, -bump_size)?;
+            let up_curve =
+                bump_credit_spreads(self.base, curve_id, bump_size).map_err(credit_spread_error)?;
+            let down_curve = bump_credit_spreads(self.base, curve_id, -bump_size)
+                .map_err(credit_spread_error)?;
             self.contexts.insert(
                 key.clone(),
                 (

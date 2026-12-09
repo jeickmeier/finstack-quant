@@ -219,3 +219,143 @@ fn scenario_on_the_discount_source_reprices_the_projection_alias() {
         "scenario P&L {pnl}, full revaluation {expected}"
     );
 }
+
+/// A projection registered under the source's own id: the position projects
+/// off `OIS` (a forward dependency) and discounts on `XCCY`. Bumping `OIS`
+/// moves its projection, so the routed sensitivity matches full revaluation.
+#[test]
+fn same_id_projection_is_routed_to_forward_dependents() {
+    #[derive(Clone)]
+    struct SameIdLeg {
+        attributes: Attributes,
+    }
+    finstack_quant_valuations::impl_empty_cashflow_provider!(
+        SameIdLeg,
+        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+    );
+    impl SameIdLeg {
+        fn pv(market: &MarketContext) -> finstack_quant_core::Result<f64> {
+            // A same-id link projects off the source curve itself.
+            let projection = market.get_discount("OIS")?.df(2.0)?;
+            let discount = market.get_discount("XCCY")?.df(2.0)?;
+            Ok(1_000_000.0 * discount * (1.0 / projection - 1.0))
+        }
+    }
+    impl Instrument for SameIdLeg {
+        fn includes_valuation_date_cashflows(&self) -> bool {
+            true
+        }
+        fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+            let mut dependencies = MarketDependencies::new();
+            dependencies.curves.forward_curves.push("OIS".into());
+            dependencies.curves.discount_curves.push("XCCY".into());
+            Ok(dependencies)
+        }
+        fn id(&self) -> &str {
+            "SAME-ID-LEG"
+        }
+        fn key(&self) -> InstrumentType {
+            InstrumentType::Basket
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn Any {
+            self
+        }
+        fn attributes(&self) -> &Attributes {
+            &self.attributes
+        }
+        fn attributes_mut(&mut self) -> &mut Attributes {
+            &mut self.attributes
+        }
+        fn clone_box(&self) -> Box<dyn Instrument> {
+            Box::new(self.clone())
+        }
+        fn base_value(
+            &self,
+            market: &MarketContext,
+            _as_of: Date,
+        ) -> finstack_quant_core::Result<Money> {
+            Money::new(Self::pv(market)?, Currency::USD)
+        }
+        fn price_with_metrics(
+            &self,
+            market: &MarketContext,
+            as_of: Date,
+            _metrics: &[MetricId],
+            _options: PricingOptions,
+        ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError>
+        {
+            Ok(ValuationResult::stamped(
+                self.id(),
+                as_of,
+                Money::new(Self::pv(market)?, Currency::USD)?,
+            ))
+        }
+    }
+
+    let as_of = base_date();
+    let mut market = MarketContext::new()
+        .insert(DiscountCurve::flat("XCCY", as_of, 0.03, DayCount::Act365F).expect("XCCY"))
+        .expect("insert XCCY");
+    market
+        .insert_discount_with_projection(
+            Arc::new(DiscountCurve::flat("OIS", as_of, 0.05, DayCount::Act365F).expect("OIS")),
+            Some(OvernightProjection {
+                index_id: "SOFR".into(),
+                projection_curve_id: "OIS".into(),
+            }),
+        )
+        .expect("link OIS to itself");
+    let expected = (SameIdLeg::pv(&bumped(&market, 1.0)).unwrap()
+        - SameIdLeg::pv(&bumped(&market, -1.0)).unwrap())
+        / 2.0;
+    assert!(
+        expected.abs() > 1.0,
+        "OIS projection follows OIS: {expected}"
+    );
+
+    let portfolio = Portfolio::builder("SAME-ID")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("E"))
+        .position(
+            Position::new(
+                "LEG",
+                "E",
+                "SAME-ID-LEG",
+                Arc::new(SameIdLeg {
+                    attributes: Attributes::new(),
+                }),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("position"),
+        )
+        .build()
+        .expect("portfolio");
+    let factor = FactorDefinition {
+        id: FactorId::new("usd-ois"),
+        factor_type: FactorType::Rates,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![CurveId::new("OIS")],
+            units: BumpUnits::RateBp,
+        },
+        description: None,
+    };
+    let delta = finstack_quant_portfolio::sensitivity::compute_factor_sensitivities(
+        &portfolio,
+        &[factor],
+        &market,
+        as_of,
+        None,
+    )
+    .expect("sensitivities")
+    .delta(0, 0)
+    .expect("in range");
+    assert!(
+        (delta - expected).abs() < 1e-8 * expected.abs(),
+        "sensitivity {delta}, full revaluation {expected}"
+    );
+}

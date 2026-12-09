@@ -241,9 +241,10 @@ pub(crate) fn with_overnight_aliases(
         else {
             continue;
         };
-        if let Some(link) = market.get_overnight_projections().get(id)
-            && link.projection_curve_id != *id
-        {
+        // A link under the source's own id still adds the forward key: a
+        // position declaring the projection as a forward dependency reads the
+        // source curve through it.
+        if let Some(link) = market.get_overnight_projections().get(id) {
             let alias =
                 MarketFactorKey::curve(link.projection_curve_id.clone(), RatesCurveKind::Forward);
             if !out.contains(&alias) {
