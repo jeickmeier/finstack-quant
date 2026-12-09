@@ -580,7 +580,8 @@ class PortfolioOptimizationSpec:
         ----------
         constraint : Constraint
             Constraint to append to the current optimization specification. An explicit
-            budget replaces the implicit sum-of-weights budget of one when solving;
+            budget replaces the implicit budget when solving, which keeps the starting
+            book's net share ``sum(w_i) == net / gross`` (one for a long-only book);
             ``unit_scaling`` weighting has no implicit budget and requires one.
 
         Returns

@@ -530,6 +530,9 @@ class Budget(TypedDict):
 class ConstraintBudget(TypedDict):
     """
     Budget/normalization constraint: usually `∑ w_i == 1.0`.
+
+    Without one, the optimizer keeps the starting book's net share,
+    `∑ w_i == ∑ w0_i` (net / gross: 1 for a long-only book).
     """
 
     budget: Budget
@@ -8445,6 +8448,14 @@ class WeightBounds(TypedDict):
 class ConstraintWeightBounds(TypedDict):
     """
     Weight bounds for all positions matching the filter.
+
+    For an existing position the first matching bound replaces the
+    weighting scheme's default box (long `[0, 1]`, short or negative-PV
+    `[-1, 0]`, `UnitScaling` `[0, ∞)`), so a bound may widen it: a 130/30
+    `[-0.3, 1.3]` allows leverage and a sign flip, and a cap on a
+    negative-PV holding is the range the solver uses. Further matching
+    bounds, and a candidate's own `min_weight`/`max_weight`, intersect;
+    an empty intersection is an error naming the position.
     """
 
     weight_bounds: WeightBounds

@@ -979,6 +979,11 @@ class Constraint(_FactoryOnly):
         This method does not raise; it builds the constraint as given.
         The interval is checked when the problem is optimized:
         :func:`optimize_portfolio` raises ``PortfolioError`` for a non-finite bound or ``min > max``.
+        For an existing position the first matching bound replaces the default
+        box (long ``[0, 1]``, short or negative-PV ``[-1, 0]``), so it may
+        widen it: ``[-0.3, 1.3]`` allows 130/30 leverage and a sign flip.
+        Further matching bounds, and a candidate's own bounds, intersect;
+        an empty intersection raises ``PortfolioError`` naming the position.
 
         Examples
         --------
@@ -1032,7 +1037,9 @@ class Constraint(_FactoryOnly):
         ----------
         rhs : float
             Required total portfolio weight, normally ``1.0`` for a fully
-            invested long-only budget.
+            invested long-only budget. Without a budget the optimizer keeps
+            the starting book's net share, ``net / gross`` of present value
+            (or notional).
 
         Returns
         -------

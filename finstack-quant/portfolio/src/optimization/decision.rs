@@ -24,6 +24,30 @@ type DecisionSpaceResult = (
 pub(crate) struct OptimizationDenominators {
     pub gross_pv_base: f64,
     pub gross_notional: f64,
+    /// Signed sum of existing base PVs.
+    pub net_pv_base: f64,
+    /// Signed sum of existing base deal notionals.
+    pub net_notional: f64,
+}
+
+impl OptimizationDenominators {
+    /// The budget `Σw` synthesized when the problem declares none: the net
+    /// share `Σw₀ = net / gross` of the starting book, which keeps a long-only
+    /// book at exactly 1 (net and gross are the same sum) and leaves a
+    /// long-short book feasible as it stands. An empty or zero-gross book gets 1.
+    pub(crate) fn implicit_budget(self, weighting: WeightingScheme) -> f64 {
+        let (net, gross) = match weighting {
+            WeightingScheme::NotionalWeight => (self.net_notional, self.gross_notional),
+            WeightingScheme::ValueWeight | WeightingScheme::UnitScaling => {
+                (self.net_pv_base, self.gross_pv_base)
+            }
+        };
+        if gross > GROSS_BASE_TOL {
+            net / gross
+        } else {
+            1.0
+        }
+    }
 }
 
 /// Internal representation of a decision variable.
@@ -77,6 +101,10 @@ pub(crate) struct DecisionFeatures {
     pub min_weight: f64,
     /// Maximum weight bound.
     pub max_weight: f64,
+    /// Whether `min_weight`/`max_weight` are still the scheme's default box
+    /// for an existing position. The first matching user `WeightBounds`
+    /// replaces a default box; further user bounds intersect with it.
+    pub default_bounds: bool,
 }
 
 fn metrics_to_strings(
@@ -204,6 +232,8 @@ pub(crate) fn build_decision_space(
     let mut current_weights = IndexMap::new();
 
     let mut gross_pv_base = 0.0_f64;
+    let mut net_pv_base = 0.0_f64;
+    let mut net_notional = 0.0_f64;
     let mut position_notionals: IndexMap<PositionId, f64> = IndexMap::new();
     let mut gross_notional = 0.0_f64;
 
@@ -220,6 +250,7 @@ pub(crate) fn build_decision_space(
 
         let pv_base = pv_entry.value_base.amount();
         gross_pv_base += pv_base.abs();
+        net_pv_base += pv_base;
         let deal_notional_abs = if matches!(problem.weighting, WeightingScheme::NotionalWeight) {
             let deal_abs = require_deal_notional_abs(
                 position.instrument.as_ref(),
@@ -230,6 +261,7 @@ pub(crate) fn build_decision_space(
             let signed_notional = deal_abs * position.scale_factor();
             position_notionals.insert(position.position_id.clone(), signed_notional);
             gross_notional += signed_notional.abs();
+            net_notional += signed_notional;
             deal_abs
         } else {
             0.0
@@ -324,6 +356,7 @@ pub(crate) fn build_decision_space(
             attributes: position.attributes.clone(),
             min_weight,
             max_weight,
+            default_bounds: true,
         });
     }
 
@@ -465,6 +498,7 @@ pub(crate) fn build_decision_space(
             attributes: candidate.attributes.clone(),
             min_weight: candidate_min_weight,
             max_weight: candidate.max_weight,
+            default_bounds: false,
         });
     }
 
@@ -525,6 +559,8 @@ pub(crate) fn build_decision_space(
         OptimizationDenominators {
             gross_pv_base,
             gross_notional,
+            net_pv_base,
+            net_notional,
         },
     ))
 }

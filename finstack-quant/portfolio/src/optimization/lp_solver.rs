@@ -254,16 +254,16 @@ struct AssembledModel {
 /// Build objective coefficients and the LP constraint rows for `problem`.
 ///
 /// This covers Steps 4 and 5 of [`optimize`]: lowering the objective
-/// expression and each [`Constraint`] into coefficient vectors. A synthetic
-/// budget row is appended when the problem declares none, except under
-/// [`WeightingScheme::UnitScaling`] where a sum-of-multipliers budget is
-/// dimensionally meaningless and must be caller-explicit (MO-9).
+/// expression and each [`Constraint`] into coefficient vectors. When the
+/// problem declares no budget, `implicit_budget` carries the starting net
+/// share `Σw₀` and a synthetic `Σw = Σw₀` row is appended; it is `None` when
+/// an explicit budget is present.
 fn build_lp_rows(
     problem: &PortfolioOptimizationProblem,
     decision_features: &[DecisionFeatures],
     decision_items: &[DecisionItem],
     n_vars: usize,
-    has_budget: bool,
+    implicit_budget: Option<f64>,
 ) -> Result<LpRows> {
     let turnover_constraint_count = problem
         .constraints
@@ -296,8 +296,8 @@ fn build_lp_rows(
     // Σ wᵢ·mᵢ / Σ wᵢ only when the weights sum to 1. Any other budget
     // scales the reported objective by Σw — and sign-flips the
     // optimization direction when Σw < 0 — so fail closed unless the
-    // problem guarantees Σw = 1 (no explicit budget, in which case the
-    // synthesized Σw = 1 row applies, or an explicit Budget { rhs: 1.0 }).
+    // problem guarantees Σw = 1: an explicit Budget { rhs: 1.0 }, or the
+    // implicit budget Σw = Σw₀ of a long-only book (exactly 1).
     let objective_is_unfiltered_vwa = matches!(
         &problem.objective,
         super::types::Objective::Maximize(MetricExpr::ValueWeightedAverage { filter: None, .. })
@@ -306,7 +306,9 @@ fn build_lp_rows(
                 ..
             })
     );
-    if objective_is_unfiltered_vwa && let Some(&rhs) = budget_constraints.first() {
+    if objective_is_unfiltered_vwa
+        && let Some(rhs) = budget_constraints.first().copied().or(implicit_budget)
+    {
         // Exact comparison is deliberate: the Σw = 1 guarantee holds
         // only for a budget rhs that is exactly 1.0 (a caller-typed
         // literal); any other value — however close — scales the
@@ -315,9 +317,10 @@ fn build_lp_rows(
         if rhs != 1.0 {
             return Err(Error::invalid_input(format!(
                 "MO-19: a ValueWeightedAverage objective is lowered to Σ wᵢ·mᵢ, which \
-                         equals the true average only when the weights sum to 1; the explicit \
-                         Budget rhs is {rhs}, so the reported objective would be scaled by \
-                         Σw = {rhs}. Use Budget {{ rhs: 1.0 }} or a WeightedSum objective."
+                         equals the true average only when the weights sum to 1; the budget \
+                         is Σw = {rhs} (an explicit Budget, or the starting book's net share \
+                         net/gross when none is given), so the reported objective would be \
+                         scaled by {rhs}. Use Budget {{ rhs: 1.0 }} or a WeightedSum objective."
             )));
         }
     }
@@ -395,17 +398,11 @@ fn build_lp_rows(
         }
     }
 
-    if !has_budget {
-        if matches!(problem.weighting, WeightingScheme::UnitScaling) {
-            return Err(Error::invalid_input(
-                "MO-9: UnitScaling requires an explicit budget or other bounding constraints; \
-                     the optimizer will not synthesize sum(multipliers) = 1",
-            ));
-        }
+    if let Some(implicit_budget) = implicit_budget {
         lp_constraints.push(LpConstraint {
             coefficients: vec![1.0; n_vars],
             relation: Inequality::Eq,
-            rhs: 1.0,
+            rhs: implicit_budget,
             name: Some("budget".to_string()),
             vwa_filter_mask: None,
             vwa_rhs: None,
@@ -788,6 +785,25 @@ pub fn optimize(
 
     let n_vars = decision_items.len();
 
+    // D3: with no explicit Budget, Σw = Σw₀ (the starting net share). Under
+    // UnitScaling a sum of multipliers is not a budget, so one must be given
+    // (MO-9).
+    let implicit_budget = if has_budget {
+        None
+    } else if matches!(problem.weighting, WeightingScheme::UnitScaling) {
+        return Err(Error::invalid_input(
+            "MO-9: UnitScaling requires an explicit budget or other bounding constraints; \
+                 the optimizer will not synthesize sum(multipliers) = 1",
+        ));
+    } else {
+        Some(denominators.implicit_budget(problem.weighting))
+    };
+
+    // D4: a user WeightBounds replaces an existing position's default box
+    // (long [0, 1], short or negative-PV [-1, 0], UnitScaling [0, ∞)), so a
+    // 130/30 bound or a cap on a negative-PV holding means what it says.
+    // Further matching user bounds, and a candidate's own declared bounds,
+    // intersect; an empty intersection is rejected when the LP is assembled.
     for constraint in &problem.constraints {
         if let Constraint::WeightBounds {
             filter, min, max, ..
@@ -796,7 +812,11 @@ pub fn optimize(
             for (item, feat) in decision_items.iter().zip(decision_features.iter_mut()) {
                 let is_match = filter.matches(&item.entity_id, &item.position_id, &feat.attributes);
 
-                if is_match {
+                if is_match && feat.default_bounds {
+                    feat.min_weight = *min;
+                    feat.max_weight = *max;
+                    feat.default_bounds = false;
+                } else if is_match {
                     feat.min_weight = feat.min_weight.max(*min);
                     feat.max_weight = feat.max_weight.min(*max);
                 }
@@ -809,7 +829,7 @@ pub fn optimize(
         &decision_features,
         &decision_items,
         n_vars,
-        has_budget,
+        implicit_budget,
     )?;
 
     let model = match assemble_and_solve(
@@ -920,6 +940,7 @@ mod tests {
             attributes,
             min_weight: 0.0,
             max_weight: 1.0,
+            default_bounds: true,
         };
 
         let matching = per_position_metric_value(
@@ -961,6 +982,7 @@ mod tests {
             attributes,
             min_weight: 0.0,
             max_weight: 1.0,
+            default_bounds: true,
         };
 
         let value = per_position_metric_value(
@@ -987,6 +1009,7 @@ mod tests {
             attributes: IndexMap::new(),
             min_weight: 0.0,
             max_weight: 1.0,
+            default_bounds: true,
         };
         let missing = DecisionFeatures {
             pv_base: 50.0,
@@ -998,6 +1021,7 @@ mod tests {
             attributes: IndexMap::new(),
             min_weight: 0.0,
             max_weight: 1.0,
+            default_bounds: true,
         };
         let items = vec![
             DecisionItem {

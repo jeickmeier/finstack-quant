@@ -326,13 +326,22 @@ fn trade_direction_follows_quantity_changes_for_shorts_and_negative_pv() {
         regression_position("LIABILITY", -100.0, 1.0, PositionUnit::Units),
         regression_position("ASSET", 200.0, 1.0, PositionUnit::Units),
     ]);
+    // Close the negative-PV liability explicitly (a [0, 0] bound replaces its
+    // default [-1, 0] box): quantity 1 → 0 is a Sell even though its weight
+    // rises from −1/3 to 0.
     let problem = PortfolioOptimizationProblem::new(
         portfolio,
         Objective::Maximize(MetricExpr::WeightedSum {
             metric: PerPositionMetric::Constant(1.0),
             filter: None,
         }),
-    );
+    )
+    .with_constraint(Constraint::WeightBounds {
+        label: None,
+        filter: PositionFilter::ByPositionIds(vec!["LIABILITY".into()]),
+        min: 0.0,
+        max: 0.0,
+    });
     let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default()).unwrap();
     let trades = result.to_trade_list();
     let liability_trade = trades

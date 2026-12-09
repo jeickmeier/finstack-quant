@@ -12,7 +12,8 @@ use finstack_quant_core::money::Money;
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::optimization::{
     Constraint, Inequality, MetricExpr, Objective, OptimizationStatus, PerPositionMetric,
-    PortfolioOptimizationProblem, PositionFilter, TradeUniverse, WeightingScheme, optimize,
+    PortfolioOptimizationProblem, PositionFilter, TradeType, TradeUniverse, WeightingScheme,
+    optimize,
 };
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
@@ -232,4 +233,199 @@ fn zero_pv_position_with_a_currency_metric_is_rejected_under_value_weight() {
         message.contains("PAR_SWAP") && message.contains("dv01"),
         "{message}"
     );
+}
+
+fn weight_bounds(filter: PositionFilter, min: f64, max: f64) -> Constraint {
+    Constraint::WeightBounds {
+        label: None,
+        filter,
+        min,
+        max,
+    }
+}
+
+/// S12 (F4-1, D3). Long +100, short −50 (quantity −1 of a 50 PV instrument),
+/// no explicit budget. Gross 150, so w₀ = (2/3, −1/3) and Σw₀ = 1/3.
+///
+/// The implicit budget keeps the net share, Σw = 1/3. Maximizing the long's
+/// weight under MaxTurnover 0.5 with w_S = 1/3 − w_L gives turnover
+/// |w_L − 2/3| + |w_S + 1/3| = 2·|w_L − 2/3| ≤ 0.5, so w_L = 2/3 + 1/4 =
+/// 11/12 and w_S = −7/12.
+/// Quantities: long 11/12 · 150 / 100 = 1.375; short −7/12 · 150 / 50 = −1.75;
+/// net PV 137.5 − 87.5 = 50, the starting net.
+/// (A synthesized Σw = 1 forces (1, 0), turnover 2/3 > 0.5: Infeasible.)
+#[test]
+fn implicit_budget_keeps_a_long_short_book_net_share() {
+    let portfolio = book(vec![
+        metric_position("LONG", usd(100.0), &[], 1.0, 1.0),
+        metric_position("SHORT", usd(50.0), &[], -1.0, 0.0),
+    ]);
+    let problem = PortfolioOptimizationProblem::new(portfolio, prefer()).with_constraint(
+        Constraint::MaxTurnover {
+            label: None,
+            max_turnover: 0.5,
+        },
+    );
+
+    let result = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect("optimize");
+
+    assert_eq!(result.status, OptimizationStatus::Optimal);
+    assert!((result.optimal_weights["LONG"] - 11.0 / 12.0).abs() < 1e-9);
+    assert!((result.optimal_weights["SHORT"] + 7.0 / 12.0).abs() < 1e-9);
+    assert!((result.implied_quantities["LONG"] - 1.375).abs() < 1e-9);
+    assert!((result.implied_quantities["SHORT"] + 1.75).abs() < 1e-9);
+}
+
+/// S12 (F4-1). With no objective preference and a zero turnover cap, the
+/// long-short book above is feasible as it stands: Σw₀ = 1/3 meets the
+/// implicit budget, so the result is the unchanged book.
+#[test]
+fn long_short_book_is_feasible_unchanged() {
+    let portfolio = book(vec![
+        metric_position("LONG", usd(100.0), &[], 1.0, 0.0),
+        metric_position("SHORT", usd(50.0), &[], -1.0, 0.0),
+    ]);
+    let problem = PortfolioOptimizationProblem::new(portfolio, prefer()).with_constraint(
+        Constraint::MaxTurnover {
+            label: None,
+            max_turnover: 0.0,
+        },
+    );
+
+    let result = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect("optimize");
+
+    assert_eq!(result.status, OptimizationStatus::Optimal);
+    assert!(
+        result.turnover.abs() < 1e-12,
+        "turnover {}",
+        result.turnover
+    );
+    assert!(result.trades.iter().all(|t| t.delta_quantity.abs() < 1e-9));
+}
+
+/// S12 (MO-19 with D3). An unfiltered value-weighted-average objective is
+/// lowered to Σ wᵢ mᵢ, the average only when Σw = 1. On a long-short book the
+/// implicit budget is the net share (1/3 above), so the run is rejected rather
+/// than reporting an average scaled by 1/3.
+#[test]
+fn value_weighted_average_objective_on_a_long_short_book_needs_a_unit_budget() {
+    let portfolio = book(vec![
+        metric_position("LONG", usd(100.0), &[("ytm", 0.05)], 1.0, 0.0),
+        metric_position("SHORT", usd(50.0), &[("ytm", 0.04)], -1.0, 0.0),
+    ]);
+    let problem = PortfolioOptimizationProblem::new(
+        portfolio,
+        Objective::Maximize(MetricExpr::ValueWeightedAverage {
+            metric: PerPositionMetric::Metric(MetricId::Ytm),
+            filter: None,
+        }),
+    );
+
+    let err = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect_err("Σw = 1/3 scales the average");
+    assert!(err.to_string().contains("MO-19"), "{err}");
+}
+
+/// S12 (F4-2, D4). A 130/30 bound on two longs (PV 100 each, Budget 1): the
+/// user bound replaces the default [0, 1] box, so maximizing the preferred
+/// name gives w_A = 1.3, w_B = −0.3. Quantities: A 1.3 · 200 / 100 = 2.6,
+/// B −0.3 · 200 / 100 = −0.6.
+/// (Intersecting with the default box clips to w_A = 1, w_B = 0.)
+#[test]
+fn user_weight_bounds_replace_the_default_box() {
+    let portfolio = book(vec![
+        metric_position("A", usd(100.0), &[], 1.0, 1.0),
+        metric_position("B", usd(100.0), &[], 1.0, 0.0),
+    ]);
+    let problem = PortfolioOptimizationProblem::new(portfolio, prefer())
+        .with_constraint(Constraint::Budget { rhs: 1.0 })
+        .with_constraint(weight_bounds(PositionFilter::All, -0.3, 1.3));
+
+    let result = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect("optimize");
+
+    assert_eq!(result.status, OptimizationStatus::Optimal);
+    assert!((result.optimal_weights["A"] - 1.3).abs() < 1e-9);
+    assert!((result.optimal_weights["B"] + 0.3).abs() < 1e-9);
+    assert!((result.implied_quantities["A"] - 2.6).abs() < 1e-9);
+    assert!((result.implied_quantities["B"] + 0.6).abs() < 1e-9);
+}
+
+/// S12 (F4-2, D4). A long receiver swap with PV −2 (default box [−1, 0])
+/// under a cap [0, 0.1] on the swap, beside a bond with PV 100. Gross 102,
+/// implicit budget Σw = 98/102. Preferring the swap, the solver takes its
+/// cap: w_swap = 0.1, w_bond = 98/102 − 0.1. The swap is an adjusted
+/// position, quantity 0.1 · 102 / (−2) = −5.1, not a close-out.
+/// (Intersecting [−1, 0] with [0, 0.1] collapses the swap to w = 0, a
+/// silent CloseOut.)
+#[test]
+fn negative_pv_long_takes_its_user_bound_instead_of_closing_out() {
+    let portfolio = book(vec![
+        metric_position("BOND", usd(100.0), &[], 1.0, 0.0),
+        metric_position("SWAP", usd(-2.0), &[], 1.0, 1.0),
+    ]);
+    let problem = PortfolioOptimizationProblem::new(portfolio, prefer()).with_constraint(
+        weight_bounds(PositionFilter::ByPositionIds(vec!["SWAP".into()]), 0.0, 0.1),
+    );
+
+    let result = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect("optimize");
+
+    assert_eq!(result.status, OptimizationStatus::Optimal);
+    assert!((result.optimal_weights["SWAP"] - 0.1).abs() < 1e-9);
+    assert!((result.optimal_weights["BOND"] - (98.0 / 102.0 - 0.1)).abs() < 1e-9);
+    assert!((result.implied_quantities["SWAP"] + 5.1).abs() < 1e-9);
+    let swap_trade = result
+        .trades
+        .iter()
+        .find(|t| t.position_id.as_str() == "SWAP")
+        .expect("swap trade");
+    assert_eq!(swap_trade.trade_type, TradeType::Existing);
+}
+
+/// S12 (D4). Two user bounds on one position intersect with each other: an
+/// empty intersection is an error naming the position, not a silent clip.
+#[test]
+fn disjoint_user_bounds_on_one_position_are_an_error() {
+    let portfolio = book(vec![
+        metric_position("A", usd(100.0), &[], 1.0, 1.0),
+        metric_position("B", usd(100.0), &[], 1.0, 0.0),
+    ]);
+    let problem = PortfolioOptimizationProblem::new(portfolio, prefer())
+        .with_constraint(weight_bounds(PositionFilter::All, 0.0, 0.4))
+        .with_constraint(weight_bounds(
+            PositionFilter::ByPositionIds(vec!["A".into()]),
+            0.5,
+            0.9,
+        ));
+
+    let err = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect_err("[0, 0.4] ∩ [0.5, 0.9] is empty");
+    assert!(err.to_string().contains("'A'"), "{err}");
 }
