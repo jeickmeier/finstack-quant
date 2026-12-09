@@ -79,15 +79,52 @@ fn make_history(as_of: Date, n: usize) -> MarketHistory {
     MarketHistory::new(as_of, 252, scenarios)
 }
 
+fn multi_tenor_history(as_of: Date, n: usize) -> MarketHistory {
+    let scenarios = (0..n)
+        .map(|index| {
+            // The same tenor can have different key-rate bump wings across grids.
+            let grid: &[f64] = if index % 2 == 0 {
+                &finstack_quant_valuations::metrics::STANDARD_BUCKETS_YEARS
+            } else {
+                &[1.0, 2.0, 5.0, 10.0, 20.0]
+            };
+            let mut shifts: Vec<_> = [2.0, 5.0, 10.0]
+                .into_iter()
+                .enumerate()
+                .map(|(i, tenor_years)| RiskFactorShift {
+                    factor: RiskFactorType::DiscountRate {
+                        curve_id: CurveId::from("USD-OIS"),
+                        tenor_years,
+                        grid_years: grid.to_vec(),
+                    },
+                    shift: (((index * (i + 1)) % 101) as f64 - 50.0) * 0.00001,
+                })
+                .collect();
+            shifts.rotate_left(index % 3);
+            MarketScenario::new(as_of, shifts)
+        })
+        .collect();
+    MarketHistory::new(as_of, n as u32, scenarios)
+}
+
 fn bench_taylor_var(c: &mut Criterion) {
     let mut group = c.benchmark_group("taylor_var");
     let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    for &n in &[250_usize, 1000] {
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
+    for (n, multi_tenor) in [(250_usize, false), (1000, false), (1000, true)] {
+        let id = if multi_tenor {
+            BenchmarkId::new("multi_tenor", n)
+        } else {
+            BenchmarkId::from_parameter(n)
+        };
+        group.bench_with_input(id, &n, |b, &n| {
             let market = make_var_market();
             let bond = make_var_bond(base);
-            let history = make_history(base, n);
+            let history = if multi_tenor {
+                multi_tenor_history(base, n)
+            } else {
+                make_history(base, n)
+            };
             let config = VarConfig::var_99()
                 .with_method(VarMethod::TaylorApproximation)
                 .with_reporting_currency(Currency::USD);
@@ -117,6 +154,9 @@ fn bench_taylor_var(c: &mut Criterion) {
                     assert_eq!(result.pnl_distribution.len(), n);
                     assert_eq!(result.confidence_level, 0.99);
                     assert!(result.var.is_finite() && result.var <= 0.0);
+                    if multi_tenor {
+                        assert!(result.var < 0.0 && result.pnl_distribution[n - 1] > 0.0);
+                    }
                     assert!(
                         result.expected_shortfall.is_finite()
                             && result.expected_shortfall <= result.var

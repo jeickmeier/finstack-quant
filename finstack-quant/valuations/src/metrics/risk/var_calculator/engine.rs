@@ -1,6 +1,7 @@
 //! Historical VaR calculation engine implementation.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use super::super::{
@@ -9,7 +10,6 @@ use super::super::{
 };
 use crate::instruments::Instrument;
 use crate::pricer::PricingDispatch;
-use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -19,6 +19,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::CurveId;
+use finstack_quant_core::{FxHashMap, Result};
 
 use finstack_quant_valuations_core::metrics::risk::{VarConfig, VarMethod};
 
@@ -468,37 +469,28 @@ impl TaylorInstrumentDeps {
         }
     }
 
-    fn net_relevant_shifts(&self, scenario: &MarketScenario) -> Vec<RiskFactorShift> {
-        let mut net: Vec<RiskFactorShift> = Vec::new();
+    fn net_relevant_shifts<'a>(
+        &self,
+        scenario: &'a MarketScenario,
+        net: &mut Vec<(&'a RiskFactorType, f64)>,
+    ) {
+        net.clear();
         for shift in scenario
             .shifts
             .iter()
             .filter(|shift| self.is_relevant(&shift.factor))
         {
-            if let RiskFactorType::ImpliedVol {
-                vol_surface_id,
-                expiry_years,
-                strike,
-            } = &shift.factor
-                && let Some(existing) = net.iter_mut().find(|value| {
-                    matches!(
-                        &value.factor,
-                        RiskFactorType::ImpliedVol {
-                            vol_surface_id: id,
-                            expiry_years: exp,
-                            strike: k,
-                        } if id == vol_surface_id
-                            && same_grid_coordinate(*exp, *expiry_years)
-                            && same_grid_coordinate(*k, *strike)
-                    )
-                })
+            // Only repeated volatility nodes are netted before applying gamma.
+            // Factor equality compares both exact coordinates and the surface ID.
+            if matches!(shift.factor, RiskFactorType::ImpliedVol { .. })
+                && let Some((_, amount)) =
+                    net.iter_mut().find(|(factor, _)| *factor == &shift.factor)
             {
-                existing.shift += shift.shift;
-                continue;
+                *amount += shift.shift;
+            } else {
+                net.push((&shift.factor, shift.shift));
             }
-            net.push(shift.clone());
         }
-        net
     }
 }
 
@@ -525,13 +517,21 @@ pub(super) fn relevant_taylor_scenario(
         market,
         as_of,
     )?;
+    let mut net = Vec::new();
+    deps.net_relevant_shifts(scenario, &mut net);
     Ok(MarketScenario {
-        shifts: deps.net_relevant_shifts(scenario),
+        shifts: net
+            .into_iter()
+            .map(|(factor, shift)| RiskFactorShift {
+                factor: factor.clone(),
+                shift,
+            })
+            .collect(),
         ..scenario.clone()
     })
 }
 
-pub(super) fn canonical_f64_bits(value: f64) -> u64 {
+fn canonical_f64_bits(value: f64) -> u64 {
     if value == 0.0 {
         0.0_f64.to_bits()
     } else {
@@ -539,41 +539,67 @@ pub(super) fn canonical_f64_bits(value: f64) -> u64 {
     }
 }
 
+/// Borrow the historical rate grid without allocating a vector of bits per shift.
+/// Use the same bitwise identity as scalar coordinates, normalizing signed zero.
+#[derive(Debug, Clone, Copy)]
+struct TaylorGrid<'a>(&'a [f64]);
+
+impl PartialEq for TaylorGrid<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.iter().copied().map(canonical_f64_bits).eq(other
+            .0
+            .iter()
+            .copied()
+            .map(canonical_f64_bits))
+    }
+}
+
+impl Eq for TaylorGrid<'_> {}
+
+impl Hash for TaylorGrid<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.len().hash(state);
+        for &year in self.0 {
+            canonical_f64_bits(year).hash(state);
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum TaylorFactorKey {
+enum TaylorFactorKey<'a> {
     DiscountRate {
-        curve_id: CurveId,
+        curve_id: &'a CurveId,
         tenor_bits: u64,
-        grid_bits: Vec<u64>,
-        policies: Vec<(CurveId, u8)>,
+        grid: TaylorGrid<'a>,
+        policies: &'a BTreeMap<CurveId, UnshiftedHazardPolicy>,
     },
     ForwardRate {
-        curve_id: CurveId,
+        curve_id: &'a CurveId,
         tenor_bits: u64,
-        grid_bits: Vec<u64>,
+        grid: TaylorGrid<'a>,
     },
     CreditSpread {
-        curve_id: CurveId,
+        curve_id: &'a CurveId,
         tenor_bits: u64,
     },
     EquitySpot {
-        ticker: String,
+        ticker: &'a str,
     },
     FxSpot {
         base: Currency,
         quote: Currency,
     },
     ImpliedVol {
-        vol_surface_id: CurveId,
+        vol_surface_id: &'a CurveId,
         expiry_bits: u64,
         strike_bits: u64,
     },
 }
 
-impl TaylorFactorKey {
+impl<'a> TaylorFactorKey<'a> {
     fn from_factor(
-        factor: &RiskFactorType,
-        unshifted_hazard_policies: &BTreeMap<CurveId, UnshiftedHazardPolicy>,
+        factor: &'a RiskFactorType,
+        unshifted_hazard_policies: &'a BTreeMap<CurveId, UnshiftedHazardPolicy>,
     ) -> Self {
         match factor {
             RiskFactorType::DiscountRate {
@@ -581,39 +607,28 @@ impl TaylorFactorKey {
                 tenor_years,
                 grid_years,
             } => Self::DiscountRate {
-                curve_id: curve_id.clone(),
+                curve_id,
                 tenor_bits: canonical_f64_bits(*tenor_years),
-                grid_bits: grid_years.iter().copied().map(canonical_f64_bits).collect(),
-                policies: unshifted_hazard_policies
-                    .iter()
-                    .map(|(id, policy)| {
-                        let tag = match policy {
-                            UnshiftedHazardPolicy::FrozenIntensity => 0,
-                            UnshiftedHazardPolicy::RefitOriginalQuotes => 1,
-                        };
-                        (id.clone(), tag)
-                    })
-                    .collect(),
+                grid: TaylorGrid(grid_years),
+                policies: unshifted_hazard_policies,
             },
             RiskFactorType::ForwardRate {
                 curve_id,
                 tenor_years,
                 grid_years,
             } => Self::ForwardRate {
-                curve_id: curve_id.clone(),
+                curve_id,
                 tenor_bits: canonical_f64_bits(*tenor_years),
-                grid_bits: grid_years.iter().copied().map(canonical_f64_bits).collect(),
+                grid: TaylorGrid(grid_years),
             },
             RiskFactorType::CreditSpread {
                 curve_id,
                 tenor_years,
             } => Self::CreditSpread {
-                curve_id: curve_id.clone(),
+                curve_id,
                 tenor_bits: canonical_f64_bits(*tenor_years),
             },
-            RiskFactorType::EquitySpot { ticker } => Self::EquitySpot {
-                ticker: ticker.clone(),
-            },
+            RiskFactorType::EquitySpot { ticker } => Self::EquitySpot { ticker },
             RiskFactorType::FxSpot { base, quote } => Self::FxSpot {
                 base: *base,
                 quote: *quote,
@@ -623,7 +638,7 @@ impl TaylorFactorKey {
                 expiry_years,
                 strike,
             } => Self::ImpliedVol {
-                vol_surface_id: vol_surface_id.clone(),
+                vol_surface_id,
                 expiry_bits: canonical_f64_bits(*expiry_years),
                 strike_bits: canonical_f64_bits(*strike),
             },
@@ -633,16 +648,17 @@ impl TaylorFactorKey {
 
 /// Validate a single non-zero Taylor shift against `market` and return the
 /// symmetric bump limit in factor units (`f64::INFINITY` if unbounded below).
-pub(super) fn validate_taylor_shift_and_limit(
-    shift: &RiskFactorShift,
+fn validate_taylor_shift_and_limit(
+    factor: &RiskFactorType,
+    shift: f64,
     market: &MarketContext,
 ) -> Result<f64> {
-    if !shift.shift.is_finite() {
+    if !shift.is_finite() {
         return Err(finstack_quant_core::Error::Validation(
             "Taylor scenario shifts must be finite".into(),
         ));
     }
-    match &shift.factor {
+    match factor {
         RiskFactorType::ImpliedVol {
             vol_surface_id,
             expiry_years,
@@ -663,7 +679,7 @@ pub(super) fn validate_taylor_shift_and_limit(
                 )));
             };
             let vol = surface.vols()[row * surface.secondary_values().len() + col];
-            if vol + shift.shift < 0.0 {
+            if vol + shift < 0.0 {
                 return Err(finstack_quant_core::Error::Validation(
                     "Taylor volatility scenario would be negative".into(),
                 ));
@@ -671,7 +687,7 @@ pub(super) fn validate_taylor_shift_and_limit(
             Ok(vol)
         }
         RiskFactorType::EquitySpot { .. } | RiskFactorType::FxSpot { .. } => {
-            if shift.shift <= -1.0 {
+            if shift <= -1.0 {
                 return Err(finstack_quant_core::Error::Validation(
                     "Taylor relative-price scenario must leave a positive price".into(),
                 ));
@@ -785,38 +801,32 @@ pub(super) fn calculate_var_taylor(
             as_of,
         )?;
 
-        let mut sensitivities: HashMap<TaylorFactorKey, (f64, f64)> = HashMap::new();
-
-        for (scenario_idx, scenario) in history.iter().enumerate() {
-            let net_shifts = deps.net_relevant_shifts(scenario);
-            if net_shifts.iter().all(|shift| shift.shift == 0.0) {
-                continue;
-            }
-            for shift in net_shifts {
-                if shift.shift == 0.0 {
+        let mut sensitivities = FxHashMap::default();
+        let mut net_shifts = Vec::new();
+        for (total, scenario) in scenario_totals.iter_mut().zip(history.iter()) {
+            deps.net_relevant_shifts(scenario, &mut net_shifts);
+            for &(factor, dx) in &net_shifts {
+                if dx == 0.0 {
                     continue;
                 }
-                let symmetric_limit = validate_taylor_shift_and_limit(&shift, base_market)?;
-                let key = TaylorFactorKey::from_factor(
-                    &shift.factor,
-                    &scenario.unshifted_hazard_policies,
-                );
+                let symmetric_limit = validate_taylor_shift_and_limit(factor, dx, base_market)?;
+                let key = TaylorFactorKey::from_factor(factor, &scenario.unshifted_hazard_policies);
                 let (delta, gamma) = if let Some(&cached) = sensitivities.get(&key) {
                     cached
                 } else {
                     let computed = compute_factor_sensitivity(
-                        &shift.factor,
+                        factor,
                         symmetric_limit,
                         base_value,
                         |bump_size| {
                             let mut single_factor_scenario = MarketScenario::new(
                                 as_of,
                                 vec![RiskFactorShift {
-                                    factor: shift.factor.clone(),
+                                    factor: factor.clone(),
                                     shift: bump_size,
                                 }],
                             );
-                            if matches!(shift.factor, RiskFactorType::DiscountRate { .. }) {
+                            if matches!(factor, RiskFactorType::DiscountRate { .. }) {
                                 single_factor_scenario.unshifted_hazard_policies =
                                     scenario.unshifted_hazard_policies.clone();
                             }
@@ -839,8 +849,7 @@ pub(super) fn calculate_var_taylor(
                     sensitivities.insert(key, computed);
                     computed
                 };
-                let dx = shift.shift;
-                scenario_totals[scenario_idx].add(delta * dx + 0.5 * gamma * dx * dx)?;
+                total.add(delta * dx + 0.5 * gamma * dx * dx)?;
             }
         }
     }
