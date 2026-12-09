@@ -1,5 +1,6 @@
 //! Central-difference factor sensitivity engine.
 //!
+use super::credit::shift_credit_curves;
 use super::traits::{FactorRepricingPlan, factor_bump, mapping_bumps_fx};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -41,20 +42,15 @@ impl DeltaBasedEngine {
     ) -> Result<Vec<f64>> {
         let (bump_size, bump_units) = factor_bump(bump_config, factor)?;
 
-        let up_market = market.bump(mapping_to_market_bumps(
-            market,
-            &factor.market_mapping,
-            bump_size,
-            bump_units,
-            as_of,
-        )?)?;
-        let down_market = market.bump(mapping_to_market_bumps(
+        let up_market =
+            bump_factor_market(market, &factor.market_mapping, bump_size, bump_units, as_of)?;
+        let down_market = bump_factor_market(
             market,
             &factor.market_mapping,
             -bump_size,
             bump_units,
             as_of,
-        )?)?;
+        )?;
 
         let reconvert_all = mapping_bumps_fx(&factor.market_mapping);
         positions
@@ -85,8 +81,92 @@ impl DeltaBasedEngine {
     }
 }
 
+/// The market after a factor shock of `bump_size` (in `bump_units`) along
+/// `mapping`.
+///
+/// Hazard curves named by a `CurveParallel` mapping move by par spread: their
+/// CDS quotes are shocked by `bump_size` basis points and the curve is
+/// re-solved ([`shift_credit_curves`]), so every credit "1bp" is a par-spread
+/// bp. Every other target takes the [`mapping_to_market_bumps`] shock.
+///
+/// # Arguments
+///
+/// * `market` - Base market to shock; not modified.
+/// * `mapping` - Factor-to-market mapping selecting the targets.
+/// * `bump_size` - Signed shock magnitude in `bump_units`; par-spread basis
+///   points for hazard curves.
+/// * `bump_units` - Unit of `bump_size`; hazard curves require `RateBp`.
+/// * `as_of` - Valuation date attached to dated market bumps.
+///
+/// # Errors
+///
+/// Fails when a mapped hazard curve has no calibration recipe (naming it) or
+/// is bumped in units other than basis points, and propagates
+/// [`mapping_to_market_bumps`] and market-bump failures.
+pub(crate) fn bump_factor_market(
+    market: &MarketContext,
+    mapping: &MarketMapping,
+    bump_size: f64,
+    bump_units: BumpUnits,
+    as_of: Date,
+) -> Result<MarketContext> {
+    let MarketMapping::CurveParallel { curve_ids, units } = mapping else {
+        return market.bump(mapping_to_market_bumps(
+            market, mapping, bump_size, bump_units, as_of,
+        )?);
+    };
+    let mut hazard = Vec::new();
+    let mut other = Vec::new();
+    for id in curve_ids {
+        if matches!(market.curve_target(id)?, MarketDataTarget::HazardCurve(_)) {
+            hazard.push((id.clone(), 1.0));
+        } else {
+            other.push(id.clone());
+        }
+    }
+    if hazard.is_empty() {
+        return market.bump(mapping_to_market_bumps(
+            market, mapping, bump_size, bump_units, as_of,
+        )?);
+    }
+    if *units != BumpUnits::RateBp || bump_units != BumpUnits::RateBp {
+        return Err(Error::Validation(format!(
+            "hazard curves move by CDS par-spread basis points; the mapping declares \
+             {units:?} and the factor bumps in {bump_units:?}"
+        )));
+    }
+    let shifted = shift_credit_curves(market, &hazard, bump_size)?;
+    if other.is_empty() {
+        return Ok(shifted);
+    }
+    let rest = MarketMapping::CurveParallel {
+        curve_ids: other,
+        units: *units,
+    };
+    shifted.bump(mapping_to_market_bumps(
+        &shifted, &rest, bump_size, bump_units, as_of,
+    )?)
+}
+
+/// Hazard curves move by par spread through [`bump_factor_market`]; a raw
+/// intensity bump would be a second, undocumented "credit bp".
+fn reject_hazard_target(target: &MarketDataTarget) -> Result<()> {
+    match target {
+        MarketDataTarget::HazardCurve(id) => Err(Error::Validation(format!(
+            "hazard curve '{id}' takes parallel par-spread bumps only \
+             (MarketMapping::CurveParallel); a bucketed or intensity bump has no \
+             par-spread meaning"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// Convert a `MarketMapping` into concrete `MarketBump`s that can be applied
 /// to a market.
+///
+/// Hazard curves are not bumped here: [`bump_factor_market`] moves them by
+/// par spread. A hazard curve reaching this function (a `CurveBucketed`
+/// mapping, or a direct caller) is rejected rather than bumped in intensity.
 ///
 /// `bump_size` is the magnitude and `bump_units` its core [`BumpUnits`]
 /// (`RateBp`, `Percent`, `Fraction` or `Factor`); the factor engines pass the
@@ -172,6 +252,7 @@ pub(crate) fn mapping_to_market_bumps(
                 .iter()
                 .map(|id| {
                     let target = market.curve_target(id)?;
+                    reject_hazard_target(&target)?;
                     // The factor magnitude has declared reporting units. Correlation
                     // sources accept changes only in their native decimal fraction.
                     let native = if matches!(target, MarketDataTarget::BaseCorrelation(_)) {
@@ -205,6 +286,7 @@ pub(crate) fn mapping_to_market_bumps(
                 )));
             }
             let target = market.curve_target(curve_id)?;
+            reject_hazard_target(&target)?;
             Ok(tenor_weights
                 .iter()
                 .enumerate()

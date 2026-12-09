@@ -100,8 +100,10 @@ fn reject_assignment_driven_credit_factors(factors: &[FactorDefinition]) -> Resu
 ///   convert cross-currency positions.
 /// * `as_of` - Valuation date for pricing and spot FX lookup.
 /// * `bump_config` - Bump sizes per factor; `None` selects
-///   [`BumpSizeConfig::default`] (1 bp for rates/credit, 1 % for relative
-///   factors).
+///   [`BumpSizeConfig::default`] (1 bp for rates, 1 CDS par-spread bp for
+///   credit, 1 % for relative factors). A credit factor mapped to a hazard
+///   curve re-solves the curve from its shocked par spreads, so the curve
+///   needs a calibration recipe.
 ///
 /// # Returns
 ///

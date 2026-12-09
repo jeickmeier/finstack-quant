@@ -6,13 +6,11 @@ use crate::error::{Error, Result};
 use crate::sensitivity::{
     DeltaBasedEngine, exact_factor_market_keys, portfolio_rows, uses_assignment_driven_credit_shock,
 };
+pub(super) use crate::sensitivity::{bump_credit_spreads, shift_credit_curves};
 use crate::{Portfolio, dependencies::MarketFactorKey};
-use finstack_quant_calibration::api::schema::HazardCurveParams;
-use finstack_quant_calibration::recalibration::bump_hazard_spreads;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_factor::ISSUER_ID_META_KEY;
 use finstack_quant_factor::SensitivityMatrix;
 use finstack_quant_factor::risk::{
@@ -24,7 +22,6 @@ use finstack_quant_factor::{
     MatchingConfig, RiskMeasure, UnmatchedPolicy,
 };
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::recalibration::QuoteBump;
 use std::collections::{BTreeMap, HashMap};
 /// Portfolio-level factor-model orchestrator.
 ///
@@ -520,7 +517,7 @@ impl FactorModel {
         as_of: Date,
         stresses: &[(finstack_quant_factor::FactorId, f64)],
     ) -> Result<(MarketContext, Option<Vec<MarketFactorKey>>)> {
-        use crate::sensitivity::mapping_to_market_bumps;
+        use crate::sensitivity::bump_factor_market;
 
         for (factor_id, shift) in stresses {
             if !self.factors.iter().any(|factor| factor.id == *factor_id) {
@@ -555,13 +552,13 @@ impl FactorModel {
                         .collect::<Vec<_>>(),
                 )
             } else {
-                stressed = stressed.bump(mapping_to_market_bumps(
+                stressed = bump_factor_market(
                     &stressed,
                     &factor.market_mapping,
                     shift,
                     factor.factor_type.bump_units(),
                     as_of,
-                )?)?;
+                )?;
                 None
             };
 
@@ -765,58 +762,4 @@ impl<'a> CreditBumpContexts<'a> {
             .map(|(up, down)| (up, down))
             .ok_or_else(|| Error::invalid_input("credit bump context was not retained"))
     }
-}
-
-/// Recalibrate the issuer curve after shocking its stored CDS spread quotes.
-pub(super) fn bump_credit_spreads(
-    market: &MarketContext,
-    curve_id: &finstack_quant_core::types::CurveId,
-    bump_bp: f64,
-) -> Result<HazardCurve> {
-    let curve = market.get_hazard(curve_id.as_str())?;
-    let recipe = curve.hazard_calibration().ok_or_else(|| {
-        Error::invalid_input(format!(
-            "Credit spread factor requires a lossless calibration recipe for '{curve_id}'"
-        ))
-    })?;
-    let params: HazardCurveParams = serde_json::from_value(recipe.hazard_params().clone())
-        .map_err(|err| {
-            Error::invalid_input(format!(
-                "Invalid credit replay parameters for '{curve_id}': {err}"
-            ))
-        })?;
-    Ok(bump_hazard_spreads(
-        &curve,
-        market,
-        &QuoteBump::ParallelBp(bump_bp),
-        &params.discount_curve_id,
-        None,
-        None,
-    )?)
-}
-
-/// Shift each matched issuer's CDS spreads by `beta × delta_bp` and recalibrate.
-///
-/// Under the hierarchy model `Δs_i = β_i · ΔF`, a factor shock of
-/// `delta_bp` moves issuer `i`'s spread by its calibrated loading times the
-/// shock — the same convention the sensitivity overlay and credit
-/// attribution apply.
-pub(super) fn shift_credit_curves(
-    market: &MarketContext,
-    curve_betas: &[(finstack_quant_core::types::CurveId, f64)],
-    delta_bp: f64,
-) -> Result<MarketContext> {
-    let mut out = market.clone();
-    if delta_bp == 0.0 {
-        return Ok(out);
-    }
-    for (curve_id, beta) in curve_betas {
-        let scaled = beta * delta_bp;
-        if scaled == 0.0 {
-            continue;
-        }
-        let bumped = bump_credit_spreads(&out, curve_id, scaled)?;
-        out.insert_mut(bumped)?;
-    }
-    Ok(out)
 }

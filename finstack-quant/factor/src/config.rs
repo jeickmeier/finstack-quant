@@ -180,7 +180,10 @@ pub struct BumpSizeConfig {
     /// Default rates bump in basis points.
     #[serde(default = "default_one")]
     pub rates_bp: f64,
-    /// Default credit bump in basis points.
+    /// Default credit bump in CDS par-spread basis points: the issuer's stored
+    /// par spreads move by this amount and the hazard curve is re-solved, for
+    /// curve-mapped and hierarchy credit factors alike (never a
+    /// hazard-intensity bp, which is about `(1 − R)` of a spread bp).
     #[serde(default = "default_one")]
     pub credit_bp: f64,
     /// Default equity spot bump in percent.

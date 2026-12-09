@@ -492,7 +492,10 @@ class BumpSizeConfig(TypedDict):
 
     credit_bp: NotRequired[float]
     """
-    Default credit bump in basis points.
+    Default credit bump in CDS par-spread basis points: the issuer's stored
+    par spreads move by this amount and the hazard curve is re-solved, for
+    curve-mapped and hierarchy credit factors alike (never a
+    hazard-intensity bp, which is about `(1 − R)` of a spread bp).
     """
     equity_pct: NotRequired[float]
     """

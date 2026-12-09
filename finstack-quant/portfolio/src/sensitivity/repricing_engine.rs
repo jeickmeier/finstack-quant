@@ -1,6 +1,6 @@
 //! Full-repricing engine for per-factor scenario P&L profiles.
 //!
-use super::delta_engine::{mapping_to_market_bumps, validate_position_weights};
+use super::delta_engine::{bump_factor_market, validate_position_weights};
 use super::traits::{FactorRepricingPlan, factor_bump, mapping_bumps_fx};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -234,13 +234,13 @@ impl FullRepricingEngine {
                     position_pnls.push(vec![0.0; positions.len()]);
                     continue;
                 }
-                let bumped_market = market.bump(mapping_to_market_bumps(
+                let bumped_market = bump_factor_market(
                     market,
                     &factor.market_mapping,
                     bump_size * shift,
                     bump_units,
                     as_of,
-                )?)?;
+                )?;
 
                 let pnl_row: Vec<f64> = positions
                         .iter()

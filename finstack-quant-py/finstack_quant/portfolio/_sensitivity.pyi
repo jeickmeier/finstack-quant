@@ -280,7 +280,9 @@ def compute_factor_sensitivities(
         Valuation date for pricing and spot FX.
     bump_config : BumpSizeConfig | None, optional
         ``BumpSizeConfig`` as a dict. Defaults to 1 bp / 1 % per
-        factor type.
+        factor type. A credit bp is a CDS par-spread bp: a hazard curve named by
+        a credit factor is re-solved from its shocked par spreads, so it needs
+        a calibration recipe.
 
     Returns
     -------
@@ -293,8 +295,9 @@ def compute_factor_sensitivities(
         If ``portfolio`` or ``market`` is not its typed class.
     ValueError
         If the factors, bump configuration or date is malformed,
-        a factor is a credit hierarchy factor, or a factor cannot be bumped or
-        priced.
+        a factor is a credit hierarchy factor, a mapped hazard curve has no
+        calibration recipe (a curve built from hazard knots has no par spreads
+        to shock), or a factor cannot be bumped or priced.
     KeyError
         If repricing requires market data or FX that is absent from ``market``.
 
@@ -354,8 +357,9 @@ def compute_pnl_profiles(
         If ``portfolio`` or ``market`` is not its typed class.
     ValueError
         If the factors, bump configuration or date is malformed;
-        a factor is a credit hierarchy factor; ``n_points`` is less than ``3``,
-        greater than ``1001`` or even; or a factor cannot be bumped or priced.
+        a factor is a credit hierarchy factor; a mapped hazard curve has no
+        calibration recipe; ``n_points`` is less than ``3``, greater than
+        ``1001`` or even; or a factor cannot be bumped or priced.
     KeyError
         If repricing requires market data or FX that is absent from ``market``.
 

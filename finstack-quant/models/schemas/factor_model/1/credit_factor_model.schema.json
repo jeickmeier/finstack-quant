@@ -95,7 +95,7 @@
       "properties": {
         "credit_bp": {
           "default": 1.0,
-          "description": "Default credit bump in basis points.",
+          "description": "Default credit bump in CDS par-spread basis points: the issuer's stored\npar spreads move by this amount and the hazard curve is re-solved, for\ncurve-mapped and hierarchy credit factors alike (never a\nhazard-intensity bp, which is about `(1 − R)` of a spread bp).",
           "format": "double",
           "type": "number"
         },
