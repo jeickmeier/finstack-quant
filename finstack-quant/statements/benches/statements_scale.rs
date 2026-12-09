@@ -4,16 +4,15 @@
 //! models, 4–24 periods × ≤50 nodes) with the workload sizes encountered in
 //! real LBO and credit work:
 //!
-//! - **`monte_carlo_scaling`** — Monte Carlo path count sweeps. Surfaces
+//! - **`monte_carlo_scaling`** — 1,000 Monte Carlo paths. Surfaces
 //!   per-path overhead (forecast cache rebuilds, accumulator merges) that is
 //!   invisible at small path counts.
 //! - **`rolling_window_scaling`** — N rolling-aggregate formulas referencing
-//!   the same node. Catches regressions in the per-call BTreeMap rebuild that
-//!   `formula_helpers::collect_historical_values_sorted` previously incurred
-//!   before per-context memoization landed.
-//! - **`large_lbo_model`** — 100 nodes × 60 monthly periods, a realistic
-//!   five-year LBO model size. Validates the assumption that the period × node
-//!   evaluation loop stays roughly linear at production scale.
+//!   the same node over short and long histories.
+//! - **`large_lbo_model`** — fresh and prepared evaluations of the same
+//!   100-node, five-year monthly model.
+//! - **`formula_check_scaling`** — current and historical checks on a wide
+//!   statement over progressively longer timelines.
 //!
 //! Run with `cargo bench -p finstack-quant-statements --bench statements_scale`.
 
@@ -92,7 +91,7 @@ fn bench_monte_carlo_scaling(c: &mut Criterion) {
 // Rolling-window scaling
 
 /// Build a model with a single value series plus N rolling-aggregate formulas
-/// that all reference it. Catches regressions in shared-history caching.
+/// that all reference it.
 fn build_rolling_model(n_rolling: usize, n_periods: usize) -> FinancialModelSpec {
     let revenue_values: Vec<(PeriodId, AmountOrScalar)> = (0..n_periods)
         .map(|i| {
@@ -131,20 +130,21 @@ fn build_rolling_model(n_rolling: usize, n_periods: usize) -> FinancialModelSpec
 fn bench_rolling_window_scaling(c: &mut Criterion) {
     let mut group = c.benchmark_group("rolling_window_scaling");
 
-    {
-        let &n_rolling = &25usize;
-        let model = build_rolling_model(n_rolling, 24);
-        group.throughput(Throughput::Elements(n_rolling as u64));
-        group.bench_with_input(
-            BenchmarkId::new("rolling_count", n_rolling),
-            &model,
-            |b, model| {
-                b.iter(|| {
-                    let mut evaluator = Evaluator::new();
-                    black_box(evaluator.evaluate(black_box(model)).unwrap())
-                });
-            },
-        );
+    for n_periods in [24, 120] {
+        let n_rolling = 25;
+        let model = build_rolling_model(n_rolling, n_periods);
+        let id = if n_periods == 24 {
+            BenchmarkId::new("rolling_count", n_rolling)
+        } else {
+            BenchmarkId::new("long_history", n_periods)
+        };
+        group.throughput(Throughput::Elements((n_rolling * n_periods) as u64));
+        group.bench_with_input(id, &model, |b, model| {
+            b.iter(|| {
+                let mut evaluator = Evaluator::new();
+                black_box(evaluator.evaluate(black_box(model)).unwrap())
+            });
+        });
     }
     group.finish();
 }
@@ -217,11 +217,22 @@ fn bench_large_lbo_model(c: &mut Criterion) {
                 black_box(evaluator.evaluate(black_box(model)).unwrap())
             });
         });
+        let mut evaluator = Evaluator::new();
+        let prepared = evaluator.prepare(&model).unwrap();
+        group.bench_with_input(BenchmarkId::new("prepared", &label), &model, |b, model| {
+            b.iter(|| {
+                black_box(
+                    evaluator
+                        .evaluate_prepared(black_box(model), &prepared)
+                        .unwrap(),
+                )
+            });
+        });
     }
     group.finish();
 }
 
-// Criterion configuration
+// Formula checks on completed results
 
 fn bench_formula_check_scaling(c: &mut Criterion) {
     let mut group = c.benchmark_group("formula_check_scaling");
@@ -241,12 +252,27 @@ fn bench_formula_check_scaling(c: &mut Criterion) {
             tolerance: None,
         };
         let context = CheckContext::new(&model, &results);
-        group.throughput(Throughput::Elements((100 * n_periods) as u64));
+        group.throughput(Throughput::Elements(n_periods as u64));
         group.bench_with_input(
             BenchmarkId::from_parameter(n_periods),
             &context,
             |b, context| {
                 b.iter(|| black_box(check.execute(black_box(context)).unwrap()));
+            },
+        );
+        let historical = FormulaCheckSpec {
+            id: "ebitda_trend".into(),
+            name: "EBITDA trend".into(),
+            formula: "ebitda >= lag(ebitda, 1)".into(),
+            eligibility: Some("revenue > cogs".into()),
+            message_template: "EBITDA declined in {period}".into(),
+            ..check
+        };
+        group.bench_with_input(
+            BenchmarkId::new("eligible_lag", n_periods),
+            &context,
+            |b, context| {
+                b.iter(|| black_box(historical.execute(black_box(context)).unwrap()));
             },
         );
     }

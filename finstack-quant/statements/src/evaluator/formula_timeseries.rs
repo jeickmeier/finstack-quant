@@ -31,6 +31,12 @@ const UNDEFINED: Value = Value::Unavailable(UnavailableReason::UndefinedBase);
 /// calendar is an error, not a missing value.
 pub(crate) fn offset_period(context: &EvaluationContext, offset: i32) -> Result<Option<PeriodId>> {
     let period = context.period_id;
+    if let Some(prefix) = context.history.contiguous_prefix(period)
+        && let Some(index) = (prefix.len() - 1).checked_add_signed(offset as isize)
+        && let Some(target) = prefix.get(index)
+    {
+        return Ok(Some(target.id));
+    }
     let calendar = context.history.model_plan()?.get_calendar();
     period.shift(0, calendar)?;
     Ok(period.shift(offset, calendar).ok())
@@ -316,6 +322,11 @@ fn window_sum(
 
 /// The `count` consecutive plan slots that end at the current period.
 pub(super) fn trailing_slots(context: &EvaluationContext, count: u16) -> Result<Vec<PeriodId>> {
+    if let Some(prefix) = context.history.contiguous_prefix(context.period_id)
+        && let Some(start) = prefix.len().checked_sub(usize::from(count))
+    {
+        return Ok(prefix[start..].iter().map(|period| period.id).collect());
+    }
     let calendar = context.history.model_plan()?.get_calendar();
     (0..i32::from(count))
         .rev()

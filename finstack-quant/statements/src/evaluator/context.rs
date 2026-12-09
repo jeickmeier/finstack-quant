@@ -262,9 +262,6 @@ impl EvaluationContext {
         cs_value(cashflows, component, scope, period_id)
     }
 
-    /// Record which evaluation layer produced the current-period value of
-    /// `node_id`. Unknown nodes are ignored: `set_value` has already rejected
-    /// them by the time the evaluator records a source.
     /// Store an evaluated cell and its numeric view for the current period.
     ///
     /// A cell without a value is stored with a `NaN` numeric view, which the
@@ -275,45 +272,38 @@ impl EvaluationContext {
             .node_to_column
             .get(node_id)
             .ok_or_else(|| Error::node_not_found(node_id))?;
-        self.current_values[idx] = Some(cell.numeric().unwrap_or(f64::NAN));
-        self.current_cells[idx] = Some(cell);
+        self.set_cell_at(idx, cell);
         Ok(())
     }
 
-    pub(crate) fn set_source(&mut self, node_id: &str, source: super::CellSource) {
-        if let Some(idx) = self.node_to_column.get(node_id) {
-            self.current_sources[*idx] = Some(source);
-        }
+    /// Store a cell in the column already resolved by the prepared plan.
+    pub(crate) fn set_cell_at(&mut self, column: usize, cell: super::cell::Cell) {
+        self.current_values[column] = Some(cell.numeric().unwrap_or(f64::NAN));
+        self.current_cells[column] = Some(cell);
     }
 
-    /// The period's published cells with their value sources, its row for the
-    /// period history, and the warnings raised while evaluating it.
+    /// Publish cells into the result series in the prepared plan's column order.
+    /// Consuming the context releases its shared history before the row is appended.
     ///
     /// A value set outside the precedence loop becomes a scalar value cell,
     /// or a missing cell when it is not finite.
-    pub(crate) fn into_results(
+    pub(crate) fn publish_into(
         self,
-    ) -> (
-        IndexMap<String, super::ResultCell>,
-        super::engine::PeriodRow,
-        Vec<EvalWarning>,
-    ) {
-        let mut results = IndexMap::new();
-        for (node_id, idx) in self.node_to_column.iter() {
-            let cell = match (self.current_cells[*idx], self.current_values[*idx]) {
-                (Some(cell), _) => super::ResultCell::from_cell(cell, self.current_sources[*idx]),
+        results: &mut super::StatementResult,
+    ) -> (super::engine::PeriodRow, Vec<EvalWarning>) {
+        debug_assert_eq!(results.cells.len(), self.node_to_column.len());
+        for (column, (node_id, series)) in results.cells.iter_mut().enumerate() {
+            debug_assert_eq!(self.node_to_column.get(node_id.as_str()), Some(&column));
+            let cell = match (self.current_cells[column], self.current_values[column]) {
+                (Some(cell), _) => super::ResultCell::from_cell(cell, self.current_sources[column]),
                 (None, Some(value)) => super::ResultCell::scalar(value).unwrap_or_else(|_| {
                     super::ResultCell::without_value(super::CellStatus::Missing)
                 }),
                 (None, None) => continue,
             };
-            results.insert(node_id.as_str().to_string(), cell);
+            series.insert(self.period_id, cell);
         }
-        (
-            results,
-            (self.current_values, self.current_cells),
-            self.warnings,
-        )
+        ((self.current_values, self.current_cells), self.warnings)
     }
 }
 
