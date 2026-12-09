@@ -22,7 +22,7 @@
 //!   not raw quantity). `NotionalWeight` is share of
 //!   `|instrument.notional()| × scale_factor()` and fails if the instrument
 //!   does not expose deal notional. `UnitScaling` is a multiplier on the
-//!   current quantity for existing positions.
+//!   current quantity of existing positions and admits no candidates.
 //! - Portfolio-level constraints assume metrics are comparable across positions.
 //!   Mixed-currency portfolios therefore use base-currency quantities where the
 //!   linearization would otherwise be ambiguous.

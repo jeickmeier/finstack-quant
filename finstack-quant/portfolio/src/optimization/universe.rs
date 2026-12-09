@@ -92,8 +92,13 @@ pub struct CandidatePosition {
     /// Useful for limiting exposure to any single new position.
     pub max_weight: f64,
 
-    /// Minimum weight if included (for minimum position size constraints).
-    /// Set to 0.0 to allow the optimizer to skip this candidate entirely.
+    /// Hard lower bound on the candidate's weight. A positive value forces
+    /// the candidate into the solution at that weight or more: the LP has no
+    /// "zero or at least `min_weight`" (semi-continuous) bound. Set to 0.0 to
+    /// let the optimizer skip the candidate.
+    ///
+    /// Must be finite and at most `max_weight`, or optimization fails naming
+    /// the candidate.
     pub min_weight: f64,
 }
 
@@ -174,11 +179,13 @@ impl CandidatePosition {
         self
     }
 
-    /// Set minimum weight (if included) for this candidate.
+    /// Set the hard minimum weight for this candidate.
     ///
     /// # Arguments
     ///
-    /// * `min` - Minimum admissible weight when the candidate is included.
+    /// * `min` - Lower bound on the candidate's weight; a positive value forces
+    ///   the candidate in at that weight or more (there is no "zero or at
+    ///   least `min`" bound). Must be finite and at most the maximum weight.
     ///
     /// # Returns
     ///

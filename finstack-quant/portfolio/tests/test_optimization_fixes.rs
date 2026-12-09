@@ -681,9 +681,13 @@ fn test_missing_metric_exclude_freezes_position_at_current_weight() {
 }
 #[test]
 fn test_short_candidates_can_take_negative_weights() {
-    let portfolio = Portfolio::builder("EMPTY_PORTFOLIO")
+    // A held seed position (PV 100, w = 1) carries the capital base; candidate
+    // quantities are w · 100 / 100.
+    let portfolio = Portfolio::builder("SEEDED_PORTFOLIO")
         .base_currency(Currency::USD)
         .as_of(create_date(2024, Month::January, 1).unwrap())
+        .entity(Entity::new("ENT_A"))
+        .position(regression_position("SEED", 100.0, 1.0, PositionUnit::Units))
         .build()
         .unwrap();
 
@@ -718,27 +722,30 @@ fn test_short_candidates_can_take_negative_weights() {
             filter: None,
         }),
     );
-    problem.weighting = WeightingScheme::UnitScaling;
+    // Σw = 1 (seed) + 0.6 (long) + w_short = 1.2 → w_short = −0.4.
     problem.constraints =
-        vec![finstack_quant_portfolio::optimization::Constraint::Budget { rhs: 0.2 }];
-    problem = problem.with_trade_universe(
-        finstack_quant_portfolio::optimization::TradeUniverse::default()
-            .allow_shorting_candidates()
-            .with_candidate(short_candidate)
-            .with_candidate(long_candidate),
-    );
+        vec![finstack_quant_portfolio::optimization::Constraint::Budget { rhs: 1.2 }];
+    let mut universe = finstack_quant_portfolio::optimization::TradeUniverse::default()
+        .allow_shorting_candidates()
+        .with_candidate(short_candidate)
+        .with_candidate(long_candidate);
+    universe.held_filter = Some(PositionFilter::ByPositionIds(vec!["SEED".into()]));
+    problem = problem.with_trade_universe(universe);
 
     let market = build_mock_market();
     let config = FinstackConfig::default();
     let result = optimize(&problem, &market, &config).unwrap();
 
-    assert_eq!(result.optimal_weights.get("SHORT_CANDIDATE"), Some(&-0.4));
-    assert_eq!(result.optimal_weights.get("LONG_CANDIDATE"), Some(&0.6));
-    assert_eq!(
+    let close = |value: Option<&f64>, expected: f64| {
+        value.is_some_and(|value| (value - expected).abs() < 1e-12)
+    };
+    assert!(close(result.optimal_weights.get("SHORT_CANDIDATE"), -0.4));
+    assert!(close(result.optimal_weights.get("LONG_CANDIDATE"), 0.6));
+    assert!(close(
         result.implied_quantities.get("SHORT_CANDIDATE"),
-        Some(&-0.4)
-    );
-    assert_eq!(result.implied_quantities.get("LONG_CANDIDATE"), Some(&0.6));
+        -0.4
+    ));
+    assert!(close(result.implied_quantities.get("LONG_CANDIDATE"), 0.6));
 
     let trades = result.to_trade_list();
     assert!(
@@ -755,18 +762,24 @@ fn test_short_candidates_can_take_negative_weights() {
         &result,
     )
     .expect("MO-7: selected candidates should materialize");
-    assert_eq!(
-        rebalanced
-            .get_position("SHORT_CANDIDATE")
-            .map(|position| position.quantity),
-        Some(-0.4),
+    assert!(
+        close(
+            rebalanced
+                .get_position("SHORT_CANDIDATE")
+                .map(|position| position.quantity)
+                .as_ref(),
+            -0.4
+        ),
         "MO-7: rebalanced portfolio should include the short candidate"
     );
-    assert_eq!(
-        rebalanced
-            .get_position("LONG_CANDIDATE")
-            .map(|position| position.quantity),
-        Some(0.6),
+    assert!(
+        close(
+            rebalanced
+                .get_position("LONG_CANDIDATE")
+                .map(|position| position.quantity)
+                .as_ref(),
+            0.6
+        ),
         "MO-7: rebalanced portfolio should include the long candidate"
     );
 }

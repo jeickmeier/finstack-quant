@@ -36,8 +36,9 @@ struct LpConstraint {
     coefficients: Vec<f64>,
     relation: Inequality,
     rhs: f64,
-    /// Optional name (constraint label) for diagnostics.
-    name: Option<String>,
+    /// Name the row's slack is reported under: the constraint label, or
+    /// `metric_bound[<index>]` for an unlabeled metric bound, or `budget`.
+    name: String,
     /// For `ValueWeightedAverage` bounds: which decision items matched the
     /// filter. The `Σ_F wᵢ(mᵢ − rhs) OP 0` linearization is only equivalent
     /// to `average OP rhs` when `Σ_F wᵢ > 0`, so the solution is checked
@@ -255,6 +256,10 @@ fn build_value_weighted_average_bound_coefficients(
 /// Objective coefficients plus the assembled LP constraint rows for a problem.
 struct LpRows {
     coeffs_objective: Vec<f64>,
+    /// For an unfiltered `ValueWeightedAverage` objective under `Exclude`:
+    /// which decision items report the metric; the reported objective is
+    /// divided by their solved weight sum.
+    objective_average_mask: Option<Vec<bool>>,
     lp_constraints: Vec<LpConstraint>,
 }
 
@@ -354,7 +359,7 @@ fn build_lp_rows(
 
     let mut lp_constraints: Vec<LpConstraint> = Vec::new();
 
-    for constraint in &problem.constraints {
+    for (index, constraint) in problem.constraints.iter().enumerate() {
         match constraint {
             Constraint::MetricBound {
                 label,
@@ -390,7 +395,9 @@ fn build_lp_rows(
                     coefficients: a,
                     relation: *op,
                     rhs: lowered_rhs,
-                    name: label.clone(),
+                    name: label
+                        .clone()
+                        .unwrap_or_else(|| format!("metric_bound[{index}]")),
                     vwa_filter_mask,
                     vwa_rhs,
                 });
@@ -405,7 +412,7 @@ fn build_lp_rows(
                     coefficients,
                     relation: Inequality::Eq,
                     rhs: *rhs,
-                    name: Some("budget".to_string()),
+                    name: "budget".to_string(),
                     vwa_filter_mask: None,
                     vwa_rhs: None,
                 });
@@ -418,14 +425,64 @@ fn build_lp_rows(
             coefficients: vec![1.0; n_vars],
             relation: Inequality::Eq,
             rhs: implicit_budget,
-            name: Some("budget".to_string()),
+            name: "budget".to_string(),
             vwa_filter_mask: None,
             vwa_rhs: None,
         });
     }
 
+    // F4-10: every reported row has a name, and two rows reporting under
+    // one name would overwrite each other's slack.
+    let turnover_name = problem.constraints.iter().find_map(|c| match c {
+        Constraint::MaxTurnover { label, .. } => {
+            Some(label.clone().unwrap_or_else(|| "turnover".to_string()))
+        }
+        _ => None,
+    });
+    let mut names = std::collections::HashSet::new();
+    for name in lp_constraints
+        .iter()
+        .map(|lc| lc.name.as_str())
+        .chain(turnover_name.as_deref())
+    {
+        if !names.insert(name) {
+            return Err(Error::invalid_input(format!(
+                "duplicate constraint name '{name}': each metric bound, the budget and the \
+                 turnover cap report a slack under their own name; relabel one of them"
+            )));
+        }
+    }
+
+    // F4-5: under Exclude, an unfiltered average objective averages over the
+    // names that report the metric. Excluded names are frozen, so the
+    // reporting weight Σ_R w is fixed by the budget and maximizing Σ_R w·m
+    // maximizes the average; the reported value divides by Σ_R w*.
+    let objective_average_mask = match &problem.objective {
+        super::types::Objective::Maximize(MetricExpr::ValueWeightedAverage {
+            metric,
+            filter: None,
+        })
+        | super::types::Objective::Minimize(MetricExpr::ValueWeightedAverage {
+            metric,
+            filter: None,
+        }) if matches!(problem.missing_metric_policy, MissingMetricPolicy::Exclude) => Some(
+            decision_items
+                .iter()
+                .zip(decision_features)
+                .map(|(item, feat)| {
+                    Ok(
+                        expression_value(metric, None, item, feat, problem.missing_metric_policy)?
+                            .is_some(),
+                    )
+                })
+                .collect::<Result<Vec<bool>>>()?,
+        ),
+        _ => None,
+    };
+
     Ok(LpRows {
         coeffs_objective,
+        objective_average_mask,
         lp_constraints,
     })
 }
@@ -627,13 +684,9 @@ fn reconstruct_result(
                         0.0
                     }
                 }
-                WeightingScheme::UnitScaling => {
-                    if item.is_existing {
-                        item.current_quantity * w_star
-                    } else {
-                        w_star
-                    }
-                }
+                // UnitScaling admits no candidates, so every item is an
+                // existing position and `w*` multiplies its quantity.
+                WeightingScheme::UnitScaling => item.current_quantity * w_star,
             }
         };
 
@@ -645,54 +698,67 @@ fn reconstruct_result(
         let w_star = solution.value(*w_var);
         objective_acc.add(*coef * w_star)?;
     }
-    let objective_value = objective_acc.get_total()?;
+    let objective_value = match &rows.objective_average_mask {
+        Some(mask) => {
+            let reporting_weight: f64 = w_vars
+                .iter()
+                .zip(mask)
+                .filter(|(_, reports)| **reports)
+                .map(|(var, _)| solution.value(*var))
+                .sum();
+            if reporting_weight.abs() <= VWA_SLACK_DENOMINATOR_TOL {
+                f64::NAN
+            } else {
+                objective_acc.get_total()? / reporting_weight
+            }
+        }
+        None => objective_acc.get_total()?,
+    };
 
     let mut constraint_slacks: IndexMap<String, f64> = IndexMap::new();
     for lc in &rows.lp_constraints {
-        if let Some(name) = &lc.name {
-            let slack = if let (Some(mask), Some(bound_rhs)) = (&lc.vwa_filter_mask, lc.vwa_rhs) {
-                // ValueWeightedAverage bounds are lowered to
-                // `Σ_F wᵢ(mᵢ − rhs) OP 0`, whose raw row slack is in
-                // weight×metric units. Report the slack in metric units
-                // instead: recompute the achieved filtered average
-                // (`coef + rhs` recovers `mᵢ`) and compare against the
-                // caller-facing rhs. When the filtered weight sum is ~0
-                // the average is undefined (the bound holds vacuously),
-                // so the slack is reported as NaN.
-                let mut numerator = 0.0;
-                let mut filtered_weight_sum = 0.0;
-                for ((var, coef), matched) in w_vars.iter().zip(&lc.coefficients).zip(mask) {
-                    if !matched {
-                        continue;
-                    }
-                    let w = solution.value(*var);
-                    numerator += w * (*coef + bound_rhs);
-                    filtered_weight_sum += w;
+        let slack = if let (Some(mask), Some(bound_rhs)) = (&lc.vwa_filter_mask, lc.vwa_rhs) {
+            // ValueWeightedAverage bounds are lowered to
+            // `Σ_F wᵢ(mᵢ − rhs) OP 0`, whose raw row slack is in
+            // weight×metric units. Report the slack in metric units
+            // instead: recompute the achieved filtered average
+            // (`coef + rhs` recovers `mᵢ`) and compare against the
+            // caller-facing rhs. When the filtered weight sum is ~0
+            // the average is undefined (the bound holds vacuously),
+            // so the slack is reported as NaN.
+            let mut numerator = 0.0;
+            let mut filtered_weight_sum = 0.0;
+            for ((var, coef), matched) in w_vars.iter().zip(&lc.coefficients).zip(mask) {
+                if !matched {
+                    continue;
                 }
-                if filtered_weight_sum.abs() <= VWA_SLACK_DENOMINATOR_TOL {
-                    f64::NAN
-                } else {
-                    let achieved_average = numerator / filtered_weight_sum;
-                    match lc.relation {
-                        Inequality::Le => bound_rhs - achieved_average,
-                        Inequality::Ge => achieved_average - bound_rhs,
-                        Inequality::Eq => (achieved_average - bound_rhs).abs(),
-                    }
-                }
+                let w = solution.value(*var);
+                numerator += w * (*coef + bound_rhs);
+                filtered_weight_sum += w;
+            }
+            if filtered_weight_sum.abs() <= VWA_SLACK_DENOMINATOR_TOL {
+                f64::NAN
             } else {
-                let mut lhs_val = 0.0;
-                for (var, coef) in w_vars.iter().zip(&lc.coefficients) {
-                    lhs_val += *coef * solution.value(*var);
-                }
-
+                let achieved_average = numerator / filtered_weight_sum;
                 match lc.relation {
-                    Inequality::Le => lc.rhs - lhs_val,
-                    Inequality::Ge => lhs_val - lc.rhs,
-                    Inequality::Eq => (lhs_val - lc.rhs).abs(),
+                    Inequality::Le => bound_rhs - achieved_average,
+                    Inequality::Ge => achieved_average - bound_rhs,
+                    Inequality::Eq => (achieved_average - bound_rhs).abs(),
                 }
-            };
-            constraint_slacks.insert(name.clone(), slack);
-        }
+            }
+        } else {
+            let mut lhs_val = 0.0;
+            for (var, coef) in w_vars.iter().zip(&lc.coefficients) {
+                lhs_val += *coef * solution.value(*var);
+            }
+
+            match lc.relation {
+                Inequality::Le => lc.rhs - lhs_val,
+                Inequality::Ge => lhs_val - lc.rhs,
+                Inequality::Eq => (lhs_val - lc.rhs).abs(),
+            }
+        };
+        constraint_slacks.insert(lc.name.clone(), slack);
     }
     if let Some(Constraint::MaxTurnover {
         label,
@@ -779,6 +845,8 @@ fn reconstruct_result(
 ///   target weight could be sized into a quantity
 /// - `MissingMetricPolicy::Strict` and an input the problem reads is missing;
 ///   the error names the position and the input
+/// - `UnitScaling` meets a candidate, a candidate's weight bounds are not
+///   finite with `min <= max`, or two constraints report under one name
 /// - The LP backend fails or returns an invalid solution
 pub fn optimize(
     problem: &PortfolioOptimizationProblem,
@@ -788,6 +856,19 @@ pub fn optimize(
     problem.portfolio.validate()?;
     for constraint in &problem.constraints {
         constraint.validate()?;
+    }
+    // F4-7: under UnitScaling an existing weight is a multiplier of the held
+    // quantity while a candidate has no held quantity, so one budget or
+    // turnover row would add multipliers to raw quantities.
+    if matches!(problem.weighting, WeightingScheme::UnitScaling)
+        && let Some(candidate) = problem.trade_universe.candidates.first()
+    {
+        return Err(Error::invalid_input(format!(
+            "UnitScaling weights are multipliers of held quantities; candidate '{}' has \
+             none, so its weight would be a raw quantity summed with multipliers in the \
+             budget and turnover rows. Use ValueWeight or NotionalWeight to add candidates",
+            candidate.id
+        )));
     }
 
     let has_budget = problem
@@ -947,7 +1028,7 @@ pub fn optimize(
                      enforces the opposite of the requested bound. Keep the filtered \
                      positions' net weight non-negative (e.g. WeightBounds) or express \
                      the bound as a WeightedSum.",
-                lc.name.as_deref().unwrap_or("<unnamed>")
+                lc.name
             )));
         }
     }

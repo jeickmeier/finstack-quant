@@ -149,8 +149,8 @@ pub struct PortfolioOptimizationResult {
     ///   (base PV per 1.0 of `scale_factor()`) and map scale back to quantity
     /// - `NotionalWeight`: convert the target notional share through
     ///   `|instrument.notional().amount()|` and map scale back to quantity
-    /// - `UnitScaling`: treat the optimized weight as a quantity multiplier for
-    ///   existing positions, or as the direct target quantity for new candidates
+    /// - `UnitScaling`: treat the optimized weight as a quantity multiplier of
+    ///   the existing position (the scheme admits no candidates)
     ///
     /// Held existing positions retain their exact current quantity under every
     /// scheme, including positions with zero or negligible present value.
@@ -163,6 +163,10 @@ pub struct PortfolioOptimizationResult {
     pub trades: Vec<TradeSpec>,
     /// Constraint slack values (positive = slack, zero ≈ binding); undefined
     /// averages use the `"nan"` sentinel.
+    ///
+    /// Keyed by the constraint's label; an unlabeled metric bound reports as
+    /// `metric_bound[<index>]` (its index in the problem's constraint list),
+    /// the budget as `budget` and an unlabeled turnover cap as `turnover`.
     #[serde(with = "slack_values")]
     #[cfg_attr(
         feature = "json-schema",

@@ -221,6 +221,14 @@ pub(crate) fn build_decision_space(
     config: &FinstackConfig,
 ) -> Result<DecisionSpaceResult> {
     for candidate in &problem.trade_universe.candidates {
+        let (min, max) = (candidate.min_weight, candidate.max_weight);
+        if !min.is_finite() || !max.is_finite() || min > max {
+            return Err(Error::invalid_input(format!(
+                "candidate '{}' weight bounds min ({min}) and max ({max}) must be finite \
+                 with min <= max",
+                candidate.id
+            )));
+        }
         if problem
             .portfolio
             .get_position(candidate.id.as_str())

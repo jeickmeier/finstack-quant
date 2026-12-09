@@ -56,8 +56,9 @@ pub enum WeightingScheme {
     /// (required: the optimizer does not synthesize `Σ multipliers = 1`) or
     /// weight bound controls increases above one. Turnover is measured as
     /// the sum of absolute changes in these multipliers.
-    /// For new candidates, `w_i` is interpreted directly as the target quantity
-    /// because there is no live quantity to scale.
+    /// Candidates are rejected under this scheme: they have no live quantity
+    /// to scale, and a raw candidate quantity summed with multipliers in one
+    /// budget or turnover row has no meaning.
     UnitScaling,
 }
 

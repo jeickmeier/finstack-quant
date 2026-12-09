@@ -8228,6 +8228,10 @@ class PortfolioOptimizationResultDict(TypedDict):
     """
     Constraint slack values (positive = slack, zero ≈ binding); undefined
     averages use the `"nan"` sentinel.
+
+    Keyed by the constraint's label; an unlabeled metric bound reports as
+    `metric_bound[<index>]` (its index in the problem's constraint list),
+    the budget as `budget` and an unlabeled turnover cap as `turnover`.
     """
     current_weights: dict[str, float]
     """
@@ -8251,8 +8255,8 @@ class PortfolioOptimizationResultDict(TypedDict):
       (base PV per 1.0 of `scale_factor()`) and map scale back to quantity
     - `NotionalWeight`: convert the target notional share through
       `|instrument.notional().amount()|` and map scale back to quantity
-    - `UnitScaling`: treat the optimized weight as a quantity multiplier for
-      existing positions, or as the direct target quantity for new candidates
+    - `UnitScaling`: treat the optimized weight as a quantity multiplier of
+      the existing position (the scheme admits no candidates)
 
     Held existing positions retain their exact current quantity under every
     scheme, including positions with zero or negligible present value.
@@ -8419,7 +8423,10 @@ class ScenarioAttributionViewDict(TypedDict):
 class MetricBound(TypedDict):
     label: NotRequired[str | None]
     """
-    Human‑readable label for debugging/diagnostics.
+    Name the bound's slack is reported under. Unlabeled bounds report
+    as `metric_bound[<index>]` (their index in the constraint list);
+    two constraints reporting under one name (including `budget` and
+    the turnover cap's name) are rejected.
     """
     metric: MetricExpr
     """

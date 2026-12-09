@@ -50,7 +50,10 @@ impl std::str::FromStr for Inequality {
 pub enum Constraint {
     /// General metric bound, e.g. duration `<= 4.0`.
     MetricBound {
-        /// Human‑readable label for debugging/diagnostics.
+        /// Name the bound's slack is reported under. Unlabeled bounds report
+        /// as `metric_bound[<index>]` (their index in the constraint list);
+        /// two constraints reporting under one name (including `budget` and
+        /// the turnover cap's name) are rejected.
         label: Option<String>,
         /// Metric expression on the left‑hand side.
         metric: MetricExpr,

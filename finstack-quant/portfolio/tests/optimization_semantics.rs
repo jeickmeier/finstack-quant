@@ -567,3 +567,149 @@ fn empty_book_with_candidates_needs_a_capital_base() {
     .expect_err("no gross to size candidates against");
     assert!(err.to_string().contains("gross"), "{err}");
 }
+
+/// S14 (F4-5). Under Exclude, a value-weighted-average objective averages
+/// over the names that report the metric. A (ytm 10%, PV 50) is tradeable;
+/// B (no ytm, PV 50) is frozen at w = 0.5. With Σw = 1, w_A = 0.5 and the
+/// average over the non-missing names is (0.5 · 0.10) / 0.5 = 0.10.
+/// (Reporting Σ w·m alone gives 0.05.)
+#[test]
+fn exclude_value_weighted_average_objective_reports_the_average_over_reporting_names() {
+    let portfolio = book(vec![
+        metric_position("A", usd(50.0), &[("ytm", 0.10)], 1.0, 0.0),
+        metric_position("B", usd(50.0), &[], 1.0, 0.0),
+    ]);
+    let mut problem = PortfolioOptimizationProblem::new(
+        portfolio,
+        Objective::Maximize(MetricExpr::ValueWeightedAverage {
+            metric: PerPositionMetric::Metric(MetricId::Ytm),
+            filter: None,
+        }),
+    );
+    problem.missing_metric_policy = MissingMetricPolicy::Exclude;
+
+    let result = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect("optimize");
+
+    assert_eq!(result.status, OptimizationStatus::Optimal);
+    assert!((result.optimal_weights["B"] - 0.5).abs() < 1e-12);
+    assert!(
+        (result.objective_value - 0.10).abs() < 1e-12,
+        "objective {}, expected 0.10",
+        result.objective_value
+    );
+}
+
+/// S14 (F4-7). Under UnitScaling an existing weight is a multiplier while a
+/// candidate weight is a raw quantity, so one Budget or turnover row would
+/// add the two; the combination is rejected.
+#[test]
+fn unit_scaling_with_candidates_is_rejected() {
+    let portfolio = book(vec![metric_position("A", usd(100.0), &[], 1.0, 0.0)]);
+    let universe = TradeUniverse::default().with_candidate(CandidatePosition::new(
+        "CAND",
+        "ENT_A",
+        Arc::new(MetricInstrument::new("CAND", usd(100.0), IndexMap::new())),
+        PositionUnit::Units,
+    ));
+    let mut problem = PortfolioOptimizationProblem::new(portfolio, prefer())
+        .with_trade_universe(universe)
+        .with_constraint(Constraint::Budget { rhs: 2.0 });
+    problem.weighting = WeightingScheme::UnitScaling;
+
+    let err = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect_err("multipliers and quantities do not share a budget");
+    assert!(err.to_string().contains("UnitScaling"), "{err}");
+}
+
+/// S14 (F4-10). An unlabeled metric bound is reported under the name
+/// `metric_bound[<index>]` (its index in the constraint list), and two
+/// constraints reporting under one name are rejected.
+#[test]
+fn metric_bounds_are_named_and_names_are_unique() {
+    let cap = |label: Option<&str>| Constraint::MetricBound {
+        label: label.map(str::to_string),
+        metric: MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("pref".to_string()),
+            filter: None,
+        },
+        op: Inequality::Le,
+        rhs: 0.75,
+    };
+    let portfolio = || {
+        book(vec![
+            metric_position("A", usd(100.0), &[], 1.0, 1.0),
+            metric_position("B", usd(100.0), &[], 1.0, 0.0),
+        ])
+    };
+
+    // Σ w·pref = w_A ≤ 0.75 binds when maximizing w_A: slack 0.
+    let problem =
+        PortfolioOptimizationProblem::new(portfolio(), prefer()).with_constraint(cap(None));
+    let result = optimize(
+        &problem,
+        &market_with_usd_and_fx(EURUSD),
+        &FinstackConfig::default(),
+    )
+    .expect("optimize");
+    let slack = result.constraint_slacks["metric_bound[0]"];
+    assert!(slack.abs() < 1e-12, "slack {slack}");
+    assert!(
+        result
+            .binding_constraints
+            .iter()
+            .any(|name| name == "metric_bound[0]")
+    );
+
+    for duplicate in [
+        vec![cap(Some("cap")), cap(Some("cap"))],
+        vec![cap(Some("budget"))],
+    ] {
+        let mut problem = PortfolioOptimizationProblem::new(portfolio(), prefer());
+        problem.constraints = duplicate;
+        let err = optimize(
+            &problem,
+            &market_with_usd_and_fx(EURUSD),
+            &FinstackConfig::default(),
+        )
+        .expect_err("duplicate constraint name");
+        assert!(err.to_string().contains("duplicate"), "{err}");
+    }
+}
+
+/// S14 (F4-11). A candidate's bounds are checked like a WeightBounds: a
+/// non-finite or inverted bound is an error naming the candidate.
+#[test]
+fn candidate_bounds_are_validated() {
+    for (min, max) in [(0.0, f64::NAN), (f64::NEG_INFINITY, 0.5), (0.6, 0.4)] {
+        let portfolio = book(vec![metric_position("A", usd(100.0), &[], 1.0, 0.0)]);
+        let universe = TradeUniverse::default().with_candidate(
+            CandidatePosition::new(
+                "CAND",
+                "ENT_A",
+                Arc::new(MetricInstrument::new("CAND", usd(100.0), IndexMap::new())),
+                PositionUnit::Units,
+            )
+            .with_min_weight(min)
+            .with_max_weight(max),
+        );
+        let problem =
+            PortfolioOptimizationProblem::new(portfolio, prefer()).with_trade_universe(universe);
+
+        let err = optimize(
+            &problem,
+            &market_with_usd_and_fx(EURUSD),
+            &FinstackConfig::default(),
+        )
+        .expect_err("invalid candidate bounds");
+        assert!(err.to_string().contains("CAND"), "[{min}, {max}]: {err}");
+    }
+}

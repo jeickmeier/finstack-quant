@@ -63,7 +63,11 @@ class CandidatePosition:
         max_weight : float
             Maximum weight (fraction) the candidate may receive.
         min_weight : float
-            Minimum weight when included; ``0.0`` lets the optimizer skip it.
+            Hard lower bound on the candidate's weight: a positive value forces
+            it into the solution at that weight or more (there is no "zero or at
+            least ``min_weight``" bound); ``0.0`` lets the optimizer skip it.
+            :func:`optimize_portfolio` raises ``PortfolioError`` unless both
+            bounds are finite with ``min_weight <= max_weight``.
         attributes : dict[str, str | float] | None
             Attributes used by filters and exposure constraints.
 
@@ -201,12 +205,12 @@ class CandidatePosition:
     @property
     def min_weight(self) -> float:
         """
-        Minimum allowed candidate weight.
+        Hard lower bound on the candidate's weight.
 
         Returns
         -------
         float
-            Minimum allowed candidate weight.
+            Minimum candidate weight; a positive value forces the candidate in.
 
         Notes
         -----

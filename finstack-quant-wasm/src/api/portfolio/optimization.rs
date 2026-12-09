@@ -24,8 +24,10 @@ use wasm_bindgen::prelude::*;
 /// carry it (zero PV under `value_weight`), `value_weight` or
 /// `notional_weight` has positions to trade but the starting book's gross PV
 /// or notional is zero (an empty book of candidates), the `strict` policy
-/// meets a missing input, the solver cannot produce a result, or the result
-/// cannot be converted to a JavaScript value.
+/// meets a missing input, `unit_scaling` meets a trade-universe candidate, a
+/// candidate's weight bounds are not finite with `min_weight <= max_weight`,
+/// two constraints report under one name, the solver cannot produce a result,
+/// or the result cannot be converted to a JavaScript value.
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = optimizePortfolio, unchecked_return_type = "PortfolioOptimizationResult")]
 pub fn optimize_portfolio(

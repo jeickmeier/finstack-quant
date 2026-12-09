@@ -20,7 +20,7 @@ class WeightingScheme(_FactoryOnly):
     NOTIONAL_WEIGHT: WeightingScheme
     """Weight positions by signed shares of absolute deal notional converted to base currency."""
     UNIT_SCALING: WeightingScheme
-    """Use unit scaling rather than value or notional scaling."""
+    """Weights multiply each existing position's quantity; admits no candidates and needs an explicit budget."""
 
     def __eq__(self, other: object) -> bool:
         """Structural equality on the underlying Rust variant."""

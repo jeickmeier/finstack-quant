@@ -927,7 +927,11 @@ class Constraint(_FactoryOnly):
         rhs : float
             Numeric right-hand-side bound in the metric expression's units.
         label : str or None
-            Optional stable label for diagnostics, reporting, and dual values.
+            Name the bound's slack is reported under. Without one the bound
+            reports as ``metric_bound[<index>]`` (its index in the constraint
+            list); :func:`optimize_portfolio` raises ``PortfolioError`` when two
+            constraints report under one name (including ``"budget"`` and the
+            turnover cap's name).
 
         Returns
         -------
