@@ -28,13 +28,15 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
+use finstack_quant_portfolio::Portfolio;
+use finstack_quant_portfolio::dependencies::{DependencyIndex, MarketFactorKey};
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
 use finstack_quant_portfolio::valuation::{
     PortfolioValuationOptions, RequestedMetrics, revalue_affected, value_portfolio,
 };
-use finstack_quant_portfolio::{Portfolio, dependencies::MarketFactorKey};
 use finstack_quant_valuations::instruments::RatesCurveKind;
+use finstack_quant_valuations::instruments::equity::spot::Equity;
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::metrics::MetricId;
 use rust_decimal_macros::dec;
@@ -300,6 +302,77 @@ fn bench_portfolio_scaling(c: &mut Criterion) {
     group.finish();
 }
 
+/// Isolate invalidation from pricing with unique spots, interleaved dividend
+/// groups and a discount curve shared across the entire equity book.
+fn bench_affected_positions(c: &mut Criterion) {
+    let mut group = c.benchmark_group("portfolio_affected_positions_3000");
+    let cases = [
+        (
+            "single_spot",
+            vec![MarketFactorKey::spot("EQ_1500")],
+            vec![1500],
+        ),
+        (
+            "two_spots",
+            vec![
+                MarketFactorKey::spot("EQ_2900"),
+                MarketFactorKey::spot("EQ_100"),
+            ],
+            vec![100, 2900],
+        ),
+        (
+            "interleaved_25pct",
+            vec![
+                MarketFactorKey::spot("DIV_5"),
+                MarketFactorKey::spot("DIV_1"),
+            ],
+            (0..3_000).filter(|i| i % 4 == 1).collect(),
+        ),
+        (
+            "overlapping_100pct",
+            vec![
+                MarketFactorKey::spot("EQ_1500"),
+                MarketFactorKey::curve("USD".into(), RatesCurveKind::Discount),
+                MarketFactorKey::spot("DIV_1"),
+            ],
+            (0..3_000).collect(),
+        ),
+    ];
+    for (label, changed, expected) in &cases {
+        group.bench_function(*label, |b| {
+            let positions: Vec<_> = (0..3_000)
+                .map(|i| {
+                    let id = format!("EQ_{i}");
+                    let equity = Equity::new(id.clone(), id.clone(), Currency::USD)
+                        .with_spot_id(id.clone())
+                        .with_div_yield_id(format!("DIV_{}", i % 8));
+                    Position::new(
+                        id.clone(),
+                        "FUND",
+                        id,
+                        Arc::new(equity),
+                        1.0,
+                        PositionUnit::Units,
+                    )
+                    .expect("equity position")
+                })
+                .collect();
+            let index = DependencyIndex::build(&positions);
+            let market = MarketContext::new();
+            validity::bench(
+                b,
+                || {
+                    index
+                        .affected_positions(black_box(changed), black_box(&market))
+                        .expect("equity dependency query")
+                },
+                |indices| assert_eq!(indices, expected),
+            );
+        });
+    }
+    group.finish();
+}
+
 fn bench_selective_repricing_shapes(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_selective_repricing_3000");
     let cases = [
@@ -455,6 +528,7 @@ criterion_group!(
     bench_multicurrency_aggregation,
     bench_position_filtering,
     bench_portfolio_scaling,
+    bench_affected_positions,
     bench_selective_repricing_shapes,
     bench_revalue_affected,
 );

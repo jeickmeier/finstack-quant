@@ -13,9 +13,9 @@ expand benchmark runtime unless a matching `[[bench]]` entry is added.
 
 | File | Registered bench? | Contents |
 |------|-------------------|----------|
-| `portfolio_valuation.rs` | yes | Full valuation, entity/multicurrency aggregation, filtering, PV scaling, selective-repricing shapes, `revalue_affected` |
+| `portfolio_valuation.rs` | yes | Full valuation, entity/multicurrency aggregation, filtering, PV scaling, dependency queries, selective-repricing shapes, `revalue_affected` |
 | `portfolio_cashflows.rs` | yes | `aggregate_full_cashflows` ladder (63 / 64 / 250; 3,000 with `FINSTACK_PORTFOLIO_BENCH_XL`) plus `collapse_to_base_by_date_kind` |
-| `portfolio_metrics.rs` | yes | `aggregate_metrics` scaling (63 / 64 / 250 / 3,000), combined valuation, and table export |
+| `portfolio_metrics.rs` | yes | `aggregate_metrics` scaling (63 / 64 / 250 / 3,000), distinct qualified CS01 keys (250 / 3,000), combined valuation, and table export |
 | `portfolio_attribution.rs` | yes | Parallel, metrics-based, and method-owned attribution controls |
 | `portfolio_workflows.rs` | yes | `scenario_pnl` base-valuation reuse and `replay_portfolio` |
 | `portfolio_analytics.rs` | yes | Book rollup, primitive exposure, Brinson / Campisi / grid / factor-Brinson / excess-return |
@@ -56,6 +56,15 @@ three-month lag and step interpolation.
   `src/evaluation/executor.rs`.
 - `portfolio_valuation` selective repricing: a 3,000-position uniform-cost
   fixture measured at 3% / 25% / 50% / 100% dirty sets.
+- `portfolio_affected_positions_3000` measures dependency lookup separately
+  from pricing. The equity book has one spot per position, interleaved dividend
+  groups and a shared discount curve. Each query checks the exact ordered rows.
+- `portfolio_metrics_qualified` injects one unit of synthetic CS01 per instrument
+  after a successful PV valuation. It measures aggregation across distinct keys,
+  including quantity scaling and FX conversion. It does not time credit pricing.
+- `portfolio_book_rollup` covers both the entire hierarchy and one desk from
+  a 3,000-position valuation. The grid attribution cases cover 20 occupied
+  cell/sector pairs in a 10 × 20 grid and all 220 pairs in an 11 × 20 grid.
 - `portfolio_attribution`: 40 / 120 / 250 positions (40 / 120 for the
   method-owned controls).
 - `portfolio_workflows` scenario P&L: 120 positions, 1 / 10 / 100 scenarios.

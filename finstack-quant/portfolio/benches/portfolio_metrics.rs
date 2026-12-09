@@ -6,6 +6,7 @@
 //!
 //! Benchmark groups:
 //! - `portfolio_metrics_only`   — pre-valued portfolio, bench just `aggregate_metrics`
+//! - `portfolio_metrics_qualified` — one distinct synthetic CS01 key per position
 //! - `portfolio_value_metrics`  — full pipeline: `value_portfolio` + `aggregate_metrics`
 //! - `portfolio_metrics_export` — `metrics_to_table` / `positions_to_table` on a valued book
 
@@ -19,7 +20,9 @@ use bench_common::{create_institutional_portfolio, create_market_context};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_portfolio::metrics::{PortfolioMetrics, aggregate_metrics};
-use finstack_quant_portfolio::valuation::{PortfolioValuationOptions, value_portfolio};
+use finstack_quant_portfolio::valuation::{
+    PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+};
 use finstack_quant_portfolio::{dataframe::metrics_to_table, dataframe::positions_to_table};
 use finstack_quant_valuations::metrics::MetricId;
 use std::hint::black_box;
@@ -53,9 +56,8 @@ fn check_metrics(metrics: &PortfolioMetrics, position_count: usize) {
 fn bench_metrics_only(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_metrics_only");
 
-    // 63/64 straddles POSITION_PARALLEL_MIN_POSITIONS; 250 is the workflow
-    // default; 3,000 is the institutional control. Build and value only the
-    // selected case, before measuring aggregation.
+    // Retain 63/64 for comparisons across the former parallel cutover.
+    // Build and value only the selected case before measuring aggregation.
     for num_positions in [63_usize, 64, 250, 3_000] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}pos", num_positions)),
@@ -82,6 +84,57 @@ fn bench_metrics_only(c: &mut Criterion) {
                 );
             },
         );
+    }
+    group.finish();
+}
+
+// Isolate the cost of distinct risk factors from the cost of pricing credit.
+fn bench_qualified_metrics(c: &mut Criterion) {
+    let mut group = c.benchmark_group("portfolio_metrics_qualified");
+    for count in [250_usize, 3_000] {
+        group.bench_function(format!("{count}pos"), |b| {
+            let market = create_market_context();
+            let portfolio = create_institutional_portfolio(count);
+            let options = PortfolioValuationOptions {
+                strict_risk: true,
+                metrics: RequestedMetrics::Only(Vec::new()),
+            };
+            let mut valuation =
+                value_portfolio(&portfolio, &market, &FinstackConfig::default(), &options)
+                    .expect("complete PV benchmark valuation");
+            validity::valuation(&portfolio, &valuation, &[]);
+            for position in valuation.position_values.values_mut() {
+                let result = position.valuation_result.as_mut().expect("validated PV");
+                let key = MetricId::composite(&MetricId::Cs01, &[&result.instrument_id]);
+                result.measures = [(key, 1.0)].into();
+            }
+
+            validity::bench(
+                b,
+                || {
+                    aggregate_metrics(black_box(&valuation), black_box(&market))
+                        .expect("qualified metric aggregation")
+                },
+                |metrics| {
+                    assert_eq!(metrics.by_position.len(), count);
+                    assert_eq!(metrics.aggregated.len(), count);
+                    assert!(metrics.degraded_positions.is_empty());
+                    assert!(metrics.skipped_metrics.is_empty());
+                    assert!(metrics.unaggregated_metrics.is_empty());
+                    for ((id, position), (key, metric)) in
+                        valuation.position_values.iter().zip(&metrics.aggregated)
+                    {
+                        let result = position.valuation_result.as_ref().expect("validated PV");
+                        assert_eq!(key.as_str(), format!("cs01::{}", result.instrument_id));
+                        assert_eq!(metrics.by_position[id].metrics[key], position.metric_scale);
+                        let total = position.metric_scale * position.fx_rate.unwrap_or(1.0);
+                        assert_eq!(metric.total, total);
+                        assert_eq!(metric.by_entity.len(), 1);
+                        assert_eq!(metric.by_entity[&position.entity_id], total);
+                    }
+                },
+            );
+        });
     }
     group.finish();
 }
@@ -172,6 +225,7 @@ fn bench_metrics_export(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_metrics_only,
+    bench_qualified_metrics,
     bench_value_and_metrics,
     bench_metrics_export
 );
