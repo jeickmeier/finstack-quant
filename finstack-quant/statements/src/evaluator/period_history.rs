@@ -21,6 +21,8 @@ pub struct PeriodHistory {
     period_bounds: Arc<IndexMap<PeriodId, (Date, Date)>>,
     /// The model's period plan; `None` only for an empty history.
     plan: Option<Arc<PeriodPlan>>,
+    /// Only a contiguous plan can use row offsets as calendar offsets.
+    contiguous: bool,
 }
 
 impl PeriodHistory {
@@ -39,6 +41,7 @@ impl PeriodHistory {
             cells: Vec::new(),
             period_bounds: Arc::default(),
             plan: None,
+            contiguous: false,
         }
     }
 
@@ -59,8 +62,20 @@ impl PeriodHistory {
                 .map(|period| (period.id, (period.start, period.end)))
                 .collect(),
         );
+        history.contiguous = plan.validate_canonical().is_ok();
         history.plan = Some(Arc::new(plan.clone()));
         history
+    }
+
+    /// Consecutive calendar slots through `period`. Standalone contexts may
+    /// have gaps or request a period outside their plan, in which case the
+    /// caller must step in the calendar to preserve missing slots.
+    pub(super) fn contiguous_prefix(&self, period: PeriodId) -> Option<&[Period]> {
+        if !self.contiguous {
+            return None;
+        }
+        let index = self.period_bounds.get_index_of(&period)?;
+        self.plan.as_ref()?.get(..=index)
     }
 
     /// The model's period plan with its calendar context.

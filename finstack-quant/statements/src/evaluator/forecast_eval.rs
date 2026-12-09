@@ -12,17 +12,16 @@ use crate::types::{FinancialModelSpec, ForecastSpec, NodeId, NodeSpec};
 use finstack_quant_core::dates::PeriodId;
 use indexmap::IndexMap;
 
-/// One node's forecast over its suffix in one run: the raw generated series,
-/// which carries the recurrence, phase and shocks, and the published series
-/// after output bounds. `Unavailable` when the forecast has no base.
+/// One node's forecast over its suffix in one run. Only the raw levels
+/// carry the recurrence. Bounds apply when publishing an individual cell.
 #[derive(Debug, Clone)]
 pub(crate) enum ForecastRun {
-    /// The generated and published levels of every suffix slot.
+    /// The generated levels and their output bounds.
     Series {
         /// Levels as generated, before output bounds.
         raw: IndexMap<PeriodId, f64>,
-        /// Levels after output bounds.
-        published: IndexMap<PeriodId, f64>,
+        /// Optional minimum and maximum in the node's units.
+        bounds: (Option<f64>, Option<f64>),
     },
     /// The forecast produced no values, for the stated reason.
     Unavailable(UnavailableReason),
@@ -81,8 +80,8 @@ pub(crate) fn evaluate_forecast(
     )?;
     match forecast_cache.get(node_spec.node_id.as_str()) {
         Some(ForecastRun::Unavailable(reason)) => Ok(ForecastCell::Unavailable(*reason)),
-        Some(ForecastRun::Series { raw, published }) => {
-            let value = match published.get(period_id).copied() {
+        Some(ForecastRun::Series { raw, bounds }) => {
+            let raw = match raw.get(period_id).copied() {
                 Some(value) => value,
                 // A keyed override without a base leaves the slots before
                 // its first key out of the series.
@@ -97,10 +96,8 @@ pub(crate) fn evaluate_forecast(
                     )));
                 }
             };
-            let clipped_from = raw
-                .get(period_id)
-                .copied()
-                .filter(|raw| raw.to_bits() != value.to_bits() && raw.is_finite());
+            let value = forecast::apply_bounds(raw, *bounds);
+            let clipped_from = (raw.is_finite() && raw.to_bits() != value.to_bits()).then_some(raw);
             Ok(ForecastCell::Value {
                 value,
                 clipped_from,
@@ -262,10 +259,7 @@ fn generate_run(
         // Sampled shocks are recorded before output bounds: clipping the
         // published levels does not change the latent correlation process.
         if let (Some(cache), Some(shocks)) = (mc_z_cache.as_mut(), shocks) {
-            cache
-                .entry(node_spec.node_id.clone())
-                .or_default()
-                .extend(shocks);
+            cache.insert(node_spec.node_id.clone(), shocks);
         }
         series
     } else {
@@ -276,7 +270,8 @@ fn generate_run(
             node_spec.node_id.as_str(),
         )?
     };
-    let mut published = raw.clone();
-    forecast::apply_bounds(parameters, &mut published);
-    Ok(ForecastRun::Series { raw, published })
+    Ok(ForecastRun::Series {
+        raw,
+        bounds: parameters.bounds(),
+    })
 }

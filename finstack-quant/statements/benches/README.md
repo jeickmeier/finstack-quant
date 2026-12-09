@@ -7,28 +7,24 @@ by filename convention:
 | Target | Scope |
 |--------|-------|
 | `statements_operations` | Correctness-sized models — 4–24 periods, ≤50 nodes |
-| `statements_scale` | Production-sized workloads — Monte Carlo, rolling windows, 100×60 LBO |
+| `statements_scale` | Monte Carlo, rolling windows, 100×60 LBO, formula checks |
 
 ## Running
 
 ```bash
 # One target
-cargo bench -p finstack-quant-statements --bench statements_operations
-cargo bench -p finstack-quant-statements --bench statements_scale
+mise run rust-bench-crate -- finstack-quant-statements statements_operations
+mise run rust-bench-crate -- finstack-quant-statements statements_scale
 
-# Filter by group or benchmark name (runs both targets, keeps matches)
-cargo bench -p finstack-quant-statements -- model_building
-cargo bench -p finstack-quant-statements -- evaluate_with_calculations
-
-# Faster iteration
-cargo bench -p finstack-quant-statements -- --quick
+# Filter by group or benchmark name
+mise run rust-bench-crate -- finstack-quant-statements statements_operations --filter model_building
 
 # Baseline comparison
-cargo bench -p finstack-quant-statements -- --save-baseline my_baseline
-cargo bench -p finstack-quant-statements -- --baseline my_baseline
+mise run rust-bench-crate -- finstack-quant-statements statements_scale --save-baseline my_baseline
+mise run rust-bench-crate -- finstack-quant-statements statements_scale --baseline my_baseline
 ```
 
-HTML reports land under `target/criterion/<group>/report/index.html`.
+Criterion stores measurements under `target/criterion/<group>/`.
 
 `mise run rust-lint` and `mise run rust-fix` do not compile Criterion targets.
 Workspace-wide runs and regression gating use `mise run rust-bench`,
@@ -53,22 +49,22 @@ Export benchmarks exercise the `StatementResult::to_table_long` /
 
 ## `statements_scale` groups
 
-Each group currently pins one production-representative size rather than
-sweeping a range; `Throughput` is reported so the per-unit cost is comparable
-if the size is changed.
+Throughput counts paths for Monte Carlo, evaluated formula cells for rolling
+windows, model cells for LBO evaluation and checked periods for formula checks.
 
 | Group | Benchmark id | Workload |
 |-------|--------------|----------|
 | `monte_carlo_scaling` | `1000` | 1,000 Monte Carlo paths over a `Normal`-forecast model, surfacing per-path overhead (forecast-cache rebuilds, accumulator merges) |
-| `rolling_window_scaling` | `rolling_count/25` | 25 rolling-aggregate formulas over one node across 24 periods, guarding the historical-value memoization in `evaluator::formula_helpers` |
-| `large_lbo_model` | `evaluate/100x60` | 100 nodes × 60 monthly periods, checking that the period × node loop stays roughly linear |
+| `rolling_window_scaling` | `rolling_count/25`, `long_history/120` | 25 rolling means sharing one input over 24 and 120 quarters |
+| `large_lbo_model` | `evaluate/100x60`, `prepared/100x60` | 100 nodes × 60 months, with preparation inside or outside the timed loop |
+| `formula_check_scaling` | `{60,120,240}`, `eligible_lag/{60,120,240}` | One current-period predicate or a lagged predicate with two eligibility inputs on a 100-node statement |
 
 Both `monte_carlo_scaling` and `large_lbo_model` set `sample_size(10)` because a
 single iteration is long.
 
 Re-run `statements_scale` after changes to the evaluator hot path
-(`evaluator/{engine,formula,formula_dispatch,formula_aggregates,formula_helpers}`),
-the historical cache (`evaluator/context.rs`), the Monte Carlo loop
+(`evaluator/{engine,formula,formula_dispatch,formula_aggregates,formula_timeseries}`),
+formula checks (`checks/formula.rs`), historical data (`evaluator/period_history.rs`), the Monte Carlo loop
 (`evaluator/monte_carlo.rs`), or the capital-structure waterfall. See
 [`BENCHMARKS.md`](BENCHMARKS.md) for the same guidance in the target's own terms.
 
