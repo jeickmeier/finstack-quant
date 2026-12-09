@@ -213,6 +213,47 @@ pub(crate) fn resolved_dependencies(
     Ok(keys)
 }
 
+/// Add the derived curves a change to `keys` also moves in `market`.
+///
+/// A discount curve registered with a linked overnight projection rebuilds
+/// that projection's forward curve whenever it changes, so a change to the
+/// discount source `Curve{source, Discount}` also reaches every position that
+/// projects off `Curve{projection, Forward}`, even one discounting elsewhere.
+///
+/// # Arguments
+///
+/// * `keys` - Changed market inputs.
+/// * `market` - Market whose overnight-projection links decide the aliases.
+///
+/// # Returns
+///
+/// `keys` followed by the alias forward keys they reach, without duplicates.
+pub(crate) fn with_overnight_aliases(
+    keys: &[MarketFactorKey],
+    market: &MarketContext,
+) -> Vec<MarketFactorKey> {
+    let mut out = keys.to_vec();
+    for key in keys {
+        let MarketFactorKey::Curve {
+            id,
+            kind: RatesCurveKind::Discount,
+        } = key
+        else {
+            continue;
+        };
+        if let Some(link) = market.get_overnight_projections().get(id)
+            && link.projection_curve_id != *id
+        {
+            let alias =
+                MarketFactorKey::curve(link.projection_curve_id.clone(), RatesCurveKind::Forward);
+            if !out.contains(&alias) {
+                out.push(alias);
+            }
+        }
+    }
+    out
+}
+
 /// Inverted index mapping market factor keys to affected position indices.
 ///
 /// Stored alongside the `position_index` on [`Portfolio`](crate::Portfolio)
@@ -332,7 +373,9 @@ impl DependencyIndex {
     ///
     /// Composite credit-index dependencies are resolved against `market`, so
     /// changing an index hazard, issuer hazard, or base correlation reprices
-    /// every position that consumes the index.
+    /// every position that consumes the index. A changed discount curve with a
+    /// linked overnight projection also reaches the positions projecting off
+    /// the derived forward alias.
     ///
     /// # Arguments
     ///
@@ -353,6 +396,7 @@ impl DependencyIndex {
         keys: &[MarketFactorKey],
         market: &MarketContext,
     ) -> finstack_quant_core::Result<Vec<usize>> {
+        let keys = &with_overnight_aliases(keys, market)[..];
         let mut seen = FxHashSet::default();
         let mut result = Vec::new();
 

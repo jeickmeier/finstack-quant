@@ -1,6 +1,6 @@
 //! Shared repricing and factor-bump helpers used by the sensitivity engines.
 //!
-use crate::dependencies::{MarketFactorKey, resolved_dependencies};
+use crate::dependencies::{MarketFactorKey, resolved_dependencies, with_overnight_aliases};
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
@@ -17,7 +17,9 @@ use finstack_quant_valuations::instruments::{Instrument, RatesCurveKind};
 /// storage classification returns `None`, which tells callers to
 /// conservatively reprice every position. `curve_ids_override` is used by
 /// assignment-driven credit factors whose concrete curve IDs are discovered
-/// from the portfolio rather than stored in the definition.
+/// from the portfolio rather than stored in the definition. A discount curve
+/// with a linked overnight projection also yields its forward alias key,
+/// since bumping the source rebuilds the alias.
 pub(crate) fn exact_factor_market_keys(
     factor: &FactorDefinition,
     market: &MarketContext,
@@ -61,7 +63,7 @@ pub(crate) fn exact_factor_market_keys(
             }
         }
     }
-    Some(keys)
+    Some(with_overnight_aliases(&keys, market))
 }
 
 fn exact_curve_key(market: &MarketContext, curve_id: &CurveId) -> Option<MarketFactorKey> {
