@@ -729,6 +729,41 @@ class PortfolioAttribution(_FactoryOnly):
         """
         ...
 
+    @property
+    def fx_policy(self) -> dict[str, object] | None:
+        """
+        FX policy applied translating positions into the base currency.
+
+        Returns
+        -------
+        dict[str, object] | None
+            ``{"strategy": str, "target_currency": str | None, "notes": str}``
+            (factors at T1 FX, the opening principal's FX move in
+            ``fx_translation_pnl``); ``None`` when every position is already in
+            the base currency.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def notes(self) -> list[str]:
+        """
+        Diagnostic notes merged from the position attributions.
+
+        Returns
+        -------
+        list[str]
+            Notes in position order; empty when no position recorded one.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     def __repr__(self) -> str: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and its arguments for pickle.

@@ -127,7 +127,7 @@
         },
         {
           "const": "best_effort",
-          "description": "Skip snapshots that fail to revalue and continue. Failed dates are\nreported on `ReplayResult::skipped_dates` so callers can surface them\nto ops without losing the rest of the timeline. Use this when\nrunning ad-hoc backfills where a single bad day shouldn't discard\nweeks of computed steps.",
+          "description": "Skip snapshots that fail to revalue and continue. Failed dates are\nreported on `ReplayResult::skipped_dates` so callers can surface them\nto ops without losing the rest of the timeline. A date that values but\nwhose attribution fails keeps its step without attribution and is\nreported on `ReplayResult::skipped_attributions`. Use this when\nrunning ad-hoc backfills where a single bad day shouldn't discard\nweeks of computed steps.",
           "type": "string"
         }
       ]

@@ -6110,6 +6110,13 @@ export interface PortfolioAttribution {
    */
   fx_pnl: Money;
   /**
+   * FX policy applied translating positions into the base currency
+   * (factors at T1 FX, opening principal's FX move in
+   * `fx_translation_pnl`). `None` when every position is in the base
+   * currency.
+   */
+  fx_policy?: FxPolicyMeta | null;
+  /**
    * FX translation P&L from revaluing opening principal to base currency.
    *
    * For cross-currency positions, this captures the effect of FX rate changes
@@ -6139,6 +6146,10 @@ export interface PortfolioAttribution {
    * Model parameters P&L in base currency.
    */
   model_params_pnl: Money;
+  /**
+   * Diagnostic notes merged from the position attributions.
+   */
+  notes?: string[];
   /**
    * Interest rate curves P&L in base currency.
    */
@@ -7284,6 +7295,13 @@ export interface ReplayConfig {
  * Full output of a replay run.
  */
 export interface ReplayResult {
+  /**
+   * Steps that valued but whose step-over-step attribution failed, with
+   * the failure, under [`ReplayErrorPolicy::BestEffort`]. Each such step
+   * keeps its valuation and P&L with `attribution: None`. Empty in strict
+   * mode (the run would have aborted instead).
+   */
+  skipped_attributions?: [DateWire, string][];
   /**
    * Snapshots that were skipped because their valuation failed and the
    * run was configured for [`ReplayErrorPolicy::BestEffort`]. Empty in

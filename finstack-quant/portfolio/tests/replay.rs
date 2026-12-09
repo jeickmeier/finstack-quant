@@ -865,7 +865,7 @@ mod replay_tests {
                 strict_risk: false,
                 ..Default::default()
             },
-            on_error: ReplayErrorPolicy::BestEffort,
+            on_error: ReplayErrorPolicy::Strict,
         };
         let error = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
@@ -886,6 +886,41 @@ mod replay_tests {
             metric_calls.load(Ordering::SeqCst),
             4,
             "two degraded Phase-A calls and two strict endpoint retries are expected"
+        );
+    }
+
+    /// S18 (F5-5). Under BestEffort a date that values but whose attribution
+    /// fails keeps its step (valuation and P&L, no attribution) and is listed
+    /// on `skipped_attributions`; the rest of the timeline survives.
+    #[test]
+    fn best_effort_replay_records_a_failed_attribution_and_continues() {
+        let (portfolio, _, _, _) = build_replay_probe_portfolio(Vec::new(), true);
+        let config = ReplayConfig {
+            mode: ReplayMode::FullAttribution,
+            attribution_method: AttributionMethod::MetricsBased,
+            valuation_options: PortfolioValuationOptions {
+                strict_risk: false,
+                ..Default::default()
+            },
+            on_error: ReplayErrorPolicy::BestEffort,
+        };
+        let result = finstack_quant_portfolio::replay::replay_portfolio(
+            &portfolio,
+            &empty_timeline(2),
+            &config,
+            &FinstackConfig::default(),
+        )
+        .expect("best effort keeps the timeline");
+
+        assert_eq!(result.steps.len(), 2);
+        assert!(result.steps[1].attribution.is_none());
+        assert!(result.steps[1].daily_mtm_pnl.is_some());
+        assert_eq!(result.skipped_attributions.len(), 1);
+        let (date, message) = &result.skipped_attributions[0];
+        assert_eq!(*date, result.steps[1].date);
+        assert!(
+            message.contains("configured replay metric failure on 2024-01-01"),
+            "{message}"
         );
     }
 

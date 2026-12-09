@@ -1815,6 +1815,17 @@
           "$ref": "#/$defs/Money",
           "description": "FX rate changes P&L in base currency.\n\nThis captures FX exposure within instruments (e.g., cross-currency swaps),\nnot the translation effect from converting instrument P&L to base currency."
         },
+        "fx_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxPolicyMeta"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "FX policy applied translating positions into the base currency\n(factors at T1 FX, opening principal's FX move in\n`fx_translation_pnl`). `None` when every position is in the base\ncurrency."
+        },
         "fx_translation_pnl": {
           "$ref": "#/$defs/Money",
           "description": "FX translation P&L from revaluing opening principal to base currency.\n\nFor cross-currency positions, this captures the effect of FX rate changes\non the T₀ position value:\n\n```text\nfx_translation_pnl = Val_T0_native × (FX_T1 - FX_T0)\n```\n\nNote: The implicit FX translation of each factor's P&L flow\n(converting native-currency factor P&L at T₁ FX rather than T₀ FX) is\nabsorbed into the respective factor buckets (carry, rates, etc.) and is\n**not** included here.\n\nThis is separate from `fx_pnl` which captures FX exposure within instruments."
@@ -1830,6 +1841,13 @@
         "model_params_pnl": {
           "$ref": "#/$defs/Money",
           "description": "Model parameters P&L in base currency."
+        },
+        "notes": {
+          "description": "Diagnostic notes merged from the position attributions.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "rates_curves_pnl": {
           "$ref": "#/$defs/Money",
@@ -2607,6 +2625,23 @@
     }
   ],
   "properties": {
+    "skipped_attributions": {
+      "description": "Steps that valued but whose step-over-step attribution failed, with\nthe failure, under [`ReplayErrorPolicy::BestEffort`]. Each such step\nkeeps its valuation and P&L with `attribution: None`. Empty in strict\nmode (the run would have aborted instead).",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/DateWire"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
     "skipped_dates": {
       "description": "Snapshots that were skipped because their valuation failed and the\nrun was configured for [`ReplayErrorPolicy::BestEffort`]. Empty in\nstrict mode (the run would have aborted instead).",
       "items": {

@@ -49,7 +49,9 @@ pub enum ReplayErrorPolicy {
     Strict,
     /// Skip snapshots that fail to revalue and continue. Failed dates are
     /// reported on `ReplayResult::skipped_dates` so callers can surface them
-    /// to ops without losing the rest of the timeline. Use this when
+    /// to ops without losing the rest of the timeline. A date that values but
+    /// whose attribution fails keeps its step without attribution and is
+    /// reported on `ReplayResult::skipped_attributions`. Use this when
     /// running ad-hoc backfills where a single bad day shouldn't discard
     /// weeks of computed steps.
     BestEffort,
@@ -275,6 +277,16 @@ pub struct ReplayResult {
         schemars(with = "Vec<(finstack_quant_core::wire::DateWire, String)>")
     )]
     pub skipped_dates: Vec<(Date, String)>,
+    /// Steps that valued but whose step-over-step attribution failed, with
+    /// the failure, under [`ReplayErrorPolicy::BestEffort`]. Each such step
+    /// keeps its valuation and P&L with `attribution: None`. Empty in strict
+    /// mode (the run would have aborted instead).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, String)>")
+    )]
+    pub skipped_attributions: Vec<(Date, String)>,
 }
 
 use crate::Portfolio;
@@ -467,6 +479,7 @@ pub fn replay_portfolio(
     )?;
 
     let mut skipped_dates: Vec<(Date, String)> = Vec::new();
+    let mut skipped_attributions: Vec<(Date, String)> = Vec::new();
     let mut surviving: Vec<(Date, &MarketContext, Option<PortfolioValuation>)> =
         Vec::with_capacity(timeline.len());
     for ((date, market), result) in timeline.snapshots.iter().zip(valuation_results) {
@@ -613,19 +626,31 @@ pub fn replay_portfolio(
                 // Attribute step-over-step using the previous surviving
                 // market. Best-effort skips therefore collapse to the latest
                 // pair that actually produced valuations.
-                let prev_endpoint =
-                    endpoint_or_fallback(previous_endpoint.as_ref(), &prev_step.valuation)?;
-                let endpoint = endpoint_or_fallback(endpoint_batch.get(&index), &val_i)?;
-                let attr = reduce_prepared(
-                    portfolio,
-                    (prev_market, market),
-                    (prev_step.date, date),
-                    finstack_config,
-                    &config.attribution_method,
-                    prev_endpoint,
-                    endpoint,
-                )?;
-                Some(attr)
+                let attempt =
+                    endpoint_or_fallback(previous_endpoint.as_ref(), &prev_step.valuation)
+                        .and_then(|prev_endpoint| {
+                            let endpoint =
+                                endpoint_or_fallback(endpoint_batch.get(&index), &val_i)?;
+                            reduce_prepared(
+                                portfolio,
+                                (prev_market, market),
+                                (prev_step.date, date),
+                                finstack_config,
+                                &config.attribution_method,
+                                prev_endpoint,
+                                endpoint,
+                            )
+                        });
+                match (attempt, config.on_error) {
+                    (Ok(attr), _) => Some(attr),
+                    // The date valued: keep its step and P&L, and report the
+                    // attribution failure instead of discarding the timeline.
+                    (Err(error), ReplayErrorPolicy::BestEffort) => {
+                        skipped_attributions.push((date, error.to_string()));
+                        None
+                    }
+                    (Err(error), ReplayErrorPolicy::Strict) => return Err(error),
+                }
             } else {
                 None
             };
@@ -649,6 +674,7 @@ pub fn replay_portfolio(
         steps,
         summary,
         skipped_dates,
+        skipped_attributions,
     })
 }
 

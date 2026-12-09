@@ -606,6 +606,37 @@ pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoL
     }
 
     for (index, p) in periods.iter().enumerate() {
+        // Per-cell curve rows and per-(cell, sector) allocation/selection rows
+        // must sum to the declared totals: an inbound period whose rows drift
+        // from its totals is rejected, as Brinson links are.
+        let sector_labels: Vec<String> = p
+            .sector_effects
+            .iter()
+            .map(|row| format!("{}/{}", row.cell, row.sector))
+            .collect();
+        let rows = p
+            .curve_effects
+            .iter()
+            .map(|row| {
+                (
+                    row.cell.as_str(),
+                    [row.curve_effect, 0.0, 0.0],
+                    row.curve_effect,
+                )
+            })
+            .chain(
+                p.sector_effects
+                    .iter()
+                    .zip(&sector_labels)
+                    .map(|(row, label)| {
+                        (
+                            label.as_str(),
+                            [0.0, row.allocation_effect, row.selection_effect],
+                            row.allocation_effect + row.selection_effect,
+                        )
+                    }),
+            )
+            .collect();
         validate_link_period(&LinkPeriod {
             method: "Grid",
             index,
@@ -617,7 +648,7 @@ pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoL
                 ("total_sector", p.total_sector),
                 ("total_selection", p.total_selection),
             ],
-            rows: Vec::new(),
+            rows,
             effect_names: ["curve", "sector", "selection"],
             row_total_name: "total",
         })?;
@@ -1421,6 +1452,21 @@ mod tests {
             .expect("scale-aware validation must accept generated near-cancelling output");
     }
 
+    /// S18 (F5-9). An inbound period whose per-cell or per-sector rows do
+    /// not sum to its declared totals is rejected, as Brinson links are; the
+    /// totals alone still reconcile, so only a row check catches it.
+    #[test]
+    fn link_rejects_rows_that_do_not_sum_to_the_totals() {
+        let mut curve_drift = golden_period();
+        curve_drift.curve_effects[0].curve_effect += 0.01;
+        let mut sector_drift = golden_period();
+        sector_drift.sector_effects[0].selection_effect += 0.01;
+        for bad in [curve_drift, sector_drift] {
+            let err = grid_carino_link(&[bad]).expect_err("rows disagree with totals");
+            assert!(err.to_string().contains("does not reconcile"), "{err}");
+        }
+    }
+
     #[test]
     fn link_rejects_non_finite_period_returns() {
         let mut bad = golden_period();
@@ -1499,6 +1545,10 @@ mod tests {
         sub_100.total_curve = sub_100.active_return;
         sub_100.total_sector = 0.0;
         sub_100.total_selection = 0.0;
+        // Rows consistent with those totals, so only the return domain fails.
+        sub_100.curve_effects.truncate(1);
+        sub_100.curve_effects[0].curve_effect = sub_100.active_return;
+        sub_100.sector_effects.clear();
         let err = grid_carino_link(&[sub_100]).expect_err("return <= -100% must be rejected");
         let message = err.to_string();
         assert!(

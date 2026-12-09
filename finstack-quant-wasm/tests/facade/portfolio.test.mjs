@@ -747,7 +747,7 @@ test('portfolio.gridCarinoLink rejects inconsistent result contracts', () => {
   assert.throws(() => portfolio.gridCarinoLink(JSON.stringify([badActive])), /active_return/);
 
   const badTotal = { ...period, total_selection: period.total_selection + 0.001 };
-  assert.throws(() => portfolio.gridCarinoLink(JSON.stringify([badTotal])), /effect totals/);
+  assert.throws(() => portfolio.gridCarinoLink(JSON.stringify([badTotal])), /does not reconcile/);
 });
 
 // Jeet & Partani (2023) Exhibits 1-2, binary sector-indicator exposures:

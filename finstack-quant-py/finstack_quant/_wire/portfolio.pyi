@@ -7812,6 +7812,13 @@ class PortfolioAttributionDict(TypedDict):
     This captures FX exposure within instruments (e.g., cross-currency swaps),
     not the translation effect from converting instrument P&L to base currency.
     """
+    fx_policy: NotRequired[FxPolicyMeta | None]
+    """
+    FX policy applied translating positions into the base currency
+    (factors at T1 FX, opening principal's FX move in
+    `fx_translation_pnl`). `None` when every position is in the base
+    currency.
+    """
     fx_translation_pnl: Money
     """
     FX translation P&L from revaluing opening principal to base currency.
@@ -7841,6 +7848,10 @@ class PortfolioAttributionDict(TypedDict):
     model_params_pnl: Money
     """
     Model parameters P&L in base currency.
+    """
+    notes: NotRequired[list[str]]
+    """
+    Diagnostic notes merged from the position attributions.
     """
     rates_curves_pnl: Money
     """
@@ -8425,6 +8436,13 @@ class ReplayResultDict(TypedDict):
     Full output of a replay run.
     """
 
+    skipped_attributions: NotRequired[list[tuple[DateWire, str] | list[DateWire | str]]]
+    """
+    Steps that valued but whose step-over-step attribution failed, with
+    the failure, under [`ReplayErrorPolicy::BestEffort`]. Each such step
+    keeps its valuation and P&L with `attribution: None`. Empty in strict
+    mode (the run would have aborted instead).
+    """
     skipped_dates: NotRequired[list[tuple[DateWire, str] | list[DateWire | str]]]
     """
     Snapshots that were skipped because their valuation failed and the

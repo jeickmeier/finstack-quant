@@ -171,6 +171,7 @@ py_getters!(PyReplayResult("ReplayResult", module = "finstack_quant.portfolio._r
 serde_getters!(
     PyReplayResult("ReplayResult", module = "finstack_quant.portfolio._replay") | s | {
         skipped_dates = &s.inner.skipped_dates;
+        skipped_attributions = &s.inner.skipped_attributions;
     }
 );
 serde_repr!(PyReplayResult, "ReplayResult");

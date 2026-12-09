@@ -770,6 +770,8 @@ fn portfolio_attribution_rejects_missing_cross_factor_pnl() {
         residual: zero,
         by_position: IndexMap::new(),
         result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
     };
     let mut value = serde_json::to_value(&attr).expect("serialize attribution");
     value
@@ -801,6 +803,8 @@ fn test_explain_formats_percentages_and_zero_total_safely() {
         residual: Money::from((2_i64, Currency::USD)),
         by_position: IndexMap::new(),
         result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
     };
     let rendered = explained.explain();
     assert!(rendered.contains("Portfolio P&L: USD 200.00"));
@@ -824,6 +828,8 @@ fn test_explain_formats_percentages_and_zero_total_safely() {
         residual: Money::from((-5_i64, Currency::USD)),
         by_position: IndexMap::new(),
         result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
     };
     let zero_rendered = zero_total.explain();
     assert!(zero_rendered.contains("Carry: USD 5.00 (0.0%)"));
@@ -852,6 +858,8 @@ fn explain_and_bucket_shares_share_the_zero_total_rule() {
         residual: zero,
         by_position: IndexMap::new(),
         result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
     };
     assert!(
         attribution.total_pnl.amount() > 0.0,
@@ -896,6 +904,8 @@ fn pct_of_total_by_bucket_lists_every_money_field_but_the_total() {
         residual: usd(2),
         by_position: IndexMap::new(),
         result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
     };
 
     let wire = serde_json::to_value(&attribution).expect("serializes");
@@ -955,6 +965,8 @@ fn test_reconciliation_check_passes_for_consistent_attribution() {
         residual: Money::from((2_i64, base_currency)),
         by_position: IndexMap::new(),
         result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
     };
 
     let report = portfolio_attr.reconciliation_check(0.01);
@@ -990,6 +1002,8 @@ fn reconciliation_check_includes_cross_factor_pnl() {
         residual: zero,
         by_position: IndexMap::new(),
         result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
     };
 
     let report = portfolio_attr.reconciliation_check(0.01);
@@ -1018,6 +1032,8 @@ fn test_reconciliation_check_fails_when_totals_mismatch() {
         residual: zero,
         by_position: IndexMap::new(),
         result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
     };
 
     let report = portfolio_attr.reconciliation_check(0.01);
@@ -1085,6 +1101,8 @@ fn reconciliation_check_fails_when_result_invalid_even_if_numbers_net() {
         residual: zero,
         by_position: IndexMap::new(),
         result_invalid: true,
+        fx_policy: None,
+        notes: Vec::new(),
     };
     // The buckets net exactly to total_pnl, so a numeric-only check would
     // pass — the result_invalid gate must still force is_reconciled false.

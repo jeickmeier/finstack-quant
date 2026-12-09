@@ -154,6 +154,17 @@ pub struct PortfolioAttribution {
     /// trustworthy and must not be relied on for reporting.
     ///
     pub result_invalid: bool,
+
+    /// FX policy applied translating positions into the base currency
+    /// (factors at T1 FX, opening principal's FX move in
+    /// `fx_translation_pnl`). `None` when every position is in the base
+    /// currency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx_policy: Option<finstack_quant_core::money::fx::FxPolicyMeta>,
+
+    /// Diagnostic notes merged from the position attributions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// Report from reconciling an attribution's effect buckets against its total.
@@ -203,6 +214,8 @@ impl PortfolioAttribution {
             residual: aggregate.residual,
             by_position,
             result_invalid: aggregate.result_invalid,
+            fx_policy: aggregate.meta.fx_policy,
+            notes: aggregate.meta.notes,
         }
     }
 }
@@ -578,6 +591,11 @@ pub(super) fn aggregate_position_attributions(
             as_of_t0,
             as_of_t1,
         )?;
+        // `accumulate` sums amounts only; record the FX policy the
+        // translated positions applied.
+        if aggregate.meta.fx_policy.is_none() {
+            aggregate.meta.fx_policy = in_base.meta.fx_policy.clone();
+        }
         aggregate.accumulate(in_base)?;
         by_position.insert(position_id, pos_attr);
     }
@@ -813,6 +831,8 @@ impl PortfolioAttribution {
     ///     residual: usd(0),
     ///     by_position: IndexMap::new(),
     ///     result_invalid: false,
+    ///     fx_policy: None,
+    ///     notes: Vec::new(),
     /// };
     /// let buckets = attribution.pct_of_total_by_bucket();
     /// assert_eq!(buckets[0].field, PnlBucket::Carry);

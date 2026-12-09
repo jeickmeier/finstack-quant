@@ -73874,7 +73874,7 @@
       },
       {
         "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",
-        "sha256": "8ef2daeb5db362724ab2768082eb972b5bb89e593b6cead3440eee7f04228917"
+        "sha256": "36dd13ac00ce5839aeaad7371677f40dd1fac6420432c5343799a9525a80102a"
       }
     ],
     "specJson": "{\"id\":\"MARGIN-BOOK\",\"name\":\"Margined rates book\",\"base_currency\":\"USD\",\"as_of\":\"2023-12-28\",\"entities\":{\"RATES\":{\"id\":\"RATES\",\"name\":\"Rates\"}},\"positions\":[{\"position_id\":\"IRS-A\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-A\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-A\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"USD-REGULATORY-CSA\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":1,\"unit\":\"units\"},{\"position_id\":\"IRS-B\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-B\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-B\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"CSA-B\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":2,\"unit\":\"units\"},{\"position_id\":\"DEP-1\",\"entity_id\":\"RATES\",\"instrument_id\":\"DEP-USD-6M\",\"instrument_spec\":{\"spec\":{\"attributes\":{},\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"fixed_rate\":\"0.045\",\"id\":\"DEP-USD-6M\",\"maturity\":\"2024-07-01\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"start_date\":\"2024-01-03\"},\"type\":\"deposit\"},\"quantity\":1,\"unit\":\"units\"}]}",
@@ -75375,7 +75375,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "c13d32558a27a1241ee330f28d83b28e7d4576511e906af67bf30983ab1bc4ee"
+        "sha256": "1febbaacce37815d77ea70e7a4edf67a573cdfac57d56749f95bfdc465e7defc"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75383,7 +75383,7 @@
       },
       {
         "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",
-        "sha256": "8ef2daeb5db362724ab2768082eb972b5bb89e593b6cead3440eee7f04228917"
+        "sha256": "36dd13ac00ce5839aeaad7371677f40dd1fac6420432c5343799a9525a80102a"
       }
     ],
     "asOf": "2023-12-28",
@@ -75644,7 +75644,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "c13d32558a27a1241ee330f28d83b28e7d4576511e906af67bf30983ab1bc4ee"
+        "sha256": "1febbaacce37815d77ea70e7a4edf67a573cdfac57d56749f95bfdc465e7defc"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -76078,7 +76078,12 @@
                 "result_invalid": false
               }
             },
-            "result_invalid": false
+            "result_invalid": false,
+            "notes": [
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual"
+            ]
           },
           "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2790.37 (100.0%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD 0.00 (0.0%)",
           "reconciliation": {
@@ -77761,7 +77766,23 @@
                 "result_invalid": false
               }
             },
-            "result_invalid": false
+            "result_invalid": false,
+            "fx_policy": {
+              "strategy": "cashflow_date",
+              "target_currency": "USD",
+              "notes": "Waterfall FX attribution with full translation"
+            },
+            "notes": [
+              "waterfall order: Carry -> RatesCurves -> CreditCurves -> InflationCurves -> Correlations -> Fx -> Volatility -> ModelParameters -> MarketScalars",
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "Model parameters attribution returned zero",
+              "waterfall order: Carry -> RatesCurves -> CreditCurves -> InflationCurves -> Correlations -> Fx -> Volatility -> ModelParameters -> MarketScalars",
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "Model parameters attribution returned zero",
+              "waterfall order: Carry -> RatesCurves -> CreditCurves -> InflationCurves -> Correlations -> Fx -> Volatility -> ModelParameters -> MarketScalars",
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "Model parameters attribution returned zero"
+            ]
           },
           "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2790.37 (100.0%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD 0.00 (0.0%)",
           "reconciliation": {
@@ -79904,7 +79925,16 @@
                 "result_invalid": false
               }
             },
-            "result_invalid": false
+            "result_invalid": false,
+            "notes": [
+              "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+              "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+              "Rates convexity: unreliable / bounds-exceeded",
+              "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+              "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+              "Rates convexity: unreliable / bounds-exceeded",
+              "Rates attribution computed using key-rate (per-tenor) DV01 across 1 curve(s); non-parallel curve moves are attributed per tenor"
+            ]
           },
           "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.53 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.16 (-1.4%)",
           "reconciliation": {
@@ -82221,7 +82251,20 @@
                 "result_invalid": false
               }
             },
-            "result_invalid": false
+            "result_invalid": false,
+            "fx_policy": {
+              "strategy": "cashflow_date",
+              "target_currency": "USD",
+              "notes": "Taylor FX-exposure P&L (T0 FX matrix restored vs T1)"
+            },
+            "notes": [
+              "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move.",
+              "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move.",
+              "Taylor attribution: -0.13% residual (5 factors, 28 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+            ]
           },
           "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.78 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.41 (-1.4%)",
           "reconciliation": {
@@ -84584,7 +84627,16 @@
               "result_invalid": false
             }
           },
-          "result_invalid": false
+          "result_invalid": false,
+          "notes": [
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+            "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+            "Rates convexity: unreliable / bounds-exceeded",
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+            "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+            "Rates convexity: unreliable / bounds-exceeded",
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 1 curve(s); non-parallel curve moves are attributed per tenor"
+          ]
         },
         "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.53 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.16 (-1.4%)",
         "reconciliation": {
@@ -86704,7 +86756,16 @@
               "result_invalid": false
             }
           },
-          "result_invalid": false
+          "result_invalid": false,
+          "notes": [
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+            "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+            "Rates convexity: unreliable / bounds-exceeded",
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+            "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+            "Rates convexity: unreliable / bounds-exceeded",
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 1 curve(s); non-parallel curve moves are attributed per tenor"
+          ]
         },
         "explain": "Portfolio P&L: USD 2791.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.53 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.16 (-1.4%)",
         "reconciliation": {
@@ -88168,7 +88229,7 @@
     "description": "Native portfolio.brinsonLinked of host-supplied SectorPeriod rows over three periods (the portfolio host-parity golden): every period's Brinson-Fachler sector effects and totals, the Carino-linked effects by sector and by effect and the compounded portfolio and benchmark returns, with the native errors of no periods, weights not summing to one and a reordered period.",
     "source": {
       "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",
-      "sha256": "8ef2daeb5db362724ab2768082eb972b5bb89e593b6cead3440eee7f04228917"
+      "sha256": "36dd13ac00ce5839aeaad7371677f40dd1fac6420432c5343799a9525a80102a"
     },
     "inputs": {
       "periods": [

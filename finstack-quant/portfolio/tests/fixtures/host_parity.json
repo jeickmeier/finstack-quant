@@ -871,7 +871,11 @@
           "result_invalid": false
         }
       },
-      "result_invalid": false
+      "result_invalid": false,
+      "notes": [
+        "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+        "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual"
+      ]
     },
     "attribution_explain": "Portfolio P&L: USD -1150.55\n  \u251c\u2500 Carry: USD 328.81 (-28.6%)\n  \u251c\u2500 Rates Curves: USD -1479.36 (128.6%)\n  \u251c\u2500 Credit Curves: USD 0.00 (-0.0%)\n  \u251c\u2500 Inflation: USD 0.00 (-0.0%)\n  \u251c\u2500 Correlations: USD 0.00 (-0.0%)\n  \u251c\u2500 FX: USD 0.00 (-0.0%)\n  \u251c\u2500 FX Translation: USD 0.00 (-0.0%)\n  \u251c\u2500 Cross Factor: USD 0.00 (-0.0%)\n  \u251c\u2500 Vol: USD 0.00 (-0.0%)\n  \u251c\u2500 Model Params: USD 0.00 (-0.0%)\n  \u251c\u2500 Market Scalars: USD 0.00 (-0.0%)\n  \u2514\u2500 Residual: USD 0.00 (-0.0%)",
     "attribution_pct_of_total_by_bucket": [

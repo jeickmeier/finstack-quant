@@ -269,6 +269,18 @@ fn test_attribution_fx_translation() {
         "portfolio attribution should close exactly: total={}",
         attribution.total_pnl.amount()
     );
+
+    // S18 (F5-6): the EUR position was translated to USD (factors at T1 FX),
+    // and the portfolio result carries that stamp.
+    let policy = attribution
+        .fx_policy
+        .as_ref()
+        .expect("translated portfolio carries its FX policy");
+    assert_eq!(
+        policy.strategy,
+        finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate
+    );
+    assert_eq!(policy.target_currency, Some(Currency::USD));
 }
 
 #[test]
