@@ -1,12 +1,13 @@
 name: Backport
 
-# Label a pull request into master `backport release/X.Y` (before or after it
-# merges) and, once it is merged, this opens a pull request into release/X.Y
-# that cherry-picks its squash commit with `git cherry-pick -x`. The backport
-# pull request runs `PR gate`, including the upstream check, and merges itself
-# (squash auto-merge) when it passes. On a conflict it opens a draft pull
-# request with the conflict committed and comments the resolution steps on the
-# original pull request.
+# Label a pull request into master `backport release/X.Y` before it merges.
+# When the merge is pushed to master, this opens a pull request into
+# release/X.Y that cherry-picks its squash commit with `git cherry-pick -x`.
+# For a label added after merge, run this workflow manually with the PR number.
+# The backport pull request runs `PR gate`, including the upstream check, and
+# merges itself (squash auto-merge) when it passes. On a conflict it opens a
+# draft pull request with the conflict committed and comments the resolution
+# steps on the original pull request.
 #
 # The token comes from a GitHub App: pull requests opened with the default
 # GITHUB_TOKEN do not trigger workflows, so `PR gate` would never run. The App
@@ -14,30 +15,73 @@ name: Backport
 # .github/workflows) read/write; set the BACKPORT_APP_CLIENT_ID variable and the
 # BACKPORT_APP_PRIVATE_KEY secret.
 #
-# pull_request_target runs this file from master with write access, so it
-# never checks out or runs code from the pull request; the action only
-# cherry-picks an already-merged commit.
+# This workflow only resolves merged pull requests through the GitHub API and
+# checks out master; it never checks out or runs code from a pull request.
 on:
-  pull_request_target:
-    types: [closed, labeled]
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      pull_request_number:
+        description: Number of the merged pull request to backport
+        required: true
+        type: number
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   backport:
     name: Backport
-    if: >-
-      github.event.pull_request.merged
-      && (
-        github.event.action == 'closed'
-        || startsWith(github.event.label.name, 'backport ')
-      )
+    if: github.event_name == 'push' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Resolve eligible merged pull request
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ inputs.pull_request_number }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            pr_number="$PR_NUMBER"
+            if [[ ! "$pr_number" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::pull_request_number must be a positive integer"
+              exit 1
+            fi
+          else
+            pr_number="$(gh api \
+              "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+              --jq '[.[] | select(.base.ref == "master" and .merged_at != null)][0].number // empty')"
+          fi
+
+          if [[ -z "$pr_number" ]]; then
+            echo "No merged pull request into master is associated with ${GITHUB_SHA}; skipping."
+          else
+            pr="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}")"
+            if [[ "$(jq -r '.merged' <<< "$pr")" != "true" \
+              || "$(jq -r '.base.ref' <<< "$pr")" != "master" ]]; then
+              echo "::error::Pull request #${pr_number} must be merged into master"
+              exit 1
+            fi
+
+            has_backport_label="$(jq -r \
+              '[.labels[].name | select(test("^backport release/[^ ]+$"))] | length > 0' \
+              <<< "$pr")"
+            if [[ "$has_backport_label" != "true" ]]; then
+              echo "Pull request #${pr_number} has no backport release label; skipping."
+              pr_number=""
+            fi
+          fi
+          echo "number=$pr_number" >> "$GITHUB_OUTPUT"
+
       - name: Create backport token
         id: token
+        if: steps.source.outputs.number != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.BACKPORT_APP_CLIENT_ID }}
@@ -47,14 +91,17 @@ jobs:
           permission-workflows: write
 
       - name: Checkout repository
+        if: steps.source.outputs.number != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.token.outputs.token }}
 
       - name: Open backport pull requests
+        if: steps.source.outputs.number != ''
         uses: korthout/backport-action@ad272ff24e4a8593bf18a951a154ae6af93b26b8 # v5.0.0
         with:
           github_token: ${{ steps.token.outputs.token }}
+          source_pr_number: ${{ steps.source.outputs.number }}
           label_pattern: ^backport (release/[^ ]+)$
           auto_merge_enabled: true
           auto_merge_method: squash

@@ -243,10 +243,15 @@ durable copy.
 
 ### backport.yml
 
-Adding the label `backport release/X.Y` to a pull request into `master`, before
-or after it merges, makes `korthout/backport-action` open a pull request into
-`release/X.Y` once it is merged. The pull request cherry-picks the squash commit
-with `git cherry-pick -x` and has squash auto-merge enabled, so it merges itself
+Adding the label `backport release/X.Y` to a pull request into `master` before
+it merges makes `korthout/backport-action` open a pull request into
+`release/X.Y` when the merge reaches `master`. If the label is added after the
+merge, run the **Backport** workflow manually from the Actions tab and provide
+the merged pull request number. The workflow resolves merged PRs through the
+GitHub API and checks out only `master`; it does not run pull-request code.
+
+The backport pull request cherry-picks the squash commit with
+`git cherry-pick -x` and has squash auto-merge enabled, so it merges itself
 when `PR gate` passes. On a conflict it opens a draft pull request with the
 conflict committed and comments the resolution steps on the original pull
 request.
@@ -256,7 +261,8 @@ default `GITHUB_TOKEN` do not trigger workflows and `PR gate` would never run.
 The App needs Contents, Pull requests and Workflows read/write on this
 repository; its client ID is the `BACKPORT_APP_CLIENT_ID` Actions variable and
 its private key the `BACKPORT_APP_PRIVATE_KEY` secret. The workflow runs on
-`pull_request_target` from `master` and never checks out pull-request code.
+pushes to `master` or manual dispatch, avoiding the public-repository
+`pull_request_target` restriction.
 
 ### release.yml
 
