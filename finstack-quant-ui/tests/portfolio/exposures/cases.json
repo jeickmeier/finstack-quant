@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "175823e8595787da3becd2cd1a3f7a8660cb5d163882eb7e4f4c27e7f4f72466"
+      "sha256": "c13d32558a27a1241ee330f28d83b28e7d4576511e906af67bf30983ab1bc4ee"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -11,7 +11,7 @@
     },
     {
       "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",
-      "sha256": "9547f21dc7f18551cd1dfa8303c61e244a3395e996be9837144cf7e7e2d6aa68"
+      "sha256": "8ef2daeb5db362724ab2768082eb972b5bb89e593b6cead3440eee7f04228917"
     }
   ],
   "asOf": "2023-12-28",

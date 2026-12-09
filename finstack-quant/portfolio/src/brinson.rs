@@ -96,6 +96,11 @@ pub struct SectorPeriod {
     /// Benchmark weight in the sector at period start.
     pub benchmark_weight: f64,
     /// Portfolio return for the sector over the period.
+    ///
+    /// Ignored when [`portfolio_weight`](Self::portfolio_weight) is zero:
+    /// [`brinson_fachler`] substitutes the sector's benchmark return, so an
+    /// unheld sector has no selection or interaction effect and any
+    /// placeholder value is harmless.
     pub portfolio_return: f64,
     /// Benchmark return for the sector over the period.
     ///
@@ -168,6 +173,12 @@ pub struct BrinsonPeriodResult {
 /// The telescoping identity is unchanged: every `r_b,i` term in the summed
 /// effects carries coefficient `−w_b,i = 0` for these sectors.
 ///
+/// For a sector with **zero portfolio weight**, `r_p,i` is replaced by the
+/// sector's benchmark return (after the substitution above), so selection
+/// and interaction are zero and the sector's whole effect is allocation
+/// `−w_b,i(r_b,i − r_b)`. The supplied [`SectorPeriod::portfolio_return`] for
+/// that sector is ignored; it never entered `r_p`.
+///
 /// # Errors
 ///
 /// * `Error::InvalidInput` if weights don't sum to 1.0 or any return is
@@ -232,9 +243,17 @@ pub fn brinson_fachler(sectors: &[SectorPeriod]) -> Result<BrinsonPeriodResult> 
         };
         let alloc = (s.portfolio_weight - s.benchmark_weight)
             * (sector_benchmark_return - benchmark_return);
-        let sel = s.benchmark_weight * (s.portfolio_return - sector_benchmark_return);
+        // A sector the portfolio does not hold has no portfolio return:
+        // r_p,i := r_b,i, so it carries no selection or interaction and the
+        // caller's placeholder `portfolio_return` never enters an effect.
+        let sector_portfolio_return = if s.portfolio_weight == 0.0 {
+            sector_benchmark_return
+        } else {
+            s.portfolio_return
+        };
+        let sel = s.benchmark_weight * (sector_portfolio_return - sector_benchmark_return);
         let inter = (s.portfolio_weight - s.benchmark_weight)
-            * (s.portfolio_return - sector_benchmark_return);
+            * (sector_portfolio_return - sector_benchmark_return);
 
         allocation.add(alloc)?;
         selection.add(sel)?;
@@ -1045,6 +1064,37 @@ mod tests {
                 benchmark_return: rb_b,
             },
         ]
+    }
+
+    /// S17 (F5-1, D7). A sector the portfolio does not hold has no portfolio
+    /// return; the caller's placeholder (here 0) must not reach selection or
+    /// interaction. With r_p,i := r_b,i for that sector:
+    /// - r_b = 0.7·4% + 0.3·10% = 5.8%, r_p = 1.0·5% = 5%.
+    /// - A (wp 1, wb 0.7, rp 5%, rb 4%): alloc 0.3·(4% − 5.8%) = −0.54%,
+    ///   sel 0.7·(5% − 4%) = +0.70%, inter 0.3·(5% − 4%) = +0.30%.
+    /// - B (wp 0, wb 0.3, rb 10%): alloc −0.3·(10% − 5.8%) = −1.26%, sel 0,
+    ///   inter 0.
+    /// - Totals: allocation −1.80%, selection +0.70%, interaction +0.30%,
+    ///   active −0.80%.
+    ///
+    /// (With the placeholder: selection −2.30%, interaction +3.30%.)
+    #[test]
+    fn unheld_sector_contributes_no_selection_or_interaction() {
+        let result = brinson_fachler(&period_two_sector(1.0, 0.7, 0.05, 0.04, 0.0, 0.10))
+            .expect("attribution");
+        let close = |actual: f64, expected: f64| {
+            assert!((actual - expected).abs() < 1e-15, "{actual} != {expected}");
+        };
+        close(result.sectors[0].allocation, -0.0054);
+        close(result.sectors[0].selection, 0.007);
+        close(result.sectors[0].interaction, 0.003);
+        close(result.sectors[1].allocation, -0.0126);
+        close(result.sectors[1].selection, 0.0);
+        close(result.sectors[1].interaction, 0.0);
+        close(result.total_allocation, -0.018);
+        close(result.total_selection, 0.007);
+        close(result.total_interaction, 0.003);
+        close(result.total_excess_return, -0.008);
     }
 
     /// The three Brinson-Fachler effects must sum to the active return

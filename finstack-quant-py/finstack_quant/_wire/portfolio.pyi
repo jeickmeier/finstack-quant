@@ -3604,6 +3604,11 @@ class SectorPeriod(TypedDict):
     portfolio_return: float
     """
     Portfolio return for the sector over the period.
+
+    Ignored when [`portfolio_weight`](Self::portfolio_weight) is zero:
+    [`brinson_fachler`] substitutes the sector's benchmark return, so an
+    unheld sector has no selection or interaction effect and any
+    placeholder value is harmless.
     """
     portfolio_weight: float
     """

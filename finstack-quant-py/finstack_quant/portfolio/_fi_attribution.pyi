@@ -1178,8 +1178,10 @@ def campisi_attribution(
     Raises
     ------
     PortfolioError
-        If a side is empty, exact weights do not sum to one, positions or rates
-        fail validation, or a required result is not representable.
+        If a side is empty, exact weights do not sum to one, a sector's
+        offsetting positions net to a weight within ``1e-6`` of its gross
+        weight (its per-unit rate would be undefined or explosive), positions
+        or rates fail validation, or a required result is not representable.
     TypeError
         If the inputs are not the expected typed objects.
 

@@ -2297,7 +2297,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/sector_period.schema.json",
             "type_name": "SectorPeriod",
             "kind": "input",
-            "bytes": 1586
+            "bytes": 1820
           },
           {
             "path": "schemas/portfolio/1/sensitivity_matrix_json.schema.json",
@@ -5542,7 +5542,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/sector_period.schema.json",
             "type_name": "SectorPeriod",
             "kind": "input",
-            "bytes": 1586
+            "bytes": 1820
           },
           {
             "domain": "portfolio",

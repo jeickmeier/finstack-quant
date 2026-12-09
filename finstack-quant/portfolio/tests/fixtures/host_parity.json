@@ -431,19 +431,19 @@
         {
           "id": "S1",
           "weight": 0.09898451882774165,
-          "capital": 98984.5188277416,
+          "capital": 98984.5188277417,
           "volatility": 0.015545631755148025
         },
         {
           "id": "S2",
-          "weight": 0.9010154811722585,
-          "capital": 901015.4811722584,
-          "volatility": 0.001707825127659933
+          "weight": 0.9010154811722583,
+          "capital": 901015.4811722583,
+          "volatility": 0.0017078251276599332
         }
       ],
       "diagnostics": {
-        "weights_sum": 1.0000000000000002,
-        "leverage": 1.0000000000000002
+        "weights_sum": 0.9999999999999999,
+        "leverage": 0.9999999999999999
       }
     },
     "scenario_pnl": [
@@ -1204,14 +1204,14 @@
             {
               "sector": "Cash",
               "allocation": 0.0041,
-              "selection": -0.001,
-              "interaction": 0.001,
+              "selection": 0.0,
+              "interaction": -0.0,
               "total": 0.0041
             }
           ],
           "total_allocation": 0.005999999999999999,
-          "total_selection": 0.015000000000000003,
-          "total_interaction": 0.01,
+          "total_selection": 0.016000000000000004,
+          "total_interaction": 0.009000000000000001,
           "portfolio_return": 0.08199999999999999,
           "benchmark_return": 0.051000000000000004,
           "total_excess_return": 0.030999999999999986
@@ -1235,14 +1235,14 @@
             {
               "sector": "Cash",
               "allocation": 0.0006000000000000001,
-              "selection": -0.001,
-              "interaction": 0.001,
+              "selection": 0.0,
+              "interaction": -0.0,
               "total": 0.0006000000000000001
             }
           ],
           "total_allocation": 0.0019999999999999996,
-          "total_selection": -0.009999999999999998,
-          "total_interaction": 4.336808689942018e-19,
+          "total_selection": -0.009,
+          "total_interaction": -0.0009999999999999996,
           "portfolio_return": 0.008,
           "benchmark_return": 0.016,
           "total_excess_return": -0.008
@@ -1299,14 +1299,14 @@
         {
           "sector": "Cash",
           "allocation": 0.004810508915326334,
-          "selection": -0.00208773994377358,
-          "interaction": 0.00208773994377358,
+          "selection": 0.0,
+          "interaction": 0.0,
           "total": 0.004810508915326334
         }
       ],
       "linked_allocation": 0.01147930641935815,
-      "linked_selection": 0.016407470552326213,
-      "linked_interaction": 0.015561487028315644
+      "linked_selection": 0.01849521049609979,
+      "linked_interaction": 0.013473747084542064
     },
     "twrr_linked": [
       {

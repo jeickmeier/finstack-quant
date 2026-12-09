@@ -404,7 +404,7 @@ test('portfolio.campisiAttribution distinguishes zero net weight from an absent 
   const config = campisiConfig('2025-01-01', '2025-03-15', ['HEDGE', 'CORE']);
   assert.throws(
     () => portfolio.campisiAttribution([core, ...hedge], [core], config),
-    /HEDGE.*exactly zero/
+    /HEDGE.*zero, or numerically near zero/
   );
   const oneSided = [
     { ...core, weight: '0.8' },

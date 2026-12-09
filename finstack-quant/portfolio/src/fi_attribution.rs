@@ -320,6 +320,8 @@ const RETURN: usize = 4;
 #[derive(Default)]
 struct SideAgg {
     weight: BigRational,
+    /// Gross weight `Σ|wᵢ|`, the scale the net weight is judged against.
+    gross: BigRational,
     has_exposure: bool,
     // Carry, Treasury, spread, residual, independently observed total return.
     components: [BigRational; 5],
@@ -328,6 +330,7 @@ struct SideAgg {
 impl SideAgg {
     fn add(&mut self, weight: &BigRational, values: &[BigRational; 5]) -> Result<()> {
         self.weight += weight;
+        self.gross += weight.abs();
         self.has_exposure |= !weight.is_zero();
         checked_size(&self.weight)?;
         for (total, value) in self.components.iter_mut().zip(values) {
@@ -338,10 +341,17 @@ impl SideAgg {
     }
 
     fn rates(&self, sector: &str, side: &str) -> Result<Option<[BigRational; 5]>> {
-        if self.has_exposure && self.weight.is_zero() {
-            return Err(Error::invalid_input(format!(
-                "Campisi {side} sector '{sector}' has gross exposure and exactly zero net weight"
-            )));
+        // The per-unit rate divides by the net weight; a net weight that is
+        // zero or numerically near zero relative to the gross makes it
+        // explosive. Same relative guard as the grid attribution.
+        if self.has_exposure {
+            crate::brinson::check_net_weight(
+                "sector",
+                sector,
+                self.weight.to_f64().unwrap_or(0.0),
+                self.gross.to_f64().unwrap_or(f64::INFINITY),
+                &format!("Campisi {side}"),
+            )?;
         }
         Ok(self
             .has_exposure
@@ -419,7 +429,9 @@ fn project_components(side: &SideAgg) -> Result<FiComponents> {
 ///
 /// # Errors
 /// Rejects inconsistent quote bases, unknown or duplicate identities, invalid values,
-/// improperly normalized weights and an output that cannot be represented.
+/// improperly normalized weights, a sector whose offsetting positions net to a
+/// weight within `1e-6` of its gross weight (the grid attribution's guard), and an
+/// output that cannot be represented.
 pub fn campisi_attribution(
     portfolio: &[FiPositionSnapshot],
     benchmark: &[FiPositionSnapshot],
@@ -882,6 +894,22 @@ mod tests {
         assert!(campisi_attribution(&[portfolio], &[comparison], &config()).is_err());
     }
 
+    /// S17 (F5-2). A benchmark sector whose offsetting positions net to
+    /// 1e-12 of a gross weight of 1 has an explosive per-unit rate; Campisi
+    /// rejects it like the grid's relative net-weight guard, naming it.
+    #[test]
+    fn campisi_rejects_a_near_zero_net_sector() {
+        let portfolio = [position("p1", "CORE", dec!(1), 0.03)];
+        let benchmark = [
+            position("b1", "CORE", dec!(0.999999999999), 0.014),
+            position("b2", "BENCHMARK", dec!(0.500000000001), 0.01),
+            position("b3", "BENCHMARK", dec!(-0.5), 0.02),
+        ];
+        let err = campisi_attribution(&portfolio, &benchmark, &config())
+            .expect_err("near-zero net benchmark sector");
+        assert!(err.to_string().contains("BENCHMARK"), "{err}");
+    }
+
     #[test]
     fn campisi_preserves_one_sided_rates_and_report_order() {
         let portfolio = [
@@ -911,21 +939,27 @@ mod tests {
         );
     }
 
+    /// Offsetting positions in one sector: a net weight within 1e-6 of the
+    /// gross (here 1e-12, or exactly zero) is rejected like the grid guard,
+    /// while a net clearly away from zero (0.1 of a 0.9 gross) is attributed.
     #[test]
-    fn campisi_exact_signed_weights_admit_a_small_nonzero_net() {
+    fn campisi_signed_weights_need_a_net_clear_of_the_relative_bound() {
         let mut positions = [
             position("p1", "CORE", dec!(0.5), 0.03),
             position("p2", "CORE", dec!(-0.499999999999), 0.02),
             position("p3", "PORTFOLIO", dec!(0.999999999999), 0.04),
         ];
         let benchmark = [position("b1", "CORE", dec!(1), 0.03)];
-        let report =
-            campisi_attribution(&positions, &benchmark, &config()).expect("exact nonzero net");
-        assert_close(report.sectors[0].portfolio_weight, 1e-12);
-        assert!(report.sectors[0].portfolio_return.is_some());
+        assert!(campisi_attribution(&positions, &benchmark, &config()).is_err());
         positions[1].weight = DecimalWire(dec!(-0.5));
         positions[2].weight = DecimalWire(dec!(1));
         assert!(campisi_attribution(&positions, &benchmark, &config()).is_err());
+        positions[1].weight = DecimalWire(dec!(-0.4));
+        positions[2].weight = DecimalWire(dec!(0.9));
+        let report =
+            campisi_attribution(&positions, &benchmark, &config()).expect("net 0.1 of gross 0.9");
+        assert_close(report.sectors[0].portfolio_weight, 0.1);
+        assert!(report.sectors[0].portfolio_return.is_some());
     }
     /// Hand-worked golden fixture: 2 sectors × 2 positions per side,
     /// with coupon income scaled into a 73-day window.

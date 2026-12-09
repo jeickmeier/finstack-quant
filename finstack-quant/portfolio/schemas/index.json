@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/sector_period.schema.json",
-      "bytes": 1586,
+      "bytes": 1820,
       "kind": "input",
       "path": "schemas/portfolio/1/sector_period.schema.json",
       "summary": "Per-sector portfolio and benchmark weights and returns for a single attribution period.",

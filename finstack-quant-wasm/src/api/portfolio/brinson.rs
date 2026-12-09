@@ -60,7 +60,7 @@ pub fn carino_link(
 /// sector (`linked_sectors`) and by effect (`linked_allocation`,
 /// `linked_selection`, `linked_interaction`), and the compounded portfolio and
 /// benchmark returns; the linked effects sum to the compounded active return.
-/// @param periods - Chronological array of periods (or its JSON text), each an array of `SectorPeriod` objects (`sector`, `portfolio_weight`, `benchmark_weight`, `portfolio_return`, `benchmark_return`). Weights are decimal fractions summing to one on each side; returns are decimal period returns (`0.015` is +1.5 %). Every period lists the same sectors in the same order; a sector absent on one side keeps a zero weight.
+/// @param periods - Chronological array of periods (or its JSON text), each an array of `SectorPeriod` objects (`sector`, `portfolio_weight`, `benchmark_weight`, `portfolio_return`, `benchmark_return`). Weights are decimal fractions summing to one on each side; returns are decimal period returns (`0.015` is +1.5 %). Every period lists the same sectors in the same order; a sector absent on one side keeps a zero weight, and its return on that side is ignored (an unheld sector has no selection or interaction effect).
 ///
 /// # Errors
 ///
