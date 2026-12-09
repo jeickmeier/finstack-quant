@@ -34,6 +34,20 @@ class PerPositionMetric(_FactoryOnly):
         PerPositionMetric
             Metric source reading ``metric_id`` from each position valuation.
 
+        Notes
+        -----
+        Size-independent measures (``"ytm"``, ``"duration_mod"``) enter the
+        optimizer as reported. Currency amounts (``"dv01"``, ``"cs01"``,
+        ``"pv01"``, ``"theta"``) are converted to base currency and expressed
+        per unit of the weighting denominator: per unit of base PV under
+        ``value_weight``, per unit of base notional under ``notional_weight``,
+        so a weighted sum is the book's amount divided by gross PV or
+        notional. Under ``unit_scaling`` the coefficient is the position's
+        base-currency amount. ``optimize`` raises ``PortfolioError`` for a
+        held position whose weight cannot carry an amount (zero PV under
+        ``value_weight``), and for measures that grow with size but are not
+        currency amounts (``"delta"``, ``"gamma"``, ``"vega"``).
+
         Raises
         ------
         ValueError
@@ -65,7 +79,11 @@ class PerPositionMetric(_FactoryOnly):
 
         Notes
         -----
-        This method does not raise; it returns a fixed instance.
+        This method does not raise; it returns a fixed instance. The key is
+        classified as :meth:`metric` is: currency amounts such as
+        ``"bucketed_dv01::USD-OIS::10y"`` are normalized the same way, and
+        size-linear measures that are not currency amounts (``"delta::AAPL"``)
+        make ``optimize`` raise ``PortfolioError``.
 
         Examples
         --------

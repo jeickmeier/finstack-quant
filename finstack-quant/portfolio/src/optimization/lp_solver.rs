@@ -12,6 +12,7 @@ use super::types::{
     MetricExpr, MissingMetricPolicy, PV_PER_UNIT_TOL, PerPositionMetric, WeightingScheme,
 };
 use crate::error::{Error, Result};
+use crate::metrics::{MeasureKind, measure_kind};
 use crate::types::PositionId;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -99,12 +100,55 @@ fn required_metrics(problem: &PortfolioOptimizationProblem) -> Vec<MetricId> {
     metrics
 }
 
-/// Resolve a `PerPositionMetric` to its raw per‑decision value, if present.
+/// Resolve a `PerPositionMetric` to its per‑decision coefficient, if present.
+///
+/// Size-independent measures (`ytm`, `duration_mod`), attributes and
+/// constants pass through. A money measure (`dv01`, `cs01`, `theta`, …) is
+/// converted to base currency and expressed per unit of the weighting
+/// denominator (see [`DecisionFeatures::money_scale`]), so `Σ wᵢ mᵢ` is the
+/// book's base-currency amount per unit of gross PV or notional, or the
+/// book's amount under `UnitScaling`. A measure that grows with size but is
+/// not a currency amount has no such form and is rejected.
 ///
 /// Returns `None` when the metric/attribute is missing for the position;
 /// callers apply the [`MissingMetricPolicy`] on top of this.
-fn per_position_metric_raw(ppm: &PerPositionMetric, feat: &DecisionFeatures) -> Option<f64> {
-    ppm.resolve(&feat.measures, &feat.attributes, feat.pv_base)
+fn per_position_metric_raw(
+    ppm: &PerPositionMetric,
+    item: &DecisionItem,
+    feat: &DecisionFeatures,
+) -> Result<Option<f64>> {
+    let key = match ppm {
+        PerPositionMetric::Metric(id) => id.as_str(),
+        PerPositionMetric::CustomKey(key) => key.as_str(),
+        _ => return Ok(ppm.resolve(&feat.measures, &feat.attributes, feat.pv_base)),
+    };
+    let Some(&value) = feat.measures.get(key) else {
+        return Ok(None);
+    };
+    let metric_id = key.parse::<MetricId>()?;
+    match measure_kind(&metric_id, feat.measure_bases.get(key).copied()) {
+        MeasureKind::Level => Ok(Some(value)),
+        MeasureKind::Money => feat
+            .money_scale
+            .map(|scale| Some(value * scale))
+            .ok_or_else(|| {
+                Error::invalid_input(format!(
+                    "'{key}' on position '{}' is a currency amount, but the position has \
+                     zero weight per unit under this weighting scheme (zero PV under \
+                     ValueWeight, zero deal notional under NotionalWeight), so its amount \
+                     cannot be carried; use UnitScaling or filter the position out",
+                    item.position_id
+                ))
+            }),
+        MeasureKind::FactorQuantity | MeasureKind::Unaggregable => {
+            Err(Error::invalid_input(format!(
+                "'{key}' on position '{}' grows with position size but is not a currency \
+                 amount, so it has no portfolio sum; WeightedSum and ValueWeightedAverage \
+                 accept size-independent measures and currency amounts only",
+                item.position_id
+            )))
+        }
+    }
 }
 
 fn expression_value(
@@ -116,9 +160,11 @@ fn expression_value(
 ) -> Result<Option<f64>> {
     if filter
         .is_some_and(|filter| !filter.matches(&item.entity_id, &item.position_id, &feat.attributes))
-        || (matches!(missing_policy, MissingMetricPolicy::Exclude)
-            && per_position_metric_raw(metric, feat).is_none())
     {
+        return Ok(None);
+    }
+    let raw = per_position_metric_raw(metric, item, feat)?;
+    if matches!(missing_policy, MissingMetricPolicy::Exclude) && raw.is_none() {
         return Ok(None);
     }
     if matches!(metric, PerPositionMetric::PvBase) && !item.is_existing {
@@ -127,18 +173,9 @@ fn expression_value(
             item.position_id
         )));
     }
-    per_position_metric_value(metric, feat, missing_policy).map(Some)
-}
-
-/// Lower a `PerPositionMetric` to a per‑decision value `m_i`.
-fn per_position_metric_value(
-    ppm: &PerPositionMetric,
-    feat: &DecisionFeatures,
-    missing_policy: MissingMetricPolicy,
-) -> Result<f64> {
-    match (per_position_metric_raw(ppm, feat), missing_policy) {
-        (Some(v), _) => Ok(v),
-        (None, MissingMetricPolicy::Zero | MissingMetricPolicy::Exclude) => Ok(0.0),
+    match (raw, missing_policy) {
+        (Some(v), _) => Ok(Some(v)),
+        (None, MissingMetricPolicy::Zero | MissingMetricPolicy::Exclude) => Ok(Some(0.0)),
         (None, MissingMetricPolicy::Strict) => {
             Err(Error::invalid_input("required metric missing for position"))
         }
@@ -707,6 +744,10 @@ fn reconstruct_result(
 /// - A constraint fails [`Constraint::validate`]
 /// - `WeightingScheme::UnitScaling` is used without an explicit budget (MO-9)
 /// - Required metrics cannot be priced
+/// - An expression sums a measure that grows with position size but is not a
+///   currency amount (an unqualified Greek, a factor quantity), or a
+///   currency measure sits on a position whose weight cannot carry it (zero
+///   PV under `ValueWeight`, zero deal notional under `NotionalWeight`)
 /// - The LP backend fails or returns an invalid solution
 pub fn optimize(
     problem: &PortfolioOptimizationProblem,
@@ -846,6 +887,22 @@ pub fn optimize(
 mod tests {
     use super::*;
     use crate::types::AttributeValue;
+
+    fn per_position_metric_value(
+        metric: &PerPositionMetric,
+        feat: &DecisionFeatures,
+        missing_policy: MissingMetricPolicy,
+    ) -> Result<f64> {
+        let item = DecisionItem {
+            position_id: PositionId::from("P"),
+            entity_id: crate::types::EntityId::from("ENT"),
+            is_existing: true,
+            is_held: false,
+            current_quantity: 1.0,
+            unit: crate::position::PositionUnit::Units,
+        };
+        Ok(expression_value(metric, None, &item, feat, missing_policy)?.unwrap_or(f64::NAN))
+    }
     #[test]
     fn attribute_indicator_metric_evaluates_correctly() {
         let mut attributes = IndexMap::new();
@@ -858,6 +915,8 @@ mod tests {
             pv_per_unit: 100.0,
             deal_notional_abs: 0.0,
             measures: IndexMap::new(),
+            measure_bases: IndexMap::new(),
+            money_scale: Some(0.01),
             attributes,
             min_weight: 0.0,
             max_weight: 1.0,
@@ -897,6 +956,8 @@ mod tests {
             pv_per_unit: 100.0,
             deal_notional_abs: 0.0,
             measures: IndexMap::new(),
+            measure_bases: IndexMap::new(),
+            money_scale: Some(0.01),
             attributes,
             min_weight: 0.0,
             max_weight: 1.0,
@@ -921,6 +982,8 @@ mod tests {
             pv_per_unit: 50.0,
             deal_notional_abs: 0.0,
             measures: IndexMap::from([("ytm".to_string(), 10.0)]),
+            measure_bases: IndexMap::new(),
+            money_scale: Some(0.02),
             attributes: IndexMap::new(),
             min_weight: 0.0,
             max_weight: 1.0,
@@ -930,6 +993,8 @@ mod tests {
             pv_per_unit: 50.0,
             deal_notional_abs: 0.0,
             measures: IndexMap::new(),
+            measure_bases: IndexMap::new(),
+            money_scale: Some(0.02),
             attributes: IndexMap::new(),
             min_weight: 0.0,
             max_weight: 1.0,

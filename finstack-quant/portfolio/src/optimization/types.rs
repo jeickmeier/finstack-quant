@@ -73,6 +73,21 @@ pub enum PerPositionMetric {
     /// - `Metric(MetricId::Ytm)` for yield to maturity
     /// - `Metric(MetricId::Dv01)` for DV01
     ///
+    /// # Units
+    ///
+    /// Size-independent measures (`ytm`, `duration_mod`, spreads) enter the
+    /// LP as reported. A currency amount (`dv01`, `cs01`, `pv01`, `theta`,
+    /// bucketed keys, as the metric registry declares them) is converted to
+    /// base currency and expressed per unit of the weighting denominator:
+    /// under `ValueWeight` it is the amount per unit of base PV, under
+    /// `NotionalWeight` per unit of base notional, so `Σ wᵢ mᵢ` is the
+    /// book's amount divided by gross PV (or gross notional). Under
+    /// `UnitScaling` it is the position's amount in base currency, so
+    /// `Σ wᵢ mᵢ` is the book's amount. A held position whose weight cannot
+    /// carry an amount (zero PV under `ValueWeight`) is an error. Measures
+    /// that grow with size but are not currency amounts (unqualified Greeks,
+    /// factor quantities such as `delta::AAPL`) are rejected.
+    ///
     /// Deserialization accepts only standard metric names
     /// ([`MetricId::parse_strict`]): an unknown name would otherwise become a
     /// custom metric that no position reports, and the optimizer would solve
@@ -85,7 +100,9 @@ pub enum PerPositionMetric {
     ),
 
     /// From `ValuationResult::measures` using a string key (for custom or
-    /// bucketed metrics stored by name).
+    /// bucketed metrics stored by name). The key is classified like
+    /// [`PerPositionMetric::Metric`], so currency amounts are normalized the
+    /// same way and size-linear non-currency measures are rejected.
     CustomKey(String),
 
     /// Use the base currency PV of the position (after scaling).

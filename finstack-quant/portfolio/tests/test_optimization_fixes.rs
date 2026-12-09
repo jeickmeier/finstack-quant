@@ -113,7 +113,7 @@ fn build_multi_currency_market() -> finstack_quant_core::market_data::context::M
 }
 
 #[derive(Clone)]
-struct MetricInstrument {
+pub(crate) struct MetricInstrument {
     id: String,
     value: Money,
     measures: IndexMap<MetricId, f64>,
@@ -126,7 +126,7 @@ finstack_quant_valuations::impl_empty_cashflow_provider!(
 );
 
 impl MetricInstrument {
-    fn new(id: &str, value: Money, measures: IndexMap<MetricId, f64>) -> Self {
+    pub(crate) fn new(id: &str, value: Money, measures: IndexMap<MetricId, f64>) -> Self {
         Self {
             id: id.to_string(),
             value,

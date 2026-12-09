@@ -385,7 +385,7 @@ pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetr
 
 /// The FX factor from a position's native currency to base currency: the spot
 /// rate its valuation stamped, or one for a base-currency position.
-fn fx_rate_for_position(
+pub(crate) fn fx_rate_for_position(
     position_value: &crate::valuation::PositionValue,
     base_currency: Currency,
 ) -> Result<f64> {
@@ -437,30 +437,59 @@ struct PositionMetricData {
     fx_rate: f64,
 }
 
-/// The factor that converts one position measure into its portfolio-total
-/// units, or `None` when the measure has no portfolio total.
+/// How a position measure relates to position size and currency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MeasureKind {
+    /// A size-independent level or ratio, such as `ytm` or `duration_mod`.
+    Level,
+    /// An amount in the position's native currency, linear in size.
+    Money,
+    /// A quantity of the named factor (a share count), linear in size.
+    FactorQuantity,
+    /// Linear in size, but neither a currency amount nor a quantity of a named
+    /// factor: an unqualified Greek, or a factor-qualified Greek with no
+    /// declared basis.
+    Unaggregable,
+}
+
+/// Classify one position measure by the registry basis it was stamped with.
 ///
 /// The name allowlist decides additivity. Among additive measures, a declared
-/// `FactorQuantity` is a quantity of the named factor and sums unconverted; a
-/// declared money basis converts with the position's FX rate. A
-/// factor-qualified Greek with no declared basis is left out, since neither its
-/// units nor whether its suffix names a real factor are known (the commodity
-/// spread option's `delta::leg1` would otherwise be summed across underlyings).
-/// Any other additive measure is a native-currency amount.
+/// `FactorQuantity` is a quantity of the named factor and a declared money
+/// basis is a native-currency amount. A factor-qualified Greek with no
+/// declared basis is unaggregable, since neither its units nor whether its
+/// suffix names a real factor are known (the commodity spread option's
+/// `delta::leg1` would otherwise be summed across underlyings). Any other
+/// additive measure is a native-currency amount.
+pub(crate) fn measure_kind(metric_id: &MetricId, basis: Option<MetricAggregation>) -> MeasureKind {
+    if is_unqualified_greek(metric_id) {
+        return MeasureKind::Unaggregable;
+    }
+    if !is_additive_metric(metric_id) {
+        return MeasureKind::Level;
+    }
+    match basis {
+        Some(MetricAggregation::FactorQuantity) => MeasureKind::FactorQuantity,
+        None if is_factor_qualified_greek(metric_id) => MeasureKind::Unaggregable,
+        Some(MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney) | None => {
+            MeasureKind::Money
+        }
+    }
+}
+
+/// The factor that converts one position measure into its portfolio-total
+/// units, or `None` when the measure has no portfolio total: a money measure
+/// converts with the position's FX rate, and a factor quantity sums
+/// unconverted.
 fn total_conversion(
     metric_id: &MetricId,
     basis: Option<MetricAggregation>,
     fx_rate: f64,
 ) -> Option<f64> {
-    if !is_additive_metric(metric_id) {
-        return None;
-    }
-    match basis {
-        Some(MetricAggregation::FactorQuantity) => Some(1.0),
-        None if is_factor_qualified_greek(metric_id) => None,
-        Some(MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney) | None => {
-            Some(fx_rate)
-        }
+    match measure_kind(metric_id, basis) {
+        MeasureKind::Money => Some(fx_rate),
+        MeasureKind::FactorQuantity => Some(1.0),
+        MeasureKind::Level | MeasureKind::Unaggregable => None,
     }
 }
 

@@ -11565,8 +11565,11 @@ export interface PortfolioNamespace {
    *
    * Throws a JavaScript exception if either JSON input is malformed, the
    * portfolio, objective, constraints, weighting, or missing-metric policy is
-   * invalid, a required market-dependent valuation fails, the solver cannot
-   * produce a result, or the result cannot be converted to a JavaScript value.
+   * invalid, a required market-dependent valuation fails, an expression sums a
+   * measure that grows with size but is not a currency amount (`delta`,
+   * `delta::AAPL`), a currency measure sits on a position whose weight cannot
+   * carry it (zero PV under `value_weight`), the solver cannot produce a
+   * result, or the result cannot be converted to a JavaScript value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly optimizePortfolio: typeof wasm.optimizePortfolio;

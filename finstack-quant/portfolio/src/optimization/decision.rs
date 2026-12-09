@@ -9,7 +9,7 @@ use crate::types::{AttributeValue, EntityId, PositionId};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::metrics::{MetricAggregation, MetricId};
 use indexmap::IndexMap;
 
 /// Result of building the decision space: items, features, current weights, and total PV.
@@ -60,8 +60,17 @@ pub(crate) struct DecisionFeatures {
     /// Zero when the weighting scheme
     /// is not [`WeightingScheme::NotionalWeight`].
     pub deal_notional_abs: f64,
-    /// Metric measures by string key (as in `ValuationResult::measures`).
+    /// Metric measures by string key (as in `ValuationResult::measures`),
+    /// per one instrument in its native currency.
     pub measures: IndexMap<String, f64>,
+    /// Registry aggregation basis of each measure, by the same key.
+    pub measure_bases: IndexMap<String, MetricAggregation>,
+    /// Factor turning a native-currency money measure into its LP
+    /// coefficient, so that `wᵢ · coefficient` is the position's base-currency
+    /// amount per unit of the weighting denominator. `None` when the weight
+    /// cannot carry the amount (zero PV under ValueWeight, zero deal notional
+    /// under NotionalWeight).
+    pub money_scale: Option<f64>,
     /// Attributes used by attribute‑based constraints and filters.
     pub attributes: IndexMap<String, AttributeValue>,
     /// Minimum weight bound.
@@ -109,6 +118,41 @@ fn is_missing_required_metrics(
                 .is_none_or(|filter| filter.matches(entity_id, position_id, attributes))
                 && metric.resolve(measures, attributes, 0.0).is_none()
         })
+}
+
+fn bases_to_strings(
+    bases: &IndexMap<MetricId, MetricAggregation>,
+) -> IndexMap<String, MetricAggregation> {
+    bases
+        .iter()
+        .map(|(id, basis)| (id.as_str().to_string(), *basis))
+        .collect()
+}
+
+/// The factor turning a money measure (per instrument, native currency) into
+/// its LP coefficient under `weighting`.
+///
+/// The coefficient is chosen so that `wᵢ · cᵢ · D = mᵢ · fxᵢ · scaleᵢ`, the
+/// position's base-currency amount, where `D` is the weight denominator:
+/// - `ValueWeight` (D = gross base PV): `cᵢ = mᵢ · fxᵢ / pv_per_unitᵢ`.
+/// - `NotionalWeight` (D = gross base notional): `cᵢ = mᵢ · fxᵢ / notionalᵢ`.
+/// - `UnitScaling` (w a multiplier, D = 1): `cᵢ = mᵢ · fxᵢ · scaleᵢ`.
+///
+/// `None` when the divisor is zero: such a position has no weight that could
+/// carry its amount.
+fn money_scale(
+    weighting: WeightingScheme,
+    fx_rate: f64,
+    pv_per_unit: f64,
+    deal_notional_abs: f64,
+    metric_scale: f64,
+) -> Option<f64> {
+    let per_unit_of = |divisor: f64| (divisor.abs() > PV_PER_UNIT_TOL).then(|| fx_rate / divisor);
+    match weighting {
+        WeightingScheme::ValueWeight => per_unit_of(pv_per_unit),
+        WeightingScheme::NotionalWeight => per_unit_of(deal_notional_abs),
+        WeightingScheme::UnitScaling => Some(fx_rate * metric_scale),
+    }
 }
 
 fn pv_per_scale_unit(pv_base: f64, scale: f64) -> f64 {
@@ -262,11 +306,21 @@ pub(crate) fn build_decision_space(
             WeightingScheme::ValueWeight if pv_base < 0.0 => (-1.0, 0.0),
             _ => (0.0, 1.0),
         };
+        let fx_rate =
+            crate::metrics::fx_rate_for_position(pv_entry, problem.portfolio.base_currency)?;
         features.push(DecisionFeatures {
             pv_base,
             pv_per_unit,
             deal_notional_abs,
             measures,
+            measure_bases: bases_to_strings(&pv_entry.metric_bases),
+            money_scale: money_scale(
+                problem.weighting,
+                fx_rate,
+                pv_per_unit,
+                deal_notional_abs,
+                pv_entry.metric_scale,
+            ),
             attributes: position.attributes.clone(),
             min_weight,
             max_weight,
@@ -393,11 +447,21 @@ pub(crate) fn build_decision_space(
             candidate.min_weight
         };
 
+        let fx_rate =
+            crate::metrics::fx_rate_for_position(val_entry, problem.portfolio.base_currency)?;
         features.push(DecisionFeatures {
             pv_base: 0.0, // Currently held value is 0
             pv_per_unit,
             deal_notional_abs,
             measures,
+            measure_bases: bases_to_strings(&val_entry.metric_bases),
+            money_scale: money_scale(
+                problem.weighting,
+                fx_rate,
+                pv_per_unit,
+                deal_notional_abs,
+                val_entry.metric_scale,
+            ),
             attributes: candidate.attributes.clone(),
             min_weight: candidate_min_weight,
             max_weight: candidate.max_weight,

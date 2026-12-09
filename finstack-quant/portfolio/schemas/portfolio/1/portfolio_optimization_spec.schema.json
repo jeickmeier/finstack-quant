@@ -1322,7 +1322,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Directly from `ValuationResult::measures` using a standard `MetricId`.\n\nExamples:\n- `Metric(MetricId::DurationMod)` for modified duration\n- `Metric(MetricId::Ytm)` for yield to maturity\n- `Metric(MetricId::Dv01)` for DV01\n\nDeserialization accepts only standard metric names\n([`MetricId::parse_strict`]): an unknown name would otherwise become a\ncustom metric that no position reports, and the optimizer would solve\nagainst all-zero coefficients. Custom and composite (bucketed) keys go\nthrough [`PerPositionMetric::CustomKey`].",
+          "description": "Directly from `ValuationResult::measures` using a standard `MetricId`.\n\nExamples:\n- `Metric(MetricId::DurationMod)` for modified duration\n- `Metric(MetricId::Ytm)` for yield to maturity\n- `Metric(MetricId::Dv01)` for DV01\n\n# Units\n\nSize-independent measures (`ytm`, `duration_mod`, spreads) enter the\nLP as reported. A currency amount (`dv01`, `cs01`, `pv01`, `theta`,\nbucketed keys, as the metric registry declares them) is converted to\nbase currency and expressed per unit of the weighting denominator:\nunder `ValueWeight` it is the amount per unit of base PV, under\n`NotionalWeight` per unit of base notional, so `Σ wᵢ mᵢ` is the\nbook's amount divided by gross PV (or gross notional). Under\n`UnitScaling` it is the position's amount in base currency, so\n`Σ wᵢ mᵢ` is the book's amount. A held position whose weight cannot\ncarry an amount (zero PV under `ValueWeight`) is an error. Measures\nthat grow with size but are not currency amounts (unqualified Greeks,\nfactor quantities such as `delta::AAPL`) are rejected.\n\nDeserialization accepts only standard metric names\n([`MetricId::parse_strict`]): an unknown name would otherwise become a\ncustom metric that no position reports, and the optimizer would solve\nagainst all-zero coefficients. Custom and composite (bucketed) keys go\nthrough [`PerPositionMetric::CustomKey`].",
           "properties": {
             "metric": {
               "$ref": "#/$defs/MetricId"
@@ -1335,7 +1335,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "From `ValuationResult::measures` using a string key (for custom or\nbucketed metrics stored by name).",
+          "description": "From `ValuationResult::measures` using a string key (for custom or\nbucketed metrics stored by name). The key is classified like\n[`PerPositionMetric::Metric`], so currency amounts are normalized the\nsame way and size-linear non-currency measures are rejected.",
           "properties": {
             "custom_key": {
               "type": "string"
