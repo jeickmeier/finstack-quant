@@ -2,70 +2,188 @@
 
 use crate::error::{Error, Result};
 use crate::spec::RateBindingSpec;
-use crate::warning::Warning;
 use finstack_quant_core::dates::{BusinessDayConvention, HolidayCalendar, Tenor};
+use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::Compounding;
-use finstack_quant_statements::evaluator::Evaluator;
+use finstack_quant_statements::evaluator::{Evaluator, ObservationCutoff};
 use finstack_quant_statements::types::FinancialModelSpec;
-use finstack_quant_statements::types::{AmountOrScalar, NodeValueType};
+use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeValueType};
+use indexmap::IndexMap;
 
-fn with_node_values_mut<F>(model: &mut FinancialModelSpec, node_id: &str, mut f: F) -> Result<bool>
-where
-    F: FnMut(&mut AmountOrScalar) -> Result<()>,
-{
-    let forecast_ids: std::collections::HashSet<_> = model
+/// How a forecast shock rewrites one forecast-period value.
+#[derive(Clone, Copy)]
+enum ForecastEdit<'a> {
+    /// Multiply by `factor` (`1.1` is +10%). A spec-driven period starts from
+    /// its value evaluated against `market` at `as_of`.
+    Scale {
+        factor: f64,
+        market: &'a MarketContext,
+        as_of: Date,
+    },
+    /// Replace with this value, in the node's units.
+    Assign(f64),
+}
+
+/// Forecast periods of `node` a forecast shock rewrites: every forecast period
+/// holding an explicit value and, when the node carries a `ForecastSpec`, every
+/// other forecast period too. An explicit value outranks the spec
+/// (Value > Forecast), so writing one is how a shock reaches a period the spec
+/// would otherwise produce.
+fn forecast_targets(model: &FinancialModelSpec, node: &NodeSpec) -> Vec<(PeriodId, bool)> {
+    model
         .periods
         .iter()
         .filter(|period| !period.is_actual)
-        .map(|period| period.id)
+        .filter_map(|period| {
+            let explicit = node
+                .values
+                .as_ref()
+                .is_some_and(|values| values.contains_key(&period.id));
+            (explicit || node.forecast.is_some()).then_some((period.id, explicit))
+        })
+        .collect()
+}
+
+/// Whether a forecast shock on `node_id` has any forecast period to change.
+///
+/// # Arguments
+/// * `model` - Statement model holding the node and its period plan.
+/// * `node_id` - Exact node identifier; a missing node returns `NodeNotFound`.
+pub(crate) fn has_forecast_targets(model: &FinancialModelSpec, node_id: &str) -> Result<bool> {
+    let node = model.get_node(node_id).ok_or_else(|| Error::NodeNotFound {
+        node_id: node_id.to_string(),
+    })?;
+    Ok(!forecast_targets(model, node).is_empty())
+}
+
+/// Apply `edit` to the forecast periods of `node_id` and return how many
+/// values changed.
+fn edit_forecast_values(
+    model: &mut FinancialModelSpec,
+    node_id: &str,
+    edit: ForecastEdit<'_>,
+) -> Result<usize> {
+    let node = model.get_node(node_id).ok_or_else(|| Error::NodeNotFound {
+        node_id: node_id.to_string(),
+    })?;
+    let targets = forecast_targets(model, node);
+    let currency = match node.value_type {
+        Some(NodeValueType::Monetary { currency }) => Some(currency),
+        _ => node.values.as_ref().and_then(|values| {
+            values.values().find_map(|value| match value {
+                AmountOrScalar::Amount(money) => Some(money.currency()),
+                AmountOrScalar::Scalar(_) => None,
+            })
+        }),
+    };
+    let evaluated = match edit {
+        ForecastEdit::Scale { market, as_of, .. }
+            if targets.iter().any(|(_, explicit)| !explicit) =>
+        {
+            Some(Evaluator::new().evaluate_with_market(
+                model,
+                market,
+                as_of,
+                ObservationCutoff::FullSnapshot,
+            )?)
+        }
+        _ => None,
+    };
+    let order: IndexMap<PeriodId, usize> = model
+        .periods
+        .iter()
+        .enumerate()
+        .map(|(index, period)| (period.id, index))
         .collect();
+
     let node = model
         .get_node_mut(node_id)
         .ok_or_else(|| Error::NodeNotFound {
             node_id: node_id.to_string(),
         })?;
-
-    match node.values.as_mut() {
-        Some(values) => {
-            for (period_id, val) in values.iter_mut() {
-                if forecast_ids.contains(period_id) {
-                    f(val)?;
+    let values = node.values.get_or_insert_with(IndexMap::new);
+    for &(period_id, explicit) in &targets {
+        if explicit {
+            let value = values.get_mut(&period_id).ok_or_else(|| {
+                Error::Internal(format!("forecast period {period_id} lost its value"))
+            })?;
+            *value = match (edit, &*value) {
+                (ForecastEdit::Scale { factor, .. }, AmountOrScalar::Scalar(s)) => {
+                    AmountOrScalar::Scalar(s * factor)
                 }
-            }
-            Ok(true)
+                (ForecastEdit::Scale { factor, .. }, AmountOrScalar::Amount(money)) => {
+                    AmountOrScalar::Amount(money.checked_mul_f64(factor)?)
+                }
+                (ForecastEdit::Assign(v), AmountOrScalar::Scalar(_)) => AmountOrScalar::Scalar(v),
+                (ForecastEdit::Assign(v), AmountOrScalar::Amount(money)) => {
+                    AmountOrScalar::amount(v, money.currency())?
+                }
+            };
+        } else {
+            let level = match edit {
+                ForecastEdit::Assign(v) => v,
+                ForecastEdit::Scale { factor, .. } => {
+                    let base = evaluated
+                        .as_ref()
+                        .and_then(|results| results.get(node_id, &period_id))
+                        .ok_or_else(|| {
+                            Error::Validation(format!(
+                                "Statement node '{node_id}' has no evaluated forecast value in \
+                                 period {period_id} to shock"
+                            ))
+                        })?;
+                    base * factor
+                }
+            };
+            let value = match currency {
+                Some(currency) => AmountOrScalar::amount(level, currency)?,
+                None => AmountOrScalar::Scalar(level),
+            };
+            values.insert(period_id, value);
         }
-        None => Ok(false),
     }
+    values.sort_by_cached_key(|period_id, _| order.get(period_id).copied().unwrap_or(usize::MAX));
+    Ok(targets.len())
 }
 
-/// Apply a percentage change to a statement node's explicit forecast values.
-/// Actual periods are preserved.
+/// Apply a percentage change to a statement node's forecast periods and
+/// return how many values changed. Actual periods are preserved.
+///
+/// Explicit forecast-period values are scaled in place. When the node carries
+/// a `ForecastSpec`, each forecast period without an explicit value receives
+/// its evaluated value times the factor as an explicit value, which outranks
+/// the spec (Value > Forecast); the spec no longer drives those periods.
 ///
 /// # Arguments
 /// * `model` - Statement model containing period classifications and node values.
 /// * `node_id` - Exact node identifier; missing nodes return `NodeNotFound`.
 /// * `pct` - Multiplicative shock in percent (`-10.0` reduces forecasts by 10%).
+/// * `market` - Market the model is evaluated against for spec-driven periods
+///   (capital-structure pricing).
+/// * `as_of` - Valuation date of that evaluation.
 pub fn apply_forecast_percent(
     model: &mut FinancialModelSpec,
     node_id: &str,
     pct: f64,
-) -> Result<bool> {
-    let factor = 1.0 + (pct / 100.0);
-
-    with_node_values_mut(model, node_id, |val| {
-        match val {
-            AmountOrScalar::Scalar(s) => *s *= factor,
-            AmountOrScalar::Amount(money) => {
-                *money = money.checked_mul_f64(factor)?;
-            }
-        }
-        Ok(())
-    })
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<usize> {
+    edit_forecast_values(
+        model,
+        node_id,
+        ForecastEdit::Scale {
+            factor: 1.0 + pct / 100.0,
+            market,
+            as_of,
+        },
+    )
 }
 
-/// Assign a value to every explicit forecast in a node.
-/// Actual periods, monetary currency, and monetary versus scalar value types are preserved.
+/// Assign a value to every forecast period of a node and return how many
+/// values changed. Actual periods, monetary currency, and monetary versus
+/// scalar value types are preserved; when the node carries a `ForecastSpec`
+/// every forecast period receives the value as an explicit override.
 ///
 /// # Arguments
 /// * `model` - Statement model containing period classifications and node values.
@@ -76,17 +194,12 @@ pub fn apply_forecast_assign(
     model: &mut FinancialModelSpec,
     node_id: &str,
     value: f64,
-) -> Result<bool> {
-    with_node_values_mut(model, node_id, |val| {
-        *val = match val {
-            AmountOrScalar::Scalar(_) => AmountOrScalar::Scalar(value),
-            AmountOrScalar::Amount(money) => AmountOrScalar::amount(value, money.currency())?,
-        };
-        Ok(())
-    })
+) -> Result<usize> {
+    edit_forecast_values(model, node_id, ForecastEdit::Assign(value))
 }
 
-/// Update a statement rate node using a full [`RateBindingSpec`].
+/// Update a statement rate node using a full [`RateBindingSpec`] and return
+/// how many forecast values were assigned.
 ///
 /// # Curve lookup order
 ///
@@ -112,7 +225,7 @@ pub fn update_rate_from_binding(
     model: &mut FinancialModelSpec,
     market: &MarketContext,
     calendar: Option<&dyn HolidayCalendar>,
-) -> Result<bool> {
+) -> Result<usize> {
     let node = model
         .get_node(binding.node_id.as_str())
         .ok_or_else(|| Error::NodeNotFound {
@@ -275,23 +388,6 @@ fn convert_continuous_rate(
     Ok(converted)
 }
 
-/// Re-evaluate the financial model to propagate scenario changes.
-///
-/// Returns structured [`Warning`]s for any evaluator notes encountered.
-pub fn reevaluate_model(model: &mut FinancialModelSpec) -> Result<Vec<Warning>> {
-    let mut evaluator = Evaluator::new();
-    let results = evaluator.evaluate(model)?;
-    let warnings: Vec<Warning> = results
-        .meta
-        .warnings
-        .iter()
-        .map(|w| Warning::ModelEvaluation {
-            detail: format!("{w:?}"),
-        })
-        .collect();
-    Ok(warnings)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,11 +430,17 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        apply_forecast_percent(&mut model, "rate", -10.0).expect("shock");
-        assert_eq!(values(&model), [100.0, 180.0]);
-        apply_forecast_assign(&mut model, "rate", 300.0).expect("assign");
-        assert_eq!(values(&model), [100.0, 300.0]);
         let base = date!(2025 - 01 - 01);
+        let shocked =
+            apply_forecast_percent(&mut model, "rate", -10.0, &MarketContext::new(), base)
+                .expect("shock");
+        assert_eq!(shocked, 1);
+        assert_eq!(values(&model), [100.0, 180.0]);
+        assert_eq!(
+            apply_forecast_assign(&mut model, "rate", 300.0).expect("assign"),
+            1
+        );
+        assert_eq!(values(&model), [100.0, 300.0]);
         let discount = DiscountCurve::builder("DISC")
             .base_date(base)
             .day_count(DayCount::Act365F)

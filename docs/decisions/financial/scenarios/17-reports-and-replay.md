@@ -108,7 +108,7 @@ Report metadata stamps engine configuration's results metadata/rounding mode. `e
 
 ## Persistence and validation boundaries
 
-`ScenarioEnvelope` uses exactly `finstack_quant.scenario/1`, rejects unknown fields, and delegates canonical content hashing to core. `from_slice_strict` decodes with caller `LoadLimits`, then performs semantic scenario validation and returns a validation report. `new` and hashing do not themselves validate market dependencies or scenario semantics. Bare `ScenarioSpec::from_json` validates but is not the versioned byte-loader path.
+A scenario is persisted and published as the bare `ScenarioSpec` (`scenario.schema.json`), the form every host ingests; `ScenarioSpec::from_json` decodes strictly (unknown fields rejected) and validates. Canonical content hashing is core's `content_hash` over the spec. The former versioned `ScenarioEnvelope` (`finstack_quant.scenario/1`) and its `from_slice_strict` loader had no non-test caller and were deleted (scenarios audit 2026-12-06 m9/F13, owner decision D6).
 
 `ApplicationEnvelope::from_contexts` serializes market, optional model and optional canonical instrument envelopes plus report. Unsupported instrument canonical serialization errors rather than dropping the instrument. The envelope does not include an explicit rate-binding map, selected calendar object, scenario specification, engine/provider cache or complete source/provenance hash; a full replay bundle requires those inputs elsewhere. Market snapshot semantics, including quote-only FX restore, are shared core contracts.
 

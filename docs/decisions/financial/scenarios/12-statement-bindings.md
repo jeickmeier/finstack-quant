@@ -91,13 +91,13 @@
 
 ## Observed choice and rationale at the audit revision
 
-Observed choice: adjust only stored values belonging to periods marked non-actual, preserving actual historical values and money currencies. Rate bindings calculate one dimensionless scalar from a curve and assign it to every existing forecast entry in the selected node. They do not derive period-specific forward rates for each forecast period.
+Observed choice: adjust only stored values belonging to periods marked non-actual, preserving actual historical values and money currencies. Rate bindings calculate one dimensionless scalar from a curve and assign it to every forecast period of the selected node: each explicit forecast entry and, for a node with a forecast spec, each spec-driven forecast period (as an explicit value, which outranks the spec). They do not derive period-specific forward rates for each forecast period.
 
 ## Forecast algorithm and outcome
 
-Collect non-actual period IDs from the model. Look up the exact node. If `values=None`, return `false`; otherwise visit stored values whose period ID is in that set. Percentage adjustment multiplies by `1+pct/100`; scalar values use f64 multiplication and money values use checked money multiplication. Assignment preserves scalar versus amount representation and the amount's currency. No missing forecast cells are created, and formula/forecast-method definitions are not rewritten.
+Collect non-actual period IDs from the model and look up the exact node. The targets are every forecast period holding an explicit value and, when the node carries a `ForecastSpec`, every other forecast period too (scenarios audit 2026-12-06 M3). Explicit values are adjusted in place: percentage adjustment multiplies by `1+pct/100`, scalar values use f64 multiplication and money values use checked money multiplication; assignment preserves scalar versus amount representation and the amount's currency. A spec-driven period receives an explicit value, which outranks the spec (Value > Forecast): a percentage shock writes its evaluated value (model evaluated against the scenario market at the scenario date) times the factor, an assignment writes the assigned value, in the node's currency when it is monetary. The spec then no longer drives those periods. Each call returns the number of values changed.
 
-**Observed report discrepancy:** `Some(values)` returns `true` even for an empty map, an actual-only map, or a map with no matching forecast IDs. Those calls can count as applied and trigger reevaluation without changing a forecast value. A money error can occur after earlier cells have been changed; the engine records a warning and continues. Finite spec inputs do not themselves prevent overflow of unchecked scalar multiplication.
+**Nothing to change:** a forecast shock on a node with no explicit forecast value and no forecast spec is a validation error, raised before any mutation together with the missing-node check. A rate binding that assigns no forecast value records `RateBindingNoForecastValues` and is not counted. A money error can occur after earlier cells have been changed; the engine records a warning and continues. Finite spec inputs do not themselves prevent overflow of unchecked scalar multiplication.
 
 ## Rate-binding algorithm and conventions
 
@@ -111,7 +111,7 @@ The tenor boundary check concerns the queried start for forwards, not a separate
 
 ## Selection and evidence
 
-Existing context bindings run after market shocks; inline bindings and percent/assignment operations then run in their original order. Binding failures become warnings; absence of any statement model is a hard error. `reevaluate_model` invokes a new default `Evaluator`, returns its warnings and discards calculated results. The model remains the shocked input specification, not a materialized output statement.
+Existing context bindings run after market shocks; inline bindings and percent/assignment operations then run in their original order. A missing statement model, a missing node and a binding to a curve in neither the discount nor the forward collection are errors raised before any mutation; other binding failures become warnings. The engine does not evaluate the model (the discarded phase-4 re-evaluation was deleted); the model remains the shocked input specification, and callers evaluate it for results.
 
 Owning source: [adapters/statements.rs](../../../../finstack-quant/scenarios/src/adapters/statements.rs), [engine ordering](../../../../finstack-quant/scenarios/src/engine/mod.rs). Inspected unit tests preserve actual values and compare discount/forward conversions to accumulation formulas, including Act365F-to-Act360 output. [Statement integration tests](../../../../finstack-quant/scenarios/tests/integration/statement_test.rs) locate monetary-node rejection and nonmutating invalid-rate-conversion assertions. These are conversion/contract checks; they do not validate an accounting forecast policy.
 

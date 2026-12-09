@@ -100,7 +100,6 @@ fn generate_effects(
             nodes,
             *match_mode,
             ctx.market,
-            ctx.as_of,
         ),
         OperationSpec::VolIndexParallelPts { curve_id, points } => {
             adapters::curves::vol_index_parallel_effects(curve_id, *points, ctx)
@@ -405,11 +404,10 @@ pub(super) fn generate_replace_curve_effects_parallel(
     env: &HazardApplyEnv<'_>,
 ) -> Result<Vec<Vec<ScenarioEffect>>> {
     let market = &*ctx.market;
-    let as_of = ctx.as_of;
     // Several failing ops report the first failing op in op order, the same
     // error the serial path returns.
     finstack_quant_core::parallel::try_map_ordered(ops, |op| {
-        adapters::curves::generate_replace_curve_effects(op, market, as_of, env)
+        adapters::curves::generate_replace_curve_effects(op, market, env)
     })
 }
 

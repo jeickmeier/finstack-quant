@@ -466,7 +466,7 @@ export async function generate(repo = repoRoot, contracts) {
           "check_suite_spec",
           "rollup_spec",
           "scenario_set",
-          "scenario_spec",
+          "scenario",
           "scenario_diff",
           "scenario_grid",
           "standard_deal_params",

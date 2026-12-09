@@ -53,9 +53,8 @@ pub enum OperationSpec {
 
     /// Equity price percent shock.
     ///
-    /// `pct` may be `<= -100`: stocks can be stressed to zero or below in
-    /// tail-risk scenarios, since downstream pricers handle non-positive prices
-    /// (default events, fair-value floors).
+    /// `pct >= -100`: exactly -100% wipes the price to zero (a default-style
+    /// stress); below -100% is rejected at validation.
     ///
     /// # Example
     /// ```rust
@@ -75,7 +74,8 @@ pub enum OperationSpec {
 
     /// Instrument price shock by exact attribute match.
     ///
-    /// `pct` may be `<= -100`: legitimate write-down stress.
+    /// `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    /// rejected at validation.
     ///
     /// # Example
     /// ```rust
@@ -110,6 +110,12 @@ pub enum OperationSpec {
 
     /// Parallel additive shift in rate basis points for a discount, forward,
     /// par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
+    ///
+    /// The rate shifted depends on the curve kind: the continuous zero rate
+    /// for discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp
+    /// shock moves a 12M simple forward at 10% by about 110.6bp), the
+    /// annual-compounded CPI growth rate for inflation curves, and the par
+    /// CDS spread quotes (re-solved to par) for par CDS curves.
     /// Commodity curves use [`OperationSpec::CommodityCurveParallelPct`].
     /// Volatility index curves use [`OperationSpec::VolIndexParallelPts`].
     ///
@@ -141,7 +147,10 @@ pub enum OperationSpec {
 
     /// Node-specific additive rate shifts in basis points.
     ///
-    /// One basis point is 0.0001 in decimal rate space.
+    /// One basis point is 0.0001 in decimal rate space, in the rate named for
+    /// [`OperationSpec::CurveParallelBp`]. An interpolated inflation node must
+    /// lie at or beyond the curve's first positive pillar (the base CPI at
+    /// t = 0 is fixed).
     /// Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
     ///
     /// # Example
@@ -275,10 +284,12 @@ pub enum OperationSpec {
     ///
     /// Shocks are **sticky-strike** multiplicative grid moves: each stored
     /// `(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.
-    /// Run surface diagnostics separately on the shocked artifact.
+    /// Each calendar-arbitrage violation on the shocked grid (total variance
+    /// falling with expiry in a column) is reported as a
+    /// `VolSurfaceCalendarArbitrage` warning; the shock still applies.
     ///
-    /// `pct` must satisfy `pct >= -100` (`-100%` collapses vols to `0.0`;
-    /// `pct < -100` fails validation).
+    /// `pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses
+    /// vols to `0.0`; `pct < -100` fails validation).
     ///
     /// # Example
     /// ```rust
@@ -328,6 +339,11 @@ pub enum OperationSpec {
 
     /// Statement forecast percent change.
     ///
+    /// Scales every forecast period of the node: explicit forecast values in
+    /// place and, for a node with a forecast spec, each spec-driven period's
+    /// evaluated value, written back as an explicit value. A node with neither
+    /// is a validation error; actual periods are never changed.
+    ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
@@ -345,6 +361,10 @@ pub enum OperationSpec {
     },
 
     /// Statement forecast value assignment.
+    ///
+    /// Assigns the value to every forecast period of the node, including the
+    /// spec-driven periods of a node with a forecast spec. A node with neither
+    /// explicit forecast values nor a forecast spec is a validation error.
     ///
     /// # Example
     /// ```rust
@@ -395,6 +415,9 @@ pub enum OperationSpec {
 
     /// Instrument spread shock by exact attribute match (FI only).
     ///
+    /// Matches whose pricer cannot read the scenario spread are left unchanged
+    /// and reported, as for [`OperationSpec::InstrumentSpreadBpByType`].
+    ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
@@ -427,7 +450,8 @@ pub enum OperationSpec {
 
     /// Instrument price shock by type.
     ///
-    /// `pct` may be `<= -100`: legitimate write-down stress.
+    /// `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    /// rejected at validation.
     ///
     /// # Example
     /// ```rust
@@ -448,13 +472,18 @@ pub enum OperationSpec {
 
     /// Instrument spread shock by type.
     ///
+    /// Only instruments whose pricer reads the scenario spread take the shock
+    /// (today bonds with no options, no credit curve and no price-pinning
+    /// quote). Any other match is left unchanged, is not counted as applied and
+    /// raises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).
+    ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
     /// use finstack_quant_valuations::pricer::InstrumentType;
     ///
     /// let op = OperationSpec::InstrumentSpreadBpByType {
-    ///     instrument_types: vec![InstrumentType::Cds],
+    ///     instrument_types: vec![InstrumentType::Bond],
     ///     bp: 100.0,
     /// };
     /// ```

@@ -4313,11 +4313,15 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
+      kind: "unresolved_target";
       /**
-       * Equity price identifier.
+       * The unresolved identifier or filter, as written in the operation.
        */
-      id: string;
-      kind: "equity_not_found";
+      target: string;
+      /**
+       * What kind of target failed to resolve.
+       */
+      target_kind: UnresolvedTargetKind;
       [k: string]: unknown;
     }
   | {
@@ -4349,18 +4353,6 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
-      kind: "statement_node_no_values";
-      /**
-       * Statement node identifier.
-       */
-      node_id: string;
-      /**
-       * Operation that was attempted (e.g. `"forecast_percent"`).
-       */
-      op: string;
-      [k: string]: unknown;
-    }
-  | {
       kind: "statement_op_failed";
       /**
        * Statement node identifier.
@@ -4378,22 +4370,6 @@ export type Warning =
     }
   | {
       /**
-       * Free-text detail from the evaluator (already includes context).
-       */
-      detail: string;
-      kind: "model_evaluation";
-      [k: string]: unknown;
-    }
-  | {
-      kind: "model_reevaluation_failed";
-      /**
-       * Underlying error message.
-       */
-      reason: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
        * Free-text detail naming the inconsistent pair and computed values.
        */
       detail: string;
@@ -4402,26 +4378,18 @@ export type Warning =
     }
   | {
       /**
-       * Canonical instrument type that could not apply the shock directly.
+       * Canonical type of the instrument that could not take the shock.
        */
       inst_type: InstrumentType;
-      kind: "instrument_shock_fallback";
       /**
-       * Instrument label (id / name / unidentified).
+       * Identifier of the instrument left unchanged.
        */
-      label: string;
+      instrument_id: string;
+      kind: "instrument_shock_not_applied";
       /**
        * Whether the shock is a price (`"price"`) or spread (`"spread"`).
        */
       shock_kind: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Free-text description of the filter (e.g. `IndexMap` debug form).
-       */
-      filter_desc: string;
-      kind: "instrument_shock_no_match";
       [k: string]: unknown;
     }
   | {
@@ -4465,6 +4433,34 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
+      /**
+       * Earlier expiry, in years.
+       */
+      earlier_expiry: number;
+      /**
+       * Total variance at the earlier expiry.
+       */
+      earlier_total_variance: number;
+      kind: "vol_surface_calendar_arbitrage";
+      /**
+       * Later expiry, in years.
+       */
+      later_expiry: number;
+      /**
+       * Total variance at the later expiry, below the earlier one.
+       */
+      later_total_variance: number;
+      /**
+       * Strike of the column.
+       */
+      secondary_value: number;
+      /**
+       * Volatility-surface identifier.
+       */
+      vol_surface_id: string;
+      [k: string]: unknown;
+    }
+  | {
       kind: "vol_surface_bucket_empty_selection";
       /**
        * Volatility-surface identifier.
@@ -4484,6 +4480,10 @@ export type Warning =
       reason: string;
       [k: string]: unknown;
     };
+/**
+ * Kind of target named by a [`Warning::UnresolvedTarget`].
+ */
+export type UnresolvedTargetKind = "equity" | "instrument_types" | "instrument_attrs";
 /**
  * Strongly-typed instrument classification for pricer dispatch.
  *
@@ -5053,8 +5053,9 @@ export type OperationSpec =
  * existing pillar. [`TenorMatchMode::Interpolate`] distributes the bump
  * across the two adjacent knots, then **calibrates those pillar deltas so
  * the curve's native interpolant hits the requested shock at the requested
- * tenor** (discount zeros, inflation implied annual rates, forward rates,
- * and commodity price forwards). The initial guess is the minimum-norm
+ * tenor** (discount and forward continuous zero rates `−ln P(t)/t`,
+ * inflation implied annual-compounded CPI growth, and commodity price
+ * forwards). The initial guess is the minimum-norm
  * `1/Σw²` split; a few scale/Newton iterations adjust it when the live
  * interpolant is not linear-on-rate. On-pillar requests reduce to a single
  * full-size pillar bump. Delivery is first-order only for par-CDS
@@ -5097,10 +5098,6 @@ export type TimeRollMode = "business_days" | "calendar_days" | "approximate";
  * Controls how shocks at multiple hierarchy levels combine for a single market target.
  */
 export type ResolutionMode = "most_specific_wins" | "cumulative";
-/**
- * Exact schema marker accepted by [`ScenarioEnvelope`].
- */
-export type ScenarioSchema = "finstack_quant.scenario/1";
 /**
  * Severity classification for stress scenarios.
  *
@@ -19281,12 +19278,6 @@ export interface ScenarioChangeManifest {
    * Concrete market-data targets changed by applied effects.
    */
   market_targets: ScenarioMarketTarget[];
-  /**
-   * Whether instruments were inserted, removed, or reordered.
-   *
-   * Scenario operations do not change portfolio shape, so this stays `false`.
-   */
-  portfolio_shape_changed: boolean;
 }
 /**
  * Metadata bundle that accompanies valuation outputs.
@@ -19395,14 +19386,18 @@ export interface RollForwardReport {
    */
   failed_instruments: [string, string][];
   /**
-   * Per-instrument carry accrual (if instruments provided), grouped by currency.
+   * Carry of each instrument over the roll, as `(instrument id, amount)`
+   * in input order, when instruments were supplied.
+   *
+   * One amount per instrument, in that instrument's PV currency:
+   * `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+   * the same window. Cash paid in another currency is converted at its
+   * payment-date FX rate. An instrument whose last payment falls inside
+   * the roll is valued at that date. The roll records crossed coupon
+   * fixings with existing observations taking priority, where theta keeps
+   * the opening projection; that is the one input in which the two differ.
    */
-  instrument_carry: [
-    string,
-    {
-      [k: string]: Money;
-    }
-  ][];
+  instrument_carry: [string, Money][];
   /**
    * New as-of date after roll.
    */
@@ -19412,7 +19407,8 @@ export interface RollForwardReport {
    */
   old_date: DateWire;
   /**
-   * Total P&L from carry, grouped by currency.
+   * Sum of `instrument_carry` per PV currency, with no cross-currency
+   * conversion.
    */
   total_carry: {
     [k: string]: Money;
@@ -20518,30 +20514,7 @@ export interface RateBindingSpec {
   tenor: string;
 }
 /**
- * Versioned scenario specification with typed market, instrument, statement, and time-roll operations.
- */
-export interface ScenarioEnvelope {
-  /**
-   * Bare scenario specification used by in-process APIs.
-   */
-  scenario: ScenarioSpec;
-  /**
-   * Exact scenario contract marker.
-   */
-  schema: ScenarioSchema;
-}
-/**
- * A complete scenario specification with metadata and ordered operations.
- *
- * # Fields
- * - `id`: Stable identifier used for persistence and reporting.
- * - `name`: Optional display name for UI or logs.
- * - `description`: Optional text describing the intent of the scenario.
- * - `operations`: Ordered list of [`OperationSpec`] values to execute.
- * - `priority`: Used by [`compose_scenarios`]
- *   to determine merge ordering (lower numbers run first).
- * - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
- *   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
+ * Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.
  */
 export interface ScenarioSpec {
   /**
@@ -20561,14 +20534,19 @@ export interface ScenarioSpec {
    */
   operations: OperationSpec[];
   /**
-   * Priority for composition (lower value = higher priority).
+   * Composition order for [`compose_scenarios`]: lower values are
+   * concatenated first (ties keep input order). It only orders operations;
+   * it does not let one scenario override another.
    */
   priority?: number;
   /**
    * Resolution mode for hierarchy-targeted operations.
    *
    * Only relevant when operations use hierarchy targeting.
-   * Default: [`ResolutionMode::MostSpecificWins`].
+   * Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
+   * expansion at the deepest matched depth of a target survives, so two
+   * operations that reach a curve at the same depth (e.g. two composed
+   * scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
    */
   resolution_mode?: ResolutionMode;
 }

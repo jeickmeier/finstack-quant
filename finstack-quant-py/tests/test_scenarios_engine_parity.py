@@ -239,7 +239,11 @@ def test_report_exposes_structured_warnings_and_counters() -> None:
     report = result.report
     assert isinstance(report, ApplicationReport)
     assert report.warning_count == len(report.warnings) == 1
-    assert report.warnings[0]["kind"] == "equity_not_found"
+    assert report.warnings[0] == {
+        "kind": "unresolved_target",
+        "target_kind": "equity",
+        "target": "MISSING",
+    }
     assert "warnings=1" in repr(result)
     assert "operations_applied=" in repr(report)
 
@@ -804,3 +808,25 @@ def test_scenario_attribution_keeps_contract_effects_separate_from_market_moves(
     assert both.mark_pnl.total == pytest.approx(scenario_pnl(book, [mixed], market)[0].pnl.total)
     assert both.total_pnl.amount == pytest.approx(both.market_attribution.total_pnl.amount + both.contract_pnl.total)
     assert market.to_json() == original_market
+
+
+# ---------------------------------------------------------------------------
+# Binding contract pins (scenarios audit S13: b5 and the ScenarioSpec nit)
+# ---------------------------------------------------------------------------
+
+
+def test_commodity_curve_node_pct_defaults_to_interpolate() -> None:
+    op = OperationSpec.commodity_curve_node_pct("WTI", [("1Y", 5.0)])
+    assert json.loads(op.to_json())["match_mode"] == "interpolate"
+
+
+def test_compute_horizon_return_unknown_calendar_raises_key_error() -> None:
+    with pytest.raises(KeyError):
+        compute_horizon_return(_deposit_json(), _market(), AS_OF, _up_25(), calendar_id="NOT-A-CALENDAR")
+
+
+def test_scenario_spec_omitted_options_take_the_rust_defaults() -> None:
+    spec = ScenarioSpec("defaults", [])
+    assert (spec.priority, spec.resolution_mode) == (0, "most_specific_wins")
+    explicit = ScenarioSpec("explicit", [], priority=None, resolution_mode=None)
+    assert (explicit.priority, explicit.resolution_mode) == (0, "most_specific_wins")

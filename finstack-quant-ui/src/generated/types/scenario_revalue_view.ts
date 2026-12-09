@@ -422,11 +422,15 @@ export type DB3A70F30000C75370Aed =
       [k: string]: unknown;
     }
   | {
+      kind: "unresolved_target";
       /**
-       * Equity price identifier.
+       * The unresolved identifier or filter, as written in the operation.
        */
-      id: string;
-      kind: "equity_not_found";
+      target: string;
+      /**
+       * What kind of target failed to resolve.
+       */
+      target_kind: "equity" | "instrument_types" | "instrument_attrs";
       [k: string]: unknown;
     }
   | {
@@ -458,18 +462,6 @@ export type DB3A70F30000C75370Aed =
       [k: string]: unknown;
     }
   | {
-      kind: "statement_node_no_values";
-      /**
-       * Statement node identifier.
-       */
-      node_id: string;
-      /**
-       * Operation that was attempted (e.g. `"forecast_percent"`).
-       */
-      op: string;
-      [k: string]: unknown;
-    }
-  | {
       kind: "statement_op_failed";
       /**
        * Statement node identifier.
@@ -487,22 +479,6 @@ export type DB3A70F30000C75370Aed =
     }
   | {
       /**
-       * Free-text detail from the evaluator (already includes context).
-       */
-      detail: string;
-      kind: "model_evaluation";
-      [k: string]: unknown;
-    }
-  | {
-      kind: "model_reevaluation_failed";
-      /**
-       * Underlying error message.
-       */
-      reason: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
        * Free-text detail naming the inconsistent pair and computed values.
        */
       detail: string;
@@ -511,7 +487,7 @@ export type DB3A70F30000C75370Aed =
     }
   | {
       /**
-       * Canonical instrument type that could not apply the shock directly.
+       * Canonical type of the instrument that could not take the shock.
        */
       inst_type:
         | "bond"
@@ -593,23 +569,15 @@ export type DB3A70F30000C75370Aed =
         | "volatility_index_future_option"
         | "asset_backed_facility"
         | "structured_credit_tranche";
-      kind: "instrument_shock_fallback";
       /**
-       * Instrument label (id / name / unidentified).
+       * Identifier of the instrument left unchanged.
        */
-      label: string;
+      instrument_id: string;
+      kind: "instrument_shock_not_applied";
       /**
        * Whether the shock is a price (`"price"`) or spread (`"spread"`).
        */
       shock_kind: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Free-text description of the filter (e.g. `IndexMap` debug form).
-       */
-      filter_desc: string;
-      kind: "instrument_shock_no_match";
       [k: string]: unknown;
     }
   | {
@@ -650,6 +618,34 @@ export type DB3A70F30000C75370Aed =
        */
       detail: string;
       kind: "interpolated_node_bump_first_order";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Earlier expiry, in years.
+       */
+      earlier_expiry: number;
+      /**
+       * Total variance at the earlier expiry.
+       */
+      earlier_total_variance: number;
+      kind: "vol_surface_calendar_arbitrage";
+      /**
+       * Later expiry, in years.
+       */
+      later_expiry: number;
+      /**
+       * Total variance at the later expiry, below the earlier one.
+       */
+      later_total_variance: number;
+      /**
+       * Strike of the column.
+       */
+      secondary_value: number;
+      /**
+       * Volatility-surface identifier.
+       */
+      vol_surface_id: string;
       [k: string]: unknown;
     }
   | {
@@ -2139,12 +2135,6 @@ export interface D_85Fe99734Ff4D8A1Aea4 {
    * Concrete market-data targets changed by applied effects.
    */
   market_targets: D_67Be71F4Ec3Ffee70C10[];
-  /**
-   * Whether instruments were inserted, removed, or reordered.
-   *
-   * Scenario operations do not change portfolio shape, so this stays `false`.
-   */
-  portfolio_shape_changed: boolean;
 }
 /**
  * Metadata bundle that accompanies valuation outputs.
@@ -2266,14 +2256,18 @@ export interface D_0A43177Fe4B231Ba916E {
    */
   failed_instruments: [string, string][];
   /**
-   * Per-instrument carry accrual (if instruments provided), grouped by currency.
+   * Carry of each instrument over the roll, as `(instrument id, amount)`
+   * in input order, when instruments were supplied.
+   *
+   * One amount per instrument, in that instrument's PV currency:
+   * `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+   * the same window. Cash paid in another currency is converted at its
+   * payment-date FX rate. An instrument whose last payment falls inside
+   * the roll is valued at that date. The roll records crossed coupon
+   * fixings with existing observations taking priority, where theta keeps
+   * the opening projection; that is the one input in which the two differ.
    */
-  instrument_carry: [
-    string,
-    {
-      [k: string]: DCb65A07B391B5827Ea71;
-    }
-  ][];
+  instrument_carry: [string, DCb65A07B391B5827Ea71][];
   /**
    * New as-of date after roll.
    */
@@ -2283,7 +2277,8 @@ export interface D_0A43177Fe4B231Ba916E {
    */
   old_date: string;
   /**
-   * Total P&L from carry, grouped by currency.
+   * Sum of `instrument_carry` per PV currency, with no cross-currency
+   * conversion.
    */
   total_carry: {
     [k: string]: DCb65A07B391B5827Ea71;

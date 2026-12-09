@@ -3295,9 +3295,18 @@ class RollForwardReport(TypedDict):
     """
     Instruments whose carry calculation failed but did not abort the roll.
     """
-    instrument_carry: list[tuple[str, dict[str, Money]] | list[str | dict[str, Money]]]
+    instrument_carry: list[tuple[str, Money] | list[str | Money]]
     """
-    Per-instrument carry accrual (if instruments provided), grouped by currency.
+    Carry of each instrument over the roll, as `(instrument id, amount)`
+    in input order, when instruments were supplied.
+
+    One amount per instrument, in that instrument's PV currency:
+    `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+    the same window. Cash paid in another currency is converted at its
+    payment-date FX rate. An instrument whose last payment falls inside
+    the roll is valued at that date. The roll records crossed coupon
+    fixings with existing observations taking priority, where theta keeps
+    the opening projection; that is the one input in which the two differ.
     """
     new_date: DateWire
     """
@@ -3309,7 +3318,8 @@ class RollForwardReport(TypedDict):
     """
     total_carry: dict[str, Money]
     """
-    Total P&L from carry, grouped by currency.
+    Sum of `instrument_carry` per PV currency, with no cross-currency
+    conversion.
     """
 
 RoundingMode: TypeAlias = (
@@ -3998,6 +4008,11 @@ class UnmatchedEntryDict(TypedDict):
     Portfolio position identifier.
     """
 
+UnresolvedTargetKind: TypeAlias = Literal["equity", "instrument_types", "instrument_attrs"]
+"""
+Kind of target named by a [`Warning::UnresolvedTarget`].
+"""
+
 class VmParameters(TypedDict):
     """
     Variation margin parameters.
@@ -4103,21 +4118,30 @@ class WarningDiscountCurveHeuristic(TypedDict):
     Reason text describing the heuristic path.
     """
 
-class WarningEquityNotFound(TypedDict):
+class WarningUnresolvedTarget(TypedDict):
     """
-    Equity identifier was missing from the market context; no bump applied.
+    A shock named a target that resolved to nothing, so it was not applied
+    and is not counted in `operations_applied`: an equity id absent from
+    the market, or an instrument filter that matched no instrument.
+    Unknown curves, surfaces, statement nodes and rate-binding curves are
+    errors instead.
     """
 
-    id: str
+    kind: Literal["unresolved_target"]
+    target: str
     """
-    Equity price identifier.
+    The unresolved identifier or filter, as written in the operation.
     """
-    kind: Literal["equity_not_found"]
+    target_kind: UnresolvedTargetKind
+    """
+    What kind of target failed to resolve.
+    """
 
 class WarningRateBindingNoForecastValues(TypedDict):
     """
     Rate binding produced no statement update because the target node has
-    no explicit forecast values.
+    no forecast period to assign: no explicit forecast value and no
+    forecast spec. The binding is not counted as applied.
     """
 
     curve_id: str
@@ -4149,21 +4173,6 @@ class WarningRateBindingFailed(TypedDict):
     Underlying error message.
     """
 
-class WarningStatementNodeNoValues(TypedDict):
-    """
-    Statement node had no forecast values to modify.
-    """
-
-    kind: Literal["statement_node_no_values"]
-    node_id: str
-    """
-    Statement node identifier.
-    """
-    op: str
-    """
-    Operation that was attempted (e.g. `"forecast_percent"`).
-    """
-
 class WarningStatementOpFailed(TypedDict):
     """
     Statement operation failed.
@@ -4183,28 +4192,6 @@ class WarningStatementOpFailed(TypedDict):
     Underlying error message.
     """
 
-class WarningModelEvaluation(TypedDict):
-    """
-    Model evaluator emitted a warning during re-evaluation.
-    """
-
-    detail: str
-    """
-    Free-text detail from the evaluator (already includes context).
-    """
-    kind: Literal["model_evaluation"]
-
-class WarningModelReevaluationFailed(TypedDict):
-    """
-    Model re-evaluation failed.
-    """
-
-    kind: Literal["model_reevaluation_failed"]
-    reason: str
-    """
-    Underlying error message.
-    """
-
 class WarningFxTriangulationInconsistent(TypedDict):
     """
     FX shock left a non-pivot direct quote inconsistent with the pivot-
@@ -4217,36 +4204,29 @@ class WarningFxTriangulationInconsistent(TypedDict):
     """
     kind: Literal["fx_triangulation_inconsistent"]
 
-class WarningInstrumentShockFallback(TypedDict):
+class WarningInstrumentShockNotApplied(TypedDict):
     """
-    Instrument shock fell back to attribute metadata because no pricing
-    override was exposed by the instrument's pricer.
+    A matched instrument's pricer cannot honour the shock, so it was left
+    unchanged: not counted in `operations_applied` and not listed in
+    `changed_instrument_indices`. A price shock needs scenario pricing
+    overrides; a spread shock also needs the pricer to read the scenario
+    spread (today only bonds with no options, no credit curve and no
+    price-pinning quote do).
     """
 
     inst_type: InstrumentType
     """
-    Canonical instrument type that could not apply the shock directly.
+    Canonical type of the instrument that could not take the shock.
     """
-    kind: Literal["instrument_shock_fallback"]
-    label: str
+    instrument_id: str
     """
-    Instrument label (id / name / unidentified).
+    Identifier of the instrument left unchanged.
     """
+    kind: Literal["instrument_shock_not_applied"]
     shock_kind: str
     """
     Whether the shock is a price (`"price"`) or spread (`"spread"`).
     """
-
-class WarningInstrumentShockNoMatch(TypedDict):
-    """
-    Instrument shock found no instruments matching the filter.
-    """
-
-    filter_desc: str
-    """
-    Free-text description of the filter (e.g. `IndexMap` debug form).
-    """
-    kind: Literal["instrument_shock_no_match"]
 
 class WarningCorrelationShockNoMatch(TypedDict):
     """
@@ -4310,6 +4290,41 @@ class WarningInterpolatedNodeBumpFirstOrder(TypedDict):
     """
     kind: Literal["interpolated_node_bump_first_order"]
 
+class WarningVolSurfaceCalendarArbitrage(TypedDict):
+    """
+    A shocked strike volatility surface has calendar arbitrage on its
+    stored grid: in one strike column, total variance `σ²·t` falls from an
+    expiry to the next. The shock still applies. The check is a
+    fixed-strike heuristic (see `VolSurface::calendar_violations`), run
+    only on unshifted strike surfaces; one warning per adjacent pair.
+    """
+
+    earlier_expiry: float
+    """
+    Earlier expiry, in years.
+    """
+    earlier_total_variance: float
+    """
+    Total variance at the earlier expiry.
+    """
+    kind: Literal["vol_surface_calendar_arbitrage"]
+    later_expiry: float
+    """
+    Later expiry, in years.
+    """
+    later_total_variance: float
+    """
+    Total variance at the later expiry, below the earlier one.
+    """
+    secondary_value: float
+    """
+    Strike of the column.
+    """
+    vol_surface_id: str
+    """
+    Volatility-surface identifier.
+    """
+
 class WarningVolSurfaceBucketEmptySelection(TypedDict):
     """
     Vol-surface bucket shock selected zero grid points (no-op).
@@ -4340,20 +4355,17 @@ class WarningTimeRollInstrumentFailed(TypedDict):
 
 Warning: TypeAlias = (
     WarningDiscountCurveHeuristic
-    | WarningEquityNotFound
+    | WarningUnresolvedTarget
     | WarningRateBindingNoForecastValues
     | WarningRateBindingFailed
-    | WarningStatementNodeNoValues
     | WarningStatementOpFailed
-    | WarningModelEvaluation
-    | WarningModelReevaluationFailed
     | WarningFxTriangulationInconsistent
-    | WarningInstrumentShockFallback
-    | WarningInstrumentShockNoMatch
+    | WarningInstrumentShockNotApplied
     | WarningCorrelationShockNoMatch
     | WarningCorrelationClamped
     | WarningTenorExtrapolated
     | WarningInterpolatedNodeBumpFirstOrder
+    | WarningVolSurfaceCalendarArbitrage
     | WarningVolSurfaceBucketEmptySelection
     | WarningTimeRollInstrumentFailed
 )
@@ -6483,12 +6495,6 @@ class ScenarioChangeManifest(TypedDict):
     market_targets: list[ScenarioMarketTarget]
     """
     Concrete market-data targets changed by applied effects.
-    """
-    portfolio_shape_changed: bool
-    """
-    Whether instruments were inserted, removed, or reordered.
-
-    Scenario operations do not change portfolio shape, so this stays `false`.
     """
 
 class ShockMagnitudeUniform(TypedDict):
@@ -8953,6 +8959,7 @@ __all__ = [
     "TradeUniverse",
     "TwrrPeriod",
     "UnmatchedEntry",
+    "UnresolvedTargetKind",
     "ValidationReport",
     "VmParameters",
     "VolAttribution",

@@ -437,53 +437,65 @@ impl finstack_quant_cashflows::CashflowScheduleSource for DollarRoll {
         Ok(Some(self.notional))
     }
 
+    /// Settlement flows of both legs: the invoice (price plus settlement-month
+    /// accrued) and the delivered pool valued at market on the settlement date,
+    /// the same value the TBA leg's mark uses. The front sale receives its
+    /// invoice and delivers the pool; the back purchase pays its invoice and
+    /// receives the pool. Delivery is projected only for legs that settle
+    /// after `as_of`; a settled leg keeps its invoice alone.
     fn raw_cashflow_schedule(
         &self,
-        _market: &finstack_quant_core::market_data::context::MarketContext,
-        _as_of: Date,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        let front_date = self.effective_front_settlement_date()?;
-        let back_date = self.effective_back_settlement_date()?;
         let ccy = self.notional.currency();
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
-            vec![
-                (
-                    front_date,
-                    Money::new(self.trade_cash_amount(self.front_price, front_date)?, ccy)?,
-                ),
-                (
-                    back_date,
-                    Money::new(-self.trade_cash_amount(self.back_price, back_date)?, ccy)?,
-                ),
-            ]
-            .into_iter()
-            .map(
-                |(date, cash): (
-                    finstack_quant_core::dates::Date,
-                    finstack_quant_core::money::Money,
-                )| {
-                    // The exchanged amount is the principal movement (record
-                    // CORE-CONVENTIONS-015 #4).
+        let mut flows = Vec::with_capacity(4);
+        for (leg, sign) in [(self.front_leg()?, 1.0), (self.back_leg()?, -1.0)] {
+            let date = leg.effective_settlement_date()?;
+            // The invoice is the principal movement (record
+            // CORE-CONVENTIONS-015 #4).
+            let invoice = Money::new(sign * self.trade_cash_amount(leg.trade_price, date)?, ccy)?;
+            flows.push(
+                finstack_quant_core::cashflow::CashFlowParams::new(
+                    date,
+                    None,
+                    invoice,
+                    CFKind::Notional,
+                    0.0,
+                    None,
+                )
+                .with_principal_delta(invoice.checked_neg())
+                .with_principal_date(date)
+                .build()?,
+            );
+            if date > as_of {
+                // The pool is the invoice's market-valued counterpart; it moves
+                // no further principal.
+                let pool = crate::tba::pricer::resolve_assumed_pool(&leg)?;
+                let delivered = crate::mbs_passthrough::pricer::price_mbs(&pool, market, date)?;
+                flows.push(
                     finstack_quant_core::cashflow::CashFlowParams::new(
                         date,
                         None,
-                        cash,
+                        Money::new(-sign * delivered.amount(), ccy)?,
                         CFKind::Notional,
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
+                    .with_principal_delta(Money::new(0.0, ccy)?)
                     .with_principal_date(date)
-                    .build()
-                },
-            )
-            .collect::<finstack_quant_core::Result<Vec<_>>>()?,
+                    .build()?,
+                );
+            }
+        }
+        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+            flows,
             finstack_quant_core::dates::DayCount::Act365F,
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: Some(self.notional),
                 meta: finstack_quant_cashflows::builder::CashFlowMeta {
                     representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
                     ..Default::default()
                 },
             },
@@ -598,34 +610,49 @@ mod tests {
     }
 
     #[test]
-    fn test_cashflow_provider_emits_front_and_back_trade_flows() {
+    fn test_cashflow_provider_emits_invoice_and_delivered_pool_per_leg() {
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
         let as_of = Date::from_calendar_date(2024, time::Month::January, 15).expect("valid date");
         let roll = DollarRoll::example().expect("DollarRoll example is valid");
-        let market = finstack_quant_core::market_data::context::MarketContext::new();
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .knots([(0.0, 1.0), (40.0, 0.3)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("curve");
+        let market = finstack_quant_core::market_data::context::MarketContext::new()
+            .insert(curve)
+            .expect("market");
 
         let flows = roll
             .dated_cashflows(&market, as_of)
-            .expect("contractual settlement schedule should build");
+            .expect("settlement schedule should build");
 
-        assert_eq!(
-            flows.len(),
-            2,
-            "dollar roll should emit front and back settlements"
-        );
-        assert_eq!(
-            flows[0].0,
-            roll.effective_front_settlement_date()
-                .expect("front settle")
-        );
-        assert_eq!(
-            flows[1].0,
-            roll.effective_back_settlement_date().expect("back settle")
-        );
-        assert!(flows[0].1.amount() > 0.0, "front sale should be a receipt");
-        assert!(
-            flows[1].1.amount() < 0.0,
-            "back purchase should be a payment"
-        );
+        let front = roll.effective_front_settlement_date().expect("front");
+        let back = roll.effective_back_settlement_date().expect("back");
+        let dates: Vec<_> = flows.iter().map(|(date, _)| *date).collect();
+        assert_eq!(dates, vec![front, front, back, back]);
+        // Each settlement exchanges an invoice for the pool: one receipt and
+        // one payment per date (front: receive invoice, deliver pool; back:
+        // pay invoice, receive pool).
+        for pair in flows.chunks(2) {
+            assert!(pair[0].1.amount() * pair[1].1.amount() < 0.0, "{pair:?}");
+        }
+    }
+
+    #[test]
+    fn settled_legs_keep_their_invoice_without_a_delivery_projection() {
+        let roll = DollarRoll::example().expect("DollarRoll example is valid");
+        let back = roll.effective_back_settlement_date().expect("back");
+        let schedule = finstack_quant_cashflows::CashflowScheduleSource::raw_cashflow_schedule(
+            &roll,
+            &finstack_quant_core::market_data::context::MarketContext::new(),
+            back,
+        )
+        .expect("settled schedule needs no market");
+        assert_eq!(schedule.get_flows().len(), 2);
     }
 }
 
@@ -642,7 +669,8 @@ mod production_mortgage_audit {
         roll.front_settlement_date = Some(date!(2026 - 03 - 11));
         roll.back_settlement_date = Some(date!(2026 - 04 - 13));
         let schedule = roll
-            .raw_cashflow_schedule(&MarketContext::new(), date!(2026 - 03 - 01))
+            // Valued once both legs settled: the invoices alone, no market.
+            .raw_cashflow_schedule(&MarketContext::new(), date!(2026 - 04 - 13))
             .expect("schedule");
         let flows = schedule.get_flows();
         let expected_front =

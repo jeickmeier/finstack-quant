@@ -24,7 +24,6 @@ fn application_report() -> Value {
             "market_targets": [],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": true
         },
         "warnings": []

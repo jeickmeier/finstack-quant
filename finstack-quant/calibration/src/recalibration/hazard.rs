@@ -243,6 +243,50 @@ fn recipe_inputs(
     Ok((params, calibration_inputs, spread_risk_inputs, config))
 }
 
+/// Curve time of a CDS tenor on a quote-calibrated hazard curve, under the
+/// maturity rule its calibration quotes used.
+///
+/// A curve calibrated from `Pillar::Tenor` quotes has pillars on CDS roll
+/// dates (post-2015 single-name regime): on 2025-02-14 a 5Y quote matures
+/// 20-Dec-2029, not on the anniversary. For such a curve every tenor, on or
+/// between pillars, resolves through that same rule from the recipe's base
+/// date and is measured in the curve's day count. A curve whose quotes are all
+/// `Pillar::Date` has no tenor rule and returns `None`: its callers measure
+/// the tenor as an anniversary of the valuation date. These are the two
+/// quoting rules, one per quote kind, not a fallback.
+///
+/// # Arguments
+///
+/// * `hazard` - Quote-calibrated hazard curve carrying a lossless calibration
+///   recipe; its stored spread-risk quotes decide the rule and its day count
+///   measures the returned time from the recipe's base date.
+/// * `tenor` - Node tenor to resolve, e.g. `5Y`. Under the CDS rule it must be
+///   a positive whole number of quarters.
+///
+/// # Errors
+///
+/// Returns a validation error when the curve has no calibration recipe, when
+/// the recipe is invalid, or when the CDS rule rejects `tenor` (days, weeks or
+/// a month count that is not a multiple of three).
+pub fn hazard_tenor_pillar_time(
+    hazard: &HazardCurve,
+    tenor: &finstack_quant_core::dates::Tenor,
+) -> finstack_quant_core::Result<Option<f64>> {
+    let (params, _, spread_risk_inputs, _) = recipe_inputs(hazard)?;
+    if !spread_risk_inputs
+        .iter()
+        .any(|input| matches!(input.quote.pillar(), Pillar::Tenor(_)))
+    {
+        return Ok(None);
+    }
+    let maturity = crate::build::cds::resolve_cds_tenor_maturity(params.base_date, tenor)?;
+    Ok(Some(hazard.day_count().year_fraction(
+        params.base_date,
+        maturity,
+        finstack_quant_core::dates::DayCountContext::default(),
+    )?))
+}
+
 /// Qualify the market curve first, then price explicit deal shocks around a
 /// separately calibrated replacement spread. Both histories retain their own inputs.
 pub(super) fn deal_spread_center(

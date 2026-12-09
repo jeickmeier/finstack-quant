@@ -19,6 +19,7 @@ finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600
 finstack-quant-statements = { path = "../statements", version = "0.11.0-dev.202610210600", default-features = false }
 finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600", default-features = false }
 indexmap = { workspace = true, features = ["serde"] }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }

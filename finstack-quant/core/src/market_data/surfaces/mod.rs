@@ -71,5 +71,6 @@ pub use vol_cube::VolCube;
 pub use vol_cube_expiry_slice::VolCubeExpirySlice;
 use vol_surface::validate_axis;
 pub use vol_surface::{
-    VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis, VolSurfaceBuilder,
+    CalendarViolation, VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    VolSurfaceBuilder,
 };

@@ -1,10 +1,12 @@
 //! Instrument-level shock adapters.
 //!
-//! Applies price and spread shocks to instrument collections via pricing overrides.
-//! When instruments support `get_scenario_pricing_overrides_mut()`, shocks are applied functionally;
-//! otherwise they are stored as metadata attributes for downstream processing.
+//! Applies price and spread shocks to instrument collections via typed scenario
+//! pricing overrides. A matched instrument whose pricer cannot honour the shock
+//! (no scenario overrides for a price shock; `scenario_spread_shock_supported()`
+//! false for a spread shock) is left unchanged, is not counted as applied, and
+//! raises [`Warning::InstrumentShockNotApplied`].
 
-use crate::warning::Warning;
+use crate::warning::{UnresolvedTargetKind, Warning};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
@@ -29,29 +31,6 @@ fn accumulate_optional_shock(current: Option<f64>, delta: f64, kind: ShockKind) 
     }
 }
 
-/// Accumulate a shock into an instrument's metadata map.
-fn accumulate_meta_shock(attrs: &mut Attributes, kind: ShockKind, delta: f64) {
-    let current = attrs
-        .meta
-        .get(kind.meta_key())
-        .and_then(|value| value.parse::<f64>().ok())
-        .unwrap_or(0.0);
-    attrs.meta.insert(
-        kind.meta_key().to_string(),
-        accumulate_optional_shock(Some(current), delta, kind).to_string(),
-    );
-}
-
-fn instrument_label(attrs: &Attributes) -> String {
-    attrs
-        .meta
-        .get("id")
-        .or_else(|| attrs.meta.get("instrument_id"))
-        .or_else(|| attrs.meta.get("name"))
-        .cloned()
-        .unwrap_or_else(|| "<unidentified>".to_string())
-}
-
 /// Kind of instrument shock: price (percent) or spread (bp).
 #[derive(Clone, Copy)]
 pub(crate) enum ShockKind {
@@ -62,13 +41,6 @@ pub(crate) enum ShockKind {
 }
 
 impl ShockKind {
-    fn meta_key(self) -> &'static str {
-        match self {
-            ShockKind::Price => "scenario_price_shock_decimal",
-            ShockKind::Spread => "scenario_spread_shock_bp",
-        }
-    }
-
     fn label(self) -> &'static str {
         match self {
             ShockKind::Price => "price",
@@ -128,8 +100,12 @@ where
     M: Fn(&dyn Instrument) -> bool,
 {
     if matcher(instrument.as_ref()) {
-        apply_shock_to_matching_instrument(instrument.as_mut(), kind, delta, warnings);
-        return 1;
+        return usize::from(apply_shock_to_matching_instrument(
+            instrument.as_mut(),
+            kind,
+            delta,
+            warnings,
+        ));
     }
 
     let Some(composite) = instrument
@@ -163,57 +139,39 @@ where
     changed
 }
 
+/// Route a shock to a matched instrument's scenario pricing overrides.
+///
+/// Returns whether the shock was applied. An instrument whose pricer cannot
+/// honour it is left unchanged and records [`Warning::InstrumentShockNotApplied`].
 fn apply_shock_to_matching_instrument(
     instrument: &mut dyn Instrument,
     kind: ShockKind,
     delta: f64,
     warnings: &mut Vec<Warning>,
-) {
-    match kind {
-        ShockKind::Price => {
-            if let Some(overrides) = instrument.get_scenario_pricing_overrides_mut() {
-                overrides.scenario_price_shock_decimal = Some(accumulate_optional_shock(
-                    overrides.scenario_price_shock_decimal,
-                    delta,
-                    kind,
-                ));
-            } else {
-                record_fallback(instrument, kind, delta, warnings);
-            }
-        }
-        ShockKind::Spread => {
-            let routed = instrument.scenario_spread_shock_supported()
-                && instrument
-                    .get_scenario_pricing_overrides_mut()
-                    .map(|overrides| {
-                        overrides.scenario_spread_shock_bp = Some(accumulate_optional_shock(
-                            overrides.scenario_spread_shock_bp,
-                            delta,
-                            kind,
-                        ));
-                    })
-                    .is_some();
-            if !routed {
-                record_fallback(instrument, kind, delta, warnings);
-            }
-        }
+) -> bool {
+    let supported = match kind {
+        ShockKind::Price => true,
+        ShockKind::Spread => instrument.scenario_spread_shock_supported(),
+    };
+    let overrides = if supported {
+        instrument.get_scenario_pricing_overrides_mut()
+    } else {
+        None
+    };
+    if let Some(overrides) = overrides {
+        let slot = match kind {
+            ShockKind::Price => &mut overrides.scenario_price_shock_decimal,
+            ShockKind::Spread => &mut overrides.scenario_spread_shock_bp,
+        };
+        *slot = Some(accumulate_optional_shock(*slot, delta, kind));
+        return true;
     }
-}
-
-fn record_fallback(
-    instrument: &mut dyn Instrument,
-    kind: ShockKind,
-    delta: f64,
-    warnings: &mut Vec<Warning>,
-) {
-    let label = instrument_label(instrument.attributes());
-    let instrument_type = instrument.key();
-    accumulate_meta_shock(instrument.attributes_mut(), kind, delta);
-    warnings.push(Warning::InstrumentShockFallback {
+    warnings.push(Warning::InstrumentShockNotApplied {
         shock_kind: kind.label().to_string(),
-        inst_type: instrument_type,
-        label,
+        inst_type: instrument.key(),
+        instrument_id: instrument.id().to_string(),
     });
+    false
 }
 
 /// Which instruments an instrument shock targets.
@@ -226,37 +184,56 @@ pub(crate) enum InstrumentFilter<'a> {
 
 /// Apply a price (percent) or spread (bp) shock to the instruments selected by `filter`.
 ///
-/// An attribute filter that matches nothing records
-/// [`Warning::InstrumentShockNoMatch`].
+/// A filter that matches no instrument records
+/// [`Warning::UnresolvedTarget`].
 pub(crate) fn apply_instrument_shock(
     instruments: &mut [Box<dyn Instrument>],
     filter: InstrumentFilter<'_>,
     kind: ShockKind,
     raw_value: f64,
 ) -> InstrumentShockOutcome {
-    match filter {
-        InstrumentFilter::Types(types) => apply_shock(
-            instruments,
-            |inst| types.contains(&inst.key()),
-            kind,
-            raw_value,
+    let (mut outcome, target_kind, target) = match filter {
+        InstrumentFilter::Types(types) => (
+            apply_shock(
+                instruments,
+                |inst| types.contains(&inst.key()),
+                kind,
+                raw_value,
+            ),
+            UnresolvedTargetKind::InstrumentTypes,
+            types
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
         ),
         InstrumentFilter::Attrs(attrs) => {
             let filters = normalise_filters(attrs);
-            let mut outcome = apply_shock(
-                instruments,
-                |inst| matches_attr_filter(inst.attributes(), &filters),
-                kind,
-                raw_value,
-            );
-            if outcome.count == 0 {
-                outcome.warnings.push(Warning::InstrumentShockNoMatch {
-                    filter_desc: format!("{attrs:?}"),
-                });
-            }
-            outcome
+            (
+                apply_shock(
+                    instruments,
+                    |inst| matches_attr_filter(inst.attributes(), &filters),
+                    kind,
+                    raw_value,
+                ),
+                UnresolvedTargetKind::InstrumentAttrs,
+                attrs
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
         }
+    };
+    // Every matched instrument either changes or records a not-applied
+    // warning, so no change and no warning means nothing matched.
+    if outcome.count == 0 && outcome.warnings.is_empty() {
+        outcome.warnings.push(Warning::UnresolvedTarget {
+            target_kind,
+            target,
+        });
     }
+    outcome
 }
 
 fn matches_attr_filter(attrs: &Attributes, filters: &[(String, String)]) -> bool {
@@ -306,13 +283,6 @@ mod tests {
         let shock = overrides.scenario_price_shock_decimal.expect("price shock");
         assert!((100.0 * (1.0 + shock) - 16.0).abs() < 1e-12);
         assert_eq!(overrides.scenario_spread_shock_bp, Some(50.0));
-        let mut attrs = Attributes::new();
-        accumulate_meta_shock(&mut attrs, ShockKind::Price, -0.6);
-        accumulate_meta_shock(&mut attrs, ShockKind::Price, -0.6);
-        let stored: f64 = attrs.meta["scenario_price_shock_decimal"]
-            .parse()
-            .expect("stored shock");
-        assert!((100.0 * (1.0 + stored) - 16.0).abs() < 1e-12);
     }
 
     #[test]

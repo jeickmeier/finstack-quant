@@ -2276,21 +2276,21 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 153421
+            "bytes": 154705
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
             "type_name": "ScenarioPnlBatchItem",
             "kind": "output",
-            "bytes": 82141
+            "bytes": 83427
           },
           {
             "path": "schemas/portfolio/1/scenario_revalue_view.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 88134
+            "bytes": 89420
           },
           {
             "path": "schemas/portfolio/1/sector_period.schema.json",
@@ -2403,14 +2403,14 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1183745
+            "bytes": 1185031
           },
           {
             "path": "schemas/scenarios/1/horizon_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
             "type_name": "HorizonResult",
             "kind": "output",
-            "bytes": 138758
+            "bytes": 140044
           },
           {
             "path": "schemas/scenarios/1/horizon_summary.schema.json",
@@ -2422,16 +2422,9 @@
           {
             "path": "schemas/scenarios/1/scenario.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
-            "type_name": "ScenarioEnvelope",
-            "kind": "input",
-            "bytes": 105428
-          },
-          {
-            "path": "schemas/scenarios/1/scenario_spec.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 103252
+            "bytes": 105312
           },
           {
             "path": "schemas/scenarios/1/scenario_validation_report.schema.json",
@@ -2475,8 +2468,6 @@
           "OperationSpec",
           "RateBindingSpec",
           "ResolutionMode",
-          "ScenarioSchema",
-          "ScenarioSpec",
           "TagFilter",
           "TagPredicate",
           "TenorMatchMode",
@@ -2498,7 +2489,7 @@
           "title",
           "type"
         ],
-        "definitions": ["OperationSpec", "ResolutionMode", "ScenarioSchema", "ScenarioSpec"]
+        "definitions": ["OperationSpec", "ResolutionMode"]
       },
       "report": [
         {
@@ -2507,11 +2498,11 @@
         },
         {
           "pointer": "",
-          "message": "\"schema\" is a required property"
+          "message": "\"id\" is a required property"
         },
         {
           "pointer": "",
-          "message": "\"scenario\" is a required property"
+          "message": "\"operations\" is a required property"
         }
       ]
     },
@@ -5518,7 +5509,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 153421
+            "bytes": 154705
           },
           {
             "domain": "portfolio",
@@ -5526,7 +5517,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
             "type_name": "ScenarioPnlBatchItem",
             "kind": "output",
-            "bytes": 82141
+            "bytes": 83427
           },
           {
             "domain": "portfolio",
@@ -5534,7 +5525,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 88134
+            "bytes": 89420
           },
           {
             "domain": "portfolio",
@@ -5606,7 +5597,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1183745
+            "bytes": 1185031
           },
           {
             "domain": "scenarios",
@@ -5614,7 +5605,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
             "type_name": "HorizonResult",
             "kind": "output",
-            "bytes": 138758
+            "bytes": 140044
           },
           {
             "domain": "scenarios",
@@ -5628,17 +5619,9 @@
             "domain": "scenarios",
             "path": "schemas/scenarios/1/scenario.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
-            "type_name": "ScenarioEnvelope",
-            "kind": "input",
-            "bytes": 105428
-          },
-          {
-            "domain": "scenarios",
-            "path": "schemas/scenarios/1/scenario_spec.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 103252
+            "bytes": 105312
           },
           {
             "domain": "scenarios",

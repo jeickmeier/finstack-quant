@@ -253,7 +253,6 @@
           ],
           "changed_instrument_indices": [],
           "as_of_changed": false,
-          "portfolio_shape_changed": false,
           "all_dirty": false
         },
         "applied_shocks": [
@@ -275,12 +274,14 @@
         ],
         "warnings": [
           {
-            "kind": "equity_not_found",
-            "id": "SPX"
+            "kind": "unresolved_target",
+            "target_kind": "equity",
+            "target": "SPX"
           },
           {
-            "kind": "equity_not_found",
-            "id": "NDX"
+            "kind": "unresolved_target",
+            "target_kind": "equity",
+            "target": "NDX"
           }
         ],
         "meta": {

@@ -55,7 +55,6 @@ fn selective_invalidation(
     market: &MarketContext,
 ) -> Result<Option<PositionInvalidation>> {
     if changes.as_of_changed
-        || changes.portfolio_shape_changed
         || changes.all_dirty
         || portfolio.dependency_index().indexed_position_count() != portfolio.positions.len()
         || changes

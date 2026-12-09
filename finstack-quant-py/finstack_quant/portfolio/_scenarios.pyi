@@ -448,7 +448,6 @@ class ScenarioPnlBatchItem(_FactoryOnly):
     ...             "market_targets": [],
     ...             "changed_instrument_indices": [],
     ...             "as_of_changed": False,
-    ...             "portfolio_shape_changed": False,
     ...             "all_dirty": False,
     ...         },
     ...         "warnings": [],
@@ -624,7 +623,7 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         ...     ' {"operations_applied": 0, "user_operations": 0,'
         ...     ' "expanded_operations": 0, "changes": {"market_targets": [],'
         ...     ' "changed_instrument_indices": [], "as_of_changed": false,'
-        ...     ' "portfolio_shape_changed": false, "all_dirty": false},'
+        ...     ' "all_dirty": false},'
         ...     ' "warnings": []}}'
         ... )
         >>> ScenarioPnlBatchItem.from_json(doc).scenario_id

@@ -6,10 +6,10 @@ use crate::{
 use finstack_quant_core::schema::{ExternalSchemaDefinition, externalize_schema_definitions};
 use finstack_quant_statements::types::FinancialModelSpec;
 
-/// Canonical title of the published scenario envelope schema.
+/// Canonical title of the published scenario specification schema.
 pub const SCENARIO_SCHEMA_TITLE: &str = "Finstack Quant Scenario Specification";
-/// Canonical description of the published scenario envelope schema.
-pub const SCENARIO_SCHEMA_DESCRIPTION: &str = "Versioned scenario specification with typed market, instrument, statement, and time-roll operations.";
+/// Canonical description of the published scenario specification schema.
+pub const SCENARIO_SCHEMA_DESCRIPTION: &str = "Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.";
 
 /// The canonical single-operation scenario every scenario example describes:
 /// a 50 bp parallel shock to the USD discount curve.
@@ -29,18 +29,7 @@ fn example_scenario_spec() -> crate::ScenarioSpec {
     }
 }
 
-/// The persistence envelope example: [`example_scenario_spec`] wrapped with
-/// its contract marker.
-fn scenario_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let value = serde_json::to_value(crate::ScenarioEnvelope::new(example_scenario_spec()))
-        .map_err(|error| {
-            finstack_quant_core::Error::Internal(format!("serialize scenario example: {error}"))
-        })?;
-    Ok(vec![value])
-}
-
-/// The bare scenario specification example, identical to the envelope's
-/// `scenario` payload.
+/// The scenario specification example.
 fn scenario_spec_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     finstack_quant_core::schema::example(&example_scenario_spec())
 }
@@ -158,7 +147,7 @@ fn horizon_summary_examples() -> finstack_quant_core::Result<Vec<serde_json::Val
 /// contract tests and the bindings all render from one definition. Render an
 /// entry with [`finstack_quant_core::schema::SchemaArtifact::generate`];
 pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
-    finstack_quant_core::schema::SchemaArtifact::new::<crate::ScenarioEnvelope>(
+    finstack_quant_core::schema::SchemaArtifact::new::<ScenarioSpec>(
         "schemas/scenarios/1/scenario.schema.json",
         "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
         SCENARIO_SCHEMA_TITLE,
@@ -166,14 +155,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     )
     .with_kind(finstack_quant_core::schema::SchemaKind::Input)
     .with_summary("Ordered shock and roll operations over market, statement and valuation targets.")
-    .with_examples(scenario_examples),
-    finstack_quant_core::schema_artifact!(
-        ScenarioSpec,
-        "scenarios",
-        "scenario_spec",
-        Input,
-        "Bare scenario specification: the ordered operations the scenario engine applies."
-    )
     .with_examples(scenario_spec_examples),
     finstack_quant_core::schema_artifact!(
         ScenarioValidationReport,

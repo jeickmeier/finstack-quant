@@ -814,16 +814,44 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         None
     }
 
-    /// Date of the opening notional draw, when the instrument's cashflows
-    /// carry one.
+    /// Date of an opening notional draw that the cashflow schedule carries
+    /// but the PV leaves out.
     ///
-    /// A negative notional flow on this date is the trade-level purchase or
-    /// funding cash that starts the position (a bond's issue date, a
-    /// deposit's effective start): it is not in PV and not buy-and-hold
-    /// period income, so theta and carry exclude it. The default is `None`:
-    /// no opening draw to exclude.
+    /// Period cash (theta, carry, horizon P&L) counts every economic flow
+    /// that leaves PV inside the window. A negative notional flow on this
+    /// date is skipped instead, because it never entered PV: a fixed bond's
+    /// schedule opens with the purchase price on its issue date, while its PV
+    /// values coupons and redemption only. Override only when both hold.
+    /// An instrument whose PV includes the draw before it settles (a
+    /// forward-start deposit, a convertible priced before issue) keeps the
+    /// default `None`, so the draw counts as cash once it is paid.
     fn notional_draw_date(&self) -> Option<Date> {
         None
+    }
+
+    /// Date on which the holder's claim to `flow` leaves PV.
+    ///
+    /// Period cash (theta, carry, horizon P&L) counts a flow in the window
+    /// that contains this date, so the cash enters the window in which PV
+    /// drops it. The default is the payment date. An instrument whose PV
+    /// drops a flow before it is paid overrides this: a bond with an
+    /// ex-coupon rule drops the coupon on its ex-date, and the holder on that
+    /// date keeps the coupon as a receivable. FX conversion of the flow still
+    /// uses its payment date.
+    ///
+    /// # Arguments
+    ///
+    /// * `flow` - Scheduled cashflow from [`Self::cashflow_schedule`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the entitlement date cannot be resolved, for
+    /// example an ex-date on an unknown calendar.
+    fn cash_entitlement_date(
+        &self,
+        flow: &finstack_quant_core::cashflow::CashFlow,
+    ) -> finstack_quant_core::Result<Date> {
+        Ok(flow.get_date())
     }
 
     /// Copy of the instrument with its own quoted FX level moved by

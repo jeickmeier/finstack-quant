@@ -369,17 +369,10 @@ fn test_shock_nonexistent_statement_node() {
         as_of: base_date,
     };
 
-    let report = engine
+    let error = engine
         .apply(&scenario, &mut ctx)
-        .expect("apply completes; missing statement nodes surface as warnings");
-    assert!(
-        report
-            .warnings
-            .iter()
-            .any(|w| w.to_string().contains("NONEXISTENT")),
-        "expected warning for missing statement node, got {:?}",
-        report.warnings
-    );
+        .expect_err("a missing statement node is an error");
+    assert!(error.to_string().contains("NONEXISTENT"), "{error}");
 }
 
 #[test]
