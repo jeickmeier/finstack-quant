@@ -5892,7 +5892,8 @@
     "position_factor_contributions",
     "position_residual_contributions",
     "residual_risk",
-    "total_risk"
+    "total_risk",
+    "unmodelled_risk"
   ],
   "RiskFactorShift": ["factor", "shift"],
   "RiskFactorType": ["type"],
@@ -6841,6 +6842,8 @@
   "UnitType": [],
   "UnmatchedEntry": ["dependency", "position_id"],
   "UnmatchedPolicy": [],
+  "UnmodelledReason": [],
+  "UnmodelledRisk": ["position_id", "reason"],
   "UnshiftedHazardPolicy": [],
   "UpfrontFee": [],
   "UtilizationProcess": ["mean_reverting"],

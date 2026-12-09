@@ -4053,6 +4053,71 @@ class UnmatchedEntryDict(TypedDict):
     Portfolio position identifier.
     """
 
+class UnmatchedDependency(TypedDict):
+    dependency: str
+    """
+    The unmatched dependency, as its debug description.
+    """
+
+class UnmodelledReasonUnmatchedDependency(TypedDict):
+    """
+    A market dependency of the position that no factor matched; its
+    exposure is in no factor column.
+    """
+
+    unmatched_dependency: UnmatchedDependency
+
+class UndeclaredFactor(TypedDict):
+    factor_id: Id
+    """
+    The undeclared factor identifier.
+    """
+
+class UnmodelledReasonUndeclaredFactor(TypedDict):
+    """
+    The matcher named a factor the model does not declare (typically a
+    runtime issuer tagged into a bucket outside the calibrated universe);
+    that credit exposure is dropped.
+    """
+
+    undeclared_factor: UndeclaredFactor
+
+class UncalibratedIssuer(TypedDict):
+    issuer_id: NotRequired[str | None]
+    """
+    The position's issuer id; `None` when the instrument carries none.
+    """
+
+class UnmodelledReasonUncalibratedIssuer(TypedDict):
+    """
+    A credit position whose issuer has no calibrated idiosyncratic
+    (adder) vol, or carries no issuer id, so its specific risk is not in
+    the residual.
+    """
+
+    uncalibrated_issuer: UncalibratedIssuer
+
+UnmodelledReason: TypeAlias = (
+    UnmodelledReasonUnmatchedDependency | UnmodelledReasonUndeclaredFactor | UnmodelledReasonUncalibratedIssuer
+)
+"""
+Why part of a position's risk is not in a decomposition.
+"""
+
+class UnmodelledRisk(TypedDict):
+    """
+    One position's risk that a decomposition leaves out.
+    """
+
+    position_id: str
+    """
+    Portfolio position identifier.
+    """
+    reason: UnmodelledReason
+    """
+    Which part of the position's risk is missing.
+    """
+
 class VmParameters(TypedDict):
     """
     Variation margin parameters.
@@ -6508,6 +6573,17 @@ class RiskDecompositionDict(TypedDict):
     """
     Total portfolio risk under the selected `measure`. Sign follows the
     measure's convention (see struct-level docs).
+    """
+    unmodelled_risk: NotRequired[list[UnmodelledRisk]]
+    """
+    Risk the decomposition leaves out, per position, and why.
+
+    Each entry is exposure the model could not measure: a dependency no
+    factor matched, a factor the matcher named that the model does not
+    declare (both only under `UnmatchedPolicy::Warn`; `Strict` fails), or a
+    credit position whose issuer has no calibrated idiosyncratic vol, whose
+    specific risk is therefore absent from `residual_risk`. Empty when the
+    decomposition covers every position completely.
     """
 
 class RoundingContext(TypedDict):
@@ -9069,6 +9145,8 @@ __all__ = [
     "TradeUniverse",
     "TwrrPeriod",
     "UnmatchedEntry",
+    "UnmodelledReason",
+    "UnmodelledRisk",
     "ValidationReport",
     "VmParameters",
     "VolAttribution",

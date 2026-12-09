@@ -243,7 +243,11 @@ class FactorModel(_FactoryOnly):
         KeyError
             If market data required by a position is missing.
         PortfolioError
-            If assignment, sensitivity or decomposition inputs are invalid.
+            If assignment, sensitivity or decomposition inputs are invalid, or
+            the ``strict`` unmatched policy meets a dependency no factor
+            matches or, under a credit hierarchy, a credit position whose
+            issuer has no calibrated idiosyncratic vol (``warn`` lists both on
+            ``RiskDecomposition.unmodelled_risk`` instead).
         """
         ...
 

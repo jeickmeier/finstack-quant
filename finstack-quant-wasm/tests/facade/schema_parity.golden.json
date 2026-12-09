@@ -2318,7 +2318,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
             "type_name": "StressResult",
             "kind": "output",
-            "bytes": 13382
+            "bytes": 17050
           },
           {
             "path": "schemas/portfolio/1/twrr_period.schema.json",
@@ -2346,7 +2346,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
             "type_name": "WhatIfResult",
             "kind": "output",
-            "bytes": 14603
+            "bytes": 18271
           }
         ]
       },
@@ -5566,7 +5566,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
             "type_name": "StressResult",
             "kind": "output",
-            "bytes": 13382
+            "bytes": 17050
           },
           {
             "domain": "portfolio",
@@ -5598,7 +5598,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
             "type_name": "WhatIfResult",
             "kind": "output",
-            "bytes": 14603
+            "bytes": 18271
           },
           {
             "domain": "scenarios",

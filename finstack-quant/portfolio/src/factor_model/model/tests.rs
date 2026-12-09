@@ -1267,6 +1267,48 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
 /// betas, `adder_vol_annualized = 3.0`) used by the idiosyncratic
 /// residual-variance tests.
 fn credit_hierarchy_model() -> FactorModel {
+    credit_hierarchy_model_with(UnmatchedPolicy::Warn)
+}
+
+fn credit_hierarchy_model_with(unmatched_policy: UnmatchedPolicy) -> FactorModel {
+    FactorModel::from_config(credit_hierarchy_config(unmatched_policy)).unwrap()
+}
+
+/// The hierarchy config plus a rates factor on USD-OIS, cascaded ahead of
+/// the credit matcher, so a Strict run matches every dependency of
+/// `canonical_credit_bond`.
+fn credit_hierarchy_model_with_rates(unmatched_policy: UnmatchedPolicy) -> FactorModel {
+    let mut config = credit_hierarchy_config(unmatched_policy);
+    let rates = FactorDefinition {
+        id: FactorId::new("rates"),
+        factor_type: FactorType::Rates,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![CurveId::new("USD-OIS")],
+            units: BumpUnits::RateBp,
+        },
+        description: None,
+    };
+    config.matching = MatchingConfig::Cascade(vec![
+        MatchingConfig::MappingTable(vec![MappingRule {
+            dependency_filter: DependencyFilter {
+                id: Some("USD-OIS".into()),
+                ..Default::default()
+            },
+            attribute_filter: Default::default(),
+            factor_id: rates.id.clone(),
+        }]),
+        config.matching,
+    ]);
+    config.factors.push(rates);
+    config.covariance = FactorCovarianceMatrix::new(
+        config.factors.iter().map(|f| f.id.clone()).collect(),
+        vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    )
+    .unwrap();
+    FactorModel::from_config(config).unwrap()
+}
+
+fn credit_hierarchy_config(unmatched_policy: UnmatchedPolicy) -> FactorModelConfig {
     use finstack_quant_factor::CreditHierarchicalConfig;
     use finstack_quant_factor::credit::hierarchy::{
         AdderVolSource, CreditHierarchySpec, HierarchyDimension, IssuerBetaMode, IssuerBetaRow,
@@ -1316,7 +1358,7 @@ fn credit_hierarchy_model() -> FactorModel {
         vec![1.0, 0.0, 0.0, 1.0],
     )
     .unwrap();
-    FactorModel::from_config(FactorModelConfig {
+    FactorModelConfig {
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
@@ -1330,9 +1372,8 @@ fn credit_hierarchy_model() -> FactorModel {
 
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
-        unmatched_policy: Some(UnmatchedPolicy::Warn),
-    })
-    .unwrap()
+        unmatched_policy: Some(unmatched_policy),
+    }
 }
 
 /// Portfolio holding `canonical_credit_bond` positions with the given
@@ -1757,4 +1798,124 @@ fn free_sensitivities_reject_a_factor_naming_no_market_object() {
     )
     .expect_err("empty mapping");
     assert!(err.to_string().contains("equity::typo"), "{err}");
+}
+
+/// A bond on issuer `issuer_id` (a name the hierarchy model has no calibrated
+/// row for unless it is ISSUER-B), on the calibrated ISSUER-B-HAZ curve.
+fn issuer_bond_portfolio(as_of: Date, curve_id: &CurveId, issuer_id: &str) -> Portfolio {
+    use finstack_quant_factor::ISSUER_ID_META_KEY;
+    let mut bond = canonical_credit_bond(curve_id.clone());
+    bond.attributes = Attributes::new()
+        .with_meta(ISSUER_ID_META_KEY, issuer_id)
+        .with_meta("rating", "B");
+    Portfolio::builder("portfolio")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-new-issuer",
+                DUMMY_ENTITY_ID,
+                "inst",
+                Arc::new(bond),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap()
+}
+
+/// S15 (F4-4). An issuer added after calibration loads on the systematic
+/// credit factors but has no calibrated idiosyncratic vol, so its specific
+/// risk is missing from the residual. Under Warn the decomposition lists the
+/// position and issuer as unmodelled; under Strict the run fails naming them.
+#[test]
+fn uncalibrated_issuer_specific_risk_is_reported_or_rejected() {
+    use finstack_quant_factor::risk::UnmodelledReason;
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    let portfolio = issuer_bond_portfolio(as_of, &curve_id, "ISSUER-NEW");
+
+    let decomposition = credit_hierarchy_model()
+        .analyze(&portfolio, &market, as_of)
+        .expect("Warn run");
+    assert!(
+        decomposition.unmodelled_risk.iter().any(|entry| {
+            entry.position_id == "pos-new-issuer"
+                && entry.reason
+                    == UnmodelledReason::UncalibratedIssuer {
+                        issuer_id: Some("ISSUER-NEW".to_string()),
+                    }
+        }),
+        "{:?}",
+        decomposition.unmodelled_risk
+    );
+
+    let err = credit_hierarchy_model_with_rates(UnmatchedPolicy::Strict)
+        .analyze(&portfolio, &market, as_of)
+        .expect_err("Strict run");
+    assert!(err.to_string().contains("ISSUER-NEW"), "{err}");
+
+    // A calibrated issuer leaves nothing unmodelled.
+    let calibrated = credit_hierarchy_model_with_rates(UnmatchedPolicy::Strict)
+        .analyze(
+            &issuer_bond_portfolio(as_of, &curve_id, "ISSUER-B"),
+            &market,
+            as_of,
+        )
+        .expect("calibrated issuer");
+    assert!(calibrated.unmodelled_risk.is_empty());
+}
+
+/// S15 (F4-8). Under Warn a dependency no factor matches is dropped from the
+/// risk; the decomposition lists it instead of only logging it.
+#[test]
+fn warn_policy_lists_unmatched_dependencies_in_the_decomposition() {
+    use finstack_quant_factor::risk::UnmodelledReason;
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    // A rates-only model: the bond's hazard curve matches no factor.
+    let factor = FactorDefinition {
+        id: FactorId::new("rates"),
+        factor_type: FactorType::Rates,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![CurveId::new("USD-OIS")],
+            units: BumpUnits::RateBp,
+        },
+        description: None,
+    };
+    let model = FactorModel::from_config(FactorModelConfig {
+        covariance: FactorCovarianceMatrix::new(vec![factor.id.clone()], vec![1.0]).unwrap(),
+        matching: MatchingConfig::MappingTable(vec![MappingRule {
+            dependency_filter: DependencyFilter {
+                id: Some("USD-OIS".into()),
+                ..Default::default()
+            },
+            attribute_filter: Default::default(),
+            factor_id: factor.id.clone(),
+        }]),
+        factors: vec![factor],
+        risk_measure: RiskMeasure::Variance,
+        bump_config: None,
+        unmatched_policy: Some(UnmatchedPolicy::Warn),
+    })
+    .unwrap();
+    let portfolio = credit_bond_portfolio(as_of, &curve_id, &[("bond", 1.0)]);
+
+    let decomposition = model.analyze(&portfolio, &market, as_of).expect("Warn run");
+    assert!(
+        decomposition.unmodelled_risk.iter().any(|entry| {
+            entry.position_id == "bond"
+                && matches!(
+                    &entry.reason,
+                    UnmodelledReason::UnmatchedDependency { dependency }
+                        if dependency.contains("ISSUER-B-HAZ")
+                )
+        }),
+        "{:?}",
+        decomposition.unmodelled_risk
+    );
 }

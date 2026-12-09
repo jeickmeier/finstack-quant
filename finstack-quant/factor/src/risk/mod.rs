@@ -34,7 +34,7 @@ pub use stress::{
 };
 pub use types::{
     FactorContribution, PositionFactorContribution, PositionResidualContribution,
-    ResidualContributionSource, RiskDecomposition,
+    ResidualContributionSource, RiskDecomposition, UnmodelledReason, UnmodelledRisk,
 };
 
 #[cfg(test)]

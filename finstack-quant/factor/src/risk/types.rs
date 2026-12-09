@@ -40,6 +40,54 @@ pub struct RiskDecomposition {
     /// per-issuer idiosyncratic vol estimates. Empty when the decomposer has no
     /// position-level residual allocation.
     pub position_residual_contributions: Vec<PositionResidualContribution>,
+    /// Risk the decomposition leaves out, per position, and why.
+    ///
+    /// Each entry is exposure the model could not measure: a dependency no
+    /// factor matched, a factor the matcher named that the model does not
+    /// declare (both only under `UnmatchedPolicy::Warn`; `Strict` fails), or a
+    /// credit position whose issuer has no calibrated idiosyncratic vol, whose
+    /// specific risk is therefore absent from `residual_risk`. Empty when the
+    /// decomposition covers every position completely.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unmodelled_risk: Vec<UnmodelledRisk>,
+}
+
+/// One position's risk that a decomposition leaves out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UnmodelledRisk {
+    /// Portfolio position identifier.
+    pub position_id: String,
+    /// Which part of the position's risk is missing.
+    pub reason: UnmodelledReason,
+}
+
+/// Why part of a position's risk is not in a decomposition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum UnmodelledReason {
+    /// A market dependency of the position that no factor matched; its
+    /// exposure is in no factor column.
+    UnmatchedDependency {
+        /// The unmatched dependency, as its debug description.
+        dependency: String,
+    },
+    /// The matcher named a factor the model does not declare (typically a
+    /// runtime issuer tagged into a bucket outside the calibrated universe);
+    /// that credit exposure is dropped.
+    UndeclaredFactor {
+        /// The undeclared factor identifier.
+        factor_id: FactorId,
+    },
+    /// A credit position whose issuer has no calibrated idiosyncratic
+    /// (adder) vol, or carries no issuer id, so its specific risk is not in
+    /// the residual.
+    UncalibratedIssuer {
+        /// The position's issuer id; `None` when the instrument carries none.
+        issuer_id: Option<String>,
+    },
 }
 
 /// Source of a per-position residual variance contribution.
@@ -143,6 +191,7 @@ mod tests {
             residual_risk: 0.0,
             position_factor_contributions: vec![],
             position_residual_contributions: vec![],
+            unmodelled_risk: Vec::new(),
         };
 
         let sum: f64 = decomp
@@ -175,6 +224,7 @@ mod tests {
             residual_risk: 0.0,
             position_factor_contributions: vec![],
             position_residual_contributions: vec![],
+            unmodelled_risk: Vec::new(),
         };
 
         let sum_rel: f64 = decomp
@@ -219,6 +269,7 @@ mod tests {
             residual_risk: 0.0,
             position_factor_contributions: vec![],
             position_residual_contributions: vec![],
+            unmodelled_risk: Vec::new(),
         };
         let json = serde_json::to_value(&decomp).expect("serialize");
         assert_eq!(

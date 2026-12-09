@@ -820,6 +820,31 @@ class RiskDecomposition(_FactoryOnly):
         """
         ...
 
+    @property
+    def unmodelled_risk(self) -> list[dict[str, Any]]:
+        """
+        Risk the decomposition leaves out, one entry per position and cause.
+
+        Each entry is ``{"position_id": str, "reason": {...}}`` where
+        ``reason`` is one of ``{"unmatched_dependency": {"dependency": str}}``
+        (no factor matched the dependency), ``{"undeclared_factor":
+        {"factor_id": str}}`` (the matcher named a factor the model does not
+        declare) or ``{"uncalibrated_issuer": {"issuer_id": str | None}}`` (a
+        credit position whose issuer has no calibrated idiosyncratic vol, so its
+        specific risk is not in ``residual_risk``). The first two occur only
+        under the ``warn`` unmatched policy; ``strict`` raises instead.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Entries in position order; empty when every position is fully modelled.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         Primary table: factor-level risk decomposition as an :class:`~finstack_quant.core.table.ArrowTable`.

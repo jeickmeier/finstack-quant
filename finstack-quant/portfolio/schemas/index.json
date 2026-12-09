@@ -434,7 +434,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
-      "bytes": 13382,
+      "bytes": 17050,
       "kind": "output",
       "path": "schemas/portfolio/1/stress_result.schema.json",
       "summary": "Result of a factor-stress scenario.",
@@ -470,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
-      "bytes": 14603,
+      "bytes": 18271,
       "kind": "output",
       "path": "schemas/portfolio/1/what_if_result.schema.json",
       "summary": "Result of a position what-if scenario.",

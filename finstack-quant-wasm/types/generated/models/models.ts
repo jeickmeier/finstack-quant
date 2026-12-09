@@ -1766,6 +1766,34 @@ export type RecoverySpec =
       type: "market_correlated";
     };
 /**
+ * Why part of a position's risk is not in a decomposition.
+ */
+export type UnmodelledReason =
+  | {
+      unmatched_dependency: {
+        /**
+         * The unmatched dependency, as its debug description.
+         */
+        dependency: string;
+      };
+    }
+  | {
+      undeclared_factor: {
+        /**
+         * The undeclared factor identifier.
+         */
+        factor_id: Id;
+      };
+    }
+  | {
+      uncalibrated_issuer: {
+        /**
+         * The position's issuer id; `None` when the instrument carries none.
+         */
+        issuer_id?: string | null;
+      };
+    };
+/**
  * Debt seniority classification for recovery rate modeling.
  *
  * Recovery rates vary significantly by position in the capital structure.
@@ -5901,6 +5929,30 @@ export interface RiskDecomposition {
    * measure's convention (see struct-level docs).
    */
   total_risk: number;
+  /**
+   * Risk the decomposition leaves out, per position, and why.
+   *
+   * Each entry is exposure the model could not measure: a dependency no
+   * factor matched, a factor the matcher named that the model does not
+   * declare (both only under `UnmatchedPolicy::Warn`; `Strict` fails), or a
+   * credit position whose issuer has no calibrated idiosyncratic vol, whose
+   * specific risk is therefore absent from `residual_risk`. Empty when the
+   * decomposition covers every position completely.
+   */
+  unmodelled_risk?: UnmodelledRisk[];
+}
+/**
+ * One position's risk that a decomposition leaves out.
+ */
+export interface UnmodelledRisk {
+  /**
+   * Portfolio position identifier.
+   */
+  position_id: string;
+  /**
+   * Which part of the position's risk is missing.
+   */
+  reason: UnmodelledReason;
 }
 /**
  * rBergomi model parameters.

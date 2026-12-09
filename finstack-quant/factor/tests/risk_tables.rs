@@ -217,6 +217,7 @@ fn risk_decomposition_tables_export_each_contribution_list() {
         residual_risk: 5.5,
         position_factor_contributions: position_factor_rows(),
         position_residual_contributions: residual_rows(),
+        unmodelled_risk: Vec::new(),
     };
 
     assert_eq!(

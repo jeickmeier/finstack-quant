@@ -242,6 +242,21 @@ impl FactorModel {
         )?;
         let mut scenario_portfolio = portfolio.clone();
         scenario_portfolio.set_positions(scenario_positions)?;
+        // Dropped dependencies and factors carry over for the positions that
+        // remain; the residual pass re-checks every issuer's calibration.
+        after.unmodelled_risk = before
+            .unmodelled_risk
+            .iter()
+            .filter(|entry| {
+                !matches!(
+                    entry.reason,
+                    finstack_quant_factor::risk::UnmodelledReason::UncalibratedIssuer { .. }
+                ) && scenario_portfolio
+                    .get_position(entry.position_id.as_str())
+                    .is_some()
+            })
+            .cloned()
+            .collect();
         self.add_credit_residual_risk(&mut after, &scenario_portfolio, market, as_of)?;
 
         Ok(WhatIfResult {

@@ -187,6 +187,13 @@
           "description": "Total portfolio risk under the selected `measure`. Sign follows the\nmeasure's convention (see struct-level docs).",
           "format": "double",
           "type": "number"
+        },
+        "unmodelled_risk": {
+          "description": "Risk the decomposition leaves out, per position, and why.\n\nEach entry is exposure the model could not measure: a dependency no\nfactor matched, a factor the matcher named that the model does not\ndeclare (both only under `UnmatchedPolicy::Warn`; `Strict` fails), or a\ncredit position whose issuer has no calibrated idiosyncratic vol, whose\nspecific risk is therefore absent from `residual_risk`. Empty when the\ndecomposition covers every position completely.",
+          "items": {
+            "$ref": "#/$defs/UnmodelledRisk"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -265,6 +272,99 @@
           "type": "object"
         }
       ]
+    },
+    "UnmodelledReason": {
+      "description": "Why part of a position's risk is not in a decomposition.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A market dependency of the position that no factor matched; its\nexposure is in no factor column.",
+          "properties": {
+            "unmatched_dependency": {
+              "additionalProperties": false,
+              "properties": {
+                "dependency": {
+                  "description": "The unmatched dependency, as its debug description.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "dependency"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unmatched_dependency"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The matcher named a factor the model does not declare (typically a\nruntime issuer tagged into a bucket outside the calibrated universe);\nthat credit exposure is dropped.",
+          "properties": {
+            "undeclared_factor": {
+              "additionalProperties": false,
+              "properties": {
+                "factor_id": {
+                  "$ref": "#/$defs/Id",
+                  "description": "The undeclared factor identifier."
+                }
+              },
+              "required": [
+                "factor_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "undeclared_factor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A credit position whose issuer has no calibrated idiosyncratic\n(adder) vol, or carries no issuer id, so its specific risk is not in\nthe residual.",
+          "properties": {
+            "uncalibrated_issuer": {
+              "additionalProperties": false,
+              "properties": {
+                "issuer_id": {
+                  "description": "The position's issuer id; `None` when the instrument carries none.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "uncalibrated_issuer"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "UnmodelledRisk": {
+      "additionalProperties": false,
+      "description": "One position's risk that a decomposition leaves out.",
+      "properties": {
+        "position_id": {
+          "description": "Portfolio position identifier.",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/UnmodelledReason",
+          "description": "Which part of the position's risk is missing."
+        }
+      },
+      "required": [
+        "position_id",
+        "reason"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
