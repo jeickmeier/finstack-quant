@@ -361,7 +361,9 @@ def compute_pnl_profiles(
         a factor is a credit hierarchy factor or names no market object; a
         mapped hazard curve has no
         calibration recipe; ``n_points`` is less than ``3``, greater than
-        ``1001`` or even; or a factor cannot be bumped or priced.
+        ``1001`` or even; the grid's largest move reaches 100% of an equity
+        spot or FX rate (``n_points // 2`` times the bump); or a factor cannot
+        be bumped or priced.
     KeyError
         If repricing requires market data or FX that is absent from ``market``.
 

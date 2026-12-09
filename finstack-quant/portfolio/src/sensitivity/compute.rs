@@ -166,7 +166,8 @@ pub fn compute_factor_sensitivities(
 /// # Errors
 ///
 /// Returns [`Error::Validation`] for a credit hierarchy factor, an invalid
-/// scenario grid, a non-finite weight, PV, or P&L. Propagates market-bump,
+/// scenario grid, a grid whose largest move reaches 100% of an equity spot or
+/// FX rate, a non-finite weight, PV, or P&L. Propagates market-bump,
 /// instrument-pricing, and FX-conversion failures.
 ///
 /// # Examples
@@ -276,6 +277,37 @@ mod tests {
             )
             .build()
             .expect("portfolio builds")
+    }
+
+    /// S18 (S-4). A 1% equity factor on a 301-point grid reaches shifts of
+    /// ±150: the spot multiplier 1 − 1.5 = −0.5 prices the index at −50% of
+    /// its level. Grids whose largest move reaches 100% of a multiplicative
+    /// mapping are rejected, naming the factor; 101 points (±50%) still run.
+    /// (FX moves of −100% or worse are already refused by the FX bump.)
+    #[test]
+    fn profile_grids_reaching_a_full_multiplicative_move_are_rejected() {
+        use finstack_quant_core::market_data::scalars::MarketScalar;
+        let market =
+            fx_market().insert_price("SPX", MarketScalar::unitless(100.0).expect("scalar"));
+        let book = portfolio(vec![equity_position("EUR", Currency::EUR, 1.0)]);
+        let factors = vec![FactorDefinition {
+            id: FactorId::new("SPX"),
+            factor_type: FactorType::Equity,
+            market_mapping: MarketMapping::EquitySpot {
+                tickers: vec!["SPX".into()],
+            },
+            description: None,
+        }];
+
+        let err = compute_pnl_profiles(&book, &factors, &market, as_of(), None, Some(301))
+            .expect_err("±150% spot move");
+        let message = err.to_string();
+        assert!(
+            message.contains("SPX") && message.contains("100%"),
+            "{message}"
+        );
+
+        assert!(compute_pnl_profiles(&book, &factors, &market, as_of(), None, Some(101)).is_ok());
     }
 
     #[test]

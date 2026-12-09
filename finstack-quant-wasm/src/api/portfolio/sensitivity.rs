@@ -95,8 +95,9 @@ pub fn compute_factor_sensitivities(
 /// Throws a `TypeError` (kind `invalid_type`) if `asOf` is not a string,
 /// `nPoints` is not a whole number, or a JSON argument is neither text nor a
 /// plain object/array, and a `FinstackError` if `asOf` is not an ISO date, the
-/// factors or bump config do not match their schema, the grid size is invalid
-/// or a factor is a credit hierarchy factor (kind `validation`), or bumping,
+/// factors or bump config do not match their schema, the grid size is invalid,
+/// the grid's largest move reaches 100% of an equity spot or FX rate, or a
+/// factor is a credit hierarchy factor (kind `validation`), or bumping,
 /// repricing or FX conversion fails.
 #[wasm_bindgen(js_name = computePnlProfiles, unchecked_return_type = "FactorPnlProfile[]")]
 pub fn compute_pnl_profiles(

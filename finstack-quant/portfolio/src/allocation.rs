@@ -8,6 +8,11 @@ use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 use serde::{Deserialize, Serialize};
 
 const WEIGHT_TOLERANCE: f64 = 1e-9;
+
+/// Portfolio variance at or below this fraction of the book's uncorrelated
+/// variance `Σ wᵢ² Σᵢᵢ` is treated as zero (a fully hedged book has no risk
+/// to apportion).
+const VARIANCE_RELATIVE_TOLERANCE: f64 = 1e-12;
 const SOLVER_TOLERANCE: f64 = 1e-10;
 const MAX_SOLVER_ITERATIONS: usize = 10_000;
 
@@ -458,7 +463,16 @@ fn risk_contribution_fractions(weights: &[f64], covariance: &[f64]) -> Result<Ve
         .zip(sigma_w.iter())
         .map(|(weight, marginal)| weight * marginal)
         .sum::<f64>();
-    if variance <= WEIGHT_TOLERANCE {
+    // Judge the variance against the book's own scale, the variance it would
+    // have with no correlation (Σ wᵢ² Σᵢᵢ): covariances in daily return² sit
+    // orders of magnitude below annualised ones, so an absolute floor would
+    // reject valid low-variance books in one unit and accept them in another.
+    let uncorrelated_variance = weights
+        .iter()
+        .enumerate()
+        .map(|(i, weight)| weight * weight * covariance[i * n + i])
+        .sum::<f64>();
+    if !variance.is_finite() || variance <= VARIANCE_RELATIVE_TOLERANCE * uncorrelated_variance {
         return Err(Error::invalid_input(
             "allocation portfolio variance must be positive",
         ));
@@ -597,6 +611,42 @@ mod tests {
         }))
         .expect_err("unsupported allocation control");
         assert!(error.to_string().contains("target_volatility"));
+    }
+
+    /// S18 (S-5). Twenty uncorrelated strategies with a daily vol of 1bp
+    /// (variance 1e-8) and equal budgets: the ERC weights are 0.05 each and
+    /// wᵀΣw = 20 · 0.0025 · 1e-8 = 5e-10. That is a valid, positive variance
+    /// in daily units, so the allocation succeeds instead of failing an
+    /// absolute 1e-9 floor.
+    #[test]
+    fn low_variance_books_allocate_like_any_other_scale() {
+        let n = 20;
+        let spec = WeightAllocationSpec {
+            scheme: AllocationScheme::RiskBudget,
+            total_capital: 1000.0,
+            strategies: (0..n)
+                .map(|i| budget_strategy(&format!("s{i}"), 1.0 / n as f64))
+                .collect(),
+            covariance: Some(
+                (0..n)
+                    .map(|row| {
+                        (0..n)
+                            .map(|col| if row == col { 1e-8 } else { 0.0 })
+                            .collect()
+                    })
+                    .collect(),
+            ),
+            money_decimal_places: 2,
+        };
+
+        let result = allocate_weights(&spec).expect("daily-unit covariance");
+        for allocation in &result.allocations {
+            assert!(
+                (allocation.weight - 0.05).abs() < 1e-9,
+                "{}",
+                allocation.weight
+            );
+        }
     }
 
     #[test]
