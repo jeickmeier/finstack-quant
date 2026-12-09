@@ -4,7 +4,7 @@
 //! Every expected value is computed by hand in the test comment.
 
 use crate::common::market_with_usd_and_fx;
-use crate::test_optimization_fixes::MetricInstrument;
+use crate::test_optimization_fixes::{MetricInstrument, build_multi_currency_market};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::create_date;
@@ -712,4 +712,94 @@ fn candidate_bounds_are_validated() {
         .expect_err("invalid candidate bounds");
         assert!(err.to_string().contains("CAND"), "[{min}, {max}]: {err}");
     }
+}
+
+/// S11 (F4-0, D2) on priced instruments under NotionalWeight: a USD deposit
+/// (1mm) and a EUR deposit (1mm EUR at 1.2 → 1.2mm USD), all held. The DV01
+/// coefficient is DV01 · fx per unit of base notional, so the objective
+/// Σ wᵢ cᵢ equals the book's base-currency DV01 total divided by gross base
+/// notional 2.2mm. The total comes from portfolio metric aggregation, an
+/// independent path that FX-converts each position's registry-declared DV01.
+#[test]
+fn notional_weight_dv01_is_book_dv01_per_unit_of_gross_notional() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_portfolio::valuation::{
+        PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+    };
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+
+    let as_of = create_date(2024, Month::January, 1).expect("date");
+    let deposit = |id: &str, notional: Money, curve: &str| {
+        Deposit::builder()
+            .id(id.into())
+            .notional(notional)
+            .start_date(as_of)
+            .maturity(create_date(2025, Month::January, 1).expect("date"))
+            .day_count(DayCount::Act365F)
+            .discount_curve_id(curve.into())
+            .fixed_rate_opt(Some(rust_decimal::Decimal::try_from(0.045).expect("rate")))
+            .build()
+            .expect("deposit")
+    };
+    let position = |id: &str, instrument: Deposit| {
+        Position::new(
+            id,
+            "ENT_A",
+            id,
+            Arc::new(instrument),
+            1.0,
+            PositionUnit::Units,
+        )
+        .expect("position")
+    };
+    let portfolio = book(vec![
+        position("USD_DEP", deposit("USD_DEP", usd(1_000_000.0), "USD-OIS")),
+        position("EUR_DEP", deposit("EUR_DEP", eur(1_000_000.0), "EUR-OIS")),
+    ]);
+    let market = build_multi_currency_market();
+    let config = FinstackConfig::default();
+
+    let valuation = value_portfolio(
+        &portfolio,
+        &market,
+        &config,
+        &PortfolioValuationOptions {
+            strict_risk: true,
+            metrics: RequestedMetrics::StandardPlus(vec![MetricId::Dv01]),
+        },
+    )
+    .expect("valuation");
+    for id in ["USD_DEP", "EUR_DEP"] {
+        assert!(
+            valuation.position_values[id]
+                .metric_bases
+                .contains_key(&MetricId::Dv01),
+            "{id}: the registry declares the deposit DV01 basis"
+        );
+    }
+    let book_dv01 = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation)
+        .expect("metrics")
+        .get_metric("dv01")
+        .expect("dv01 total")
+        .total;
+    assert!(
+        book_dv01.abs() > 1.0,
+        "a 1y deposit book has DV01, got {book_dv01}"
+    );
+
+    let mut problem = PortfolioOptimizationProblem::new(portfolio, Objective::Minimize(dv01_sum()))
+        .with_trade_universe(TradeUniverse {
+            held_filter: Some(PositionFilter::All),
+            ..TradeUniverse::default()
+        });
+    problem.weighting = WeightingScheme::NotionalWeight;
+
+    let result = optimize(&problem, &market, &config).expect("optimize");
+
+    let expected = book_dv01 / 2_200_000.0;
+    assert!(
+        (result.objective_value - expected).abs() < 1e-12 * expected.abs().max(1.0),
+        "objective {}, expected {expected}",
+        result.objective_value
+    );
 }

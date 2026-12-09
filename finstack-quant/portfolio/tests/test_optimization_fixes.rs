@@ -66,7 +66,8 @@ fn test_deposit(
         .build()?)
 }
 
-fn build_multi_currency_market() -> finstack_quant_core::market_data::context::MarketContext {
+pub(crate) fn build_multi_currency_market()
+-> finstack_quant_core::market_data::context::MarketContext {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 

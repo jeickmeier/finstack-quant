@@ -911,7 +911,7 @@ pub fn optimize(
             "{:?} sizes trades against the starting book's gross {}, which is zero \
              (an empty or all-zero book), so '{}' and every other traded position \
              would get quantity 0; seed the book with a position carrying the capital \
-             base, or use UnitScaling with an explicit Budget",
+             base",
             problem.weighting,
             if matches!(problem.weighting, WeightingScheme::NotionalWeight) {
                 "notional"
