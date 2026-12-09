@@ -120,5 +120,54 @@ fn benchmark_composite_pricing(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, benchmark_composite_pricing);
+fn benchmark_nested_composites(c: &mut Criterion) {
+    let as_of = date!(2025 - 01 - 02);
+    let market = MarketContext::new();
+    let mut group = c.benchmark_group("composite_nested");
+    // Each wrapper holds its predecessor plus one more unit of the same
+    // equity. This exercises both tree traversal and repeated definitions.
+    let mut instrument = composite_with_legs(2);
+    let repeated = instrument.spec.legs[0].clone();
+    for depth in 2..=8 {
+        let child = CompositeLegSpec::new(
+            instrument.spec.id.clone(),
+            InstrumentJson::Composite(Box::new(instrument)),
+            1.0,
+        );
+        instrument = CompositeSpec::new(
+            format!("NESTED-{depth}"),
+            Currency::USD,
+            Money::from((1_000_000_i64, Currency::USD)),
+            vec![child, repeated.clone()],
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        )
+        .initialize_fixed(as_of)
+        .expect("valid nested composite")
+        .instrument;
+        if matches!(depth, 2 | 5 | 8) {
+            group.bench_function(BenchmarkId::new("value", depth), |b| {
+                support::bench(
+                    b,
+                    || {
+                        instrument
+                            .value(black_box(&market), black_box(as_of))
+                            .expect("nested PV")
+                    },
+                    |value| {
+                        assert_eq!(value.currency(), Currency::USD);
+                        assert_eq!(value.amount(), f64::from(depth) * 75.0 - 76.0);
+                    },
+                );
+            });
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    benchmark_composite_pricing,
+    benchmark_nested_composites
+);
 criterion_main!(benches);

@@ -363,6 +363,45 @@ fn execution_rejects_conflicting_primitive_definitions_between_states() -> Resul
 }
 
 #[test]
+fn nested_pricing_applies_each_shock_once_and_revalidates_edits() -> Result<()> {
+    let as_of = date!(2025 - 01 - 02);
+    let mut inner = CompositeInstrument::example()?;
+    inner
+        .scenario_pricing_overrides
+        .scenario_price_shock_decimal = Some(0.5);
+    let mut outer = CompositeSpec::new(
+        "OUTER",
+        Currency::USD,
+        Money::from((100_i64, Currency::USD)),
+        vec![
+            CompositeLegSpec::new(
+                inner.spec.id.clone(),
+                InstrumentJson::Composite(Box::new(inner)),
+                2.0,
+            ),
+            equity_leg("C", 1.0, 10.0, -1.0),
+        ],
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    )
+    .initialize_fixed(as_of)?
+    .instrument;
+    outer
+        .scenario_pricing_overrides
+        .scenario_price_shock_decimal = Some(-0.25);
+    let market = MarketContext::new();
+    // ((100 - 90) * 1.5 * 2 - 10) * 0.75
+    assert_eq!(outer.value(&market, as_of)?.amount(), 15.0);
+
+    let InstrumentJson::Composite(child) = outer.spec.legs[0].instrument.as_mut() else {
+        return Err(Error::Internal("expected nested composite".into()));
+    };
+    child.metric_pricing_overrides.bump_config.rate_bump_bp = Some(-1.0);
+    assert!(outer.value(&market, as_of).is_err());
+    Ok(())
+}
+
+#[test]
 fn nested_composites_report_net_and_gross_repeated_primitives() -> Result<()> {
     let a = equity_leg("A", 1.0, 100.0, 1.0);
     let inner = CompositeSpec::new(
@@ -375,7 +414,7 @@ fn nested_composites_report_net_and_gross_repeated_primitives() -> Result<()> {
     )
     .initialize_fixed(date!(2025 - 01 - 01))?
     .instrument;
-    let outer = CompositeSpec::new(
+    let mut outer = CompositeSpec::new(
         "OUTER",
         Currency::USD,
         Money::from((100_i64, Currency::USD)),
@@ -405,6 +444,11 @@ fn nested_composites_report_net_and_gross_repeated_primitives() -> Result<()> {
     assert_eq!(a.gross_quantity, 3.0);
     assert_eq!(a.net_value.amount(), 100.0);
     assert_eq!(a.gross_value.amount(), 300.0);
+    outer.spec.legs[1] = equity_leg("A", 1.0, 101.0, -1.0);
+    let error = outer
+        .validate_invariants()
+        .expect_err("changed economics for repeated A");
+    assert!(error.to_string().contains("conflicting definitions"));
     Ok(())
 }
 

@@ -9,7 +9,7 @@ use super::spec_support::{
     normalized_scores, sample_std_dev, unit_pnl_series, validate_history,
 };
 use crate::instruments::PricingOptions;
-use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
+use crate::instruments::json_loader::InstrumentJson;
 use crate::metrics::{MetricId, is_additive_metric};
 use crate::results::composite::ResolvedCompositeLeg;
 use finstack_quant_core::currency::Currency;
@@ -22,7 +22,7 @@ use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Sample standard deviation (n-1) of unit P&L annualized by `sqrt(annualization_factor)`.
 ///
@@ -159,7 +159,7 @@ impl CompositeSpec {
             ));
         }
         self.rebalance_rule.validate()?;
-        let mut local_ids = BTreeMap::<String, ()>::new();
+        let mut local_ids = BTreeSet::new();
         for leg in &self.legs {
             *count += 1;
             if *count > MAX_COMPOSITE_LEGS {
@@ -174,23 +174,21 @@ impl CompositeSpec {
                     leg.instrument_id
                 )));
             }
-            if local_ids
-                .insert(leg.instrument_id.to_string(), ())
-                .is_some()
-            {
+            if !local_ids.insert(leg.instrument_id.as_str()) {
                 return Err(Error::Validation(format!(
                     "composite '{}' contains duplicate leg id '{}'",
                     self.id, leg.instrument_id
                 )));
             }
-            let hash = InstrumentEnvelope::new((*leg.instrument).clone()).content_hash()?;
+            // Only the tagged payload varies between v1 envelopes. Hash it by
+            // reference so a nested definition never has to be deep-cloned.
+            let hash = finstack_quant_core::canonical::content_hash(&leg.instrument)?;
             super::reporting::register_definition(seen, leg.instrument_id.as_str(), hash, || {
                 format!(
                     "instrument id '{}' is reused with conflicting definitions",
                     leg.instrument_id
                 )
             })?;
-            leg.instrument.validate_for_pricing()?;
             let instrument = leg.instrument.as_dyn_instrument();
             if instrument.id() != leg.instrument_id.as_str() {
                 return Err(Error::Validation(format!(
@@ -200,8 +198,14 @@ impl CompositeSpec {
                 )));
             }
             if let InstrumentJson::Composite(nested) = leg.instrument.as_ref() {
+                // Reuse the parent's limits and definition table. Calling the
+                // public pricing validator here would restart the same walk.
                 nested.spec.validate_tree(depth + 1, count, seen)?;
-                nested.validate_state()?;
+                nested.validate_local_invariants()?;
+                nested.metric_pricing_overrides.validate()?;
+                nested.scenario_pricing_overrides.validate()?;
+            } else {
+                leg.instrument.validate_for_pricing()?;
             }
         }
         self.validate_weighting()

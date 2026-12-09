@@ -22,7 +22,7 @@ use crate::results::composite::{
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::summation::neumaier_sum;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
@@ -139,6 +139,18 @@ impl CompositeInstrument {
         Ok(spec
             .initialize_fixed(time::macros::date!(2025 - 01 - 01))?
             .instrument)
+    }
+
+    /// Validate this node after its spec has been checked by the tree walk.
+    pub(super) fn validate_local_invariants(&self) -> Result<()> {
+        if !self.instrument_pricing_overrides.is_empty() {
+            return Err(Error::Validation(format!(
+                "composite '{}' instrument.spec.instrument_pricing_overrides must be empty; \
+                 set quotes and model inputs on each leg's instrument_pricing_overrides",
+                self.spec.id
+            )));
+        }
+        self.validate_state()
     }
 
     pub(super) fn validate_state(&self) -> Result<()> {
@@ -516,7 +528,14 @@ impl CompositeInstrument {
 
     fn base_value_raw_impl(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
         self.value_legs(market, as_of, |instrument| {
-            instrument.value_raw_with_currency(market, as_of)
+            // The outer pricing boundary has validated the entire tree.
+            // Preserve each leg's date and scenario without revalidating subtrees.
+            let effective = instrument.resolve_pricing_as_of(market, as_of);
+            let (raw, currency) = instrument.base_value_raw_with_currency(market, effective)?;
+            Ok((
+                crate::instruments::lifecycle::apply_scenario_raw_value(instrument, raw),
+                currency,
+            ))
         })
     }
 
@@ -526,24 +545,19 @@ impl CompositeInstrument {
         as_of: Date,
         mut reprice: impl FnMut(&dyn Instrument) -> Result<(f64, Currency)>,
     ) -> Result<f64> {
-        let values = self
-            .spec
-            .legs
-            .iter()
-            .zip(&self.state.resolved_legs)
-            .map(|(leg, resolved)| {
-                let (amount, currency) = reprice(leg.instrument.as_dyn_instrument())?;
-                let converted = convert_amount(
-                    market,
-                    amount,
-                    currency,
-                    self.spec.reporting_currency,
-                    as_of,
-                )?;
-                Ok(converted * resolved.quantity)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        neumaier_sum(values)
+        let mut total = NeumaierAccumulator::new();
+        for (leg, resolved) in self.spec.legs.iter().zip(&self.state.resolved_legs) {
+            let (amount, currency) = reprice(leg.instrument.as_dyn_instrument())?;
+            let converted = convert_amount(
+                market,
+                amount,
+                currency,
+                self.spec.reporting_currency,
+                as_of,
+            )?;
+            total.add(converted * resolved.quantity)?;
+        }
+        total.get_total()
     }
 
     fn value_with_fx_shock(
@@ -768,14 +782,7 @@ impl Instrument for CompositeInstrument {
 
     fn validate_invariants(&self) -> Result<()> {
         self.spec.validate()?;
-        if !self.instrument_pricing_overrides.is_empty() {
-            return Err(Error::Validation(format!(
-                "composite '{}' instrument.spec.instrument_pricing_overrides must be empty; \
-                 set quotes and model inputs on each leg's instrument_pricing_overrides",
-                self.spec.id
-            )));
-        }
-        self.validate_state()
+        self.validate_local_invariants()
     }
 
     fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
