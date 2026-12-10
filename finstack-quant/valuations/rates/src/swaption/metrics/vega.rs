@@ -26,7 +26,6 @@
 //! Expired contracts return zero. Live contracts at zero volatility have unavailable quote Greeks.
 
 use crate::swaption::Swaption;
-use crate::vol_resolution::ResolvedVolatility;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
@@ -35,7 +34,6 @@ pub(crate) struct VegaCalculator;
 
 impl MetricCalculator for VegaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let option: &Swaption = context.instrument_as()?;
         if context.pricing_model()
             == Some(finstack_quant_valuations_core::pricer::ModelKey::HullWhite1F)
         {
@@ -43,27 +41,7 @@ impl MetricCalculator for VegaCalculator {
                 "HullWhite1F swaption pricing consumes explicit short-rate parameters; use hw_sigma_vega, not Black surface vega".into(),
             ));
         }
-        let strike = option.strike_f64()?;
-
-        // Use consolidated helper to get pre-computed inputs
-        let Some(inputs) = option.greek_inputs(&context.curves, context.as_of)? else {
-            return Ok(0.0); // Option expired
-        };
-
-        let vega = ResolvedVolatility {
-            sigma: inputs.sigma,
-            convention: inputs.convention,
-        }
-        .greeks(
-            inputs.forward,
-            strike,
-            inputs.time_to_expiry,
-            option.option_type,
-        )?
-        .vega
-            / super::config::VOL_PCT_SCALE;
-        // Scale by notional and annuity for cash vega
-        Ok(vega * option.notional.amount() * inputs.annuity)
+        Ok(super::cash_greeks(context)?.vega)
     }
 }
 

@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "c6fc1c4b0f4541408dec8245c0971286d0127d8f6f7ae7c38116d132ce37b143"
+      "sha256": "4797b154085aad4679d62acdc98ec176134765c4fa9c0f22cf6ce9ab60e4f3e7"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -8026,7 +8026,7 @@
       "method": "parallel",
       "ok": false,
       "kind": "validation",
-      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
     },
     {
       "scenario": "roll-1m-25bp",
@@ -8046,7 +8046,7 @@
       },
       "ok": false,
       "kind": "validation",
-      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
     },
     {
       "scenario": "roll-1m-25bp",
@@ -8064,7 +8064,7 @@
       },
       "ok": false,
       "kind": "validation",
-      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
     }
   ],
   "exact": {

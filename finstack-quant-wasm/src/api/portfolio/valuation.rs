@@ -16,8 +16,9 @@ use wasm_bindgen::prelude::*;
 /// @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
 /// @param strictRisk - Optional; when omitted or `undefined`, uses the Rust
 ///   `PortfolioValuationOptions` default, `true` (fail closed when a requested
-///   risk metric fails to compute). Pass `false` only for an intentional
-///   PV-preserving fallback.
+///   risk metric fails to compute). Pass `false` to retain the admitted PV on an
+///   isolated risk error. Inspect `valuation_result.metric_failure` for the
+///   cause and withheld keys. Base pricing and required FX errors always abort.
 /// @param metrics - Optional risk-metric ids to offer every position. Omit for
 ///   the standard set (PV plus `dv01`; pricer-specific metrics such as `theta`
 ///   or `cs01` must be listed explicitly); an empty array performs PV-only
@@ -64,9 +65,9 @@ pub fn value_portfolio(
 /// # Arguments
 ///
 /// * `portfolio` - Built portfolio whose positions and weights are valued.
-/// * `market` - Curves, quotes and FX spots used by both pricing and aggregation.
+/// * `market` - Curves and quotes for pricing, including FX spots recorded in the valuation.
 /// * `strict_risk` - Fail closed when requested risk metrics cannot be computed.
-///   Omission defaults to `true`; `false` permits a PV-only fallback.
+///   Omission defaults to `true`; `false` withholds the failed risk batch and retains the admitted PV.
 /// * `metrics` - Menu of standard metric IDs, with the same per-position
 ///   applicability and omission behavior as `value_portfolio`.
 ///
@@ -77,9 +78,9 @@ pub fn value_portfolio(
 ///
 /// @param portfolio - Built portfolio whose positions and weights are valued.
 /// @param market - Native market handle supplying curves, quotes and FX spots.
-/// @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false for PV-only fallback.
+/// @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false to retain the admitted PV on an isolated risk error.
 /// @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.
-/// @returns Portfolio valuation with exact BigInt fields, and aggregated metrics in the portfolio's base currency.
+/// @returns Portfolio valuation with exact BigInt fields, and financial totals and subtotals with coverage and units.
 /// @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.
 #[wasm_bindgen(js_name = valuePortfolioWithMetrics, unchecked_return_type = "{ valuation: PortfolioValuation; metrics: PortfolioMetrics }")]
 pub fn value_portfolio_with_metrics(
@@ -100,7 +101,7 @@ pub fn value_portfolio_with_metrics(
     valuation
         .position_values
         .sort_by_cached_key(|id, _| js_object_key_order(id.as_str()));
-    let metrics = aggregate_metrics(&valuation, market.inner()).map_err(to_js_err)?;
+    let metrics = aggregate_metrics(&valuation).map_err(to_js_err)?;
     to_js_value_with_bigints(&ValuationWithMetrics { valuation, metrics })
 }
 

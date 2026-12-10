@@ -70,6 +70,17 @@
       "$ref": "#/$defs/d_bbbaabd9311c14f65e9b",
       "description": "Calculation metadata and policy stamps.\n\nContains:\n- Numeric mode (Decimal vs f64)\n- Rounding context and precision\n- FX policy for cross-currency calculations\n- Calculation timing information"
     },
+    "metric_failure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/d_a23c61d175910f732d20"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Failure of a requested risk batch when best effort retained the admitted\nbase valuation. Absent for successful batches and PV-only requests."
+    },
     "provenance": {
       "anyOf": [
         {
@@ -206,6 +217,13 @@
           },
           "type": "array"
         },
+        "metric_bases": {
+          "additionalProperties": {
+            "$ref": "#/$defs/d_f671d74fdb3e074eeccc"
+          },
+          "description": "Sizing, units and shock convention of each additive output. Preserve\nthe bases chosen by the contributing legs when exporting a valuation.",
+          "type": "object"
+        },
         "reporting_currency": {
           "$ref": "#/$defs/d_be98333e68c25ab5ae57",
           "description": "Currency of all reported values and additive risk measures."
@@ -236,9 +254,35 @@
         "resolved_legs",
         "weighting_inputs",
         "leg_results",
+        "metric_bases",
         "exposures"
       ],
       "type": "object"
+    },
+    "d_19670390a4891b6d5710": {
+      "description": "Linear measure basis declared by the instrument's metric owner.",
+      "oneOf": [
+        {
+          "const": "native_money",
+          "description": "Monetary value or P&L in the producing instrument's value currency.",
+          "type": "string"
+        },
+        {
+          "const": "theta_period_money",
+          "description": "Monetary period total with the companion realized theta horizon.",
+          "type": "string"
+        },
+        {
+          "const": "factor_quantity",
+          "description": "Quantity of the underlying identified by the qualified metric key.",
+          "type": "string"
+        },
+        {
+          "const": "position_only",
+          "description": "Scales with the position, but lacks a common factor or summable unit.",
+          "type": "string"
+        }
+      ]
     },
     "d_1a872a78f6334f77801f": {
       "additionalProperties": false,
@@ -323,6 +367,10 @@
         "entries"
       ],
       "type": "object"
+    },
+    "d_2985aa96d0b8ba7c699b": {
+      "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage.",
+      "type": "string"
     },
     "d_35c446142142801cbb82": {
       "description": "Domain-specific trace entry types.\n\nEach variant captures relevant details for different types of computations:\n- Calibration: solver steps as generic computation steps\n- Pricing: cashflow-level PV breakdowns\n- Waterfall: step-by-step payment allocations",
@@ -618,6 +666,26 @@
       ],
       "title": "Money",
       "type": "object"
+    },
+    "d_4c9f70df3fae292254b9": {
+      "description": "Coarse classification of an [`Error`] for host-language exception mapping.\n\nLanguage bindings map this three-way split onto their native exception\ntypes (Python `KeyError` / `ValueError` / `RuntimeError`; JS error\n`kind` of `\"not_found\"` / `\"validation\"` / `\"computation\"`), so the\npartition is defined once here, by variant, never by message text.",
+      "oneOf": [
+        {
+          "const": "not_found",
+          "description": "A lookup by identifier failed (curve, calendar, FX pair, generic id).",
+          "type": "string"
+        },
+        {
+          "const": "validation",
+          "description": "The inputs were rejected before or during computation.",
+          "type": "string"
+        },
+        {
+          "const": "computation",
+          "description": "The computation itself failed operationally (solver non-convergence,\ncalibration, internal invariant, dependency cycle, allocation limit).",
+          "type": "string"
+        }
+      ]
     },
     "d_55fd8d302833a65d16f6": {
       "description": "Snapshot of active rounding settings used for result stamping.\n\nInstances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted\nalongside valuation results.",
@@ -1737,6 +1805,44 @@
       "minimum": 1,
       "type": "integer"
     },
+    "d_a23c61d175910f732d20": {
+      "additionalProperties": false,
+      "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::measures`].",
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/d_4c9f70df3fae292254b9",
+          "description": "Typed error category, including the cause of a failed dependency."
+        },
+        "message": {
+          "description": "Diagnostic from the selected pricer and the failing calculation.",
+          "type": "string"
+        },
+        "metric_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_2985aa96d0b8ba7c699b"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Calculator or dependency that failed, absent for a batch-wide failure."
+        },
+        "withheld_metrics": {
+          "description": "Other requested keys withheld atomically, in original request order.",
+          "items": {
+            "$ref": "#/$defs/d_2985aa96d0b8ba7c699b"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "withheld_metrics",
+        "cause",
+        "message"
+      ],
+      "type": "object"
+    },
     "d_a6f21a39d7967d35897d": {
       "description": "Finite JSON number that is strictly greater than zero.\n\nThis type is used by serde field adapters so runtime deserialization and\ngenerated schemas enforce the same positive-number contract.",
       "exclusiveMinimum": 0,
@@ -2762,6 +2868,71 @@
       ],
       "title": "Currency"
     },
+    "d_cc995d1854de6d7b1398": {
+      "description": "Financial experiment underlying a sensitivity in its published unit.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "The metric key and unit already identify the experiment.",
+          "type": "string"
+        },
+        {
+          "const": "direct_rate",
+          "description": "One basis point on all selected curves, with no rate quote replay.",
+          "type": "string"
+        },
+        {
+          "const": "discount_rate",
+          "description": "One basis point on discount curves with projection rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "forward_rate",
+          "description": "One basis point on projection curves with discount rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "per_curve_rate",
+          "description": "Each selected curve moves by one basis point in a separate reprice.",
+          "type": "string"
+        },
+        {
+          "const": "rate_quote",
+          "description": "One basis point on input rate quotes, with a rebuilt curve.",
+          "type": "string"
+        },
+        {
+          "const": "workout_yield",
+          "description": "One basis point on the yield to the selected workout.",
+          "type": "string"
+        },
+        {
+          "const": "callable_oas",
+          "description": "One basis point on rates with the bond's option-adjusted spread fixed.",
+          "type": "string"
+        },
+        {
+          "const": "par_spread",
+          "description": "One basis point on par CDS quotes with hazard recalibration.",
+          "type": "string"
+        },
+        {
+          "const": "z_spread",
+          "description": "One basis point on the bond's discount spread.",
+          "type": "string"
+        },
+        {
+          "const": "option_adjusted_spread",
+          "description": "One basis point on the option-adjusted spread itself.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_rate",
+          "description": "One basis point on the hazard intensity.",
+          "type": "string"
+        }
+      ]
+    },
     "d_ccd53ca701e8c5bb4008": {
       "additionalProperties": false,
       "description": "Metadata for FX-bearing valuation paths (FX forwards, FX options, quanto).\n\nCaptures the FX policy applied at pricing time so downstream audit /\nreconciliation can trace whether a quoted rate came from a direct\nmarket quote or via triangulation through the matrix pivot currency.\nMirrors the \"FX policy visibility\" invariant in `ARCHITECTURE.md`: the\napplied conversion strategy is recorded per layer (valuations, statements,\nportfolio).",
@@ -3132,6 +3303,25 @@
         "quantity",
         "value",
         "measures"
+      ],
+      "type": "object"
+    },
+    "d_f671d74fdb3e074eeccc": {
+      "additionalProperties": false,
+      "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/d_19670390a4891b6d5710",
+          "description": "How signed holding size and reporting FX apply to this output."
+        },
+        "shock": {
+          "$ref": "#/$defs/d_cc995d1854de6d7b1398",
+          "description": "Financial experiment that must agree before amounts can be combined."
+        }
+      },
+      "required": [
+        "aggregation",
+        "shock"
       ],
       "type": "object"
     },

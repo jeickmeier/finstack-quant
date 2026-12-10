@@ -44,11 +44,15 @@ def test_portfolio_metrics_series_preserves_aggregated_metric_payloads() -> None
             "aggregated": {
                 "bucketed_dv01": {
                     "metric_id": "bucketed_dv01",
+                    "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                    "currency": "USD",
                     "total": -3.0,
                     "by_entity": {},
                 },
                 "bucketed_dv01::USD-OIS::10y": {
                     "metric_id": "bucketed_dv01::USD-OIS::10y",
+                    "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                    "currency": "USD",
                     "total": -1.0,
                     "by_entity": {"FUND_Z": -0.25, "FUND_A": -0.75},
                 },
@@ -58,14 +62,35 @@ def test_portfolio_metrics_series_preserves_aggregated_metric_payloads() -> None
     )
 
     series = metrics.metric_series("bucketed_dv01")
-    assert series == [(["USD-OIS", "10y"], -1.0, {"FUND_Z": -0.25, "FUND_A": -0.75})]
-    assert list(series[0][2]) == ["FUND_Z", "FUND_A"]
+    assert series == [
+        {
+            "components": ["USD-OIS", "10y"],
+            "total": -1.0,
+            "by_entity": {"FUND_Z": -0.25, "FUND_A": -0.75},
+            "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+            "currency": "USD",
+            "theta_period_days": None,
+            "missing_positions": [],
+            "complete": True,
+        }
+    ]
+    assert list(series[0]["by_entity"]) == ["FUND_Z", "FUND_A"]
 
     buckets = metrics.bucketed_table("bucketed_dv01")
-    assert buckets.column_names() == ["components", "total", "by_entity"]
-    assert [
-        (json.loads(r["components"]), r["total"], json.loads(r["by_entity"])) for r in buckets.to_records()
-    ] == series
+    assert buckets.column_names() == [
+        "components",
+        "total",
+        "by_entity",
+        "basis",
+        "currency",
+        "theta_period_days",
+        "missing_positions",
+        "complete",
+    ]
+    (row,) = buckets.to_records()
+    for key in ("components", "by_entity", "basis", "missing_positions"):
+        row[key] = json.loads(row[key])
+    assert row == series[0]
     assert list(json.loads(buckets.to_dict()["by_entity"][0])) == ["FUND_Z", "FUND_A"]
 
     empty = metrics.bucketed_table("dv01")
@@ -80,7 +105,15 @@ def test_portfolio_metric_maps_reject_noncanonical_keys(location: str) -> None:
     key = "bucketed_dv01::USD_x2dOIS::10y"
     payload = {"aggregated": {}, "by_position": {}}
     if location == "aggregated":
-        payload[location] = {key: {"metric_id": key, "total": 1.0, "by_entity": {}}}
+        payload[location] = {
+            key: {
+                "metric_id": key,
+                "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                "currency": "USD",
+                "total": 1.0,
+                "by_entity": {},
+            }
+        }
     else:
         payload[location] = {"POS": {"currency": "USD", "metrics": {key: 1.0}}}
     with pytest.raises(ValueError, match="noncanonical"):
@@ -110,11 +143,22 @@ def test_metric_series_uses_canonical_custom_base_keys() -> None:
     assert result.metric_series(base) == [(["USD-OIS"], 1.0)]
     metrics = PortfolioMetrics.from_json(
         json.dumps({
-            "aggregated": {key: {"metric_id": key, "total": 1.0, "by_entity": {}}},
+            "aggregated": {
+                key: {
+                    "metric_id": key,
+                    "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                    "currency": "USD",
+                    "total": 1.0,
+                    "by_entity": {},
+                }
+            },
             "by_position": {},
         })
     )
-    assert metrics.metric_series(base) == [(["USD-OIS"], 1.0, {})]
+    (point,) = metrics.metric_series(base)
+    assert point["components"] == ["USD-OIS"]
+    assert point["total"] == 1.0
+    assert point["by_entity"] == {}
     for values in [result, metrics]:
         with pytest.raises(ValueError, match="noncanonical"):
             values.metric_series("custom_xray")

@@ -17,6 +17,7 @@ gate.
 
 | Path | What it is |
 | --- | --- |
+| [Portfolio valuation trace](PORTFOLIO_VALUATION_TRACE.md) | Mixed-book regression cases, operation counts, measurement conditions and timing evidence. |
 | [`VALUATION_PERFORMANCE.md`](VALUATION_PERFORMANCE.md) | Summary of the historical six valuation investigations and final 111-case comparison, retained decisions, numerical bounds and tradeoffs. |
 | [`valuation-performance-results.json`](valuation-performance-results.json) | Historical valuation measurements, process uncertainty and memory; raw artifacts were not retained and historical pass records are unverified. |
 | [`valuation-evidence.json`](valuation-evidence.json) | Provenance manifest for retained valuation summaries, numerical fixtures and immutable original Git revisions. |

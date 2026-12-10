@@ -914,7 +914,7 @@
             "format": "double",
             "type": "number"
           },
-          "description": "Additive primitive risk measures in portfolio base currency.",
+          "description": "Additive measures, with money in base currency and quantities in factor units.",
           "type": "object"
         },
         "path": {
@@ -1009,7 +1009,7 @@
     },
     "base_currency": {
       "$ref": "#/$defs/Currency",
-      "description": "Portfolio reporting currency used for every value and risk amount."
+      "description": "Reporting currency for PV and monetary risk. Quantities retain their factor units."
     },
     "paths": {
       "description": "Position-aware primitive paths before overlap netting.",

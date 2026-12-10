@@ -1,6 +1,7 @@
 //! Metric registration and calculators.
 
 use crate::irs::InterestRateSwap;
+use crate::irs::pricer::LegValues;
 use finstack_quant_valuations_core::constants::ANNUITY_EPSILON;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
@@ -18,17 +19,17 @@ pub(crate) fn register_irs_metrics(
             (Annuity, super::annuity::AnnuityCalculator),
             (ParRate, ParRateCalculator),
 
-            (Dv01, crate::rate_bucketed_dv01::RateDv01(false)),
+            (Dv01, crate::rate_bucketed_dv01::RateDv01(false), NativeMoney),
 
             // PV01 per-curve: bump each rate curve individually, store as pv01::{curve}
             (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
-                .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01))),
+                .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01)), NativeMoney),
 
-            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),
+            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true), NativeMoney),
 
             (PvFixed, FixedLegPvCalculator, NativeMoney),
             (PvFloat, FloatLegPvCalculator, NativeMoney),
-            (IrConvexity, super::ir_convexity::IrConvexityCalculator),
+            (IrConvexity, super::ir_convexity::IrConvexityCalculator, NativeMoney),
             (IrCrossGamma, super::ir_convexity::CrossGammaCalculator),
         ]
     }
@@ -42,17 +43,11 @@ pub(crate) struct ParRateCalculator;
 
 impl MetricCalculator for ParRateCalculator {
     fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::Annuity]
+        &[MetricId::Annuity, MetricId::PvFloat]
     }
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        // Reuses the pricer's own floating-leg PV for consistency with pricing.
         let irs: &InterestRateSwap = context.instrument_as()?;
-        let as_of = context.as_of;
-        let annuity = context
-            .computed
-            .get(&MetricId::Annuity)
-            .copied()
-            .unwrap_or(0.0);
+        let annuity = context.computed_metric(&MetricId::Annuity)?;
 
         if annuity.abs() < ANNUITY_EPSILON {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -62,7 +57,7 @@ impl MetricCalculator for ParRateCalculator {
             )));
         }
 
-        let pv_float = irs.pv_float_leg(&context.curves, as_of)?;
+        let pv_float = context.computed_metric(&MetricId::PvFloat)?;
 
         // Par rate = float_pv / (notional * annuity)
         Ok(pv_float / (irs.notional.amount() * annuity))
@@ -97,14 +92,16 @@ pub(crate) struct FixedLegPvCalculator;
 
 impl MetricCalculator for FixedLegPvCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        if let Some(legs) = context.ext::<LegValues>() {
+            return Ok(legs.fixed);
+        }
         let irs: &InterestRateSwap = context.instrument_as()?;
         let as_of = context.as_of;
         let disc = context
             .curves
             .get_discounting(&irs.fixed_leg.discount_curve_id)?;
 
-        let pv = irs.pv_fixed_leg(disc.as_ref(), as_of)?;
-        Ok(pv)
+        irs.pv_fixed_leg(disc.as_ref(), as_of)
     }
 }
 
@@ -143,6 +140,9 @@ pub(crate) struct FloatLegPvCalculator;
 
 impl MetricCalculator for FloatLegPvCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        if let Some(legs) = context.ext::<LegValues>() {
+            return Ok(legs.floating);
+        }
         let irs: &InterestRateSwap = context.instrument_as()?;
         crate::irs::pricer::compute_float_leg_pv(irs, &context.curves, context.as_of)
     }

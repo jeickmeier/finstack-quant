@@ -79,14 +79,14 @@ pub(crate) fn register_cds_metrics(
             (BucketedCs01, crate::cs01::CreditBucketedCs01::<
                 crate::cds::CreditDefaultSwap,
             >::default(), NativeMoney),
-            (CsGamma, super::cs_gamma::CsGammaCalculator),
+            (CsGamma, super::cs_gamma::CsGammaCalculator, NativeMoney),
             (ProtectionLegPv, ProtectionLegPvCalculator),
             (PremiumLegPv, PremiumLegPvCalculator),
             (ExpectedLoss, ExpectedLossCalculator),
             (JumpToDefault, super::jump_to_default::JumpToDefaultCalculator),
             (DefaultExposure, super::jump_to_default::DefaultExposureCalculator),
-            (Dv01, super::dv01::CdsDv01Calculator(false)),
-            (BucketedDv01, super::dv01::CdsDv01Calculator(true)),
+            (Dv01, super::dv01::CdsDv01Calculator(false), NativeMoney),
+            (BucketedDv01, super::dv01::CdsDv01Calculator(true), NativeMoney),
             (RiskyPv01, RiskyPv01Calculator),
             // Recovery01 (custom metric - recovery rate sensitivity)
             (Recovery01, super::recovery01::Recovery01Calculator),

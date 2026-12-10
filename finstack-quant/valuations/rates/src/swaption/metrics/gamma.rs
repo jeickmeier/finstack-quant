@@ -18,7 +18,6 @@
 //! bump-and-revalue greeks where those terms matter.
 
 use crate::swaption::Swaption;
-use crate::vol_resolution::ResolvedVolatility;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
@@ -35,25 +34,6 @@ impl MetricCalculator for GammaCalculator {
         ) {
             return greek;
         }
-        let strike = option.strike_f64()?;
-
-        // Use consolidated helper to get pre-computed inputs
-        let Some(inputs) = option.greek_inputs(&context.curves, context.as_of)? else {
-            return Ok(0.0);
-        };
-
-        let gamma = ResolvedVolatility {
-            sigma: inputs.sigma,
-            convention: inputs.convention,
-        }
-        .greeks(
-            inputs.forward,
-            strike,
-            inputs.time_to_expiry,
-            option.option_type,
-        )?
-        .gamma;
-        // Scale by notional and annuity for cash gamma
-        Ok(gamma * option.notional.amount() * inputs.annuity)
+        Ok(super::cash_greeks(context)?.gamma)
     }
 }

@@ -154,6 +154,8 @@ pub fn create_t1_market_context() -> MarketContext {
 }
 
 fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
+    // Key-rate bumps check the full triangle through the last standard
+    // breakpoint, even when the instrument matures before that tenor.
     let usd_disc = DiscountCurve::builder("USD-OIS")
         .base_date(base)
         .knots([
@@ -161,6 +163,7 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
             (1.0, 0.96 - rate_shift),
             (5.0, 0.78 - rate_shift),
             (10.0, 0.60 - rate_shift),
+            (30.0, 0.22 - rate_shift),
         ])
         .interp(InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -191,6 +194,7 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
             (1.0, 0.97 - rate_shift),
             (5.0, 0.82 - rate_shift),
             (10.0, 0.65 - rate_shift),
+            (30.0, 0.27 - rate_shift),
         ])
         .interp(InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -205,6 +209,7 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
             (1.0, 0.95 - rate_shift),
             (5.0, 0.77 - rate_shift),
             (10.0, 0.59 - rate_shift),
+            (30.0, 0.21 - rate_shift),
         ])
         .interp(InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -219,6 +224,7 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
             (1.0, 0.99 - rate_shift),
             (5.0, 0.95 - rate_shift),
             (10.0, 0.90 - rate_shift),
+            (30.0, 0.73 - rate_shift),
         ])
         .interp(InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)

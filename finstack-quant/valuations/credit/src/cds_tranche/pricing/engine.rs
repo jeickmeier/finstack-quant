@@ -140,19 +140,30 @@ impl CdsTranchePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<Money> {
-        tranche.validate()?;
-        self.price_validated_tranche(tranche, market, as_of)
+        self.price_with_rows(tranche, market, as_of)
+            .map(|(pv, _)| pv)
     }
 
-    /// [`Self::price_tranche`] for a tranche the caller already validated.
-    pub(super) fn price_validated_tranche(
+    /// Produce the signed rows and the mark from the same loss projection.
+    pub(super) fn price_with_rows(
         &self,
         tranche: &CdsTranche,
         market: &MarketContext,
         as_of: Date,
-    ) -> Result<Money> {
-        self.prepare_validated_tranche(tranche, market, as_of)?
-            .price_at_snapshot()
+    ) -> Result<(Money, Vec<ProjectedDiscountedRow>)> {
+        tranche.validate()?;
+        if tranche.credit_events.iter().any(|event| event.date > as_of) {
+            return Err(Error::Validation(
+                "recognized tranche credit event follows valuation close".into(),
+            ));
+        }
+        let discount = market.get_discounting(tranche.discount_curve_id.as_ref())?;
+        let rows = self.project_discountable_rows(tranche, market, as_of)?;
+        let pv = self.discount_projected_rows(&rows, discount.as_ref(), as_of)?;
+        Ok((
+            Money::from_model_value(pv, tranche.notional.currency())?,
+            rows,
+        ))
     }
 
     /// Build the projected premium/default schedule for the tranche.
@@ -223,7 +234,6 @@ impl CdsTranchePricer {
         )
     }
 
-    #[cfg(test)]
     pub(super) fn project_discountable_rows(
         &self,
         tranche: &CdsTranche,

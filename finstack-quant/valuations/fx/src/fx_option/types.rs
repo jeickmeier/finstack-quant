@@ -605,6 +605,17 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
         Some(self.expiry)
     }
 
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> Result<Option<Date>> {
+        Ok(Some(match pricer::option_state(self, as_of)? {
+            pricer::OptionState::Exchange { date, .. } => date,
+            _ => self.expiry,
+        }))
+    }
+
     fn valuation_details(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -647,7 +658,9 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxOpt
                     delta: Some(greeks.delta),
                     gamma: Some(greeks.gamma),
                     vega: Some(greeks.vega),
-                    theta: Some(greeks.theta),
+                    // The dated theta calculator owns exercised exchanges.
+                    theta: (as_of < self.expiry || self.delivery == FxOptionDelivery::CashAtExpiry)
+                        .then_some(greeks.theta),
                     rho_bp: Some(greeks.rho_domestic_bp),
                     foreign_rho_bp: Some(greeks.rho_foreign_bp),
                     ..OptionGreeks::default()

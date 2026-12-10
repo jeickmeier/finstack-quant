@@ -80,9 +80,9 @@ pub(crate) fn register_cds_option_metrics(
         registry: registry,
         instrument: InstrumentType::CdsOption,
         metrics: [
-            (Delta, super::delta::DeltaCalculator),
-            (Gamma, super::gamma::GammaCalculator),
-            (Vega, VegaCalculator),
+            (Delta, super::delta::DeltaCalculator, PositionOnly),
+            (Gamma, super::gamma::GammaCalculator, PositionOnly),
+            (Vega, VegaCalculator, PositionOnly),
             (Cs01, crate::cs01::CreditParallelCs01::<
                 crate::cds_option::CdsOption,
             >::default(), NativeMoney),
@@ -90,11 +90,13 @@ pub(crate) fn register_cds_option_metrics(
                 crate::cds_option::CdsOption,
             >::default(), NativeMoney),
             (SpreadDv01, UnderlyingSpreadDv01Calculator),
-            (Dv01, super::dv01::CdsOptionDv01Calculator(false)),
-            (Theta, ThetaCalculator),
+            (Dv01, super::dv01::CdsOptionDv01Calculator(false), NativeMoney),
+            // CDSO shortens only the integrand's maturity by 1/365.25.
+            // A calendar-date roll has a different financial basis.
+            (Theta, ThetaCalculator, PositionOnly),
             (ParSpread, ParSpreadCalculator),
             (ImpliedVol, ImpliedVolCalculator),
-            (BucketedDv01, super::dv01::CdsOptionDv01Calculator(true)),
+            (BucketedDv01, super::dv01::CdsOptionDv01Calculator(true), NativeMoney),
             // Recovery01 (custom metric - recovery rate sensitivity)
             (Recovery01, super::recovery01::Recovery01Calculator),
         ]

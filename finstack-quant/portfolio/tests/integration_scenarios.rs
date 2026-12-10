@@ -483,3 +483,58 @@ fn scenario_batch_reports_earliest_error_across_application_and_valuation_phases
         );
     }
 }
+
+#[test]
+fn linked_overnight_pnl_matches_independent_revaluation_and_preserves_clean_cash() {
+    use finstack_quant_portfolio::valuation::{
+        PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+    };
+    let crate::linked::LinkedBook {
+        portfolio,
+        opening,
+        bumped,
+        ..
+    } = crate::linked::fixture();
+    let cfg = FinstackConfig::default();
+    let options = PortfolioValuationOptions {
+        metrics: RequestedMetrics::Only(vec![]),
+        strict_risk: true,
+    };
+    let prior = value_portfolio(&portfolio, &opening, &cfg, &options).expect("opening");
+    let fresh = value_portfolio(&portfolio, &bumped, &cfg, &options).expect("independent shock");
+    let scenario = ScenarioSpec {
+        id: "OIS-UP".into(),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD-OIS".into(),
+            discount_curve_id: None,
+            bp: 10.0,
+        }],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let item = one_scenario_pnl(&portfolio, &scenario, &opening, &cfg).expect("scenario");
+    assert_eq!(item.scenario_id, "OIS-UP");
+    assert_eq!(
+        item.pnl.total,
+        fresh
+            .total_base_currency
+            .checked_sub(prior.total_base_currency)
+            .expect("difference")
+    );
+    assert!((item.pnl.total.amount() - 45_473.487_730).abs() < 1e-6);
+    assert_eq!(
+        item.pnl.by_position["P"],
+        fresh.position_values["P"]
+            .value_base
+            .checked_sub(prior.position_values["P"].value_base)
+            .expect("swap difference")
+    );
+    assert_eq!(
+        item.pnl.by_position["CASH"],
+        Money::from((0_i64, Currency::USD))
+    );
+    assert!(item.pnl.by_position.keys().eq(prior.position_values.keys()));
+}

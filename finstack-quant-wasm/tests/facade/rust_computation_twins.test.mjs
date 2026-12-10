@@ -610,13 +610,16 @@ test('portfolioMetricsSeries decodes bucketed metrics', () => {
     ['bucketed_dv01']
   );
   const metrics = portfolio.aggregateMetrics(
-    JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v)),
-    core.MarketContext.fromJson(FLAT_USD_MARKET)
+    JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v))
   );
   const series = portfolio.portfolioMetricsSeries(metrics, 'bucketed_dv01');
   assert.equal(series.length, 11);
   assert.deepEqual(series[0].components, ['USD-OIS', '10y']);
   assert.deepEqual(Object.keys(series[0].by_entity), ['E']);
+  assert.deepEqual(series[0].basis, { aggregation: 'native_money', shock: 'direct_rate' });
+  assert.equal(series[0].complete, true);
+  assert.deepEqual(series[0].missing_positions, []);
+  assert.equal(series[0].currency, 'USD');
 });
 
 test('rebalanceFromSpec applies the optimizer solution to the spec portfolio', () => {

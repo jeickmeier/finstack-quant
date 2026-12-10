@@ -73,9 +73,6 @@ pub struct DiscountMarginCalculator;
 impl MetricCalculator for DiscountMarginCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = context.instrument_as()?;
-        let quote_ctx = QuoteDateContext::new(bond, &context.curves, context.as_of)?;
-        let target = quote_date_dirty_target(bond, context, &quote_ctx)?;
-
         // DM is only defined for bonds with floating coupons (plain FRNs and
         // amortizing floaters). For fixed-rate bonds, return an error; callers
         // should use YTM, Z-spread, or asset-swap spreads instead.
@@ -85,6 +82,8 @@ impl MetricCalculator for DiscountMarginCalculator {
             ));
         }
 
+        let quote_ctx = QuoteDateContext::new(bond, &context.curves, context.as_of)?;
+        let target = quote_date_dirty_target(bond, context, &quote_ctx)?;
         // Root-find DM such that PV(dm) - dirty = 0. The objective is
         // `price_from_dm`: the Z-spread kernel on a clone with price-driving
         // overrides cleared except the workout-selecting clean price quote

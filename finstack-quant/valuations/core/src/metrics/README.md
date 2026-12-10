@@ -19,7 +19,7 @@ metrics/
 └── risk/                 # MarketHistory/Scenario/RiskFactorType wire types and VarConfig/VarMethod
 ```
 
-`ids`, `traits`, `registry`, `universal` and `finite_difference` are private modules; `sensitivities` is public but hidden from the rendered docs (the instrument families and umbrella crate register its calculators). Aggregation (`is_additive_metric`) and the full VaR/Expected-Shortfall engine live in `finstack_quant_valuations::metrics`.
+`ids`, `traits`, `registry`, `universal` and `finite_difference` are private modules. `sensitivities` is public but hidden from the rendered docs. The instrument families and umbrella crate register its calculators. Each registration declares how to size and combine its results. `MetricRegistry::metric_basis_in_market` resolves the financial experiment, including the product's risk convention and any input quote replay. A replaced calculator loses the previous owner's declaration. The full VaR/Expected-Shortfall engine lives in `finstack_quant_valuations::metrics`.
 Everything supported is re-exported from `crate::metrics`. `risk` is public.
 
 ## Public surface
@@ -72,6 +72,32 @@ Discovery:
 
 At API boundaries, parse user-supplied names with `MetricId::parse_strict`,
 which rejects anything not in `get_standard()`.
+
+## Holding size and aggregation
+
+A registration names the calculator and, for a linear measure, its
+`MetricAggregation`. A declaration belongs to that calculator, so an
+instrument override cannot inherit the universal owner's units. Series
+coordinates inherit their producer's declaration unless an exact owner
+exists. Replacing a calculator also replaces its declaration.
+
+| Output | Unit and basis |
+| --- | --- |
+| DV01 and PV01 | Signed monetary change per positive basis point. Keep combined, discount-only, projection-only, independently shifted curves and calibrated quote replay separate. A quoted or callable bond can select workout yield or a rate move at fixed OAS. |
+| CS01 and Hazard01 | Signed monetary change per positive basis point in the specified par spread, Z-spread, option-adjusted spread or hazard intensity. |
+| Theta | Monetary period total. The emitted `theta_period_days` is the realized horizon in calendar days, including fractional days on a trading clock. |
+| Equity spot delta | Shares. Only a named coordinate such as `delta::AAPL` can form a total. |
+| Bucketed vega | Money per absolute volatility point. Each cell retains the surface, expiry and strike. |
+| FX01, rho, dividend and inflation risk | Money per published move. FX01 uses a relative one-percent move. Rho, Dividend01 and Inflation01 use a positive basis point. |
+| Leg PV and accrued interest | Amounts in the instrument's value currency. |
+| Unqualified option Greeks, spot and FX cross-gammas, index delta and anonymous leg exposures | Apply signed holding size and retain the value at the position. |
+| Yields, prices and ratios | Retain the instrument's value without applying holding size. |
+
+`metric_bases_in_market` resolves the experiment under the original
+instrument and market. The portfolio holds the reporting FX rate and lot
+scale alongside those declarations. Only monetary contributions use that
+FX rate. The full metric key, declared basis and any theta horizon must
+agree before contributions can form a total.
 
 ## Dependencies
 

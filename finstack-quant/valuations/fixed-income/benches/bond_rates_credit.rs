@@ -152,5 +152,51 @@ fn bench_rates_credit(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_rates_credit);
+fn bench_credit_pin(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bond_credit_pin");
+    for (name, metrics) in [
+        ("implicit", vec![MetricId::BucketedDv01]),
+        (
+            "explicit_first",
+            vec![MetricId::Oas, MetricId::BucketedDv01],
+        ),
+        ("explicit_last", vec![MetricId::BucketedDv01, MetricId::Oas]),
+    ] {
+        group.bench_function(name, |b| {
+            let market = market();
+            let mut bond = callable_credit_bond();
+            bond.call_put = None;
+            bond.instrument_pricing_overrides = Default::default();
+            bond.instrument_pricing_overrides
+                .market_quotes
+                .quoted_clean_price_pct = Some(98.0);
+            let price = |menu: &[MetricId]| {
+                bond.price_with_metrics(
+                    &market,
+                    AS_OF,
+                    menu,
+                    PricingOptions::default().with_model(ModelKey::HazardRate),
+                )
+                .expect("quoted hazard bond risk")
+            };
+            let reference = price(&[MetricId::Oas, MetricId::BucketedDv01]);
+            assert!(reference.measures[&MetricId::BucketedDv01].abs() > 1.0);
+            support::bench(
+                b,
+                || price(&metrics),
+                |result| {
+                    assert_eq!(result.value, reference.value);
+                    for (key, value) in &reference.measures {
+                        if key != &MetricId::Oas || metrics.contains(key) {
+                            assert_eq!(result.measures.get(key), Some(value));
+                        }
+                    }
+                },
+            );
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_rates_credit, bench_credit_pin);
 criterion_main!(benches);

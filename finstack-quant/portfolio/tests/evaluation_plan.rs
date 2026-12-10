@@ -134,10 +134,9 @@ impl Instrument for ProbedInstrument {
             .lock()
             .expect("metric probe lock")
             .push(metrics.to_vec());
-        if (metrics.is_empty() && self.fail_base) || (!metrics.is_empty() && self.fail_metrics) {
+        if self.fail_base {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "configured {} failure for {}",
-                if metrics.is_empty() { "PV" } else { "metric" },
+                "configured PV failure for {}",
                 self.id
             ))
             .into());
@@ -147,12 +146,21 @@ impl Instrument for ProbedInstrument {
                 "evaluation executor did not attach its request config".to_string(),
             )
         })?;
-        Ok(ValuationResult::stamped_with_meta(
+        let result = ValuationResult::stamped_with_meta(
             self.id(),
             as_of,
             Money::new(self.value, Currency::USD).expect("valid money fixture"),
             finstack_quant_core::config::results_meta(config),
-        ))
+        );
+        if self.fail_metrics && !metrics.is_empty() {
+            return crate::common::failed_metric_batch(
+                result,
+                metrics,
+                &options,
+                format!("configured metric failure for {}", self.id),
+            );
+        }
+        Ok(result)
     }
 }
 
@@ -367,9 +375,42 @@ fn strict_and_best_effort_profiles_remain_distinct() {
     assert_eq!(probes[0].metric_calls.load(Ordering::SeqCst), 2);
     assert_eq!(
         probes[0].base_calls.load(Ordering::SeqCst),
-        1,
-        "only best-effort metric pricing may fall back to PV"
+        0,
+        "neither policy may switch pricing paths"
     );
+}
+
+#[test]
+fn withheld_batches_keep_position_order_and_do_not_mask_a_base_failure() {
+    let market = MarketContext::new();
+    let config = FinstackConfig::default();
+    let options = PortfolioValuationOptions {
+        strict_risk: false,
+        metrics: RequestedMetrics::Only(vec![MetricId::Dv01, MetricId::Theta]),
+    };
+    for count in [3, 64] {
+        let (portfolio, probes) = build_probed_portfolio(count, &[], true);
+        let result = value_portfolio(&portfolio, &market, &config, &options).unwrap();
+        assert_eq!(result.degraded_positions.len(), count);
+        for (index, id) in result.degraded_positions.iter().enumerate() {
+            assert_eq!(id.as_str(), format!("POSITION_{index:04}"));
+            let row = &result.position_values[id];
+            let failure = row
+                .valuation_result
+                .as_ref()
+                .unwrap()
+                .metric_failure
+                .as_ref()
+                .unwrap();
+            assert_eq!(failure.metric_id, Some(MetricId::Dv01));
+            assert_eq!(failure.withheld_metrics, [MetricId::Theta]);
+            assert_eq!(probes[index].base_calls.load(Ordering::SeqCst), 0);
+            assert_eq!(probes[index].metric_calls.load(Ordering::SeqCst), 1);
+        }
+        let (broken, _) = build_probed_portfolio(count, &[1, count - 1], true);
+        let error = value_portfolio(&broken, &market, &config, &options).unwrap_err();
+        assert!(error.to_string().contains("POSITION_0001"));
+    }
 }
 
 #[test]
@@ -419,11 +460,11 @@ fn explicit_dates_remain_isolated_and_stamp_each_result() {
 }
 
 #[test]
-fn rayon_threshold_63_and_64_preserves_order_and_totals() {
+fn rayon_threshold_preserves_order_and_totals() {
     let market = MarketContext::new();
     let config = FinstackConfig::default();
 
-    for position_count in [63usize, 64] {
+    for position_count in [15usize, 16, 63, 64] {
         let (portfolio, probes) = build_probed_portfolio(position_count, &[], false);
         let valuation = value_portfolio(&portfolio, &market, &config, &pv_only_options())
             .expect("threshold valuation");
@@ -467,4 +508,28 @@ fn parallel_position_failures_select_the_earliest_logical_position() {
         );
         assert!(!message.contains("POSITION_0051"));
     }
+}
+
+#[test]
+fn selective_repricing_retries_a_withheld_batch_even_if_row_flags_are_edited() {
+    use finstack_quant_portfolio::valuation::revalue_affected;
+
+    let (portfolio, probes) = build_probed_portfolio(1, &[], true);
+    let market = MarketContext::new();
+    let config = FinstackConfig::default();
+    let options = PortfolioValuationOptions {
+        strict_risk: false,
+        metrics: RequestedMetrics::Only(vec![MetricId::Dv01]),
+    };
+    let mut prior = value_portfolio(&portfolio, &market, &config, &options).expect("opening");
+    prior.degraded_positions.clear();
+    let row = &mut prior.position_values["POSITION_0000"];
+    row.risk_metrics_complete = true;
+    row.risk_error = None;
+    let result = revalue_affected(&portfolio, &market, &config, &options, &prior, &[])
+        .expect("best effort retry");
+    assert_eq!(probes[0].metric_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(result.degraded_positions.len(), 1);
+    assert!(!result.position_values["POSITION_0000"].risk_metrics_complete);
+    assert!(result.position_values["POSITION_0000"].risk_error.is_some());
 }

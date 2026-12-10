@@ -86,14 +86,6 @@ impl PreparedTranche {
             }
         }
     }
-    pub(super) fn price_at_snapshot(&self) -> Result<Money> {
-        match &self.state {
-            PreparedState::Wiped(value) => Ok(*value),
-            PreparedState::Live { projection, .. } => {
-                self.price(projection.index.base_correlation_curve())
-            }
-        }
-    }
 }
 
 pub(super) struct PreparedProjection {
@@ -178,20 +170,6 @@ impl CdsTranchePricer {
         as_of: Date,
     ) -> Result<PreparedTranche> {
         tranche.validate()?;
-        let mut prepared = self.prepare_validated_tranche(tranche, market, as_of)?;
-        // Only explicitly reusable workspaces retain trial results. Ordinary
-        // one-shot pricing still uses this same kernel without cache allocation.
-        if let PreparedState::Live { projection, .. } = &mut prepared.state {
-            projection.losses.enable_attachment_cache();
-        }
-        Ok(prepared)
-    }
-    pub(super) fn prepare_validated_tranche(
-        &self,
-        tranche: &CdsTranche,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<PreparedTranche> {
         if tranche.credit_events.iter().any(|event| event.date > as_of) {
             return Err(finstack_quant_core::Error::Validation(
                 "recognized tranche credit event follows valuation close".into(),
@@ -204,7 +182,9 @@ impl CdsTranchePricer {
             let pv = self.discount_projected_rows(&rows, discount.as_ref(), as_of)?;
             PreparedState::Wiped(Money::from_model_value(pv, tranche.notional.currency())?)
         } else {
-            let projection = self.prepare_projection_inputs(tranche, market, as_of)?;
+            let mut projection = self.prepare_projection_inputs(tranche, market, as_of)?;
+            // Only correlation trials reuse attachment losses across evaluations.
+            projection.losses.enable_attachment_cache();
             let mut discounts = FxHashMap::default();
             let mut retain = |date| {
                 discounts

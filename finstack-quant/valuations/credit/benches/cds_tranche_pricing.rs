@@ -8,6 +8,7 @@ use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
@@ -16,6 +17,9 @@ use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
+use finstack_quant_valuations_core::metrics::{
+    MetricId, STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS,
+};
 use finstack_quant_valuations_credit::CdsDateRegime;
 use finstack_quant_valuations_credit::cds_tranche::{
     CdsTranche, CdsTrancheParams, CdsTranchePricer,
@@ -609,6 +613,120 @@ fn bench_npv_case(
     );
 }
 
+/// Rebuild every projected loss independently of the risk engine.
+fn full_discount_risk(
+    tranche: &CdsTranche,
+    market: &MarketContext,
+    as_of: Date,
+) -> (f64, f64, [f64; 11]) {
+    let price = |spec| {
+        let bumped = market
+            .bump([MarketBump::DiscountCurve {
+                id: tranche.discount_curve_id.clone(),
+                spec,
+            }])
+            .expect("independent discount shock");
+        tranche
+            .value(&bumped, as_of)
+            .expect("full shock PV")
+            .amount()
+    };
+    let pv = tranche
+        .value(market, as_of)
+        .expect("base tranche PV")
+        .amount();
+    let dv01 = (price(BumpSpec::parallel_bp(1.0)) - price(BumpSpec::parallel_bp(-1.0))) / 2.0;
+    let grid = STANDARD_BUCKETS_YEARS;
+    let buckets = std::array::from_fn(|i| {
+        let shock = |bp| {
+            BumpSpec::triangular_key_rate_bucket_bp(
+                grid[..i].last().copied(),
+                grid[i],
+                grid.get(i + 1).copied(),
+                bp,
+            )
+        };
+        (price(shock(1.0)) - price(shock(-1.0))) / 2.0
+    });
+    (pv, dv01, buckets)
+}
+
+fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cds_tranche_direct_dv01");
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let tranche = create_tranche(0.0, 3.0, 5);
+    let market = create_market();
+    // Compute the full reference once, only if Criterion selects a risk case.
+    let control = std::cell::OnceCell::new();
+    for (name, metrics) in [
+        ("pv", vec![]),
+        ("parallel", vec![MetricId::Dv01]),
+        (
+            "parallel_plus_11",
+            vec![MetricId::Dv01, MetricId::BucketedDv01],
+        ),
+    ] {
+        group.bench_function(name, |b| {
+            support::bench(
+                b,
+                || {
+                    tranche
+                        .price_with_metrics(black_box(&market), as_of, &metrics, Default::default())
+                        .expect("direct discount risk")
+                },
+                |result| {
+                    validate_price(&result.value);
+                    if metrics.is_empty() {
+                        assert_eq!(
+                            result.value,
+                            tranche.value(&market, as_of).expect("direct PV")
+                        );
+                        return;
+                    }
+                    let &(pv, dv01, buckets) =
+                        control.get_or_init(|| full_discount_risk(&tranche, &market, as_of));
+                    assert_eq!(result.value.amount(), pv);
+                    assert!(dv01.abs() > 0.01);
+                    assert!(
+                        (result.metric(MetricId::Dv01).expect("parallel DV01") - dv01).abs() < 1e-8
+                    );
+                    if metrics.contains(&MetricId::BucketedDv01) {
+                        assert_eq!(
+                            result
+                                .measures
+                                .keys()
+                                .filter(|id| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
+                                .count(),
+                            11
+                        );
+                        for (label, expected) in STANDARD_BUCKET_LABELS.iter().zip(buckets) {
+                            let key =
+                                MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", label]);
+                            assert!(
+                                (result.metric(key).expect("qualified key rate") - expected).abs()
+                                    < 1e-8
+                            );
+                        }
+                    }
+                },
+            );
+        });
+    }
+    group.bench_function("full_reprice_25", |b| {
+        support::bench(
+            b,
+            || full_discount_risk(&tranche, black_box(&market), as_of),
+            |(pv, dv01, buckets)| {
+                assert!(pv.is_finite() && dv01.abs() > 0.01);
+                assert!(
+                    buckets.iter().all(|v| v.is_finite()) && buckets.iter().any(|v| v.abs() > 0.01)
+                );
+            },
+        );
+    });
+    group.finish();
+}
+
 fn bench_cds_tranche_correlation_delta(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_tranche_correlation_delta");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -1045,6 +1163,7 @@ fn bench_cds_tranche_prepared(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_cds_tranche_npv,
+    bench_cds_tranche_direct_dv01,
     bench_cds_tranche_correlation_delta,
     bench_cds_tranche_jump_to_default,
     bench_cds_tranche_par_spread,

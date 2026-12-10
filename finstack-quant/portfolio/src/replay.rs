@@ -378,10 +378,13 @@ fn valuation_matches_endpoint_profile(
             return true;
         }
         if !allow_complete_metric_superset
-            || !valuation
-                .position_values
-                .values()
-                .all(|value| value.risk_metrics_complete)
+            || !valuation.position_values.values().all(|value| {
+                value.risk_metrics_complete
+                    && value
+                        .valuation_result
+                        .as_ref()
+                        .is_some_and(|result| result.metric_failure.is_none())
+            })
         {
             return false;
         }

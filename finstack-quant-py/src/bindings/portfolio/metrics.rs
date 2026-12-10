@@ -1,6 +1,5 @@
 //! Python bindings for metric aggregation: `aggregate_metrics` and `PortfolioMetrics`.
 
-use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
@@ -10,10 +9,7 @@ use crate::errors::core_to_py;
 use crate::errors::portfolio_to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
-use pyo3::types::PyDict;
 use pyo3::types::PyModule;
-
-type PyMetricSeriesEntry = (Vec<String>, f64, Py<PyDict>);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics")]
 #[pyclass(
@@ -47,6 +43,17 @@ py_getters!(PyPortfolioMetrics("PortfolioMetrics", module = "finstack_quant.port
         .map(|id| id.as_str().to_owned())
         .collect();
     unaggregated_metrics -> Vec<String> = s.inner.unaggregated_metrics.clone();
+    inapplicable_positions -> std::collections::BTreeMap<String, Vec<String>> = s
+        .inner
+        .inapplicable_positions
+        .iter()
+        .map(|(metric, ids)| {
+            (
+                metric.as_str().to_owned(),
+                ids.iter().map(|id| id.as_str().to_owned()).collect(),
+            )
+        })
+        .collect();
 });
 serde_getters!(
     PyPortfolioMetrics(
@@ -55,6 +62,7 @@ serde_getters!(
     ) | s
         | {
             aggregated = &s.inner.aggregated;
+            subtotals = &s.inner.subtotals;
             by_position = &s.inner.by_position;
             skipped_metrics = &s.inner.skipped_metrics;
         }
@@ -100,19 +108,9 @@ impl PyPortfolioMetrics {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.metric_series")]
     #[pyo3(text_signature = "($self, base)")]
-    fn metric_series(&self, py: Python<'_>, base: &str) -> PyResult<Vec<PyMetricSeriesEntry>> {
+    fn metric_series<'py>(&self, py: Python<'py>, base: &str) -> PyResult<Bound<'py, PyAny>> {
         let base = base.parse().map_err(core_to_py)?;
-        self.inner
-            .metric_series(&base)
-            .into_iter()
-            .map(|entry| {
-                let by_entity = PyDict::new(py);
-                for (entity, value) in entry.by_entity {
-                    by_entity.set_item(entity.to_string(), value)?;
-                }
-                Ok((entry.components, entry.total, by_entity.unbind()))
-            })
-            .collect()
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.metric_series(&base))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.bucketed_table")]
@@ -146,16 +144,14 @@ tabular_methods!(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "aggregate_metrics")]
 #[pyfunction]
-#[pyo3(text_signature = "(valuation, market)")]
+#[pyo3(text_signature = "(valuation)")]
 pub fn aggregate_metrics(
     py: Python<'_>,
     valuation: PyRef<'_, PyPortfolioValuation>,
-    market: PyRef<'_, PyMarketContext>,
 ) -> PyResult<PyPortfolioMetrics> {
     let valuation = &valuation.inner;
-    let market = &market.inner;
     let metrics = py
-        .detach(|| finstack_quant_portfolio::metrics::aggregate_metrics(valuation, market))
+        .detach(|| finstack_quant_portfolio::metrics::aggregate_metrics(valuation))
         .map_err(portfolio_to_py)?;
     Ok(PyPortfolioMetrics::from_inner(metrics))
 }

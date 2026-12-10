@@ -193,28 +193,41 @@ fn assert_discount_identity_fixing_date(
     accrual_end: Date,
 ) -> f64 {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    let project = |need_exposures: bool| {
-        project_overnight_coupon(OvernightCouponProjectionInput {
-            published_today: false,
-            curve: OvernightProjectionCurve::Discount(discount),
-            fixings: None,
-            fixing_id: "USD-SOFR",
-            as_of: base_date,
-            accrual_start,
-            accrual_end,
-            end_is_termination_date: None,
-            day_count: DayCount::Act360,
-            coupon_frequency: None,
-            coupon_period: (accrual_start, accrual_end),
-            compounding: &compounding,
-            fixing_calendar: calendar,
-            compounded_spread: 0.0,
-            need_observation_exposures: need_exposures,
-        })
-        .expect("coupon projection")
+    let input = |need_exposures: bool| OvernightCouponProjectionInput {
+        published_today: false,
+        curve: OvernightProjectionCurve::Discount(discount),
+        fixings: None,
+        fixing_id: "USD-SOFR",
+        as_of: base_date,
+        accrual_start,
+        accrual_end,
+        end_is_termination_date: None,
+        day_count: DayCount::Act360,
+        coupon_frequency: None,
+        coupon_period: (accrual_start, accrual_end),
+        compounding: &compounding,
+        fixing_calendar: calendar,
+        compounded_spread: 0.0,
+        need_observation_exposures: need_exposures,
     };
-    let identity = project(false);
-    let walked = project(true);
+    projection::EXPOSURE_BUILDS.set(0);
+    let identity = project_overnight_coupon(input(false)).expect("coupon projection");
+    let daily = project_overnight_coupon_daily(input(false)).expect("daily cashflow projection");
+    assert_eq!(projection::EXPOSURE_BUILDS.get(), 0);
+    let walked = project_overnight_coupon(input(true)).expect("per-observation projection");
+    assert_eq!(projection::EXPOSURE_BUILDS.get(), 1);
+    assert_eq!(daily.observation_exposures.capacity(), 0);
+    assert_eq!(daily.compound_factor, walked.compound_factor);
+    assert_eq!(daily.rate, walked.rate);
+    assert_eq!(daily.fixing_date, walked.fixing_date);
+    assert_eq!(
+        daily.parallel_forward_sensitivity,
+        walked.parallel_forward_sensitivity
+    );
+    assert_eq!(
+        daily.parallel_forward_second_sensitivity,
+        walked.parallel_forward_second_sensitivity
+    );
     let last_observation = last_overnight_observation(accrual_start, accrual_end, calendar)
         .expect("last overnight observation");
     let business_day_before_end = accrual_end

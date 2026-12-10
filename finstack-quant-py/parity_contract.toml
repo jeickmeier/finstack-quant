@@ -2299,6 +2299,7 @@ types = { SabrCalibrationOutcome = "SabrCalibrationOutcome", ArbitrageReport = "
 
 [parity.modules."finstack_quant.portfolio"]
 js = "portfolio"
+constructors = { PortfolioResult = "portfolio.portfolioResultNew" }
 # Error classes: WASM throws `FinstackError` for portfolio failures and one
 # `ContractValidationError` (told apart by `code` and the `report` diagnostics)
 # for every persisted-contract failure, so the Python subclasses map to those.
@@ -2374,7 +2375,7 @@ calibrationReportQuoteRows = "Rust CalibrationReport::quote_rows; Python exposes
 
 [parity.js."portfolio".wasm_only]
 attributePortfolioPnlWithReport = "WASM report projection over native portfolio attribution and its position results. Python calls the same methods on its typed results."
-valuePortfolioWithMetrics = "WASM report entry point sharing a native valuation and market with metric aggregation. Python passes its typed PortfolioValuation and MarketContext to aggregate_metrics."
+valuePortfolioWithMetrics = "WASM report entry point that values a portfolio and aggregates its metrics in one call. Python passes its typed PortfolioValuation to aggregate_metrics."
 
 [parity.js."scenarios".wasm_only]
 applyMarketScenario = "WASM worker transport for a one-instrument scenario. Reuses Rust scenario application and returns canonical shocked pricing inputs in one call. Python uses its typed apply_scenario result."

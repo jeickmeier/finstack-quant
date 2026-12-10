@@ -35,7 +35,11 @@ type FloatInputs<'a> = (
     Vec<Option<&'a ScalarTimeSeries>>,
 );
 
-pub(super) struct CompiledCashFlowPlan {
+/// Immutable contractual periods, principal events and payment dates.
+///
+/// Compile once with [`CashFlowBuilder::compile_plan`](super::CashFlowBuilder::compile_plan)
+/// and project fresh amounts for each market and observation date.
+pub struct CompiledCashFlowPlan {
     pub(super) notional: Notional,
     pub(super) issue: Date,
     pub(super) maturity: Date,
@@ -325,6 +329,22 @@ impl CompiledCashFlowPlan {
             fixings: &resolved_fixings,
         };
         project_coupon_period_rates(&self.fixed_schedules, &self.float_schedules, market_view)
+    }
+
+    /// Project contractual cashflows using the same fixing policy as
+    /// [`CashFlowBuilder::build_as_of`](super::CashFlowBuilder::build_as_of).
+    ///
+    /// # Arguments
+    ///
+    /// * `curves` - Scenario curves, histories and benchmark publication states.
+    /// * `as_of` - Observation cutoff. Earlier publications require exact fixings,
+    ///   and same-day fixings are used only after release.
+    pub fn project_as_of(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<CashFlowSchedule> {
+        self.project(Some(curves), Some(as_of))
     }
 
     pub(super) fn project(

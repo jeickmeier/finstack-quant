@@ -4,22 +4,25 @@ use super::executor::{EvaluationInput, PositionExecution, SelectiveSeed, evaluat
 use super::state::{PreparedMarketState, PreparedPortfolioState};
 use crate::Portfolio;
 use crate::error::{Error, Result};
-use crate::valuation::{PortfolioValuation, PortfolioValuationOptions, RequestedMetrics};
+use crate::valuation::{
+    PortfolioValuation, PortfolioValuationOptions, PositionValue, RequestedMetrics,
+};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::metrics::{MetricBasis, MetricId};
+use finstack_quant_valuations::results::{ValuationDetails, ValuationResult};
 use indexmap::IndexMap;
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, Weak};
 
 #[cfg(not(target_arch = "wasm32"))]
 const STATE_PARALLEL_MIN_JOBS: usize = 8;
-/// Date-parallel execution only when every book is below the position-parallel
-/// cutover. Larger books keep `PositionExecution::Auto` so the position axis
-/// stays parallel instead of being forced serial inside each date job.
+/// Prefer parallel dates for batches of small books. Larger books select
+/// position parallelism from each job's distinct instrument count.
 #[cfg(not(target_arch = "wasm32"))]
 const STATE_PARALLEL_MAX_POSITIONS: usize = super::POSITION_PARALLEL_MIN_POSITIONS - 1;
 
@@ -73,6 +76,72 @@ pub(crate) struct EvaluationProvenance {
     pub(crate) profile: EvaluationProfile,
     pub(crate) portfolio_state_id: u64,
     pub(crate) base_currency: Currency,
+    as_of: Date,
+    config: Arc<FinstackConfig>,
+    pub(crate) market: Arc<MarketContext>,
+    fx_revision: Option<(u64, u64)>,
+    rows: Arc<[RowEvidence]>,
+}
+
+// An Arc copy or a Weak reference prevents mutation of the underlying result
+// through Arc::get_mut. Arc::make_mut detaches, which invalidates this identity.
+// The remaining public row fields can change independently of the result.
+#[derive(Debug)]
+struct RowEvidence {
+    result: Weak<ValuationResult>,
+    bases: Weak<IndexMap<MetricId, MetricBasis>>,
+    metadata: u64,
+}
+
+fn row_metadata(row: &PositionValue) -> u64 {
+    let mut hash = DefaultHasher::new();
+    row.value_native.hash(&mut hash);
+    row.value_base.hash(&mut hash);
+    row.fx_rate.map(f64::to_bits).hash(&mut hash);
+    row.fx_triangulated.hash(&mut hash);
+    row.inapplicable_metrics.hash(&mut hash);
+    hash.finish()
+}
+
+impl EvaluationProvenance {
+    pub(super) fn capture<'a>(
+        input: &EvaluationInput<'_>,
+        rows: impl Iterator<Item = &'a PositionValue>,
+    ) -> Option<Self> {
+        Some(Self {
+            profile: input.profile.clone(),
+            portfolio_state_id: input.portfolio.evaluation_state_id,
+            base_currency: input.portfolio.base_currency,
+            as_of: input.as_of,
+            config: input.pricing_options.config.clone()?,
+            market: Arc::new(input.market.clone()),
+            fx_revision: input.fx_revision,
+            rows: rows
+                .map(|row| RowEvidence {
+                    result: row
+                        .valuation_result
+                        .as_ref()
+                        .map(Arc::downgrade)
+                        .unwrap_or_default(),
+                    bases: Arc::downgrade(&row.metric_bases),
+                    metadata: row_metadata(row),
+                })
+                .collect(),
+        })
+    }
+
+    pub(crate) fn fx_changed(&self, target: &MarketContext) -> bool {
+        crate::dependencies::fx_changed(&self.market, self.fx_revision, target)
+    }
+}
+
+fn has_internal_fx(result: &ValuationResult) -> bool {
+    let Some(ValuationDetails::Composite(details)) = &result.details else {
+        return false;
+    };
+    details.leg_results.iter().any(|leg| {
+        leg.native_value.currency() != details.reporting_currency || has_internal_fx(&leg.valuation)
+    })
 }
 
 impl EvaluationProfile {
@@ -262,7 +331,7 @@ impl<'a> PortfolioEvaluationPlan<'a> {
         portfolio: PortfolioStateId,
         profile: EvaluationProfile,
         parent: &'a PortfolioValuation,
-        invalidation: PositionInvalidation,
+        mut invalidation: PositionInvalidation,
     ) -> Result<EvaluationId> {
         self.validate_state_ids(market, portfolio)?;
         let key = EvaluationKey {
@@ -276,9 +345,41 @@ impl<'a> PortfolioEvaluationPlan<'a> {
 
         let portfolio_state = self.portfolio(portfolio)?;
         let market_state = self.market(market)?;
-        let reusable = parent.as_of == market_state.as_of
+        // The engine's scenario manifest covers its own edits. An external
+        // provider can also move independently between the two price calls.
+        if !invalidation.refresh_base_currency
+            && parent
+                .provenance
+                .as_ref()
+                .is_some_and(|prior| prior.fx_changed(&market_state.market))
+        {
+            return self.register_evaluation(market, portfolio, profile, PositionExecution::Auto);
+        }
+        // These conversions move the native mark itself. A fresh reporting
+        // conversion alone would keep the composite's old internal FX.
+        if invalidation.refresh_base_currency {
+            invalidation.reprice_indices.extend(
+                parent
+                    .position_values
+                    .values()
+                    .enumerate()
+                    .filter_map(|(i, row)| {
+                        row.valuation_result
+                            .as_deref()
+                            .is_some_and(has_internal_fx)
+                            .then_some(i)
+                    }),
+            );
+            invalidation.reprice_indices.sort_unstable();
+            invalidation.reprice_indices.dedup();
+        }
+        let reusable = invalidation.reprice_indices.len()
+            < portfolio_state.portfolio.positions.len()
+            && parent.as_of == market_state.as_of
             && parent.provenance.as_ref().is_some_and(|provenance| {
                 provenance.profile == profile
+                    && provenance.as_of == market_state.as_of
+                    && provenance.config.as_ref() == self.config
                     && provenance.base_currency == portfolio_state.portfolio.base_currency
                     && (provenance.portfolio_state_id
                         == portfolio_state.portfolio.evaluation_state_id
@@ -288,11 +389,7 @@ impl<'a> PortfolioEvaluationPlan<'a> {
                 parent,
                 &portfolio_state.portfolio,
                 &invalidation.reprice_indices,
-            )
-            && invalidation
-                .reprice_indices
-                .iter()
-                .all(|index| *index < portfolio_state.portfolio.positions.len());
+            );
         let selective = reusable.then_some(SelectiveJob {
             prior: parent,
             reprice_indices: invalidation.reprice_indices,
@@ -359,8 +456,8 @@ impl<'a> PortfolioEvaluationPlan<'a> {
         evaluate_portfolio(EvaluationInput {
             portfolio: &portfolio.portfolio,
             market: &market.market,
+            fx_revision: market.fx_revision,
             as_of: market.as_of,
-            config: self.config,
             profile: &job.key.profile,
             pricing_options: &market.pricing_options,
             execution,
@@ -449,7 +546,12 @@ fn prior_matches_portfolio(
     portfolio: &Portfolio,
     reprice_indices: &[usize],
 ) -> bool {
-    if prior.position_values.len() != portfolio.positions.len()
+    let Some(provenance) = &prior.provenance else {
+        return false;
+    };
+    if prior.fx_collapse_policy != finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate
+        || prior.position_values.len() != portfolio.positions.len()
+        || provenance.rows.len() != portfolio.positions.len()
         || prior.total_base_currency.currency() != portfolio.base_currency
     {
         return false;
@@ -479,13 +581,19 @@ fn prior_matches_portfolio(
             continue;
         }
 
-        if value.entity_id != position.entity_id
+        let evidence = &provenance.rows[index];
+        if !value.risk_metrics_complete
+            || value.risk_error.is_some()
+            || Arc::as_ptr(&value.metric_bases) != evidence.bases.as_ptr()
+            || evidence.metadata != row_metadata(value)
+            || value.entity_id != position.entity_id
             || value.metric_scale.to_bits() != position.scale_factor().to_bits()
             || value.value_base.currency() != portfolio.base_currency
-            || value
-                .valuation_result
-                .as_ref()
-                .is_none_or(|result| result.instrument_id != position.instrument.id())
+            || value.valuation_result.as_ref().is_none_or(|result| {
+                result.metric_failure.is_some()
+                    || result.instrument_id != position.instrument.id()
+                    || Arc::as_ptr(result) != evidence.result.as_ptr()
+            })
         {
             return false;
         }
@@ -616,13 +724,13 @@ mod tests {
         let base_calls = Arc::new(AtomicUsize::new(0));
         let metric_calls = Arc::new(AtomicUsize::new(0));
         let instrument_id = format!("{id}_INSTRUMENT");
-        let instrument: Arc<dyn Instrument> = Arc::new(CountingInstrument {
+        let instrument = CountingInstrument {
             id: instrument_id.clone(),
             attributes: Attributes::new(),
             base_calls: Arc::clone(&base_calls),
             metric_calls: Arc::clone(&metric_calls),
             metrics_fail,
-        });
+        };
         let mut builder = Portfolio::builder(id)
             .base_currency(Currency::USD)
             .as_of(date!(2024 - 01 - 01));
@@ -632,7 +740,7 @@ mod tests {
                     format!("{id}_{index}"),
                     DUMMY_ENTITY_ID,
                     instrument_id.clone(),
-                    Arc::clone(&instrument),
+                    Arc::new(instrument.clone()),
                     1.0,
                     PositionUnit::Units,
                 )
@@ -819,7 +927,7 @@ mod tests {
     }
 
     #[test]
-    fn strict_metrics_fail_while_best_effort_degrades() {
+    fn both_policies_reject_an_error_without_an_admitted_mark() {
         let config = FinstackConfig::default();
         let market = build_test_market();
         let (portfolio, base_calls, metric_calls) = counting_portfolio("METRICS", 1, true);
@@ -852,8 +960,13 @@ mod tests {
             .expect("strict job");
 
         let outcome = plan.execute();
-        let best_effort_result = outcome.get(best_effort_job).expect("best-effort result");
-        assert!(!best_effort_result.degraded_positions.is_empty());
+        assert!(
+            outcome
+                .get(best_effort_job)
+                .expect_err("unqualified errors have no admitted mark")
+                .to_string()
+                .contains("metric failure for METRICS_INSTRUMENT")
+        );
         assert!(
             outcome
                 .get(strict_job)
@@ -862,7 +975,7 @@ mod tests {
                 .contains("metric failure for METRICS_INSTRUMENT")
         );
         assert_eq!(metric_calls.load(Ordering::SeqCst), 2);
-        assert_eq!(base_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(base_calls.load(Ordering::SeqCst), 0);
     }
 
     #[test]

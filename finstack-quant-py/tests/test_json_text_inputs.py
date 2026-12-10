@@ -843,7 +843,7 @@ CASES = [
     ),
     Case(
         "portfolio_valuation",
-        lambda valuation: aggregate_metrics(valuation, _market()),
+        aggregate_metrics,
         PortfolioValuation.from_json,
         lambda: value_portfolio(_portfolio(), _market()).to_json(),
         rejects_text=TypeError,

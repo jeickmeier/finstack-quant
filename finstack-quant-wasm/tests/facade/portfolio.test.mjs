@@ -83,6 +83,7 @@ const EXPORTED_KEYS = [
   'portfolioOptimizationResultIsFeasible',
   'portfolioOptimizationResultNewPositionTrades',
   'portfolioOptimizationResultToTradeList',
+  'portfolioResultNew',
   'portfolioValuationGetEntityValue',
   'portfolioValuationGetPositionValue',
   'primitiveExposures',
@@ -950,10 +951,7 @@ test('portfolio.aggregateMetrics returns a structured metrics object', () => {
     false
   );
   const metrics = assertStructured(
-    portfolio.aggregateMetrics(
-      JSON.stringify(valuation),
-      portfolioCore.MarketContext.fromJson(EMPTY_MARKET)
-    ),
+    portfolio.aggregateMetrics(JSON.stringify(valuation)),
     'aggregateMetrics result'
   );
   assert.equal(typeof metrics, 'object');

@@ -5,7 +5,7 @@
 //!
 //! # Numerical Stability
 //!
-//! All PV summations use Kahan compensated summation to minimize floating-point
+//! All PV summations use Neumaier compensated summation to minimize floating-point
 //! rounding errors, which is critical for long-dated swaps (30Y+) with many
 //! periods. This ensures deterministic, accurate results across platforms.
 //!
@@ -27,9 +27,102 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
+use finstack_quant_valuations_core::metrics::{MetricContext, MetricId, MetricSeed};
+use finstack_quant_valuations_core::pricer::{
+    InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
+};
+use finstack_quant_valuations_core::results::ValuationResult;
+use std::sync::Arc;
 
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
+
+/// Unsigned leg values retained by the discounting model for this request.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct LegValues {
+    pub(super) fixed: f64,
+    pub(super) floating: f64,
+    pub(super) annuity: f64,
+}
+
+impl LegValues {
+    fn net(self, side: PayReceive) -> f64 {
+        match side {
+            PayReceive::Pay => self.floating - self.fixed,
+            PayReceive::Receive => self.fixed - self.floating,
+        }
+    }
+}
+
+impl MetricSeed for LegValues {
+    fn seed(&self, context: &mut MetricContext) {
+        context.set_ext(*self);
+    }
+}
+
+/// Use the ordinary raw and PV kernels unless enrichment needs the leg breakdown.
+pub(crate) struct IrsPricer;
+
+impl Pricer for IrsPricer {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(InstrumentType::Irs, ModelKey::Discounting)
+    }
+
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        self.price_for_metrics_dyn(instrument, market, as_of, &[])
+    }
+
+    fn price_for_metrics_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+        metrics: &[MetricId],
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let swap = expect_inst::<InterestRateSwap>(instrument, InstrumentType::Irs)?;
+        let retain = metrics.contains(&MetricId::Annuity)
+            || metrics.contains(&MetricId::ParRate)
+            || metrics.contains(&MetricId::PvFixed)
+            || metrics.contains(&MetricId::PvFloat);
+        let map_error = |error| {
+            PricingError::from_core(
+                error,
+                PricingErrorContext::from_instrument(swap).model(ModelKey::Discounting),
+            )
+        };
+        let legs = compute_legs(swap, market, as_of, retain).map_err(map_error)?;
+        let pv = Money::from_model_value(legs.net(swap.side), swap.notional.currency())
+            .map_err(map_error)?;
+        let mut result = ValuationResult::stamped(swap.id(), as_of, pv);
+        if let Some(details) = swap.valuation_details(market, as_of) {
+            result = result.with_details(details);
+        }
+        if retain {
+            result = result.with_metric_seed(Arc::new(legs));
+        }
+        Ok(result)
+    }
+
+    fn price_raw_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<f64, PricingError> {
+        let swap = expect_inst::<InterestRateSwap>(instrument, InstrumentType::Irs)?;
+        swap.base_value_raw(market, as_of).map_err(|error| {
+            PricingError::from_core(
+                error,
+                PricingErrorContext::from_instrument(swap).model(ModelKey::Discounting),
+            )
+        })
+    }
+}
 
 impl InterestRateSwap {
     /// Returns true if this swap is configured as *single-curve* compounded RFR:
@@ -75,9 +168,21 @@ impl InterestRateSwap {
         disc: &dyn Discounting,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
+        Ok(self.fixed_leg_values(disc, as_of, false)?.0)
+    }
+
+    // Read the accrual itself, even when the coupon rate is zero. Dividing
+    // the fixed PV by the coupon would lose this information.
+    fn fixed_leg_values(
+        &self,
+        disc: &dyn Discounting,
+        as_of: Date,
+        need_annuity: bool,
+    ) -> Result<(f64, f64)> {
         let sched = crate::irs::cashflow::fixed_leg_schedule(self)?;
 
         let mut pv = NeumaierAccumulator::new();
+        let mut annuity = NeumaierAccumulator::new();
         for flow in sched.get_flows() {
             if flow.get_date() > as_of
                 && matches!(
@@ -88,9 +193,12 @@ impl InterestRateSwap {
             {
                 let discount = disc.df_between_dates(as_of, flow.get_date())?;
                 pv.add(flow.get_amount().amount() * discount)?;
+                if need_annuity {
+                    annuity.add(flow.get_accrual_factor() * discount)?;
+                }
             }
         }
-        pv.get_total()
+        Ok((pv.get_total()?, annuity.get_total()?))
     }
 
     /// Compute PV of floating leg (helper for value calculation).
@@ -237,20 +345,28 @@ pub(crate) fn compute_pv_raw(
     context: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
+    Ok(compute_legs(irs, context, as_of, false)?.net(irs.side))
+}
+
+fn compute_legs(
+    irs: &InterestRateSwap,
+    context: &MarketContext,
+    as_of: Date,
+    need_annuity: bool,
+) -> Result<LegValues> {
     if as_of >= irs.fixed_leg.end.max(irs.float_leg.end)
         && irs
             .last_contractual_payment_date()?
             .is_none_or(|date| date <= as_of)
     {
-        return Ok(0.0);
+        return Ok(LegValues::default());
     }
     let disc = context.get_discounting(irs.fixed_leg.discount_curve_id.as_ref())?;
-    let pv_fixed = irs.pv_fixed_leg(disc.as_ref(), as_of)?;
-    let pv_float = compute_float_leg_pv(irs, context, as_of)?;
-
-    Ok(match irs.side {
-        PayReceive::Pay => pv_float - pv_fixed,
-        PayReceive::Receive => pv_fixed - pv_float,
+    let (fixed, annuity) = irs.fixed_leg_values(disc.as_ref(), as_of, need_annuity)?;
+    Ok(LegValues {
+        fixed,
+        floating: compute_float_leg_pv(irs, context, as_of)?,
+        annuity,
     })
 }
 
@@ -327,6 +443,57 @@ mod tests {
     fn date(y: i32, m: u8, d: u8) -> Date {
         Date::from_calendar_date(y, Month::try_from(m).expect("valid month"), d)
             .expect("valid date")
+    }
+
+    #[test]
+    fn price_and_leg_metrics_build_each_schedule_once() {
+        use crate::irs::cashflow::{FIXED_BUILDS, FLOAT_BUILDS};
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        let as_of = date(2023, 12, 20);
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert(ForwardCurve::flat("USD-SOFR-3M", as_of, 0.045, DayCount::Act365F).unwrap())
+            .unwrap();
+        let mut swap = InterestRateSwap::example().unwrap();
+        swap.fixed_leg.payment_lag_days = 2;
+        swap.fixed_leg.end = date(2028, 12, 20);
+        swap.float_leg.end = date(2028, 11, 20);
+        assert!(
+            crate::irs::cashflow::fixed_leg_schedule(&swap)
+                .unwrap()
+                .get_flows()
+                .iter()
+                .any(|flow| flow.get_kind() == finstack_quant_core::cashflow::CFKind::Stub)
+        );
+        let metrics = [
+            MetricId::ParRate,
+            MetricId::Annuity,
+            MetricId::PvFloat,
+            MetricId::PvFixed,
+        ];
+        for side in [PayReceive::Pay, PayReceive::Receive] {
+            swap.side = side;
+            let expected = discount_irs_schedule(&swap, &market, as_of).unwrap();
+            FIXED_BUILDS.set(0);
+            FLOAT_BUILDS.set(0);
+            let result = swap
+                .price_with_metrics(&market, as_of, &metrics, Default::default())
+                .unwrap();
+            assert_eq!((FIXED_BUILDS.get(), FLOAT_BUILDS.get()), (1, 1));
+            let fixed = result.measures[&MetricId::PvFixed];
+            let floating = result.measures[&MetricId::PvFloat];
+            let annuity = result.measures[&MetricId::Annuity];
+            assert!(fixed > 0.0 && floating > 0.0 && annuity > 0.0);
+            assert!((result.value.amount() - expected).abs() < 1e-7);
+            assert!((fixed - swap.notional.amount() * 0.04 * annuity).abs() < 1e-7);
+            assert_eq!(
+                result.measures[&MetricId::ParRate],
+                floating / (swap.notional.amount() * annuity)
+            );
+        }
     }
 
     fn discount_irs_schedule(

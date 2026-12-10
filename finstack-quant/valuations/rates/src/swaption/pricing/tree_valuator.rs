@@ -150,6 +150,8 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
     ///
     /// Propagates tree backward-induction validation failures.
     pub fn price(&self) -> Result<f64> {
+        #[cfg(test)]
+        crate::swaption::metric_reuse::TREE_PRICES.with(|n| n.set(n.get() + 1));
         let n = self.tree().num_steps();
         self.tree()
             .backward_induction(&self.terminal_values(n), |step, values| {

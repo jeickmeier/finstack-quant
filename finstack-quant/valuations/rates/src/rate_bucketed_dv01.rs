@@ -1,6 +1,10 @@
 use finstack_quant_core::Result;
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::RateCalibrationRecipe;
 use finstack_quant_core::math::summation::neumaier_sum;
-use finstack_quant_valuations_core::instruments::RatesCurveKind;
+use finstack_quant_core::types::CurveId;
+use finstack_quant_valuations_core::instruments::{Instrument, RatesCurveKind};
+use finstack_quant_valuations_core::metrics::ShockBasis;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
     Dv01CalculatorConfig, UnifiedDv01Calculator, rate_quote_dv01_series,
@@ -13,48 +17,78 @@ use std::sync::Arc;
 
 pub(crate) struct RateDv01(pub(crate) bool);
 
-impl MetricCalculator for RateDv01 {
-    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let config = if self.0 {
+struct ReplayCurves<'a> {
+    discount_id: &'a CurveId,
+    discount_recipe: &'a RateCalibrationRecipe,
+    forward: Option<(&'a CurveId, &'a RateCalibrationRecipe)>,
+}
+
+/// The same recipe selection governs pricing and the basis reported to holders.
+fn replay_curves<'a>(
+    instrument: &dyn Instrument,
+    market: &'a MarketContext,
+    curves: &'a [(CurveId, RatesCurveKind)],
+) -> Option<ReplayCurves<'a>> {
+    let [(discount_id, RatesCurveKind::Discount), remaining @ ..] = curves else {
+        return None;
+    };
+    // Discovery already validated both roles. Parametric discounting has no
+    // nodal calibration recipe and takes the direct zero-rate shock.
+    let discount_recipe = market.curve(discount_id)?.discount()?.rate_calibration()?;
+    let fra = instrument.key() == finstack_quant_valuations_core::pricer::InstrumentType::Fra;
+    let forward = match remaining {
+        [(id, RatesCurveKind::Forward)] => {
+            let recipe = market.curve(id)?.forward()?.rate_calibration()?;
+            if fra && crate::fra::metrics::uses_basis_quotes(recipe) {
+                return None;
+            }
+            Some((id, recipe))
+        }
+        [] if !fra => None,
+        _ => return None,
+    };
+    Some(ReplayCurves {
+        discount_id,
+        discount_recipe,
+        forward,
+    })
+}
+
+impl RateDv01 {
+    fn direct(&self) -> UnifiedDv01Calculator {
+        UnifiedDv01Calculator::new(if self.0 {
             Dv01CalculatorConfig::triangular_key_rate()
         } else {
             Dv01CalculatorConfig::parallel_combined()
-        };
-        let direct = UnifiedDv01Calculator::new(config);
-        let curves = direct.collect_curves(context.instrument.as_ref(), &context.curves)?;
-        let [(discount_id, RatesCurveKind::Discount), remaining @ ..] = curves.as_slice() else {
-            return direct.calculate(context);
-        };
-        // Discovery already verified the discounting role. Analytic curves have
-        // native zero-rate shocks and no nodal quote-replay recipe.
-        let Ok(discount) = context.curves.get_discount(discount_id) else {
-            return direct.calculate(context);
-        };
-        let Some(discount_recipe) = discount.rate_calibration() else {
-            return direct.calculate(context);
-        };
-        let forward = if let [(forward_id, RatesCurveKind::Forward)] = remaining {
-            let curve = context.curves.get_forward(forward_id)?;
-            if curve.rate_calibration().is_none()
-                || (context.instrument.key()
-                    == finstack_quant_valuations_core::pricer::InstrumentType::Fra
-                    && curve
-                        .rate_calibration()
-                        .is_some_and(crate::fra::metrics::uses_basis_quotes))
-            {
-                return direct.calculate(context);
-            }
-            Some((forward_id, curve))
-        } else if remaining.is_empty() {
-            None
+        })
+    }
+}
+
+impl MetricCalculator for RateDv01 {
+    fn rate_shock_basis(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+    ) -> Option<ShockBasis> {
+        let curves = self.direct().collect_curves(instrument, market).ok()?;
+        Some(if replay_curves(instrument, market, &curves).is_some() {
+            ShockBasis::RateQuote
         } else {
+            ShockBasis::DirectRate
+        })
+    }
+
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let direct = self.direct();
+        let curves = direct.collect_curves(context.instrument.as_ref(), &context.curves)?;
+        let Some(ReplayCurves {
+            discount_id,
+            discount_recipe,
+            forward,
+        }) = replay_curves(context.instrument.as_ref(), &context.curves, &curves)
+        else {
             return direct.calculate(context);
         };
-        let fra =
-            context.instrument.key() == finstack_quant_valuations_core::pricer::InstrumentType::Fra;
-        if fra && forward.is_none() {
-            return direct.calculate(context);
-        }
         let metric_name = if self.0 { "bucketed_dv01" } else { "dv01" };
         let reprice = |bump| {
             let request = match &forward {
@@ -85,9 +119,7 @@ impl MetricCalculator for RateDv01 {
         let discount_series =
             rate_quote_dv01_series(discount_id, discount_recipe, bump_bp, reprice)?;
         let mut result = vec![(discount_id.clone(), discount_series)];
-        if let Some((id, curve)) = &forward
-            && let Some(recipe) = curve.rate_calibration()
-        {
+        if let Some((id, recipe)) = &forward {
             result.push((
                 (*id).clone(),
                 rate_quote_dv01_series(id, recipe, bump_bp, reprice)?,

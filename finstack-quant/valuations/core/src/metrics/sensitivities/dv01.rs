@@ -36,6 +36,9 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::types::CurveId;
 
+type RateReprice =
+    fn(&MetricContext, &MarketContext, Option<&CurveId>) -> finstack_quant_core::Result<f64>;
+
 /// Reprice for a rate scenario. Instruments whose projected cashflows respond
 /// to rates (agency mortgages) rebuild themselves through
 /// [`Instrument::rate_risk_rebuild`]; the generic bucket/parallel machinery
@@ -43,8 +46,9 @@ use finstack_quant_core::types::CurveId;
 fn reprice_rate_risk(
     context: &MetricContext,
     market: &MarketContext,
-    as_of: finstack_quant_core::dates::Date,
+    _changed_curve: Option<&CurveId>,
 ) -> finstack_quant_core::Result<f64> {
+    let as_of = context.as_of;
     match context
         .instrument
         .rate_risk_rebuild(context.curves.as_ref(), market, as_of)?
@@ -198,16 +202,56 @@ impl Dv01CalculatorConfig {
 ///    calibration instruments and re-bootstraps, ensuring exact sum = parallel.
 pub struct UnifiedDv01Calculator {
     config: Dv01CalculatorConfig,
+    reprice: RateReprice,
 }
 
 impl UnifiedDv01Calculator {
     /// Create a new calculator with the given configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Rate curve roles, shock mode and series key for DV01.
     pub fn new(config: Dv01CalculatorConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            reprice: reprice_rate_risk,
+        }
+    }
+
+    /// Reuse product-specific projection state for each rate shock.
+    ///
+    /// # Arguments
+    ///
+    /// * `reprice` - Returns the raw holder PV on the supplied bumped market.
+    ///   The last argument identifies the independent curve shocked, or is
+    ///   `None` for a joint parallel shock. The callback must preserve the
+    ///   metric context's selected pricing dispatch and valuation date.
+    #[must_use]
+    pub fn with_reprice(mut self, reprice: RateReprice) -> Self {
+        self.reprice = reprice;
+        self
     }
 }
 
 impl MetricCalculator for UnifiedDv01Calculator {
+    fn rate_shock_basis(
+        &self,
+        _instrument: &dyn Instrument,
+        _market: &MarketContext,
+    ) -> Option<crate::metrics::ShockBasis> {
+        use crate::metrics::ShockBasis;
+        Some(match self.config.curve_selection {
+            RateCurveSelection::DiscountOnly => ShockBasis::DiscountRate,
+            RateCurveSelection::ForwardOnly => ShockBasis::ForwardRate,
+            RateCurveSelection::All
+                if self.config.mode == Dv01ComputationMode::ParallelPerCurve =>
+            {
+                ShockBasis::PerCurveRate
+            }
+            RateCurveSelection::All => ShockBasis::DirectRate,
+        })
+    }
+
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         // Resolve bump size from config, then layer instrument overrides.
         let defaults = bump_config::resolve(context)?;
@@ -308,7 +352,6 @@ impl UnifiedDv01Calculator {
             return Ok(0.0);
         }
 
-        let as_of = context.as_of;
         let spec_up = BumpSpec::parallel_bp(bump_bp);
         let spec_down = BumpSpec::parallel_bp(-bump_bp);
 
@@ -318,7 +361,7 @@ impl UnifiedDv01Calculator {
             for (curve_id, _kind) in curves {
                 tokens_up.push(scratch.apply_curve_bump_in_place(curve_id, spec_up)?);
             }
-            let pv_up = reprice_rate_risk(context, scratch, as_of)?;
+            let pv_up = (self.reprice)(context, scratch, None)?;
             for token in tokens_up.into_iter().rev() {
                 scratch.revert_scratch_bump(token)?;
             }
@@ -328,7 +371,7 @@ impl UnifiedDv01Calculator {
             for (curve_id, _kind) in curves {
                 tokens_down.push(scratch.apply_curve_bump_in_place(curve_id, spec_down)?);
             }
-            let pv_down = reprice_rate_risk(context, scratch, as_of)?;
+            let pv_down = (self.reprice)(context, scratch, None)?;
             for token in tokens_down.into_iter().rev() {
                 scratch.revert_scratch_bump(token)?;
             }
@@ -354,20 +397,18 @@ impl UnifiedDv01Calculator {
             return Ok(0.0);
         }
 
-        let as_of = context.as_of;
-
         let mut series = Vec::with_capacity(curves.len());
 
         context.with_market_scratch(|context, scratch| {
             for (curve_id, _kind) in curves {
                 let token_up =
                     scratch.apply_curve_bump_in_place(curve_id, BumpSpec::parallel_bp(bump_bp))?;
-                let pv_up = reprice_rate_risk(context, scratch, as_of)?;
+                let pv_up = (self.reprice)(context, scratch, Some(curve_id))?;
                 scratch.revert_scratch_bump(token_up)?;
 
                 let token_down =
                     scratch.apply_curve_bump_in_place(curve_id, BumpSpec::parallel_bp(-bump_bp))?;
-                let pv_down = reprice_rate_risk(context, scratch, as_of)?;
+                let pv_down = (self.reprice)(context, scratch, Some(curve_id))?;
                 scratch.revert_scratch_bump(token_down)?;
 
                 let dv01 = crate::metrics::finite_difference::sensitivity_central_diff(
@@ -436,8 +477,6 @@ impl UnifiedDv01Calculator {
         bump_bp: f64,
         buckets: &[f64],
     ) -> finstack_quant_core::Result<f64> {
-        let as_of = context.as_of;
-
         // Triangular weight construction below assumes `buckets` is strictly
         // increasing; an unsorted slice produces zero-sum or inverted buckets
         // silently. Validate up-front rather than letting bad input through.
@@ -465,12 +504,12 @@ impl UnifiedDv01Calculator {
 
             let spec_up = build(bump_bp);
             let token_up = scratch.apply_curve_bump_in_place(curve_id, spec_up)?;
-            let pv_up = reprice_rate_risk(context, scratch, as_of)?;
+            let pv_up = (self.reprice)(context, scratch, Some(curve_id))?;
             scratch.revert_scratch_bump(token_up)?;
 
             let spec_down = build(-bump_bp);
             let token_down = scratch.apply_curve_bump_in_place(curve_id, spec_down)?;
-            let pv_down = reprice_rate_risk(context, scratch, as_of)?;
+            let pv_down = (self.reprice)(context, scratch, Some(curve_id))?;
             scratch.revert_scratch_bump(token_down)?;
 
             let dv01 = crate::metrics::finite_difference::sensitivity_central_diff(

@@ -30,6 +30,27 @@ use finstack_quant_models::trees::two_factor_rates_credit::{
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use rust_decimal::Decimal;
 
+fn replay_template(
+    tree: &RatesCreditTree,
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<ReplayTemplate> {
+    let schedule = bond.full_cashflow_schedule(market, as_of)?;
+    ReplayTemplate::new(tree, bond, market, as_of, &schedule)
+}
+
+fn price_fixture(
+    tree: &RatesCreditTree,
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    config: &BondLsmcConfig,
+) -> finstack_quant_core::Result<BondLsmcResult> {
+    let schedule = bond.full_cashflow_schedule(market, as_of)?;
+    price_bond_lsmc(tree, bond, market, as_of, config, &schedule)
+}
+
 #[test]
 fn bond_lsmc_requires_two_independent_pricing_estimators() {
     for antithetic in [false, true] {
@@ -262,7 +283,7 @@ fn overnight_replay_preserves_index_rates_across_curve_clocks() {
             .insert(forward)
             .expect("insert market curve");
         let template =
-            ReplayTemplate::new(&tree, &bond, &market, as_of).expect("overnight replay template");
+            replay_template(&tree, &bond, &market, as_of).expect("overnight replay template");
         let FloatingRateModel::Overnight(model) = &template.floating[0].rate_model else {
             unreachable!("overnight coupon");
         };
@@ -359,8 +380,7 @@ fn early_overnight_payment_finishes_published_lookback_carry() {
     spec.coupon_type = CouponType::Cash;
     spec.schedule.business_day_convention = BusinessDayConvention::Preceding;
     spec.schedule.calendar_id = "weekends_only".into();
-    let template =
-        ReplayTemplate::new(&tree, &bond, &market, as_of).expect("early-payment template");
+    let template = replay_template(&tree, &bond, &market, as_of).expect("early-payment template");
     let coupon = &template.floating[0];
     assert_eq!(
         coupon.compiled.period().payment_date,
@@ -458,7 +478,7 @@ fn early_overnight_payment_rejects_unknown_fixings_after_payment() {
         .find(|flow| flow.get_kind() == CFKind::Floating)
         .expect("cash coupon");
     assert_eq!(cash.get_date(), time::macros::date!(2024 - 03 - 28));
-    let error = ReplayTemplate::new(&tree, &bond, &market, as_of)
+    let error = replay_template(&tree, &bond, &market, as_of)
         .err()
         .expect("unknown Friday fixing must reject early payment");
     assert!(
@@ -509,7 +529,7 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
         );
         // The pending PIK share capitalizes after the origin, so it is replayed
         // with its unpublished Friday fixing simulated, never frozen.
-        let template = ReplayTemplate::new(&tree, &bond, &market, as_of)
+        let template = replay_template(&tree, &bond, &market, as_of)
             .expect("pending PIK replays its unobserved fixing");
         assert_eq!(template.floating.len(), 1);
         // Only the PIK share is still ahead of the origin: the Thursday cash
@@ -557,7 +577,7 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
     // origin (record CORE-CONVENTIONS-015 #6), so it replays as a floating
     // coupon whose remaining carry is fully observed: every path capitalizes
     // the same determined amount.
-    let template = ReplayTemplate::new(&tree, &bond, &market, as_of)
+    let template = replay_template(&tree, &bond, &market, as_of)
         .expect("fully determined weekend carry replays pending PIK");
     assert_eq!(template.floating.len(), 1);
     let coupon = &template.floating[0];
@@ -602,7 +622,7 @@ fn term_icma_long_stub_replays_its_original_nominal_grid() {
     )
     .expect("floating specification");
     bond.cashflow_spec.schedule_mut().stub = finstack_quant_core::dates::StubKind::LongBack;
-    let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("long stub replay");
+    let template = replay_template(&tree, &bond, &market, as_of).expect("long stub replay");
     assert_eq!(template.floating.len(), 1);
     let compiled = &template.floating[0].compiled;
     let mut state = FloatingCouponReplayState::default();
@@ -646,7 +666,7 @@ fn term_act365l_balance_segments_replay_the_full_coupon_leap_denominator() {
             ],
         },
     );
-    let template = ReplayTemplate::new(&tree, &bond, &market, as_of)
+    let template = replay_template(&tree, &bond, &market, as_of)
         .expect("term segments retain the original ACT/365L denominator");
     assert_eq!(template.floating.len(), 2);
     assert!((template.floating[0].compiled.period().accrual_factor - 14.0 / 366.0).abs() < 1e-12);
@@ -724,7 +744,7 @@ fn segmented_overnight_templates_reject_loss_of_full_coupon_scope() {
                 ],
             },
         );
-        let error = ReplayTemplate::new(&tree, &bond, &market, as_of)
+        let error = replay_template(&tree, &bond, &market, as_of)
             .err()
             .expect("segmented overnight coupon needs original contract metadata");
         assert!(
@@ -771,7 +791,7 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
         spec.schedule.business_day_convention = convention;
         spec.schedule.adjust_accrual_dates = false;
         spec.schedule.payment_lag_days = payment_lag_days;
-        let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("template");
+        let template = replay_template(&tree, &bond, &market, as_of).expect("template");
         let first = &template.floating[0];
         let next = &template.floating[1];
         assert_ne!(first.payment_step, first.effective_end_step);
@@ -914,7 +934,7 @@ fn scheduled_amortization_reduces_balance_before_lagged_cash_settlement() {
         bond.cashflow_spec,
         AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.25 },
     );
-    let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("template");
+    let template = replay_template(&tree, &bond, &market, as_of).expect("template");
     let effective = time::macros::date!(2025 - 04 - 15);
     let schedule = bond
         .full_cashflow_schedule(&market, as_of)
@@ -1018,7 +1038,7 @@ fn stochastic_floating_pik_with_amortization_rejects_projected_balance_targets()
             )],
         },
     );
-    let error = ReplayTemplate::new(&tree, &bond, &market, as_of)
+    let error = replay_template(&tree, &bond, &market, as_of)
         .err()
         .expect("unsupported dynamic target");
     assert!(
@@ -1259,11 +1279,11 @@ fn stochastic_option_ordering_is_reproducible_with_exact_stage_counts() {
         oas_bp: 17.0,
         target_ci_half_width: None,
     };
-    let bullet_result = price_bond_lsmc(&tree, &bullet, &market, as_of, &config).expect("bullet");
-    let call_result = price_bond_lsmc(&tree, &callable, &market, as_of, &config).expect("callable");
+    let bullet_result = price_fixture(&tree, &bullet, &market, as_of, &config).expect("bullet");
+    let call_result = price_fixture(&tree, &callable, &market, as_of, &config).expect("callable");
     let repeated_call =
-        price_bond_lsmc(&tree, &callable, &market, as_of, &config).expect("repeated callable");
-    let put_result = price_bond_lsmc(&tree, &puttable, &market, as_of, &config).expect("puttable");
+        price_fixture(&tree, &callable, &market, as_of, &config).expect("repeated callable");
+    let put_result = price_fixture(&tree, &puttable, &market, as_of, &config).expect("puttable");
     let bullet_value = bullet_result.estimate.mean.amount();
     let call_value = call_result.estimate.mean.amount();
     let put_value = put_result.estimate.mean.amount();
@@ -1294,7 +1314,7 @@ fn issue_date_initial_exchange_does_not_double_replay_outstanding() {
     let market = stochastic_test_market(as_of);
     let tree = stochastic_test_tree(90);
     let bond = stochastic_test_bond(as_of, maturity);
-    let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("template");
+    let template = replay_template(&tree, &bond, &market, as_of).expect("template");
     assert_eq!(template.initial_outstanding, 100.0);
     let config = BondLsmcConfig {
         paths: 1,
@@ -1354,7 +1374,7 @@ fn term_reset_base_forward_uses_discount_curve_date_axis() {
         .expect("insert market curve");
     let tree = stochastic_test_tree(366);
     let bond = term_pik_test_bond(as_of, maturity);
-    let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("template");
+    let template = replay_template(&tree, &bond, &market, as_of).expect("template");
     let coupon = template
         .floating
         .iter()
@@ -1397,7 +1417,7 @@ fn lagged_term_reset_uses_curve_tenor_and_captures_post_pik_start_balance() {
     // calibrated daily grid must extend one day past contractual maturity.
     let tree = stochastic_test_tree(366);
     let bullet = term_pik_test_bond(as_of, maturity);
-    let template = ReplayTemplate::new(&tree, &bullet, &market, as_of).expect("template");
+    let template = replay_template(&tree, &bullet, &market, as_of).expect("template");
     let (coupon_id, coupon) = template
         .floating
         .iter()
@@ -1475,12 +1495,12 @@ fn lagged_term_reset_uses_curve_tenor_and_captures_post_pik_start_balance() {
         }],
         puts: Vec::new(),
     });
-    let bullet_value = price_bond_lsmc(&tree, &bullet, &market, as_of, &config)
+    let bullet_value = price_fixture(&tree, &bullet, &market, as_of, &config)
         .expect("term PIK bullet")
         .estimate
         .mean
         .amount();
-    let call_value = price_bond_lsmc(&tree, &callable, &market, as_of, &config)
+    let call_value = price_fixture(&tree, &callable, &market, as_of, &config)
         .expect("callable term PIK bond")
         .estimate
         .mean
@@ -1510,10 +1530,9 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         oas_bp: 0.0,
         target_ci_half_width: None,
     };
-    let capped_template =
-        ReplayTemplate::new(&tree, &capped, &market, as_of).expect("capped template");
+    let capped_template = replay_template(&tree, &capped, &market, as_of).expect("capped template");
     let uncapped_template =
-        ReplayTemplate::new(&tree, &uncapped, &market, as_of).expect("uncapped template");
+        replay_template(&tree, &uncapped, &market, as_of).expect("uncapped template");
     let mut sampled = Vec::new();
     tree.sample_path_into(41, 0, false, &mut sampled)
         .expect("factor path");
@@ -1563,7 +1582,7 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         puts: Vec::new(),
     });
     let callable_template =
-        ReplayTemplate::new(&tree, &callable, &market, as_of).expect("callable template");
+        replay_template(&tree, &callable, &market, as_of).expect("callable template");
     let callable_path = callable_template
         .replay(
             &callable,
@@ -1585,12 +1604,12 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         exercise_snapshot.features[5] > 0.0,
         "overnight PIK must carry partial daily accrual into the exercise state"
     );
-    let capped_value = price_bond_lsmc(&tree, &capped, &market, as_of, &config)
+    let capped_value = price_fixture(&tree, &capped, &market, as_of, &config)
         .expect("overnight PIK bullet")
         .estimate
         .mean
         .amount();
-    let call_value = price_bond_lsmc(&tree, &callable, &market, as_of, &config)
+    let call_value = price_fixture(&tree, &callable, &market, as_of, &config)
         .expect("callable overnight PIK")
         .estimate
         .mean
@@ -1615,7 +1634,7 @@ fn fixed_budget_rejects_unmet_final_confidence_target() {
         oas_bp: 0.0,
         target_ci_half_width: Some(f64::MIN_POSITIVE),
     };
-    let error = price_bond_lsmc(&tree, &bond, &market, as_of, &config)
+    let error = price_fixture(&tree, &bond, &market, as_of, &config)
         .expect_err("a finite stochastic sample cannot satisfy a near-zero CI target");
     assert!(
         error.to_string().contains("exhausted its fixed budget"),
@@ -1670,7 +1689,7 @@ fn stochastic_maturity_make_whole_uses_contractual_floor_without_training_target
         }],
         puts: Vec::new(),
     });
-    let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("template");
+    let template = replay_template(&tree, &bond, &market, as_of).expect("template");
     assert!(
         template.make_whole_claims.is_empty(),
         "terminal make-whole has no later reference cashflows to regress"
@@ -1683,7 +1702,7 @@ fn stochastic_maturity_make_whole_uses_contractual_floor_without_training_target
         target_ci_half_width: None,
     };
     let result =
-        price_bond_lsmc(&tree, &bond, &market, as_of, &config).expect("maturity make-whole price");
+        price_fixture(&tree, &bond, &market, as_of, &config).expect("maturity make-whole price");
     assert!(result.estimate.mean.amount().is_finite());
     assert_eq!(result.make_whole_training_paths, 0);
 }
@@ -1708,7 +1727,7 @@ fn rolled_maturity_make_whole_retains_later_reference_cash() {
         }],
         puts: Vec::new(),
     });
-    let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("template");
+    let template = replay_template(&tree, &bond, &market, as_of).expect("template");
     assert_eq!(template.make_whole_claims.len(), 1);
     let redemption_step = template.redemption_step.expect("rolled redemption step");
     assert!(template.make_whole_claims[0].exercise_step < redemption_step);
@@ -1720,7 +1739,7 @@ fn rolled_maturity_make_whole_retains_later_reference_cash() {
         oas_bp: 0.0,
         target_ci_half_width: None,
     };
-    let result = price_bond_lsmc(&tree, &bond, &market, as_of, &config)
+    let result = price_fixture(&tree, &bond, &market, as_of, &config)
         .expect("rolled-maturity make-whole price");
     assert!(result.estimate.mean.amount().is_finite());
     assert_eq!(result.make_whole_training_paths, 16);
@@ -1754,7 +1773,7 @@ fn option_bearing_custom_cashflows_are_rejected_before_replay() {
         oas_bp: 0.0,
         target_ci_half_width: None,
     };
-    let error = price_bond_lsmc(&tree, &bond, &market, as_of, &config)
+    let error = price_fixture(&tree, &bond, &market, as_of, &config)
         .expect_err("custom optional schedule must be rejected");
     assert!(
         error.to_string().contains("custom cashflows"),

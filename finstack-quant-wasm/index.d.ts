@@ -11295,19 +11295,35 @@ export interface PortfolioNamespace {
   /**
    * Aggregate portfolio metrics from a valuation.
    *
-   * Metrics are aggregated in the valuation's base currency, with FX spots
-   * read at the valuation's `as_of`.
+   * Money uses the FX stamped by pricing. Named quantities retain their
+   * factor units. Only complete, unambiguous measures enter `aggregated`.
+   * See `subtotals` for separate bases or incomplete coverage.
    * @param valuationJson - `PortfolioValuation` object or JSON, for example the result of `valuePortfolio`.
-   * @param market - `core.MarketContext` handle supplying the FX spots that convert out-of-base metrics.
    *
    * # Errors
    *
-   * Throws a JavaScript exception if the valuation input is malformed, a
-   * required FX conversion is unavailable or invalid, or the metrics cannot be
+   * Throws a JavaScript exception if the valuation input is malformed, an
+   * out-of-base position carries no stamped FX rate, or the metrics cannot be
    * converted to a JavaScript value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly aggregateMetrics: typeof wasm.aggregateMetrics;
+  /**
+   * Build a reporting envelope with totals derived from the valuation's own FX and risk bases.
+   *
+   * # Arguments
+   *
+   * * `valuation` - Portfolio valuation object or canonical JSON, including the conversion rates used for pricing.
+   * * `config` - Optional configuration for the rounding metadata. Omit for the default configuration.
+   * * `timestamp` - Optional RFC 3339 timestamp with an explicit offset. Omit for deterministic metadata.
+   *
+   * @param valuation - Portfolio valuation returned by `valuePortfolio`, or its canonical JSON.
+   * @param config - Optional `FinstackConfig` for the rounding stamp. Omit for default rounding.
+   * @param timestamp - Optional RFC 3339 timestamp with a UTC offset, such as `2025-01-15T17:30:00Z`. Omit to leave the stamp undated.
+   * @returns A portfolio result with the original valuation, derived metrics and calculation metadata.
+   * @throws A `TypeError` for a mistyped argument or a `FinstackError` if the valuation, timestamp, theta horizon or amount is invalid, or required FX is unavailable.
+   */
+  readonly portfolioResultNew: typeof wasm.portfolioResultNew;
   /**
    * Decoded series of one base metric from aggregated portfolio metrics.
    *
@@ -11317,7 +11333,7 @@ export interface PortfolioNamespace {
    * components.
    * @param metricsJson - `PortfolioMetrics` from `aggregateMetrics` (object or JSON).
    * @param base - Canonical base metric identifier (e.g. `"bucketed_dv01"`).
-   * @returns `{ components, total, by_entity }` entries in aggregation order.
+   * @returns Decoded coordinates, basis, currency, theta period, completeness flag, missing holdings and amounts for each aggregate or subtotal, in Rust order.
    *
    * # Errors
    *
@@ -11331,8 +11347,9 @@ export interface PortfolioNamespace {
    * @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
    * @param strictRisk - Optional; when omitted or `undefined`, uses the Rust
    *   `PortfolioValuationOptions` default, `true` (fail closed when a requested
-   *   risk metric fails to compute). Pass `false` only for an intentional
-   *   PV-preserving fallback.
+   *   risk metric fails to compute). Pass `false` to retain the admitted PV on an
+   *   isolated risk error. Inspect `valuation_result.metric_failure` for the
+   *   cause and withheld keys. Base pricing and required FX errors always abort.
    * @param metrics - Optional risk-metric ids to offer every position. Omit for
    *   the standard set (PV plus `dv01`; pricer-specific metrics such as `theta`
    *   or `cs01` must be listed explicitly); an empty array performs PV-only
@@ -11371,9 +11388,9 @@ export interface PortfolioNamespace {
    * # Arguments
    *
    * * `portfolio` - Built portfolio whose positions and weights are valued.
-   * * `market` - Curves, quotes and FX spots used by both pricing and aggregation.
+   * * `market` - Curves and quotes for pricing, including FX spots recorded in the valuation.
    * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.
-   *   Omission defaults to `true`; `false` permits a PV-only fallback.
+   *   Omission defaults to `true`; `false` withholds the failed risk batch and retains the admitted PV.
    * * `metrics` - Menu of standard metric IDs, with the same per-position
    *   applicability and omission behavior as `value_portfolio`.
    *
@@ -11384,9 +11401,9 @@ export interface PortfolioNamespace {
    *
    * @param portfolio - Built portfolio whose positions and weights are valued.
    * @param market - Native market handle supplying curves, quotes and FX spots.
-   * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false for PV-only fallback.
+   * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false to retain the admitted PV on an isolated risk error.
    * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.
-   * @returns Portfolio valuation with exact BigInt fields, and aggregated metrics in the portfolio's base currency.
+   * @returns Portfolio valuation with exact BigInt fields, and financial totals and subtotals with coverage and units.
    * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.
    */
   readonly valuePortfolioWithMetrics: typeof wasm.valuePortfolioWithMetrics;
@@ -11448,7 +11465,7 @@ export interface PortfolioNamespace {
    * @param portfolio - Built portfolio object whose positions and weights are used by the calculation.
    * @param scenarioJson - Scenario specification JSON.
    * @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
-   * @param options - Optional portfolio valuation options as an object or JSON. Omit for strict risk with standard metrics.
+   * @param options - Optional portfolio valuation options as an object or JSON. Omit for strict risk with standard metrics. Passing `strict_risk: false` keeps the admitted PV after an isolated risk failure and records the cause and withheld keys in `valuation_result.metric_failure`.
    *
    * Each position's `valuation_result` matches what `priceInstrument` returns:
    * the 64-bit Monte Carlo `seed` is a `BigInt` and path counts are plain
@@ -11831,7 +11848,7 @@ export interface PortfolioNamespace {
    * `PortfolioMetrics::get_metric`).
    * @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
    * @param metricId - Fully qualified metric key.
-   * @returns The `AggregatedMetric` (`total` plus `by_entity`), or `undefined` when the metric was not aggregated.
+   * @returns The complete aggregate with basis and entity amounts, or `undefined` for absent, ambiguous or incomplete keys.
    *
    * # Errors
    *
@@ -11842,13 +11859,13 @@ export interface PortfolioNamespace {
    */
   readonly portfolioMetricsGetMetric: typeof wasm.portfolioMetricsGetMetric;
   /**
-   * Look up one position's raw metric values in portfolio metrics.
+   * Look up one position's signed sensitivities and per-unit levels.
    *
    * Twin of Python `PortfolioMetrics.get_position_metrics` (Rust
    * `PortfolioMetrics::get_position_metrics`).
    * @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
    * @param positionId - Position identifier to look up.
-   * @returns The position's `{ metricId: value }` map, or `undefined` when the position has no metrics.
+   * @returns The position's signed measures, native currency and declared bases, or `undefined` when the position has no metrics.
    *
    * # Errors
    *
@@ -11865,7 +11882,7 @@ export interface PortfolioNamespace {
    * `PortfolioMetrics::get_total`).
    * @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
    * @param metricId - Fully qualified metric key.
-   * @returns The total, or `undefined` when the metric was not aggregated.
+   * @returns The complete total, or `undefined` for absent, ambiguous or incomplete keys.
    *
    * # Errors
    *
@@ -11954,15 +11971,15 @@ export interface PortfolioNamespace {
    * method is a free function taking the object.
    * @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
    * @param metricId - Fully qualified metric key (for example `dv01` or `bucketed_dv01::USD-OIS::10y`).
-   * @returns The aggregated total in base-currency metric units.
+   * @returns The complete total in reporting currency for monetary measures or in original factor units.
    *
    * # Errors
    *
    * Throws a `TypeError` (kind `invalid_type`) if `metrics` is not a JSON
    * string or plain object or `metricId` is not a string, a `FinstackError`
-   * (kind `validation`) if `metrics` does not match the `PortfolioMetrics`
-   * schema, and a `FinstackError` (kind `not_found`) naming the metric when it
-   * was not aggregated.
+   * (kind `validation`) for a malformed result or an ambiguous, incomplete
+   * or unavailable total, and a `FinstackError` (kind `not_found`) for an
+   * unknown key.
    */
   readonly portfolioMetricsRequireTotal: typeof wasm.portfolioMetricsRequireTotal;
   /**

@@ -52,10 +52,18 @@ use an unlagged, linearly interpolated index; inflation swaps elect their own
 three-month lag and step interpolation.
 
 - `portfolio_valuation` PV scaling: 63 / 64 / 250 / 3,000 positions. The 63/64
-  pair straddles `POSITION_PARALLEL_MIN_POSITIONS = 64`, the Rayon cut-over in
-  `src/evaluation/executor.rs`.
-- `portfolio_valuation` selective repricing: a 3,000-position uniform-cost
-  fixture measured at 3% / 25% / 50% / 100% dirty sets.
+  pair tracks the former parallel threshold. The current automatic pricing
+  threshold counts distinct instruments that need a new price.
+- `portfolio_selective_repricing_3000` compares a full PV control with
+  repricing 3,000 deposits after no change, discount curve shifts affecting
+  3% / 25% / 50% / 100% of positions, or an EUR/USD move from 1.10 to 1.15
+  that changes only the 1,500 EUR conversions. `dirty_03pct_dv01` includes
+  DV01 on the 3% curve shift. Before timing, each selective case verifies
+  the exact affected indices and which PVs moved from the prior, then checks
+  native and base PVs, FX rates, metrics and totals against a full reprice.
+- `portfolio_shared_lots_250` prices 50 instruments held in different quantities
+  across five funds, both in full and after an AAPL spot move from $150 to $155.
+  The control reprices each lot with its own copy of the instrument.
 - `portfolio_affected_positions_3000` measures dependency lookup separately
   from pricing. The equity book has one spot per position, interleaved dividend
   groups and a shared discount curve. Each query checks the exact ordered rows.
@@ -102,6 +110,44 @@ non-finite values; table exports check their expected row counts. Errors remain
 fatal during measured calls, so PV-only fallback cannot produce a successful
 risk timing. Fixture construction and preflight occur only inside selected
 Criterion cases and remain outside the measured operation.
+
+The `portfolio_metric_enrichment` group prices the same 16 deposits with
+`strict_risk = false`. The `complete_dv01` case requires a nonzero DV01 at
+every position. The `withheld_no_history` case adds historical VaR without
+the required history. It checks that every position reports the failed VaR
+and withheld DV01 and retains its independently measured canonical mark.
+
+## Valuation trace
+
+The `valuation_trace` group in `portfolio_valuation` measures the 250-position
+book, the same book with the two tranches moved apart, the other 248 positions,
+standalone product groups and targeted risk menus. It also times aggregation
+on a precomputed result. The checks in [trace.rs](support/trace.rs) require
+17 product types, 164 deposits, 247 DV01-bearing positions and the same marks
+and measures after reordering. The full and subset timings use different
+amounts of concurrency. Their differences measure elapsed time for those
+workloads and cannot be added to obtain CPU shares.
+
+The bond and tranche cases exercise two grids. The unsuffixed bucketed cases
+use 11 tenors ending at 10Y. The `_default` cases use the standard grid
+through 30Y. The market has explicit positive 30Y factors so the whole
+triangular shock is defined. Before timing, each qualified key is checked
+against two independent PV-only valuations at ±1 bp. A test in the core
+discount curve suite separately covers invalid linear extrapolation.
+
+`portfolio_selective_evidence` compares reused results with fresh portfolio
+valuation after a linked curve change, a grid change or no change.
+`portfolio_metric_enrichment` separates normal DV01 from an intentionally
+withheld risk batch. The latter checks that the original base mark survives.
+
+```sh
+RAYON_NUM_THREADS=4 mise run rust-bench-crate -- finstack-quant-portfolio portfolio_valuation --filter '^valuation_trace/' --test
+RAYON_NUM_THREADS=4 mise run rust-bench-crate -- finstack-quant-portfolio portfolio_valuation --filter '^valuation_trace/' --save-baseline trace-t4
+# Repeat against the candidate using the same compiler, profile and fixtures.
+RAYON_NUM_THREADS=4 mise run rust-bench-crate -- finstack-quant-portfolio portfolio_valuation --filter '^valuation_trace/' --baseline trace-t4
+```
+
+Repeat with one worker and a distinct baseline name for the serial comparison.
 
 ## Materialization bench
 

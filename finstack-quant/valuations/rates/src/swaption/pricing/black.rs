@@ -1,13 +1,21 @@
 //! Vanilla swaption pricer implementation.
 
 use crate::VolatilityModel;
-use crate::swaption::Swaption;
+use crate::swaption::{GreekInputs, Swaption};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::metrics::{MetricContext, MetricId, MetricSeed};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext,
 };
 use finstack_quant_valuations_core::results::ValuationResult;
+use std::sync::Arc;
+
+impl MetricSeed for GreekInputs {
+    fn seed(&self, context: &mut MetricContext) {
+        context.set_ext(*self);
+    }
+}
 
 /// European swaption pricer using the Black-76 formula.
 pub struct SimpleSwaptionBlackPricer;
@@ -23,6 +31,16 @@ impl Pricer for SimpleSwaptionBlackPricer {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
+        self.price_for_metrics_dyn(instrument, market, as_of, &[])
+    }
+
+    fn price_for_metrics_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        metrics: &[MetricId],
+    ) -> std::result::Result<ValuationResult, PricingError> {
         let swaption = finstack_quant_valuations_core::pricer::expect_inst::<Swaption>(
             instrument,
             InstrumentType::Swaption,
@@ -34,6 +52,7 @@ impl Pricer for SimpleSwaptionBlackPricer {
             as_of,
             ModelKey::Black76,
             VolatilityModel::Black,
+            metrics,
         )
     }
 
@@ -55,6 +74,7 @@ impl Pricer for SimpleSwaptionBlackPricer {
             ModelKey::Black76,
             VolatilityModel::Black,
         )
+        .map(|(pv, _)| pv)
     }
 }
 
@@ -72,6 +92,16 @@ impl Pricer for SimpleSwaptionNormalPricer {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
+        self.price_for_metrics_dyn(instrument, market, as_of, &[])
+    }
+
+    fn price_for_metrics_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        metrics: &[MetricId],
+    ) -> std::result::Result<ValuationResult, PricingError> {
         let swaption = finstack_quant_valuations_core::pricer::expect_inst::<Swaption>(
             instrument,
             InstrumentType::Swaption,
@@ -83,6 +113,7 @@ impl Pricer for SimpleSwaptionNormalPricer {
             as_of,
             ModelKey::Normal,
             VolatilityModel::Normal,
+            metrics,
         )
     }
 
@@ -104,6 +135,7 @@ impl Pricer for SimpleSwaptionNormalPricer {
             ModelKey::Normal,
             VolatilityModel::Normal,
         )
+        .map(|(pv, _)| pv)
     }
 }
 
@@ -113,13 +145,22 @@ fn price_swaption(
     as_of: finstack_quant_core::dates::Date,
     model: ModelKey,
     expected_vol_model: VolatilityModel,
+    metrics: &[MetricId],
 ) -> std::result::Result<ValuationResult, PricingError> {
     let context = PricingErrorContext::from_instrument(swaption).model(model);
-    let pv_raw = price_swaption_raw(swaption, market, as_of, model, expected_vol_model)?;
+    let (pv_raw, inputs) = price_swaption_raw(swaption, market, as_of, model, expected_vol_model)?;
     let pv =
         finstack_quant_core::money::Money::from_model_value(pv_raw, swaption.notional.currency())
             .map_err(|error| PricingError::from_core(error, context))?;
-    Ok(ValuationResult::stamped(swaption.id(), as_of, pv))
+    let result = ValuationResult::stamped(swaption.id(), as_of, pv);
+    if let Some(inputs) = inputs
+        && (metrics.contains(&MetricId::Delta)
+            || metrics.contains(&MetricId::Gamma)
+            || metrics.contains(&MetricId::Vega))
+    {
+        return Ok(result.with_metric_seed(Arc::new(inputs)));
+    }
+    Ok(result)
 }
 
 fn price_swaption_raw(
@@ -128,7 +169,7 @@ fn price_swaption_raw(
     as_of: finstack_quant_core::dates::Date,
     model: ModelKey,
     expected_vol_model: VolatilityModel,
-) -> std::result::Result<f64, PricingError> {
+) -> std::result::Result<(f64, Option<GreekInputs>), PricingError> {
     let context = PricingErrorContext::from_instrument(swaption).model(model);
     if swaption.vol_model != expected_vol_model {
         return Err(PricingError::invalid_input_with_context(
@@ -144,29 +185,27 @@ fn price_swaption_raw(
         .terminal_value_raw(market, as_of)
         .map_err(|error| PricingError::from_core(error, context.clone()))?
     {
-        return Ok(pv);
+        return Ok((pv, None));
     }
 
-    let pv = if swaption.sabr_params.is_some() {
-        swaption
-            .price_sabr_before_expiry_raw(market, as_of)
-            .map_err(|error| {
-                PricingError::model_failure_with_context(error.to_string(), context.clone())
-            })?
-    } else {
-        let forward = swaption.forward_swap_rate(market, as_of).map_err(|error| {
+    let (forward, annuity) = swaption
+        .forward_and_annuity(market, as_of)
+        .map_err(|error| {
             PricingError::model_failure_with_context(error.to_string(), context.clone())
         })?;
-        let (quote, time_to_expiry) = swaption
-            .resolve_volatility_quote_on_date(market, forward, as_of)
-            .map_err(|error| PricingError::from_core(error, context.clone()))?;
-
-        swaption
-            .price_quote_at_raw(market, quote, as_of, forward, time_to_expiry)
-            .map_err(|error| PricingError::model_failure_with_context(error.to_string(), context))?
-    };
-
-    Ok(pv)
+    let inputs = swaption
+        .resolve_inputs(market, as_of, forward, annuity)
+        .map_err(|error| {
+            if swaption.sabr_params.is_some() {
+                PricingError::model_failure_with_context(error.to_string(), context.clone())
+            } else {
+                PricingError::from_core(error, context.clone())
+            }
+        })?;
+    let pv = swaption
+        .price_quote_at_raw(inputs)
+        .map_err(|error| PricingError::model_failure_with_context(error.to_string(), context))?;
+    Ok((pv, Some(inputs)))
 }
 
 #[cfg(test)]

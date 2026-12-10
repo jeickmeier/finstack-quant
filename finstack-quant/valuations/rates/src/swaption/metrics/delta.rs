@@ -21,7 +21,6 @@
 //! bump-and-revalue (e.g. `Dv01`) where the A'(F) contribution matters.
 
 use crate::swaption::Swaption;
-use crate::vol_resolution::ResolvedVolatility;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
@@ -38,25 +37,6 @@ impl MetricCalculator for DeltaCalculator {
         ) {
             return greek;
         }
-        let strike = option.strike_f64()?;
-
-        // Use consolidated helper to get pre-computed inputs
-        let Some(inputs) = option.greek_inputs(&context.curves, context.as_of)? else {
-            return Ok(0.0); // Option expired
-        };
-
-        let delta = ResolvedVolatility {
-            sigma: inputs.sigma,
-            convention: inputs.convention,
-        }
-        .greeks(
-            inputs.forward,
-            strike,
-            inputs.time_to_expiry,
-            option.option_type,
-        )?
-        .delta;
-        // Scale by notional and annuity for cash delta
-        Ok(delta * option.notional.amount() * inputs.annuity)
+        Ok(super::cash_greeks(context)?.delta)
     }
 }

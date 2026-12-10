@@ -18,9 +18,9 @@ pub(crate) fn register_variance_swap_metrics(
         registry: registry,
         instrument: InstrumentType::VarianceSwap,
         metrics: [
-            (Vega, VegaCalculator),
-            (Dv01, Dv01Calculator),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+            (Vega, VegaCalculator, PositionOnly),
+            (Dv01, Dv01Calculator, NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
             (VarianceVega, VarianceVegaCalculator),
             (ExpectedVariance, ExpectedVarianceCalculator),
             (RealizedVariance, RealizedVarianceCalculator),

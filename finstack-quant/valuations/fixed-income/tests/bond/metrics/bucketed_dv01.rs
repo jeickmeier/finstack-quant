@@ -182,3 +182,39 @@ fn fixed_bond_dv01_matches_full_repricing_in_every_bucket() {
         assert_eq!(result.measures[&key], expected, "{key}");
     }
 }
+
+#[test]
+fn bond_reports_the_selected_scalar_and_bucket_shocks() {
+    use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
+    use finstack_quant_valuations_core::metrics::ShockBasis;
+
+    let mut bond = build_plain_bond(date!(2024 - 03 - 15));
+    let registry = bond.family().metrics();
+    let shock = |bond: &Bond, id: &MetricId| registry.metric_basis(id, bond).unwrap().shock;
+    let bucket = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", "5y"]);
+    assert_eq!(shock(&bond, &MetricId::Dv01), ShockBasis::DirectRate);
+    assert_eq!(shock(&bond, &MetricId::Cs01), ShockBasis::ZSpread);
+    bond.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(99.5);
+    assert_eq!(shock(&bond, &MetricId::Dv01), ShockBasis::WorkoutYield);
+    assert_eq!(shock(&bond, &bucket), ShockBasis::DirectRate);
+    bond.metric_pricing_overrides = bond
+        .metric_pricing_overrides
+        .with_bond_risk_basis(BondRiskBasis::CallableOas);
+    // A plain quoted bullet pins Z-spread even with the OAS policy selected.
+    assert_eq!(shock(&bond, &MetricId::Dv01), ShockBasis::DirectRate);
+    bond.credit_curve_id = Some("ACME-HZD".into());
+    assert_eq!(shock(&bond, &MetricId::Dv01), ShockBasis::CallableOas);
+    assert_eq!(shock(&bond, &bucket), ShockBasis::CallableOas);
+    assert_eq!(shock(&bond, &MetricId::Cs01), ShockBasis::ParSpread);
+
+    let mut callable = Bond::example_callable().unwrap();
+    callable.metric_pricing_overrides = callable
+        .metric_pricing_overrides
+        .with_bond_risk_basis(BondRiskBasis::CallableOas);
+    assert_eq!(shock(&callable, &MetricId::Dv01), ShockBasis::CallableOas);
+    assert_eq!(
+        shock(&callable, &MetricId::Cs01),
+        ShockBasis::OptionAdjustedSpread
+    );
+}

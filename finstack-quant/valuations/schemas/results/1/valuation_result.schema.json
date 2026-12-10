@@ -80,6 +80,13 @@
           },
           "type": "array"
         },
+        "metric_bases": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MetricBasis"
+          },
+          "description": "Sizing, units and shock convention of each additive output. Preserve\nthe bases chosen by the contributing legs when exporting a valuation.",
+          "type": "object"
+        },
         "reporting_currency": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
           "description": "Currency of all reported values and additive risk measures."
@@ -110,6 +117,7 @@
         "resolved_legs",
         "weighting_inputs",
         "leg_results",
+        "metric_bases",
         "exposures"
       ],
       "type": "object"
@@ -134,6 +142,26 @@
         "model_key"
       ],
       "type": "object"
+    },
+    "ErrorKind": {
+      "description": "Coarse classification of an [`Error`] for host-language exception mapping.\n\nLanguage bindings map this three-way split onto their native exception\ntypes (Python `KeyError` / `ValueError` / `RuntimeError`; JS error\n`kind` of `\"not_found\"` / `\"validation\"` / `\"computation\"`), so the\npartition is defined once here, by variant, never by message text.",
+      "oneOf": [
+        {
+          "const": "not_found",
+          "description": "A lookup by identifier failed (curve, calendar, FX pair, generic id).",
+          "type": "string"
+        },
+        {
+          "const": "validation",
+          "description": "The inputs were rejected before or during computation.",
+          "type": "string"
+        },
+        {
+          "const": "computation",
+          "description": "The computation itself failed operationally (solver non-convergence,\ncalibration, internal invariant, dependency cycle, allocation limit).",
+          "type": "string"
+        }
+      ]
     },
     "ExplanationTrace": {
       "description": "Container for detailed execution traces of financial computations.\n\nTraces are organized by type (calibration, pricing, waterfall) and contain\na sequence of domain-specific entries. Traces can be serialized to JSON for\ninspection, debugging, or audit purposes.\n\nMutation is intentionally single-threaded through `&mut self`. If multiple\nworkers need to append to one trace, wrap it in external synchronization and\nkeep ordering semantics explicit at the call site.",
@@ -289,6 +317,92 @@
         "series_ids"
       ],
       "type": "object"
+    },
+    "MetricAggregation": {
+      "description": "Linear measure basis declared by the instrument's metric owner.",
+      "oneOf": [
+        {
+          "const": "native_money",
+          "description": "Monetary value or P&L in the producing instrument's value currency.",
+          "type": "string"
+        },
+        {
+          "const": "theta_period_money",
+          "description": "Monetary period total with the companion realized theta horizon.",
+          "type": "string"
+        },
+        {
+          "const": "factor_quantity",
+          "description": "Quantity of the underlying identified by the qualified metric key.",
+          "type": "string"
+        },
+        {
+          "const": "position_only",
+          "description": "Scales with the position, but lacks a common factor or summable unit.",
+          "type": "string"
+        }
+      ]
+    },
+    "MetricBasis": {
+      "additionalProperties": false,
+      "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/MetricAggregation",
+          "description": "How signed holding size and reporting FX apply to this output."
+        },
+        "shock": {
+          "$ref": "#/$defs/ShockBasis",
+          "description": "Financial experiment that must agree before amounts can be combined."
+        }
+      },
+      "required": [
+        "aggregation",
+        "shock"
+      ],
+      "type": "object"
+    },
+    "MetricFailure": {
+      "additionalProperties": false,
+      "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::measures`].",
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/ErrorKind",
+          "description": "Typed error category, including the cause of a failed dependency."
+        },
+        "message": {
+          "description": "Diagnostic from the selected pricer and the failing calculation.",
+          "type": "string"
+        },
+        "metric_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetricId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Calculator or dependency that failed, absent for a batch-wide failure."
+        },
+        "withheld_metrics": {
+          "description": "Other requested keys withheld atomically, in original request order.",
+          "items": {
+            "$ref": "#/$defs/MetricId"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "withheld_metrics",
+        "cause",
+        "message"
+      ],
+      "type": "object"
+    },
+    "MetricId": {
+      "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage.",
+      "type": "string"
     },
     "ModelKey": {
       "description": "Pricing model selection for the pricer registry.\n\nDetermines which mathematical model is used to price an instrument.\nEach model has different computational characteristics and accuracy\nprofiles for different instrument types.\n\n# Model Categories\n\n## Analytical Models\n- [`Discounting`](Self::Discounting): Simple present value discounting\n- [`Black76`](Self::Black76): Black-76 formula for options\n- [`Normal`](Self::Normal): Bachelier (normal) model for rate options\n\n## Tree Models\n- [`Tree`](Self::Tree): Binomial/trinomial lattice\n- [`HullWhite1F`](Self::HullWhite1F): Hull-White one-factor short rate\n\n## Credit Models\n- [`HazardRate`](Self::HazardRate): Fractional-recovery hazard-rate pricing\n- [`RatesCredit`](Self::RatesCredit): Joint short-rate and hazard-rate pricing\n- [`TsiveriotisFernandes`](Self::TsiveriotisFernandes): Convertible lattice with\n  spread-discounted cash component\n\n## Monte Carlo Models\n- [`MonteCarloGBM`](Self::MonteCarloGBM): GBM simulation\n- [`MonteCarloHeston`](Self::MonteCarloHeston): Heston stochastic vol\n- [`MonteCarloThreeFactor`](Self::MonteCarloThreeFactor): revolver\n  utilization, short-rate and credit-spread simulation\n\n## Exotic Analytical\n- [`BarrierBSContinuous`](Self::BarrierBSContinuous): Reiner-Rubinstein barriers\n- [`AsianGeometricBS`](Self::AsianGeometricBS): Geometric Asian (exact)\n- [`AsianTurnbullWakeman`](Self::AsianTurnbullWakeman): Arithmetic Asian (approx)\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_core::pricer::ModelKey;\n\n// Select appropriate model for instrument type\nlet model = ModelKey::Discounting;  // For bonds\nlet model = ModelKey::Black76;      // For caps/floors\nlet model = ModelKey::MonteCarloGBM; // For path-dependent exotics\n\n// Parse from string\nlet model: ModelKey = \"black76\".parse().unwrap();\nassert_eq!(model, ModelKey::Black76);\n```",
@@ -853,6 +967,71 @@
         "vol_bump_decimal"
       ],
       "type": "object"
+    },
+    "ShockBasis": {
+      "description": "Financial experiment underlying a sensitivity in its published unit.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "The metric key and unit already identify the experiment.",
+          "type": "string"
+        },
+        {
+          "const": "direct_rate",
+          "description": "One basis point on all selected curves, with no rate quote replay.",
+          "type": "string"
+        },
+        {
+          "const": "discount_rate",
+          "description": "One basis point on discount curves with projection rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "forward_rate",
+          "description": "One basis point on projection curves with discount rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "per_curve_rate",
+          "description": "Each selected curve moves by one basis point in a separate reprice.",
+          "type": "string"
+        },
+        {
+          "const": "rate_quote",
+          "description": "One basis point on input rate quotes, with a rebuilt curve.",
+          "type": "string"
+        },
+        {
+          "const": "workout_yield",
+          "description": "One basis point on the yield to the selected workout.",
+          "type": "string"
+        },
+        {
+          "const": "callable_oas",
+          "description": "One basis point on rates with the bond's option-adjusted spread fixed.",
+          "type": "string"
+        },
+        {
+          "const": "par_spread",
+          "description": "One basis point on par CDS quotes with hazard recalibration.",
+          "type": "string"
+        },
+        {
+          "const": "z_spread",
+          "description": "One basis point on the bond's discount spread.",
+          "type": "string"
+        },
+        {
+          "const": "option_adjusted_spread",
+          "description": "One basis point on the option-adjusted spread itself.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_rate",
+          "description": "One basis point on the hazard intensity.",
+          "type": "string"
+        }
+      ]
     },
     "StochasticPricingResult": {
       "additionalProperties": false,
@@ -1451,6 +1630,17 @@
     "meta": {
       "$ref": "#/$defs/ResultsMeta",
       "description": "Calculation metadata and policy stamps.\n\nContains:\n- Numeric mode (Decimal vs f64)\n- Rounding context and precision\n- FX policy for cross-currency calculations\n- Calculation timing information"
+    },
+    "metric_failure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MetricFailure"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Failure of a requested risk batch when best effort retained the admitted\nbase valuation. Absent for successful batches and PV-only requests."
     },
     "provenance": {
       "anyOf": [

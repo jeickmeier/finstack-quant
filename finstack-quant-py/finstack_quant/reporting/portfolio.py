@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
-from .instrument import _bucketed_series
+from .instrument import _format_buckets
 from .statements_common import _ensure_typed, _native_as_of, _normalize_record
 from .theme import INSTITUTIONAL, Theme
 
@@ -51,7 +51,7 @@ def _section_holdings(val: dict[str, Any]) -> Section | None:
     for pid, p in pvs.items():
         base_amt, _ = fmt._money_parts(p.get("value_base"))
         nat_amt, nat_currency = fmt._money_parts(p.get("value_native"))
-        label = f"{pid} (PV only)" if pid in degraded else str(pid)
+        label = f"{pid} (risk withheld)" if pid in degraded else str(pid)
         rows.append((base_amt, label, p.get("entity_id"), fmt.money(nat_amt, nat_currency)))
     rows.sort(key=lambda r: _abs_key(r[0]), reverse=True)
     shown = rows[:_HOLDINGS_TOP_N]
@@ -64,6 +64,13 @@ def _section_holdings(val: dict[str, Any]) -> Section | None:
         formats={"Base": fmt.money},
         neg_columns={"Base"},
     )
+    failures = [
+        {"Position": pid, "Risk failure": p["risk_error"]}
+        for pid, p in pvs.items()
+        if pid in degraded and p.get("risk_error")
+    ]
+    if failures:
+        body += tables.data_table(failures, columns=["Position", "Risk failure"])
     sub = f"Top {len(shown)} of {len(rows)} positions by base value." if len(rows) > len(shown) else None
     return Section("Holdings", body, subtitle=sub)
 
@@ -88,56 +95,73 @@ def _section_exposure(val: dict[str, Any], theme: Theme) -> Section | None:
 def _section_sensitivities(metrics: PortfolioMetrics | None) -> Section | None:
     if metrics is None:
         return None
-    agg = metrics.aggregated
-    present = [m for m in _HEADLINE_METRICS if m in agg]
-    if not present:
+    totals = metrics.aggregated
+    subtotals = metrics.subtotals
+    groups = [
+        (key, group)
+        for key in _HEADLINE_METRICS
+        for group in ([totals[key]] if key in totals else subtotals.get(key, []))
+    ]
+    if not groups:
         return None
-    entities: list[str] = []
-    seen: set[str] = set()
-    for m in present:
-        for e in agg[m].get("by_entity") or {}:
-            if e not in seen:
-                seen.add(e)
-                entities.append(e)
-    entities.sort()
+    entities = sorted({entity for _, group in groups for entity in group["by_entity"]})
     rows = []
-    for m in present:
-        a = agg[m]
-        be = a.get("by_entity") or {}
-        row = {"Metric": m.upper(), "Total": fmt.money(a.get("total"))}
-        for e in entities:
-            row[e] = fmt.money(be.get(e))
+    for key, group in groups:
+        basis = group["basis"]
+        days = group.get("theta_period_days")
+        missing = group.get("missing_positions", [])
+        coverage = "Full" if key in totals else "Separate basis"
+        if missing:
+            coverage = "Missing " + ", ".join(missing)
+        row = {
+            "Metric": key.upper(),
+            "Basis": basis["shock"].replace("_", " ") if days is None else f"{days:g} days",
+            "Unit": group.get("currency") or basis["aggregation"].replace("_", " "),
+            "Coverage": coverage,
+            "Amount": fmt.money(group["total"]),
+        }
+        for entity in entities:
+            row[entity] = fmt.money(group["by_entity"].get(entity))
         rows.append(row)
     return Section(
         "Aggregated Sensitivities",
-        tables.data_table(rows, columns=["Metric", "Total", *entities]),
+        tables.data_table(rows, columns=["Metric", "Basis", "Unit", "Coverage", "Amount", *entities]),
     )
-
-
-def _bucket_chart(metrics: PortfolioMetrics, base: str, theme: Theme) -> tuple[str, str] | None:
-    labels, values, caption = _bucketed_series(metrics, base)
-    if not labels:
-        return None
-    return charts.bar_chart(labels, values, theme=theme), caption
 
 
 def _section_buckets(metrics: PortfolioMetrics | None, theme: Theme) -> Section | None:
     if metrics is None:
         return None
-    dv = _bucket_chart(metrics, "bucketed_dv01", theme)
-    cs = _bucket_chart(metrics, "bucketed_cs01", theme)
     parts = []
-    if dv is not None:
-        chart, caption = dv
-        heading = f"Bucketed DV01 by tenor · {escape(caption)}" if caption else "Bucketed DV01 by tenor"
-        parts.append(f'<div><p class="sub">{heading}</p>{chart}</div>')
-    if cs is not None:
-        chart, caption = cs
-        heading = f"Bucketed CS01 by tenor · {escape(caption)}" if caption else "Bucketed CS01 by tenor"
-        parts.append(f'<div><p class="sub">{heading}</p>{chart}</div>')
-    if not parts:
+    partial = []
+    for kind in ("dv01", "cs01"):
+        series = metrics.metric_series(f"bucketed_{kind}")
+        labels, values, caption = _format_buckets([
+            (entry["components"], entry["total"]) for entry in series if entry["complete"]
+        ])
+        if labels:
+            chart = charts.bar_chart(labels, values, theme=theme)
+            heading = f"Bucketed {kind.upper()} by tenor"
+            if caption:
+                heading += f" · {escape(caption)}"
+            parts.append(f'<div><p class="sub">{heading}</p>{chart}</div>')
+        for entry in series:
+            if entry["complete"]:
+                continue
+            missing = entry["missing_positions"]
+            currency = entry.get("currency")
+            partial.append({
+                "Metric": kind.upper(),
+                "Bucket": " · ".join(entry["components"]),
+                "Basis": entry["basis"]["shock"].replace("_", " "),
+                "Coverage": "Missing " + ", ".join(missing) if missing else "Separate basis",
+                "Subtotal": fmt.money(entry["total"], str(currency) if currency else None),
+            })
+    if not parts and not partial:
         return None
-    body = f'<div class="grid2">{"".join(parts)}</div>' if len(parts) == 2 else parts[0]
+    body = f'<div class="grid2">{"".join(parts)}</div>' if len(parts) == 2 else "".join(parts)
+    if partial:
+        body += tables.data_table(partial, columns=["Metric", "Bucket", "Basis", "Coverage", "Subtotal"])
     return Section("Tenor Risk Profile", body)
 
 
@@ -234,7 +258,7 @@ def portfolio_tearsheet(
         cls_name="PortfolioValuation",
         noun="valuation",
         fields=("total_base_currency", "degraded_positions", "by_entity", "fx_collapse_policy"),
-        nested={"position_values": ("value_base", "value_native", "entity_id")},
+        nested={"position_values": ("value_base", "value_native", "entity_id", "risk_error")},
         computed=lambda v: {"as_of": _native_as_of(v)},
     )
     metrics = _ensure_typed(metrics, "finstack_quant.portfolio", "PortfolioMetrics", noun="metrics")

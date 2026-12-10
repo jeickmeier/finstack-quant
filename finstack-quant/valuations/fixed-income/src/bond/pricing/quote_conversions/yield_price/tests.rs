@@ -60,6 +60,140 @@ fn icma_ytm_is_invariant_to_weekend_payment_roll() {
 }
 
 #[test]
+fn street_slots_preserve_payment_order_and_duplicate_cash_at_one_maturity() {
+    use crate::bond::CashflowSpec;
+    use finstack_quant_core::dates::{BusinessDayConvention, DateExt, StubKind, Tenor};
+    let issue = date!(2025 - 01 - 15);
+    let cash = Money::from((1_i64, Currency::USD));
+    for months in [12, 60, 360] {
+        let maturity = issue.add_months(months).unwrap();
+        let mut bond = Bond::fixed(
+            "STREET-SLOTS",
+            Money::from((1_000_i64, Currency::USD)),
+            Rate::from_decimal(0.05).unwrap(),
+            issue,
+            maturity,
+            StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .unwrap();
+        bond.cashflow_spec =
+            CashflowSpec::fixed(0.05, Tenor::monthly(), DayCount::Thirty360).unwrap();
+        if let CashflowSpec::Fixed(fixed) = &mut bond.cashflow_spec {
+            fixed.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
+        }
+        let mut flows: Vec<_> = (0..=months)
+            .map(|slot| (issue.add_months(slot).unwrap(), cash))
+            .collect();
+        flows.push((maturity, bond.notional));
+        conventions::SLOT_WORK.with(|work| work.set((0, 0)));
+        let (timed, compounding) = street_flow_times(&bond, &flows, issue).unwrap();
+        let payments = usize::try_from(months).unwrap();
+        assert_eq!(
+            conventions::SLOT_WORK.with(std::cell::Cell::get),
+            (payments, payments + 1)
+        );
+        assert!(matches!(compounding, YieldCompounding::Street));
+        assert_eq!(timed.len(), flows.len());
+        for (index, &(date, time, amount)) in timed.iter().enumerate() {
+            assert_eq!((date, amount), flows[index]);
+            let slot = index.min(payments);
+            assert_eq!(time, slot as f64 / 12.0);
+        }
+        let missing = maturity.previous_day().unwrap();
+        assert!(
+            street_flow_times(&bond, &[(missing, cash)], issue)
+                .unwrap_err()
+                .to_string()
+                .contains("cannot resolve the contractual coupon slot")
+        );
+    }
+}
+
+#[test]
+fn street_slots_share_one_maturity_clock_across_yield_and_risk() {
+    use finstack_quant_core::dates::StubKind;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let issue = date!(2025 - 01 - 15);
+    let mut bond = Bond::fixed(
+        "STREET-RISK",
+        Money::from((1_000_i64, Currency::USD)),
+        Rate::from_decimal(0.05).unwrap(),
+        issue,
+        date!(2030 - 01 - 15),
+        StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    bond.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(98.0);
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", issue, 0.04, DayCount::Act365F).unwrap())
+        .unwrap();
+    let mut menu = [
+        MetricId::Ytm,
+        MetricId::DurationMac,
+        MetricId::DurationMod,
+        MetricId::Convexity,
+        MetricId::YieldDv01,
+    ];
+    for as_of in [issue, date!(2029 - 11 - 15)] {
+        let price = |metrics: &[MetricId]| {
+            bond.price_with_metrics(&market, as_of, metrics, Default::default())
+                .unwrap()
+        };
+        let reference = menu
+            .clone()
+            .map(|id| price(std::slice::from_ref(&id)).measures[&id]);
+        conventions::SLOT_WORK.with(|work| work.set((0, 0)));
+        let result = price(&menu);
+        let (indexed, lookups) = conventions::SLOT_WORK.with(std::cell::Cell::get);
+        assert_eq!(indexed, 10);
+        let quote = QuoteDateContext::new(&bond, &market, as_of).unwrap();
+        let flows = quote.entitled_flows(&bond, &market, as_of).unwrap();
+        assert_eq!(
+            lookups,
+            flows
+                .iter()
+                .filter(|(date, _)| *date > quote.quote_date)
+                .count(),
+        );
+        for (id, expected) in menu.iter().zip(reference) {
+            assert_eq!(result.measures[id], expected, "{id} at {as_of}");
+        }
+        menu.reverse();
+    }
+}
+
+#[test]
+fn street_slots_reject_ambiguous_payment_only_if_cash_requires_it() {
+    let issue = date!(2025 - 01 - 15);
+    let first = date!(2025 - 02 - 17);
+    let duplicate = date!(2025 - 03 - 17);
+    let amount = Money::from((1_i64, Currency::USD));
+    let time = |date| {
+        conventions::street_payment_times(
+            [first, duplicate, duplicate].into_iter(),
+            &[(date, amount)],
+            issue,
+            0,
+            1.0,
+            12.0,
+        )
+    };
+    assert_eq!(time(first).unwrap(), vec![(first, 1.0 / 12.0, amount)]);
+    assert!(
+        time(duplicate)
+            .unwrap_err()
+            .to_string()
+            .contains("cannot resolve the contractual coupon slot")
+    );
+}
+
+#[test]
 fn street_yield_uses_simple_discounting_in_the_final_contractual_period() {
     let as_of = date!(2025 - 11 - 15);
     let bond = Bond::fixed(

@@ -1,6 +1,6 @@
 //! FX option pricer implementation using the Garman-Kohlhagen model.
 
-use crate::fx_option::FxOption;
+use crate::fx_option::{FxOption, FxOptionDelivery};
 use crate::market_inputs::{
     FxOptionInputRequest, FxOptionInputs, FxOptionInputsNoVol, collect_fx_option_inputs,
     collect_fx_option_inputs_no_vol,
@@ -19,49 +19,82 @@ thread_local! {
     pub(crate) static COMPUTE_GREEKS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<Money> {
+/// Expiry fixes the exchange. Both currency legs remain live on delivery day.
+pub(super) enum OptionState {
+    Live,
+    CashDue,
+    Exchange { date: Date, base_amount: f64 },
+    Closed,
+}
+
+pub(super) fn option_state(inst: &FxOption, as_of: Date) -> Result<OptionState> {
     inst.validate()?;
+    if as_of < inst.expiry {
+        return Ok(OptionState::Live);
+    }
+    if crate::market_inputs::event_has_occurred(inst.delivery.value_date(inst.expiry), as_of) {
+        return Ok(OptionState::Closed);
+    }
+    match inst.delivery {
+        FxOptionDelivery::CashAtExpiry => Ok(OptionState::CashDue),
+        FxOptionDelivery::Physical {
+            exercised: Some(false),
+            ..
+        } => Ok(OptionState::Closed),
+        FxOptionDelivery::Physical {
+            exercised: None, ..
+        } => Err(finstack_quant_core::Error::Validation(
+            "deliverable FX option requires a confirmed exercise outcome at expiry".into(),
+        )),
+        FxOptionDelivery::Physical {
+            date,
+            exercised: Some(true),
+            ..
+        } => {
+            let sign = match inst.option_type {
+                OptionType::Call => 1.0,
+                OptionType::Put => -1.0,
+            };
+            Ok(OptionState::Exchange {
+                date,
+                base_amount: sign * inst.notional.amount() * inst.delivery.position_sign(),
+            })
+        }
+    }
+}
+
+fn exchange_inputs(
+    inst: &FxOption,
+    curves: &MarketContext,
+    as_of: Date,
+    date: Date,
+) -> Result<crate::market_inputs::forward::FxForwardInputs> {
+    crate::market_inputs::collect_fx_forward_inputs(crate::market_inputs::FxForwardRateRequest {
+        market: curves,
+        as_of,
+        maturity: date,
+        base_currency: inst.base_currency,
+        quote_currency: inst.quote_currency,
+        domestic_discount_curve_id: &inst.domestic_discount_curve_id,
+        foreign_discount_curve_id: &inst.foreign_discount_curve_id,
+        quoted_spot: None,
+        spot_basis: inst.spot_basis,
+        context: "FxOption physical exercise",
+    })
+}
+
+pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<Money> {
+    match option_state(inst, as_of)? {
+        OptionState::Closed => return Ok(Money::from((0_i64, inst.quote_currency))),
+        OptionState::Exchange { date, base_amount } => {
+            let inputs = exchange_inputs(inst, curves, as_of, date)?;
+            let amount =
+                base_amount * (inputs.spot * inputs.df_foreign - inst.strike * inputs.df_domestic);
+            return Money::from_model_value(amount, inst.quote_currency);
+        }
+        OptionState::CashDue | OptionState::Live => {}
+    }
     let signed_notional = inst.notional.amount() * inst.delivery.position_sign();
-    if let crate::fx_option::FxOptionDelivery::Physical {
-        date, exercised, ..
-    } = inst.delivery
-        && as_of >= inst.expiry
-    {
-        if as_of > date || exercised == Some(false) {
-            return Ok(Money::from((0_i64, inst.quote_currency)));
-        }
-        if exercised != Some(true) {
-            return Err(finstack_quant_core::Error::Validation(
-                "deliverable FX option requires a confirmed exercise outcome at expiry".into(),
-            ));
-        }
-        let settlement = crate::market_inputs::collect_fx_forward_inputs(
-            crate::market_inputs::FxForwardRateRequest {
-                market: curves,
-                as_of,
-                maturity: date,
-                base_currency: inst.base_currency,
-                quote_currency: inst.quote_currency,
-                domestic_discount_curve_id: &inst.domestic_discount_curve_id,
-                foreign_discount_curve_id: &inst.foreign_discount_curve_id,
-                quoted_spot: None,
-                spot_basis: inst.spot_basis,
-                context: "FxOption physical exercise",
-            },
-        )?;
-        let sign = if inst.option_type == OptionType::Call {
-            1.0
-        } else {
-            -1.0
-        };
-        let amount = sign
-            * signed_notional
-            * (settlement.spot * settlement.df_foreign - inst.strike * settlement.df_domestic);
-        return Money::from_model_value(amount, inst.quote_currency);
-    }
-    if crate::market_inputs::event_has_occurred(inst.expiry, as_of) {
-        return Ok(Money::from((0_i64, inst.quote_currency)));
-    }
     let FxOptionInputs {
         spot,
         r_domestic: r_d,
@@ -157,6 +190,46 @@ pub(crate) fn implied_vol(
     )
 }
 
+/// The active quote and the hedge amount have different settlement dates.
+/// Attributed rhos include the rate sensitivity of the quote-to-cash bridge.
+fn exchange_greeks(
+    inst: &FxOption,
+    curves: &MarketContext,
+    as_of: Date,
+    date: Date,
+    base_amount: f64,
+) -> Result<FxOptionGreeks> {
+    let inputs = exchange_inputs(inst, curves, as_of, date)?;
+    let delivery_time = inst
+        .day_count
+        .year_fraction(as_of, date, Default::default())?;
+    let spot_time = match inst.spot_basis {
+        crate::FxSpotBasis::Cash => 0.0,
+        crate::FxSpotBasis::ValueDate { date } => {
+            inst.day_count
+                .year_fraction(as_of, date, Default::default())?
+        }
+    };
+    let adjusted_forward = if inst.delta_convention.premium_currency == inst.base_currency {
+        base_amount * inst.strike / inputs.forward_rate()
+    } else {
+        base_amount
+    };
+    let base_pv = base_amount * inputs.spot * inputs.df_foreign;
+    let quote_pv = base_amount * inst.strike * inputs.df_domestic;
+    Ok(FxOptionGreeks {
+        delta: base_amount * inputs.df_foreign * inputs.spot_conversion,
+        delta_forward: base_amount,
+        delta_premium_adjusted_spot: adjusted_forward * inputs.df_foreign / inputs.spot_base_df,
+        delta_premium_adjusted_forward: adjusted_forward,
+        rho_domestic_bp: (delivery_time * quote_pv - spot_time * base_pv) * 1e-4,
+        rho_foreign_bp: (spot_time - delivery_time) * base_pv * 1e-4,
+        // The exchange is linear and has no volatility risk. Dated theta is
+        // calculated by the registry through the last delivery date.
+        ..Default::default()
+    })
+}
+
 pub(crate) fn compute_greeks(
     inst: &FxOption,
     curves: &MarketContext,
@@ -164,36 +237,39 @@ pub(crate) fn compute_greeks(
 ) -> Result<FxOptionGreeks> {
     #[cfg(test)]
     COMPUTE_GREEKS_CALLS.with(|count| count.set(count.get() + 1));
-    if crate::market_inputs::event_has_occurred(inst.expiry, as_of) {
-        return Ok(FxOptionGreeks::default());
-    }
-    inst.validate()?;
-    if as_of == inst.expiry && inst.delivery == crate::fx_option::FxOptionDelivery::CashAtExpiry {
-        // The cash payoff is due today. Use the midpoint of its two slopes at the strike.
-        let spot = input_request(inst, curves, as_of).spot()?;
-        let call_slope = match spot.total_cmp(&inst.strike) {
-            std::cmp::Ordering::Less => 0.0,
-            std::cmp::Ordering::Equal => 0.5,
-            std::cmp::Ordering::Greater => 1.0,
-        };
-        let slope = match inst.option_type {
-            OptionType::Call => call_slope,
-            OptionType::Put => call_slope - 1.0,
-        };
-        let delta = slope * inst.notional.amount();
-        let adjusted =
-            if inst.delta_convention.premium_currency == inst.base_currency && slope != 0.0 {
-                inst.strike / spot * delta
-            } else {
-                delta
+    match option_state(inst, as_of)? {
+        OptionState::Closed => return Ok(FxOptionGreeks::default()),
+        OptionState::Exchange { date, base_amount } => {
+            return exchange_greeks(inst, curves, as_of, date, base_amount);
+        }
+        OptionState::Live => {}
+        OptionState::CashDue => {
+            // The cash payoff is due today. Use the midpoint of its two slopes at the strike.
+            let spot = input_request(inst, curves, as_of).spot()?;
+            let call_slope = match spot.total_cmp(&inst.strike) {
+                std::cmp::Ordering::Less => 0.0,
+                std::cmp::Ordering::Equal => 0.5,
+                std::cmp::Ordering::Greater => 1.0,
             };
-        return Ok(FxOptionGreeks {
-            delta,
-            delta_forward: delta,
-            delta_premium_adjusted_spot: adjusted,
-            delta_premium_adjusted_forward: adjusted,
-            ..FxOptionGreeks::default()
-        });
+            let slope = match inst.option_type {
+                OptionType::Call => call_slope,
+                OptionType::Put => call_slope - 1.0,
+            };
+            let delta = slope * inst.notional.amount();
+            let adjusted =
+                if inst.delta_convention.premium_currency == inst.base_currency && slope != 0.0 {
+                    inst.strike / spot * delta
+                } else {
+                    delta
+                };
+            return Ok(FxOptionGreeks {
+                delta,
+                delta_forward: delta,
+                delta_premium_adjusted_spot: adjusted,
+                delta_premium_adjusted_forward: adjusted,
+                ..FxOptionGreeks::default()
+            });
+        }
     }
     let FxOptionInputs {
         spot,

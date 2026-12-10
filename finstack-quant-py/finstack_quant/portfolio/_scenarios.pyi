@@ -768,7 +768,7 @@ def apply_scenario_and_revalue(
     options : PortfolioValuationOptions | None
         Portfolio valuation options as a mapping. Omit for
         standard metrics and strict risk. Use ``{"metrics": {"mode": "only", "metrics": []}}`` for PV
-        only, or ``{"strict_risk": False}`` to permit PV-only fallback on error.
+        only, or ``{"strict_risk": False}`` to retain admitted PV after an isolated risk error.
 
     Returns
     -------

@@ -166,7 +166,14 @@ function PositionsView({
           </h3>
           {position?.risk_error ? (
             <p role="note" className="text-xs text-muted-foreground">
-              Risk error: {position.risk_error}
+              Risk withheld · {position.risk_error}
+              {result?.metric_failure?.withheld_metrics.length ? (
+                <>
+                  {" "}
+                  · Also withheld{" "}
+                  {result.metric_failure.withheld_metrics.join(", ")}
+                </>
+              ) : null}
             </p>
           ) : null}
           {result ? (

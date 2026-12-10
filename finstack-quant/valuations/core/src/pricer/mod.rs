@@ -34,4 +34,6 @@ mod registry;
 pub use errors::{PricingError, PricingErrorContext};
 pub use family::Family;
 pub use keys::{InstrumentType, ModelKey, PricerKey, parse_model_key};
-pub use registry::dispatch::{Pricer, PricerRegistry, PricingDispatch, expect_inst};
+pub use registry::dispatch::{
+    CompositePricing, Pricer, PricerRegistry, PricingDispatch, expect_inst,
+};

@@ -134,19 +134,19 @@ fn register_scope_metrics(
             (Convexity, super::risk::ConvexityCalculator),
             (Ytm, super::risk::YtmCalculator),
             (ZSpread, super::risk::ZSpreadCalculator),
-            (Cs01, super::risk::Cs01Calculator),
+            (Cs01, super::risk::Cs01Calculator, NativeMoney),
             // BucketedCs01: key-rate z-spread CS01 — the parallel z-spread shock
             // attributed to standard tenor buckets by cashflow year fraction.
             // (StructuredCredit has no credit curve; the z-spread is a scalar,
             // so "key-rate" here is a time-bucketing of that scalar's effect.)
-            (BucketedCs01, super::risk::BucketedCs01Calculator),
+            (BucketedCs01, super::risk::BucketedCs01Calculator, NativeMoney),
             (SpreadDuration, super::risk::SpreadDurationCalculator),
             // AssetPool metrics
             (WAM, super::pool::WamCalculator),
             (CPR, super::pool::CprCalculator),
             (CDR, super::pool::CdrCalculator),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
             // Model-specific risk metrics (custom metrics)
             (Recovery01, super::risk::recovery01::Recovery01Calculator),
             (Prepayment01, super::risk::prepayment01::Prepayment01Calculator),

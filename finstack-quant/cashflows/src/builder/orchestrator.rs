@@ -741,7 +741,11 @@ impl CashFlowBuilder {
             .project_period_rates(curves, observation_date)
     }
 
-    fn compile_plan(&self) -> finstack_quant_core::Result<CompiledCashFlowPlan> {
+    /// Validate the terms and compile market-independent dates and events.
+    ///
+    /// The returned plan owns its terms. Later changes to this builder do
+    /// not alter the plan or any projections made from it.
+    pub fn compile_plan(&self) -> finstack_quant_core::Result<CompiledCashFlowPlan> {
         if let Some(err) = &self.pending_error {
             return Err(err.clone());
         }

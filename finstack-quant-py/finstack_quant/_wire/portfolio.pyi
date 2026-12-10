@@ -115,43 +115,6 @@ from finstack_quant._wire.valuations import (
     ValuationResult,
 )
 
-class AggregatedMetric(TypedDict):
-    """
-    Aggregated metric across the portfolio.
-
-    Contains portfolio-wide totals as well as breakdowns by entity.
-
-    # Additive versus non-additive metrics
-
-    Summing currency-denominated rate and credit sensitivities across
-    positions is standard desk practice: `dv01`, `cs01`, `pv01` and their
-    bucketed series all measure a change per basis point of the *same* kind of
-    risk factor, and their sum is a portfolio-level number a risk manager can
-    hedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and
-    `index_delta` are likewise currency-denominated and linear in size.
-
-    Unqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)
-    are not additive because their risk factors may differ across positions.
-    Portfolio totals require qualified keys such as `delta::<underlying>` or
-    `bucketed_vega::<surface>::<expiry>::<strike>`.
-    Instrument-specific measures such as yield and duration remain in
-    [`PortfolioMetrics::by_position`] and are listed on
-    [`PortfolioMetrics::unaggregated_metrics`].
-    """
-
-    by_entity: dict[str, float]
-    """
-    Aggregated values by entity
-    """
-    metric_id: str
-    """
-    Metric identifier
-    """
-    total: float
-    """
-    Total value across all positions (for summable metrics)
-    """
-
 class AllocationDiagnostics(TypedDict):
     """
     Portfolio-level allocation diagnostics.
@@ -813,6 +776,16 @@ class DurationCellTableDict(TypedDict):
     module. Inbound tables consumed by [`excess_returns`] may contain gaps,
     but must remain sorted and non-overlapping.
     """
+
+ErrorKind: TypeAlias = Literal["not_found", "validation", "computation"]
+"""
+Coarse classification of an [`Error`] for host-language exception mapping.
+
+Language bindings map this three-way split onto their native exception
+types (Python `KeyError` / `ValueError` / `RuntimeError`; JS error
+`kind` of `"not_found"` / `"validation"` / `"computation"`), so the
+partition is defined once here, by variant, never by message text.
+"""
 
 class ExcessReturnPosition(TypedDict):
     """
@@ -1907,6 +1880,11 @@ class MaturityConstraints(TypedDict):
     Minimum remaining years to maturity (if any)
     """
 
+MetricAggregation: TypeAlias = Literal["native_money", "theta_period_money", "factor_quantity", "position_only"]
+"""
+Linear measure basis declared by the instrument's metric owner.
+"""
+
 MetricId: TypeAlias = str
 """
 Strongly-typed metric identifier.
@@ -2218,7 +2196,7 @@ class PortfolioPrimitivePath(TypedDict):
     """
     measures: dict[str, float]
     """
-    Additive primitive risk measures in portfolio base currency.
+    Additive measures, with money in base currency and quantities in factor units.
     """
     path: list[str]
     """
@@ -2345,20 +2323,6 @@ class PositionFilterByPositionIds(TypedDict):
 
     by_position_ids: list[Id]
 
-class PositionMetrics(TypedDict):
-    """
-    Position-level metrics with explicit native currency context.
-    """
-
-    currency: Currency
-    """
-    Native currency for this position's valuation and non-summable metrics.
-    """
-    metrics: dict[str, float]
-    """
-    Raw metric values for the position.
-    """
-
 class PositionUnitNotional(TypedDict):
     """
     Lot multiplier for a notional-quoted instrument, optionally tagged
@@ -2405,94 +2369,6 @@ instrument's native PV currency. It does not change the scale factor.
 A warning is emitted when it disagrees with the instrument's valuation
 currency.
 """
-
-class PositionValueDict(TypedDict):
-    """
-    Result of valuing a single position.
-
-    Holds both native-currency and base-currency valuations along with
-    the underlying [`ValuationResult`].
-    """
-
-    entity_id: Id
-    """
-    Entity that owns this position
-    """
-    fx_rate: NotRequired[float | None]
-    """
-    Spot FX rate applied to collapse [`value_native`](Self::value_native)
-    into [`value_base`](Self::value_base): units of the portfolio base
-    currency per one unit of the native currency, observed at the
-    valuation date, so `value_native × fx_rate = value_base` (up to the
-    base currency's `Money` rounding).
-
-    Absent when the native currency is the base currency (no FX lookup is
-    made).
-    """
-    fx_triangulated: NotRequired[bool | None]
-    """
-    Whether [`fx_rate`](Self::fx_rate) was built by triangulating through
-    the FX matrix's pivot currency (`true`) or read from a direct or
-    inverse quote (`false`).
-
-    Absent exactly when `fx_rate` is absent.
-    """
-    inapplicable_metrics: NotRequired[list[MetricId]]
-    """
-    Metrics on the portfolio menu that this position's instrument type has
-    no calculator for, and which were therefore never requested of it.
-
-    A portfolio metric list is a menu offered to a heterogeneous book (see
-    [`RequestedMetrics`]), so this records the per-position narrowing that
-    makes such a list usable. It is not a failure report: unlike
-    [`PortfolioValuation::degraded_positions`] and
-    [`PortfolioMetrics::skipped_metrics`](crate::metrics::PortfolioMetrics::skipped_metrics),
-    nothing here could have been computed and was not. An entry means the
-    model gives this instrument type no such exposure, so the position
-    contributes nothing to that metric's portfolio total by construction.
-
-    Listed in menu order. Empty for a position that supports the whole menu.
-    """
-    metric_scale: float
-    """
-    Linear scaling factor to apply to summable risk measures.
-
-    This mirrors the economic position size and sign used for PV scaling,
-    but is kept separate so non-summable metrics such as YTM remain
-    unscaled at the position drill-down level.
-    """
-    position_id: Id
-    """
-    Position identifier
-    """
-    risk_error: NotRequired[str | None]
-    """
-    Original metrics failure message when the valuation fell back to PV-only.
-    """
-    risk_metrics_complete: bool
-    """
-    Whether every risk metric requested *of this position* was computed
-    successfully.
-
-    The requested set is the portfolio metric menu narrowed to what this
-    position's instrument type supports, so structural narrowing does not
-    clear this flag; the narrowed-away entries are listed on
-    [`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a
-    supported metric failed to compute and the position fell back to
-    PV-only.
-    """
-    valuation_result: NotRequired[ValuationResult | None]
-    """
-    Full valuation result with metrics (including computed risk measures).
-    """
-    value_base: Money
-    """
-    Value converted to portfolio base currency
-    """
-    value_native: Money
-    """
-    Value in the instrument's native currency
-    """
 
 class PositionVolContribution(TypedDict):
     """
@@ -3191,8 +3067,9 @@ not silent:
 - A metric an instrument type *does* support but fails to compute is
   governed by
   [`PortfolioValuationOptions::strict_risk`](PortfolioValuationOptions::strict_risk),
-  which is unchanged: the valuation aborts, or the position degrades to
-  PV-only and is listed on [`PortfolioValuation::degraded_positions`].
+  which determines whether the valuation aborts or retains the admitted
+  mark and model measures. [`PortfolioValuation::degraded_positions`]
+  lists positions whose enrichment batch was withheld.
 
 Single-instrument pricing keeps the opposite contract: it rejects any
 requested metric its instrument type has no calculator for, because there
@@ -3727,6 +3604,24 @@ Severity: TypeAlias = Literal["error", "warning"]
 Severity assigned to a persisted artifact diagnostic.
 """
 
+ShockBasis: TypeAlias = Literal[
+    "none",
+    "direct_rate",
+    "discount_rate",
+    "forward_rate",
+    "per_curve_rate",
+    "rate_quote",
+    "workout_yield",
+    "callable_oas",
+    "par_spread",
+    "z_spread",
+    "option_adjusted_spread",
+    "hazard_rate",
+]
+"""
+Financial experiment underlying a sensitivity in its published unit.
+"""
+
 class ShockNode(TypedDict):
     """
     One requested curve-node shock, as written on the operation.
@@ -3795,9 +3690,9 @@ class SkippedMetric(TypedDict):
     """
     Position that produced the non-finite value.
     """
-    value: float
+    value: str
     """
-    The non-finite value that was encountered.
+    Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.
     """
 
 class SourceLine(TypedDict):
@@ -5857,6 +5752,85 @@ MarketFactorKey: TypeAlias = (
 Normalized market factor key for portfolio-level dependency tracking.
 """
 
+class MetricBasis(TypedDict):
+    """
+    Unit and shock declaration for one emitted metric key. The key carries
+    the factor coordinates, and theta's companion supplies its horizon.
+    """
+
+    aggregation: MetricAggregation
+    """
+    How signed holding size and reporting FX apply to this output.
+    """
+    shock: ShockBasis
+    """
+    Financial experiment that must agree before amounts can be combined.
+    """
+
+class MetricFailure(TypedDict):
+    """
+    An isolated risk calculation failed after the canonical model admitted PV.
+
+    The failed batch publishes none of its measures. Values already supplied
+    by the base pricer remain in [`ValuationResult::measures`].
+    """
+
+    cause: ErrorKind
+    """
+    Typed error category, including the cause of a failed dependency.
+    """
+    message: str
+    """
+    Diagnostic from the selected pricer and the failing calculation.
+    """
+    metric_id: NotRequired[MetricId | None]
+    """
+    Calculator or dependency that failed, absent for a batch-wide failure.
+    """
+    withheld_metrics: list[MetricId]
+    """
+    Other requested keys withheld atomically, in original request order.
+    """
+
+class MetricSeriesEntry(TypedDict):
+    """
+    One decoded portfolio risk coordinate with basis, coverage and per-entity totals.
+    """
+
+    basis: MetricBasis
+    """
+    Owner-declared financial basis of the contributions.
+    """
+    by_entity: dict[str, float]
+    """
+    Per-entity sums on the same financial basis, in holding order.
+    """
+    complete: bool
+    """
+    True when the full metric key has one complete, unambiguous total.
+    """
+    components: list[str]
+    """
+    Decoded key components after the base metric, e.g. `["USD-OIS", "10y"]`
+    for `bucketed_dv01::USD-OIS::10y`.
+    """
+    currency: NotRequired[Currency | None]
+    """
+    Reporting currency for monetary values, absent for factor quantities.
+    """
+    missing_positions: list[Id]
+    """
+    Holdings whose missing contributions prevent complete coverage.
+    """
+    theta_period_days: NotRequired[float | None]
+    """
+    Calendar-day horizon for theta, absent for non-period measures.
+    """
+    total: float
+    """
+    Signed portfolio sum on this series point's reported basis.
+    """
+
 class ModelParamsAttribution(TypedDict):
     """
     Detailed attribution for model-specific parameters.
@@ -6071,74 +6045,6 @@ class PortfolioHeader(TypedDict):
     Portfolio-level grouping and classification tags.
     """
 
-class PortfolioMetricsDict(TypedDict):
-    """
-    Complete portfolio metrics results.
-
-    Holds both aggregated metrics and per-position values returned
-    by `aggregate_metrics`.
-
-    # Completeness of the aggregated totals
-
-    A total in [`aggregated`](Self::aggregated) is not necessarily a sum over
-    every position in the portfolio. Three fields make each omission visible,
-    and consumers that report totals should surface all three:
-
-    - [`degraded_positions`](Self::degraded_positions) — positions that fell
-      back to a PV-only valuation, so they carry **no** risk measures and
-      contribute zero to every total.
-    - [`skipped_metrics`](Self::skipped_metrics) — individual non-finite
-      values excluded from a total.
-    - [`unaggregated_metrics`](Self::unaggregated_metrics) — metrics that
-      exist per position but are not portfolio-summable, so they have no
-      total at all.
-
-    A metric narrowed away because a position's instrument type has no
-    calculator for it is *not* one of these omissions: the model gives that
-    instrument type no such exposure, so the total is complete without it. Such
-    narrowing is reported per position on
-    [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
-    """
-
-    aggregated: dict[str, AggregatedMetric]
-    """
-    Aggregated metrics (summable only)
-    """
-    by_position: dict[str, PositionMetrics]
-    """
-    Raw metrics by position (all metrics), with explicit native currency context.
-    """
-    degraded_positions: NotRequired[list[Id]]
-    """
-    Positions that carried no risk measures at all because their valuation
-    fell back to PV-only.
-
-    Mirrored from
-    [`PortfolioValuation::degraded_positions`](crate::valuation::PortfolioValuation::degraded_positions)
-    (positions with `risk_metrics_complete == false`). Such positions
-    contribute zero to every total without producing a
-    [`SkippedMetric`] entry — that field only records non-finite values —
-    so this list is the only signal that the aggregate is partial.
-    """
-    skipped_metrics: NotRequired[list[SkippedMetric]]
-    """
-    Positions whose non-finite metric values were excluded from aggregation.
-
-    Each entry records the position and metric that was skipped, allowing
-    callers to detect incomplete aggregation (analogous to
-    [`crate::valuation::PortfolioValuation::degraded_positions`]).
-    """
-    unaggregated_metrics: NotRequired[list[str]]
-    """
-    Metric identifiers present in [`by_position`](Self::by_position) that
-    were not aggregated into a portfolio total because they are not
-    summable across positions (for example `ytm`, `duration`, or any
-    metric outside the additive allowlist).
-
-    Sorted and de-duplicated. The per-position values remain available in
-    `by_position` in their native currency.
-    """
-
 class PortfolioPrimitiveExposureReportDict(TypedDict):
     """
     Portfolio primitive decomposition retaining both path and concentration views.
@@ -6150,49 +6056,11 @@ class PortfolioPrimitiveExposureReportDict(TypedDict):
     """
     base_currency: Currency
     """
-    Portfolio reporting currency used for every value and risk amount.
+    Reporting currency for PV and monetary risk. Quantities retain their factor units.
     """
     paths: list[PortfolioPrimitivePath]
     """
     Position-aware primitive paths before overlap netting.
-    """
-
-class PortfolioValuationDict(TypedDict):
-    """
-    Complete portfolio valuation results.
-
-    Provides per-position valuations, totals by entity, and the grand total.
-    """
-
-    as_of: DateWire
-    """
-    Valuation date carried through from the portfolio.
-    """
-    by_entity: dict[str, Money]
-    """
-    Aggregated values by entity
-    """
-    degraded_positions: NotRequired[list[Id]]
-    """
-    Positions whose valuation fell back to PV-only because requested risk
-    metrics could not be computed.
-    """
-    fx_collapse_policy: FxConversionPolicy
-    """
-    FX policy applied when collapsing position values to the base currency.
-
-    Base-currency rollups use an explicit spot-equivalent conversion at
-    [`as_of`](Self::as_of) through the market FX matrix; this records the
-    applied [`FxConversionPolicy`] so the result envelope satisfies the
-    policy-visibility invariant (the FX strategy is stamped, not implied).
-    """
-    position_values: dict[str, PositionValue]
-    """
-    Values for each position
-    """
-    total_base_currency: Money
-    """
-    Total portfolio value in base currency
     """
 
 class PortfolioValuationOptions(TypedDict):
@@ -6202,7 +6070,7 @@ class PortfolioValuationOptions(TypedDict):
     The default is a risk run: [`strict_risk`](Self::strict_risk) is `true`
     and [`metrics`](Self::metrics) is [`RequestedMetrics::Standard`]. A
     failed requested risk metric aborts the valuation. Set `strict_risk` to
-    `false` only when a PV-preserving best-effort fallback is intentional.
+    `false` to retain admitted base results after isolated metric failures.
     """
 
     metrics: NotRequired[RequestedMetrics]
@@ -6214,9 +6082,11 @@ class PortfolioValuationOptions(TypedDict):
     When `true` (default), any failure to compute the risk metrics
     requested of a position causes the entire portfolio valuation to fail.
 
-    When `false`, the engine falls back to PV-only valuation for that
-    position if metrics fail, preserving aggregate PV but leaving those
-    risk metrics missing (see [`PortfolioValuation::degraded_positions`]).
+    When `false`, an isolated metric failure retains the admitted base PV
+    and model details and withholds the failed enrichment batch. Inspect
+    [`ValuationResult::metric_failure`] on the affected positions listed in
+    [`PortfolioValuation::degraded_positions`]. Either policy aborts on
+    failures in base pricing, required details, sizing or FX conversion.
 
     This governs computation failures only. A metric the position's
     instrument type has no calculator for is never requested of it in the
@@ -6230,6 +6100,35 @@ class PositionFilterByAttribute(TypedDict):
     """
 
     by_attribute: AttributeTest
+
+class PositionMetrics(TypedDict):
+    """
+    Position-level metrics with explicit native currency context.
+    """
+
+    currency: Currency
+    """
+    Native currency for this position's valuation and non-summable metrics.
+    """
+    metric_bases: NotRequired[dict[str, MetricBasis]]
+    """
+    Producer metadata keyed by the complete factor coordinate.
+    """
+    metric_failure: NotRequired[MetricFailure | None]
+    """
+    Failed calculator or dependency and the requested keys withheld with it.
+    Present even if this position published no measures.
+    """
+    metrics: dict[str, float]
+    """
+    Metric values for the position: size-linear measures position-sized,
+    ratios and levels per unit.
+    """
+    unrepresentable_metrics: NotRequired[list[MetricId]]
+    """
+    Measures whose signed native value is outside binary64 range.
+    Their converted value may still be representable in a monetary total.
+    """
 
 class PositionResidualContributionDict(TypedDict):
     """
@@ -6302,6 +6201,100 @@ class PositionSpec(TypedDict):
     unit: PositionUnit
     """
     Unit of measurement
+    """
+
+class PositionValueDict(TypedDict):
+    """
+    Result of valuing a single position.
+
+    Holds both native-currency and base-currency valuations along with
+    the underlying [`ValuationResult`].
+    """
+
+    entity_id: Id
+    """
+    Entity that owns this position
+    """
+    fx_rate: NotRequired[float | None]
+    """
+    Spot FX rate applied to collapse [`value_native`](Self::value_native)
+    into [`value_base`](Self::value_base): units of the portfolio base
+    currency per one unit of the native currency, observed at the
+    valuation date, so `value_native × fx_rate = value_base` (up to the
+    base currency's `Money` rounding).
+
+    Absent when the native currency is the base currency (no FX lookup is
+    made).
+    """
+    fx_triangulated: NotRequired[bool | None]
+    """
+    Whether [`fx_rate`](Self::fx_rate) was built by triangulating through
+    the FX matrix's pivot currency (`true`) or read from a direct or
+    inverse quote (`false`).
+
+    Absent exactly when `fx_rate` is absent.
+    """
+    inapplicable_metrics: NotRequired[list[MetricId]]
+    """
+    Metrics on the portfolio menu that this position's instrument type has
+    no calculator for, and which were therefore never requested of it.
+
+    A portfolio metric list is a menu offered to a heterogeneous book (see
+    [`RequestedMetrics`]), so this records the per-position narrowing that
+    makes such a list usable. It is not a failure report: unlike
+    [`PortfolioValuation::degraded_positions`] and
+    [`PortfolioMetrics::skipped_metrics`](crate::metrics::PortfolioMetrics::skipped_metrics),
+    nothing here could have been computed and was not. An entry means the
+    model gives this instrument type no such exposure, so the position
+    contributes nothing to that metric's portfolio total by construction.
+
+    Listed in menu order. Empty for a position that supports the whole menu.
+    """
+    metric_bases: NotRequired[dict[str, MetricBasis]]
+    """
+    Owner-declared scaling, units and shock basis for each emitted measure.
+    Monetary contributions use the valuation's frozen FX rate, while factor
+    quantities retain their units. Undeclared values stay per holding.
+    """
+    metric_scale: float
+    """
+    Linear scaling factor to apply to summable risk measures.
+
+    This mirrors the economic position size and sign used for PV scaling,
+    but is kept separate so ratios and levels such as YTM remain unscaled
+    at the position drill-down level. Size-linear measures, including the
+    unqualified Greeks, are multiplied by it.
+    """
+    position_id: Id
+    """
+    Position identifier
+    """
+    risk_error: NotRequired[str | None]
+    """
+    Original failure message for an incomplete risk batch.
+    """
+    risk_metrics_complete: bool
+    """
+    Whether every risk metric requested *of this position* was computed
+    successfully.
+
+    The requested set is the portfolio metric menu narrowed to what this
+    position's instrument type supports, so structural narrowing does not
+    clear this flag; the narrowed-away entries are listed on
+    [`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a
+    supported metric failed and the canonical PV was retained.
+    """
+    valuation_result: NotRequired[ValuationResult | None]
+    """
+    Full valuation result with metrics (including computed risk measures).
+    """
+    value_base: Money
+    """
+    Value converted to portfolio base currency
+    """
+    value_native: Money
+    """
+    Value in the instrument's native currency
     """
 
 class ProcessSpecRoughBergomi(TypedDict):
@@ -6821,6 +6814,43 @@ class WhatIfResultDict(TypedDict):
     delta: list[FactorContributionDelta]
     """
     Per-factor changes between `before` and `after`.
+    """
+
+class AggregatedMetric(TypedDict):
+    """
+    One ordered sum of compatible contributions to a named metric.
+    Native money is translated at valuation FX. Named factor quantities
+    retain their original units. Incompatible risk experiments and horizons
+    are reported separately in [`PortfolioMetrics::subtotals`].
+    """
+
+    basis: MetricBasis
+    """
+    Owner-declared unit family and economic shock for this group.
+    """
+    by_entity: dict[str, float]
+    """
+    Aggregated values by entity
+    """
+    currency: NotRequired[Currency | None]
+    """
+    Reporting currency for money measures. Factor quantities have no currency.
+    """
+    metric_id: str
+    """
+    Metric identifier
+    """
+    missing_positions: NotRequired[list[Id]]
+    """
+    Applicable holdings without qualified contributions. Empty for a complete group.
+    """
+    theta_period_days: NotRequired[float | None]
+    """
+    Realized calendar-day horizon for a theta total.
+    """
+    total: float
+    """
+    Signed sum for this basis and horizon, subject to the stated coverage.
     """
 
 class AppliedShock(TypedDict):
@@ -7762,6 +7792,74 @@ class PortfolioMaterializationEnvelope(TypedDict):
     Exact materialization contract marker.
     """
 
+class PortfolioMetricsDict(TypedDict):
+    """
+    Complete portfolio metrics results.
+
+    Holds both aggregated metrics and per-position values returned
+    by `aggregate_metrics`.
+
+    Only complete, unambiguous totals are exposed through the key-only
+    accessors. Inspect [`Self::subtotals`] for separate shock bases, theta
+    horizons and incomplete groups. A position with no applicable measure
+    does not contribute a zero or prevent a complete total.
+    """
+
+    aggregated: dict[str, AggregatedMetric]
+    """
+    Aggregated metrics (summable only)
+    """
+    by_position: dict[str, PositionMetrics]
+    """
+    Metrics by position with signed sizing and native currency context.
+
+    Size-linear measures (sensitivities and the unqualified Greeks
+    `delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the
+    position's signed quantity scale. Ratios and levels (`ytm`,
+    `duration`, prices) stay per unit.
+    """
+    degraded_positions: NotRequired[list[Id]]
+    """
+    Positions with an admitted PV but a failed risk batch. Affected
+    sums are labeled with the actual missing positions in [`Self::subtotals`].
+    """
+    inapplicable_positions: NotRequired[dict[str, list[Id]]]
+    """
+    Positions each requested metric was not computed for, because their
+    instrument type has no calculator for it, keyed by metric.
+
+    Mirrored from every
+    [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
+    Such a position contributes nothing to that metric's total. That is
+    complete when the instrument truly has no such exposure, but not when it
+    does and simply lacks a calculator (a basket of bonds asked for `dv01`),
+    so a total should be read together with this list.
+    """
+    skipped_metrics: NotRequired[list[SkippedMetric]]
+    """
+    Positions whose non-finite metric values were excluded from aggregation.
+
+    Each entry records the position and metric that was skipped, allowing
+    callers to detect incomplete aggregation (analogous to
+    [`crate::valuation::PortfolioValuation::degraded_positions`]).
+    """
+    subtotals: NotRequired[dict[str, list[AggregatedMetric]]]
+    """
+    Distinct financial bases or incomplete sums grouped by the original key.
+    A key appears here or in [`Self::aggregated`], never both. A group
+    requires at least one successful contribution, including an actual zero.
+    """
+    unaggregated_metrics: NotRequired[list[str]]
+    """
+    Metric identifiers present in [`by_position`](Self::by_position) that
+    were not aggregated into a portfolio total because they are not
+    summable across positions (for example `ytm`, `duration`, or any
+    measure lacking a compatible owner declaration).
+
+    Sorted and de-duplicated. The per-position values remain available in
+    `by_position` in their native currency.
+    """
+
 class PortfolioSpec(TypedDict):
     """
     Serializable portfolio specification.
@@ -7806,6 +7904,43 @@ class PortfolioSpec(TypedDict):
     tags: NotRequired[dict[str, str]]
     """
     Portfolio-level tags
+    """
+
+class PortfolioValuationDict(TypedDict):
+    """
+    Complete portfolio valuation results.
+
+    Provides per-position valuations, totals by entity, and the grand total.
+    """
+
+    as_of: DateWire
+    """
+    Valuation date carried through from the portfolio.
+    """
+    by_entity: dict[str, Money]
+    """
+    Aggregated values by entity
+    """
+    degraded_positions: NotRequired[list[Id]]
+    """
+    Positions with an admitted PV but an incomplete risk batch.
+    """
+    fx_collapse_policy: FxConversionPolicy
+    """
+    FX policy applied when collapsing position values to the base currency.
+
+    Base-currency rollups use an explicit spot-equivalent conversion at
+    [`as_of`](Self::as_of) through the market FX matrix; this records the
+    applied [`FxConversionPolicy`] so the result envelope satisfies the
+    policy-visibility invariant (the FX strategy is stamped, not implied).
+    """
+    position_values: dict[str, PositionValue]
+    """
+    Values for each position
+    """
+    total_base_currency: Money
+    """
+    Total portfolio value in base currency
     """
 
 class ReplayStepDict(TypedDict):
@@ -8773,6 +8908,7 @@ __all__ = [
     "DurationCellTable",
     "EligibleCollateralSchedule",
     "Entity",
+    "ErrorKind",
     "ExcessReturnPosition",
     "ExcessReturnResult",
     "ExecutionPolicy",
@@ -8845,8 +8981,12 @@ __all__ = [
     "MaterializedPosition",
     "MaterializerInfo",
     "MaturityConstraints",
+    "MetricAggregation",
+    "MetricBasis",
     "MetricExpr",
+    "MetricFailure",
     "MetricId",
+    "MetricSeriesEntry",
     "MissingMetricPolicy",
     "ModelParamsAttribution",
     "Money",
@@ -8937,6 +9077,7 @@ __all__ = [
     "SensitivityMatrixJson",
     "SensitivityStep",
     "Severity",
+    "ShockBasis",
     "ShockMagnitude",
     "ShockNode",
     "ShockUnit",

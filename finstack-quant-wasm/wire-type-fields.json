@@ -80,7 +80,15 @@
     "trade_date",
     "trade_price"
   ],
-  "AggregatedMetric": ["by_entity", "metric_id", "total"],
+  "AggregatedMetric": [
+    "basis",
+    "by_entity",
+    "currency",
+    "metric_id",
+    "missing_positions",
+    "theta_period_days",
+    "total"
+  ],
   "AllNodes": [],
   "AllocationDiagnostics": ["leverage", "weights_sum"],
   "AllocationMode": [],
@@ -1650,6 +1658,7 @@
   "CompositeValuationDetails": [
     "exposures",
     "leg_results",
+    "metric_bases",
     "reporting_currency",
     "resolved_legs",
     "state_effective_date",
@@ -2608,6 +2617,7 @@
     "underlying"
   ],
   "EquityUnderlyingParams": ["currency", "div_yield_id", "spot_id", "ticker"],
+  "ErrorKind": [],
   "Estimate": [
     "ci_95",
     "max",
@@ -3596,6 +3606,7 @@
     "instrument_id",
     "measures",
     "meta",
+    "metric_failure",
     "provenance",
     "schema_version",
     "value"
@@ -4390,6 +4401,8 @@
     "special_servicer_id",
     "trustee_id"
   ],
+  "MetricAggregation": [],
+  "MetricBasis": ["aggregation", "shock"],
   "MetricCoordinate": ["group", "value"],
   "MetricDefinition": [
     "category",
@@ -4405,6 +4418,7 @@
   ],
   "MetricExpr": [],
   "MetricExtractor": [],
+  "MetricFailure": ["cause", "message", "metric_id", "withheld_metrics"],
   "MetricFieldUnit": ["field", "label", "source"],
   "MetricId": [],
   "MetricMetadata": ["bucketed", "components", "coordinates", "group", "key", "metric", "unit"],
@@ -4425,6 +4439,16 @@
     "var_config"
   ],
   "MetricRegistry": ["meta", "metrics", "namespace", "schema_version"],
+  "MetricSeriesEntry": [
+    "basis",
+    "by_entity",
+    "complete",
+    "components",
+    "currency",
+    "missing_positions",
+    "theta_period_days",
+    "total"
+  ],
   "MetricUnit": [],
   "MigrationSimulator": ["generator", "horizon"],
   "MissingMetricPolicy": [],
@@ -5124,12 +5148,13 @@
   ],
   "PortfolioMaterializationResult": ["portfolio", "report"],
   "PortfolioMaterializationSchema": [],
-  "PortfolioMetricSeriesEntry": ["by_entity", "components", "total"],
   "PortfolioMetrics": [
     "aggregated",
     "by_position",
     "degraded_positions",
+    "inapplicable_positions",
     "skipped_metrics",
+    "subtotals",
     "unaggregated_metrics"
   ],
   "PortfolioOptimizationResult": [
@@ -5212,7 +5237,13 @@
   "PositionExcess": ["base_return", "cell", "excess_return", "id"],
   "PositionFactorContribution": ["factor_id", "position_id", "risk_contribution"],
   "PositionFilter": [],
-  "PositionMetrics": ["currency", "metrics"],
+  "PositionMetrics": [
+    "currency",
+    "metric_bases",
+    "metric_failure",
+    "metrics",
+    "unrepresentable_metrics"
+  ],
   "PositionResidualContribution": ["position_id", "residual_variance", "source"],
   "PositionRiskBudget": ["targets", "utilization_threshold"],
   "PositionRiskDecomposition": [
@@ -5245,6 +5276,7 @@
     "fx_rate",
     "fx_triangulated",
     "inapplicable_metrics",
+    "metric_bases",
     "metric_scale",
     "position_id",
     "risk_error",
@@ -6156,6 +6188,7 @@
   "ShiftMode": [],
   "ShiftingInterestSpec": ["mode", "schedule", "senior_id", "triggers"],
   "ShiftingInterestStep": ["months_from_closing", "senior_decimal"],
+  "ShockBasis": [],
   "ShockMagnitude": ["kind", "unit"],
   "ShockNode": ["tenor", "value"],
   "ShockUnit": [],
@@ -6870,6 +6903,7 @@
     "instrument_id",
     "measures",
     "meta",
+    "metric_failure",
     "provenance",
     "schema_version",
     "value"
@@ -6881,6 +6915,7 @@
     "instrument_id",
     "measures",
     "meta",
+    "metric_failure",
     "provenance",
     "schema_version",
     "value"

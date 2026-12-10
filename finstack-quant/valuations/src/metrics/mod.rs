@@ -1,9 +1,7 @@
 //! Metrics framework, registry, cross-instrument aggregation, and Historical VaR.
 
-mod aggregation;
 pub mod risk;
 
-pub use aggregation::is_additive_metric;
 pub use finstack_quant_valuations_core::metrics::returns;
 #[doc(hidden)]
 pub use finstack_quant_valuations_core::metrics::sensitivities;
@@ -18,9 +16,9 @@ pub use finstack_quant_valuations_core::metrics::{
     volatility_override,
 };
 pub use finstack_quant_valuations_core::metrics::{
-    DuplicateMetricRegistration, MetricAggregation, MetricCalculator, MetricContext, MetricGroup,
-    MetricId, MetricRegistry, MetricSeed, MetricUnit, PeriodCash, STANDARD_BUCKET_LABELS,
-    STANDARD_BUCKETS_YEARS, bump_surface_vol_absolute, collect_period_cash, format_bucket_label,
-    format_key_rate_label, metric_not_found, parse_key_rate_label, rolled_value,
-    validate_buckets_strictly_increasing,
+    DuplicateMetricRegistration, MetricAggregation, MetricBasis, MetricCalculator, MetricContext,
+    MetricGroup, MetricId, MetricRegistry, MetricSeed, MetricUnit, PeriodCash,
+    STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS, ShockBasis, bump_surface_vol_absolute,
+    collect_period_cash, format_bucket_label, format_key_rate_label, metric_not_found,
+    parse_key_rate_label, rolled_value, validate_buckets_strictly_increasing,
 };

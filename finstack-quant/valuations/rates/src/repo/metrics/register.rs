@@ -24,12 +24,12 @@ pub(crate) fn register_repo_metrics(
             (RequiredCollateral, RequiredCollateralCalculator),
             (CollateralCoverage, CollateralCoverageCalculator),
             (RepoInterest, RepoInterestCalculator),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
             (FundingRisk, FundingRiskCalculator),
             (EffectiveRate, EffectiveRateCalculator),
             (TimeToMaturity, TimeToMaturityCalculator),
             (ImpliedCollateralReturn, super::implied_collateral_return::ImpliedCollateralReturnCalculator),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
             // Repo-specific risk metrics (custom metrics)
         ]
     };

@@ -149,10 +149,10 @@ pub(crate) fn register_commodity_spread_option_metrics(
         registry: registry,
         instrument: InstrumentType::CommoditySpreadOption,
         metrics: [
-            (Delta, SpreadDeltaCalculator { leg: 1 }),
-            (Vega, SpreadVegaCalculator { leg: None }),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only())),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_discount_only())),
+            (Delta, SpreadDeltaCalculator { leg: 1 }, PositionOnly),
+            (Vega, SpreadVegaCalculator { leg: None }, PositionOnly),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only()), NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_discount_only()), NativeMoney),
         ],
         custom: [
             ("delta::leg1", SpreadDeltaCalculator { leg: 1 }),

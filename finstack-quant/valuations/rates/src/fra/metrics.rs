@@ -28,11 +28,11 @@ pub(crate) fn register_fra_metrics(
         registry: registry,
         instrument: InstrumentType::Fra,
         metrics: [
-            (Dv01, crate::rate_bucketed_dv01::RateDv01(false)),
-            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_forward_only())),
+            (Dv01, crate::rate_bucketed_dv01::RateDv01(false), NativeMoney),
+            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_forward_only()), NativeMoney),
             (ForwardPv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_forward_only())),
             (ParRate, FraParRateCalculator),
-            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),
+            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true), NativeMoney),
         ]
     }
     Ok(())

@@ -5,6 +5,7 @@
 //! into the shared `MetricRegistry`.
 
 pub(crate) mod bermudan_greeks;
+mod cash_greeks;
 pub(crate) mod config;
 mod delta;
 mod gamma;
@@ -16,6 +17,7 @@ pub(crate) use bermudan_greeks::{
     BermudanDeltaCalculator, BermudanDv01Calculator, BermudanGammaCalculator,
     BermudanVegaCalculator,
 };
+use cash_greeks::cash_greeks;
 pub(crate) use delta::DeltaCalculator;
 pub(crate) use gamma::GammaCalculator;
 pub(crate) use implied_vol::ImpliedVolCalculator;

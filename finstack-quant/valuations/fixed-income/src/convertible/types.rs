@@ -819,6 +819,18 @@ impl ConvertibleBond {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond {
+    fn credit_spread_basis(
+        &self,
+        _id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> finstack_quant_valuations_core::metrics::ShockBasis {
+        use finstack_quant_valuations_core::metrics::ShockBasis;
+        if self.credit_curve_id.is_some() {
+            ShockBasis::ParSpread
+        } else {
+            ShockBasis::ZSpread
+        }
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::Convertible,
         crate::FIXED_INCOME

@@ -16,6 +16,7 @@ _VAL = {
             "entity_id": "FUND-1",
             "value_native": {"amount": "998782.54", "currency": "USD"},
             "value_base": {"amount": "998782.54", "currency": "USD"},
+            "metric_scale": 1.0,
             "risk_metrics_complete": True,
         },
         "POS-2": {
@@ -23,6 +24,7 @@ _VAL = {
             "entity_id": "FUND-2",
             "value_native": {"amount": "1994539.05", "currency": "USD"},
             "value_base": {"amount": "1994539.05", "currency": "USD"},
+            "metric_scale": 1.0,
             "risk_metrics_complete": True,
         },
     },
@@ -35,11 +37,42 @@ _VAL = {
 }
 _METRICS = {
     "aggregated": {
-        "dv01": {"metric_id": "dv01", "total": 250.0, "by_entity": {"FUND-1": 100.0, "FUND-2": 150.0}},
-        "theta": {"metric_id": "theta", "total": 410.06, "by_entity": {"FUND-1": 136.82, "FUND-2": 273.23}},
-        "bucketed_dv01::USD-OIS::1y": {"metric_id": "bucketed_dv01::USD-OIS::1y", "total": 40.0, "by_entity": {}},
-        "bucketed_dv01::USD-OIS::5y": {"metric_id": "bucketed_dv01::USD-OIS::5y", "total": 120.0, "by_entity": {}},
-        "bucketed_dv01::USD-OIS::10y": {"metric_id": "bucketed_dv01::USD-OIS::10y", "total": 90.0, "by_entity": {}},
+        "dv01": {
+            "metric_id": "dv01",
+            "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+            "currency": "USD",
+            "total": 250.0,
+            "by_entity": {"FUND-1": 100.0, "FUND-2": 150.0},
+        },
+        "theta": {
+            "metric_id": "theta",
+            "basis": {"aggregation": "theta_period_money", "shock": "none"},
+            "currency": "USD",
+            "theta_period_days": 1.0,
+            "total": 410.06,
+            "by_entity": {"FUND-1": 136.82, "FUND-2": 273.23},
+        },
+        "bucketed_dv01::USD-OIS::1y": {
+            "metric_id": "bucketed_dv01::USD-OIS::1y",
+            "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+            "currency": "USD",
+            "total": 40.0,
+            "by_entity": {},
+        },
+        "bucketed_dv01::USD-OIS::5y": {
+            "metric_id": "bucketed_dv01::USD-OIS::5y",
+            "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+            "currency": "USD",
+            "total": 120.0,
+            "by_entity": {},
+        },
+        "bucketed_dv01::USD-OIS::10y": {
+            "metric_id": "bucketed_dv01::USD-OIS::10y",
+            "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+            "currency": "USD",
+            "total": 90.0,
+            "by_entity": {},
+        },
     },
     "by_position": {},
 }
@@ -184,11 +217,56 @@ def test_portfolio_tearsheet_real_portfolio() -> None:
 def test_portfolio_tearsheet_preserves_multicurve_bucket_labels() -> None:
     metrics = {
         "aggregated": {
-            "bucketed_dv01::USD-OIS::5y": {"metric_id": "bucketed_dv01::USD-OIS::5y", "total": 120.0, "by_entity": {}},
-            "bucketed_dv01::EUR-OIS::5y": {"metric_id": "bucketed_dv01::EUR-OIS::5y", "total": 80.0, "by_entity": {}},
+            "bucketed_dv01::USD-OIS::5y": {
+                "metric_id": "bucketed_dv01::USD-OIS::5y",
+                "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                "currency": "USD",
+                "total": 120.0,
+                "by_entity": {},
+            },
+            "bucketed_dv01::EUR-OIS::5y": {
+                "metric_id": "bucketed_dv01::EUR-OIS::5y",
+                "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                "currency": "USD",
+                "total": 80.0,
+                "by_entity": {},
+            },
         },
         "by_position": {},
     }
     html = portfolio_tearsheet(_VAL, metrics=metrics, sections=["buckets"], generated=dt.date(2026, 6, 23)).to_html()
     assert "USD-OIS · 5y" in html
     assert "EUR-OIS · 5y" in html
+
+
+def test_tearsheet_discloses_basis_and_coverage_for_subtotals() -> None:
+    metric = _METRICS["aggregated"]["dv01"]
+    curve = {**metric, "missing_positions": ["POS-2"]}
+    workout = {**metric, "basis": {"aggregation": "native_money", "shock": "workout_yield"}}
+    metrics = {"aggregated": {}, "by_position": {}, "subtotals": {"dv01": [curve, workout]}}
+    html = portfolio_tearsheet(_VAL, metrics=metrics, sections=["sensitivities"]).to_html()
+    assert "Missing POS-2" in html
+    assert "workout yield" in html
+    assert "direct rate" in html
+    assert "Separate basis" in html
+
+
+def test_tearsheet_shows_incomplete_bucket_only_as_a_subtotal() -> None:
+    key = "bucketed_dv01::USD-OIS::5y"
+    bucket = {**_METRICS["aggregated"][key], "missing_positions": ["POS-2"]}
+    metrics = {"aggregated": {}, "by_position": {}, "subtotals": {key: [bucket]}}
+    html = portfolio_tearsheet(_VAL, metrics=metrics, sections=["buckets"]).to_html()
+    assert "Missing POS-2" in html
+    assert "USD-OIS · 5y" in html
+    assert "Subtotal" in html
+    assert "Bucketed DV01 by tenor" not in html
+
+
+def test_holdings_list_failed_risk_without_changing_the_mark() -> None:
+    valuation = json.loads(json.dumps(_VAL))
+    valuation["degraded_positions"] = ["POS-1"]
+    valuation["position_values"]["POS-1"].update(risk_metrics_complete=False, risk_error="theta failed")
+    html = portfolio_tearsheet(valuation, sections=["holdings"]).to_html()
+    assert "POS-1 (risk withheld)" in html
+    assert "theta failed" in html
+    assert "998,782.54" in html

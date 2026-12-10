@@ -6,7 +6,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant._wire.portfolio import AggregatedMetric, MetricSeriesEntry, PositionMetrics, SkippedMetric
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._valuation import PortfolioValuation
 
@@ -68,50 +68,71 @@ class PortfolioMetrics(_FactoryOnly):
         ...
 
     @property
-    def aggregated(self) -> dict[str, Any]:
-        """
-        Portfolio-wide aggregated metrics keyed by metric id.
+    def aggregated(self) -> dict[str, AggregatedMetric]:
+        """Return complete totals with one financial basis per key.
 
         Returns
         -------
-        dict[str, Any]
-            Each value carries ``metric_id``, ``total`` and the ``by_entity``
-            breakdown, in canonical Rust ``IndexMap`` insertion order. Only
-            summable metrics are aggregated.
+        dict[str, AggregatedMetric]
+            Totals with their basis, currency for money, optional theta
+            horizon and entity breakdown. Partial or ambiguous keys appear
+            only in ``subtotals``.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the stored totals cannot be converted to Python values.
         """
         ...
 
     @property
-    def by_position(self) -> dict[str, Any]:
-        """
-        Raw per-position metric values keyed by position id.
+    def subtotals(self) -> dict[str, list[AggregatedMetric]]:
+        """Inspect incompatible financial bases and incomplete contributions.
 
         Returns
         -------
-        dict[str, Any]
-            Each value carries the position's native ``currency`` — non-summable
-            metrics are quoted in it — and its ``metrics`` mapping.
+        dict[str, list[AggregatedMetric]]
+            Groups by key and basis. Each group retains its entity amounts,
+            currency for monetary contributions, realized theta period where
+            applicable and ``missing_positions``. Empty if there are no groups.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the stored subtotals cannot be converted to Python values.
         """
         ...
 
     @property
-    def skipped_metrics(self) -> list[Any]:
+    def by_position(self) -> dict[str, PositionMetrics]:
+        """Read measures and unit declarations for each holding.
+
+        Returns
+        -------
+        dict[str, PositionMetrics]
+            Values include the holding's native currency, signed position-sized
+            sensitivities and unchanged levels or ratios. Inspect ``metric_bases``
+            for the unit and shock convention. Quantities remain in factor units.
+            Isolated failures include ``metric_failure`` with the cause and
+            the withheld keys.
+
+        Raises
+        ------
+        ValueError
+            If the stored positions cannot be converted to Python values.
+        """
+        ...
+
+    @property
+    def skipped_metrics(self) -> list[SkippedMetric]:
         """
         Metric values excluded from aggregation because they were non-finite.
 
         Returns
         -------
-        list[Any]
-            A non-empty list means aggregation is incomplete; each entry records
-            the ``position_id``, ``metric_id`` and the offending ``value``.
+        list[SkippedMetric]
+            Each skipped value records the ``position_id``, ``metric_id`` and
+            its non-finite ``value`` as ``"NaN"``, ``"inf"`` or ``"-inf"``.
 
         Notes
         -----
@@ -122,15 +143,35 @@ class PortfolioMetrics(_FactoryOnly):
     @property
     def degraded_positions(self) -> list[str]:
         """
-        Positions that carried no risk measures because their valuation fell
-        back to PV-only.
+        Positions with an admitted mark and a failed risk batch.
 
         Returns
         -------
         list[str]
-            Position identifiers contributing zero to every total without a
-            ``skipped_metrics`` entry — the only signal that the aggregate is
-            partial.
+            Holdings with withheld risk. Inspect ``subtotals`` for the
+            missing contributions to each affected measure.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def inapplicable_positions(self) -> dict[str, list[str]]:
+        """
+        Positions each requested metric was not computed for, keyed by metric.
+
+        A position whose instrument type has no calculator for a requested
+        metric contributes nothing to that metric's total. Usually it has no
+        such exposure, but not always (a basket of bonds has rate risk and no
+        ``dv01`` calculator), so read each total together with this mapping.
+
+        Returns
+        -------
+        dict[str, list[str]]
+            Position identifiers per metric identifier, in portfolio order.
+            Empty when every position supports every requested metric.
 
         Notes
         -----
@@ -159,11 +200,11 @@ class PortfolioMetrics(_FactoryOnly):
     def metric_series(
         self,
         base: str,
-    ) -> list[tuple[list[str], float, dict[str, float]]]:
+    ) -> list[MetricSeriesEntry]:
         """
-        Return decoded components, total, and entity values in wire order.
+        Read decoded risk groups with units and coverage in Rust order.
 
-        Entity mappings preserve Rust ``IndexMap`` insertion order. Canonical wire keys decode to unique coordinates.
+        Multiple financial bases may share the same coordinates.
 
         Parameters
         ----------
@@ -172,9 +213,11 @@ class PortfolioMetrics(_FactoryOnly):
 
         Returns
         -------
-        list[tuple[list[str], float, dict[str, float]]]
-            Ordered ``(components, total, by_entity)`` entries below ``base``;
-            the scalar base entry is excluded.
+        list[MetricSeriesEntry]
+            Each entry carries ``components``, ``total``, ``by_entity``, ``basis``,
+            ``currency``, ``theta_period_days`` and ``missing_positions``.
+            Check ``complete`` before using a group as a key-only total.
+            The scalar base is excluded.
 
         Notes
         -----
@@ -187,7 +230,7 @@ class PortfolioMetrics(_FactoryOnly):
         """
         ...
 
-    def get_metric(self, metric_id: str) -> dict[str, Any] | None:
+    def get_metric(self, metric_id: str) -> AggregatedMetric | None:
         """
         One aggregated metric.
 
@@ -198,9 +241,9 @@ class PortfolioMetrics(_FactoryOnly):
 
         Returns
         -------
-        dict[str, Any] | None
-            ``{"metric_id", "total", "by_entity"}`` or ``None`` when the
-            metric was not aggregated.
+        AggregatedMetric | None
+            Complete sum with basis and entity breakdown, or ``None``
+            when the metric is absent, incomplete or ambiguous.
 
         Notes
         -----
@@ -208,9 +251,9 @@ class PortfolioMetrics(_FactoryOnly):
         """
         ...
 
-    def get_position_metrics(self, position_id: str) -> dict[str, Any] | None:
+    def get_position_metrics(self, position_id: str) -> PositionMetrics | None:
         """
-        One position's raw metrics.
+        Read one position's reported metrics.
 
         Parameters
         ----------
@@ -219,8 +262,9 @@ class PortfolioMetrics(_FactoryOnly):
 
         Returns
         -------
-        dict[str, Any] | None
-            ``{"currency", "metrics"}`` or ``None`` when absent.
+        PositionMetrics | None
+            Position-sized sensitivities, levels and declared bases, or ``None``
+            for an unknown holding.
 
         Notes
         -----
@@ -240,7 +284,7 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         float | None
-            Sum across positions, or ``None`` when absent.
+            Complete sum, or ``None`` when absent, ambiguous or incomplete.
 
         Notes
         -----
@@ -263,12 +307,15 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         float
-            Sum across positions in the portfolio base currency.
+            Complete sum in reporting currency for money or original factor units for quantities.
 
         Raises
         ------
         KeyError
-            If no aggregate was produced for ``metric_id``.
+            If ``metric_id`` is unknown to the valuation.
+        ValueError
+            If the key has incompatible financial bases, incomplete coverage or
+            no available additive contribution.
 
         Examples
         --------
@@ -297,8 +344,10 @@ class PortfolioMetrics(_FactoryOnly):
             One row per bucket in aggregation order with columns ``components``
             (JSON-serialized list of ordered identifiers), ``total`` (in portfolio
             base currency and the metric's risk units) and ``by_entity``
-            (JSON-serialized mapping of entity totals in the same units). When
-            there are no buckets, the table retains its columns.
+            (JSON-serialized entity totals). Each row also carries its basis,
+            optional currency, theta period, JSON-encoded missing holdings and a
+            boolean ``complete`` flag for eligibility as a key-only total.
+            Empty results retain the same columns.
 
         Raises
         ------
@@ -310,17 +359,14 @@ class PortfolioMetrics(_FactoryOnly):
         """
         Export the portfolio-wide aggregated metrics as an :class:`~finstack_quant.core.table.ArrowTable`.
 
-        One row per entry of the ``aggregated`` map, in canonical Rust
-        ``IndexMap`` insertion order. Built from the canonical Rust
-        ``aggregated_metrics_to_table`` envelope so the table cannot drift
-        from the Rust table export. The per-entity breakdown is not
-        flattened here — reach it through :meth:`metric_series`.
+        Amounts remain split by basis and coverage, including subtotals.
 
         Returns
         -------
         ArrowTable
-            One row per aggregated metric; columns ``metric_id``, ``total``
-            (sum across positions; only summable metrics are aggregated).
+            Metric key, total, basis, optional currency and theta horizon,
+            completeness counts, missing position IDs encoded as JSON, and
+            ``complete`` indicating eligibility for key-only lookup.
 
         Raises
         ------
@@ -336,7 +382,7 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            One row per aggregated metric; columns ``metric_id``, ``total``.
+            One row per aggregated metric; columns as :meth:`to_arrow`.
 
         Raises
         ------
@@ -352,7 +398,7 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            One row per aggregated metric; columns ``metric_id``, ``total``.
+            One row per aggregated metric; columns as :meth:`to_arrow`.
 
         Raises
         ------
@@ -368,7 +414,7 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            One row per aggregated metric; columns ``metric_id``, ``total``.
+            One row per aggregated metric; columns as :meth:`to_arrow`.
 
         Raises
         ------
@@ -390,8 +436,8 @@ class PortfolioMetrics(_FactoryOnly):
         Built from the canonical Rust ``metrics_to_table`` envelope so the
         table cannot drift from the Rust table export.
 
-        Columns: ``metric_id``, ``position_id``, ``currency`` (the position's
-        native currency; non-summable metrics are quoted in it), ``value``.
+        Each row records the metric and holding IDs, value, unit, optional
+        monetary currency and JSON-encoded basis when declared.
 
         Returns
         -------
@@ -418,45 +464,42 @@ class PortfolioMetrics(_FactoryOnly):
 
 def aggregate_metrics(
     valuation: PortfolioValuation,
-    market: MarketContext,
 ) -> PortfolioMetrics:
     """
     Aggregate portfolio metrics from a valuation.
 
-    Metrics are aggregated in the valuation's base currency, with FX spots
-    read at the valuation's ``as_of``.
+    Money measures use the reporting FX stamped by the valuation. Named
+    factor quantities stay in factor units. Only compatible, complete sums
+    enter ``aggregated``. Distinct bases and partial sums are available through
+    ``subtotals`` with their coverage.
 
     Parameters
     ----------
     valuation : PortfolioValuation
-        Valuation to aggregate; its base currency and ``as_of`` set the
-        aggregation currency and FX date.
-    market : MarketContext
-        Market context supplying the FX spots that convert
-        out-of-base metrics.
+        Valuation to aggregate; its base currency is the aggregation currency.
 
     Returns
     -------
     PortfolioMetrics
-        Typed aggregate-metrics wrapper with ``aggregated`` /
-        ``by_position`` getters and DataFrame exits; use
-        serialize with ``to_json()`` for the wire string.
+        Typed totals, subtotals, per-position measures and coverage. Use
+        ``to_json()`` to serialize the complete result.
 
     Raises
     ------
     TypeError
-        If ``valuation`` or ``market`` is not its typed class.
+        If ``valuation`` is not a ``PortfolioValuation``.
     KeyError
-        If an FX rate required for base-currency aggregation is unavailable.
+        If a monetary response requires a missing or invalid FX rate.
+    ValueError
+        If a theta horizon is invalid or the total is outside numeric range.
 
     Examples
     --------
-    >>> import json
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.portfolio import Portfolio, aggregate_metrics, value_portfolio
     >>> spec = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
     >>> valuation = value_portfolio(Portfolio.from_json(spec), MarketContext())
-    >>> aggregate_metrics(valuation, MarketContext()).aggregated
+    >>> aggregate_metrics(valuation).aggregated
     {}
     """
     ...

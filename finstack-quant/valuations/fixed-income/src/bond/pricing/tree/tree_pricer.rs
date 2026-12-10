@@ -10,6 +10,7 @@ use super::config::{TreeModelChoice, TreePricerConfig, resolve_rates_credit_conf
 use super::lsmc::{BondLsmcConfig, price_bond_lsmc};
 use crate::bond::Bond;
 use crate::rates_credit::build_daily_bond_rates_credit_targets;
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result};
@@ -100,10 +101,9 @@ impl TreePricer {
 
     fn rates_credit_horizon(
         bond: &Bond,
-        market_context: &MarketContext,
+        schedule: &CashFlowSchedule,
         origin: Date,
     ) -> Result<Option<Date>> {
-        let schedule = bond.full_cashflow_schedule(market_context, origin)?;
         if let Some(mut horizon) = schedule
             .get_flows()
             .iter()
@@ -236,12 +236,22 @@ impl TreePricer {
         bond: &Bond,
         market_context: &MarketContext,
         as_of: Date,
+        schedule: &CashFlowSchedule,
+        grid_day_count: DayCount,
     ) -> Result<BondValuator> {
-        let mut time_steps = BondValuator::mandatory_grid_times(bond, market_context, as_of)?;
+        let mut time_steps =
+            BondValuator::mandatory_grid_times(bond, schedule, as_of, grid_day_count)?;
         if time_steps.first().is_none_or(|time| time.abs() > 1.0e-12) {
             time_steps.insert(0, 0.0);
         }
-        BondValuator::new_with_time_steps(bond.clone(), market_context, as_of, time_steps)
+        BondValuator::new_with_time_steps_and_day_count(
+            bond.clone(),
+            market_context,
+            as_of,
+            time_steps,
+            grid_day_count,
+            schedule,
+        )
     }
 
     /// Resolve the explicitly required hazard curve for joint rates-credit
@@ -449,12 +459,19 @@ impl TreePricer {
             // payment date. A live maturity-date option is exercised before
             // that adjusted future payment, so retain the valuator's payment
             // and exercise ordering while applying OAS on the short interval.
-            let flows = tree_bond.pricing_dated_cashflows(market_context, as_of)?;
+            let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
+            let flows = tree_bond.pricing_dated_cashflows_from_schedule(&schedule, as_of, as_of)?;
             if flows.is_empty() {
                 return Ok(pricer(PreparedTree::Zero));
             }
             return Ok(pricer(PreparedTree::Deterministic(
-                Self::deterministic_short_rate_valuator(&tree_bond, market_context, as_of)?,
+                Self::deterministic_short_rate_valuator(
+                    &tree_bond,
+                    market_context,
+                    as_of,
+                    &schedule,
+                    discount_curve.day_count(),
+                )?,
             )));
         }
         let time_to_maturity = discount_curve.day_count().year_fraction(
@@ -467,7 +484,8 @@ impl TreePricer {
         }
 
         if let Some(hc) = hazard_curve.as_ref() {
-            let Some(horizon_date) = Self::rates_credit_horizon(&tree_bond, market_context, as_of)?
+            let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
+            let Some(horizon_date) = Self::rates_credit_horizon(&tree_bond, &schedule, as_of)?
             else {
                 return Ok(pricer(PreparedTree::Zero));
             };
@@ -486,7 +504,10 @@ impl TreePricer {
             if Self::uses_path_dependent_lsmc(&tree, &tree_bond)
                 || Self::uses_sampled_bullet(&tree, &tree_bond)
             {
-                return Ok(pricer(PreparedTree::RatesCreditLsmc(tree)));
+                return Ok(pricer(PreparedTree::RatesCreditLsmc(
+                    tree,
+                    Box::new(schedule),
+                )));
             }
             let valuator = BondValuator::new_with_time_steps_and_day_count(
                 tree_bond.clone(),
@@ -494,12 +515,20 @@ impl TreePricer {
                 as_of,
                 targets.times.clone(),
                 DayCount::Act365F,
+                &schedule,
             )?;
             return Ok(pricer(PreparedTree::RatesCredit(tree, valuator)));
         }
         if self.uses_deterministic_short_rate() {
+            let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
             return Ok(pricer(PreparedTree::Deterministic(
-                Self::deterministic_short_rate_valuator(&tree_bond, market_context, as_of)?,
+                Self::deterministic_short_rate_valuator(
+                    &tree_bond,
+                    market_context,
+                    as_of,
+                    &schedule,
+                    discount_curve.day_count(),
+                )?,
             )));
         }
 
@@ -515,19 +544,26 @@ impl TreePricer {
                 // Thread coupon and call/put dates into the tree grid so
                 // exercise decisions and cashflows land exactly on nodes,
                 // and build the valuator on the tree's (non-uniform) grid.
-                let mandatory =
-                    BondValuator::mandatory_grid_times(&tree_bond, market_context, as_of)?;
+                let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
+                let mandatory = BondValuator::mandatory_grid_times(
+                    &tree_bond,
+                    &schedule,
+                    as_of,
+                    discount_curve.day_count(),
+                )?;
                 let tree = HullWhiteTree::calibrate(
                     hw_config,
                     discount_curve.as_ref(),
                     time_to_maturity,
                     &mandatory,
                 )?;
-                let valuator = BondValuator::new_with_time_steps(
+                let valuator = BondValuator::new_with_time_steps_and_day_count(
                     tree_bond.clone(),
                     market_context,
                     as_of,
                     tree.time_grid().to_vec(),
+                    discount_curve.day_count(),
+                    &schedule,
                 )?;
                 PreparedTree::HullWhite(tree, valuator)
             }
@@ -606,7 +642,7 @@ enum PreparedTree {
     /// Deterministic short rate: the discount curve plus OAS.
     Deterministic(BondValuator),
     /// Joint rates-credit tree priced by path-dependent LSMC.
-    RatesCreditLsmc(RatesCreditTree),
+    RatesCreditLsmc(RatesCreditTree, Box<CashFlowSchedule>),
     /// Joint rates-credit lattice with backward induction.
     RatesCredit(RatesCreditTree, BondValuator),
     /// Hull-White trinomial tree through the bond's mandatory dates.
@@ -661,10 +697,11 @@ impl OasPricer<'_> {
             PreparedTree::Deterministic(valuator) => {
                 valuator.price_deterministic_discount_curve(oas_bp, compounding)?
             }
-            PreparedTree::RatesCreditLsmc(tree) => {
+            PreparedTree::RatesCreditLsmc(tree, schedule) => {
                 let config =
                     BondLsmcConfig::for_bond(&self.bond, continuous_only("rates-credit LSMC")?)?;
-                let lsmc = price_bond_lsmc(tree, &self.bond, self.market, self.as_of, &config)?;
+                let lsmc =
+                    price_bond_lsmc(tree, &self.bond, self.market, self.as_of, &config, schedule)?;
                 return Ok(TreePriceOutcome {
                     amount: lsmc.estimate.mean.amount(),
                     lsmc: Some(lsmc),

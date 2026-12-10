@@ -104,6 +104,8 @@
 //! - [`crate::swaption::BermudanSwaptionLmmPricer`] for LMM Bermudan pricing
 //! - [`crate::VolatilityModel`] for selecting Black vs Normal
 
+#[cfg(test)]
+mod metric_reuse;
 /// Swaption risk metrics (delta, vega, theta, rho)
 pub(crate) mod metrics;
 /// European and Bermudan swaption pricing engines (Black/Normal, Hull-White, LSMC, LMM).
