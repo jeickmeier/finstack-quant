@@ -185,6 +185,25 @@ fn walked_last_overnight_observation(
     last
 }
 
+// With no lookback, the daily walk can reuse each calendar decision, even
+// across a weekend split between two coupons.
+struct SingleVisitCalendar<'a> {
+    inner: &'a dyn HolidayCalendar,
+    visited: std::sync::Mutex<std::collections::HashSet<Date>>,
+}
+
+impl HolidayCalendar for SingleVisitCalendar<'_> {
+    fn is_holiday(&self, date: Date) -> finstack_quant_core::Result<bool> {
+        self.inner.is_holiday(date)
+    }
+
+    fn is_business_day(&self, date: Date) -> finstack_quant_core::Result<bool> {
+        let first = self.visited.lock().expect("calendar log").insert(date);
+        assert!(first, "repeated fixing-calendar lookup on {date}");
+        self.inner.is_business_day(date)
+    }
+}
+
 fn assert_discount_identity_fixing_date(
     base_date: Date,
     discount: &DiscountCurve,
@@ -212,10 +231,25 @@ fn assert_discount_identity_fixing_date(
     };
     projection::EXPOSURE_BUILDS.set(0);
     let identity = project_overnight_coupon(input(false)).expect("coupon projection");
-    let daily = project_overnight_coupon_daily(input(false)).expect("daily cashflow projection");
+    let daily =
+        project_overnight_coupon_daily(input(false), None).expect("daily cashflow projection");
+    let mut rows = Vec::new();
+    let export = OvernightCouponProjectionInput {
+        fixing_calendar: &SingleVisitCalendar {
+            inner: calendar,
+            visited: Default::default(),
+        },
+        ..input(false)
+    };
+    let exported = project_overnight_coupon_daily(export, Some(&mut rows)).expect("export");
+    assert_eq!(exported, daily);
     assert_eq!(projection::EXPOSURE_BUILDS.get(), 0);
     let walked = project_overnight_coupon(input(true)).expect("per-observation projection");
     assert_eq!(projection::EXPOSURE_BUILDS.get(), 1);
+    assert_eq!(
+        rows,
+        walked.projected_fixings("USD-SOFR").collect::<Vec<_>>()
+    );
     assert_eq!(daily.observation_exposures.capacity(), 0);
     assert_eq!(daily.compound_factor, walked.compound_factor);
     assert_eq!(daily.rate, walked.rate);
@@ -409,26 +443,25 @@ fn historical_observation_has_zero_stochastic_exposure() {
     let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
         .expect("USNY calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    let project = |published_today| {
-        project_overnight_coupon(OvernightCouponProjectionInput {
-            published_today,
-            curve: OvernightProjectionCurve::Forward(&forward),
-            fixings: Some(&fixings),
-            fixing_id: "USD-SOFR-OIS",
-            as_of,
-            accrual_start,
-            accrual_end,
-            end_is_termination_date: None,
-            day_count: DayCount::Act360,
-            coupon_frequency: None,
-            coupon_period: (accrual_start, accrual_end),
-            compounding: &compounding,
-            fixing_calendar: calendar,
-            compounded_spread: 0.0,
-            need_observation_exposures: true,
-        })
-        .expect("projection")
+    let input = |published_today| OvernightCouponProjectionInput {
+        published_today,
+        curve: OvernightProjectionCurve::Forward(&forward),
+        fixings: Some(&fixings),
+        fixing_id: "USD-SOFR-OIS",
+        as_of,
+        accrual_start,
+        accrual_end,
+        end_is_termination_date: None,
+        day_count: DayCount::Act360,
+        coupon_frequency: None,
+        coupon_period: (accrual_start, accrual_end),
+        compounding: &compounding,
+        fixing_calendar: calendar,
+        compounded_spread: 0.0,
+        need_observation_exposures: true,
     };
+    let project =
+        |published_today| project_overnight_coupon(input(published_today)).expect("projection");
 
     let before = project(false);
     assert!(before.observation_exposures[0].coupon_forward_derivative > 0.0);
@@ -443,6 +476,27 @@ fn historical_observation_has_zero_stochastic_exposure() {
         projection.observation_exposures[1].coupon_forward_derivative > 0.0,
         "same-day unpublished observation should retain stochastic exposure"
     );
+
+    let mut rows = Vec::new();
+    let export = OvernightCouponProjectionInput {
+        need_observation_exposures: false,
+        ..input(true)
+    };
+    project_overnight_coupon_daily(export, Some(&mut rows)).expect("mixed realized and projected");
+    let expected = projection
+        .projected_fixings("USD-SOFR-OIS")
+        .collect::<Vec<_>>();
+    assert_eq!(rows, expected);
+    // Jan 2 is available, but Jan 3 is missing by the later valuation date.
+    // A failed coupon must leave the previously exported rows intact.
+    let missing = OvernightCouponProjectionInput {
+        as_of: accrual_end,
+        need_observation_exposures: false,
+        ..input(true)
+    };
+    let err = project_overnight_coupon_daily(missing, Some(&mut rows)).expect_err("missing Jan 3");
+    assert!(err.to_string().contains("2025-01-03"), "{err}");
+    assert_eq!(rows, expected);
 }
 
 #[test]
