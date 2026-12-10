@@ -177,6 +177,59 @@ fn bench_option_greeks(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_greek_menus(c: &mut Criterion) {
+    let market = create_market();
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let mut group = c.benchmark_group("option_greek_menus");
+    for style in [ExerciseStyle::American, ExerciseStyle::European] {
+        let mut option = create_call_option(24);
+        option.exercise_style = style;
+        let price = |ids: &[MetricId]| {
+            option
+                .price_with_metrics(&market, as_of, ids, PricingOptions::default())
+                .expect("live equity option")
+        };
+        let bundle = [
+            MetricId::Delta,
+            MetricId::Gamma,
+            MetricId::Vega,
+            MetricId::Theta,
+            MetricId::Rho,
+        ];
+        let reference = price(&bundle);
+        assert!(reference.value.amount() > 0.0);
+        for id in &bundle {
+            let value = reference.metric(id.clone()).expect("reference Greek");
+            assert!(value.is_finite() && value != 0.0);
+        }
+        for (name, ids) in [
+            ("pv", &[][..]),
+            ("delta", &[MetricId::Delta][..]),
+            ("gamma", &[MetricId::Gamma][..]),
+            ("vega", &[MetricId::Vega][..]),
+            ("rho", &[MetricId::Rho][..]),
+            ("theta", &[MetricId::Theta][..]),
+            ("delta_theta", &[MetricId::Delta, MetricId::Theta][..]),
+            ("theta_delta", &[MetricId::Theta, MetricId::Delta][..]),
+            ("bundle", &bundle[..]),
+        ] {
+            group.bench_function(BenchmarkId::new(format!("{style:?}"), name), |b| {
+                support::bench(
+                    b,
+                    || price(black_box(ids)),
+                    |result| {
+                        assert_eq!(result.value, reference.value);
+                        for id in ids {
+                            assert_eq!(result.metric(id.clone()), reference.metric(id.clone()));
+                        }
+                    },
+                );
+            });
+        }
+    }
+    group.finish();
+}
+
 fn bench_option_bucketed_vega(c: &mut Criterion) {
     c.bench_function("equity_option_bucketed_vega_4x5", |b| {
         let market = create_market();
@@ -226,6 +279,7 @@ criterion_group!(
     benches,
     bench_option_pv,
     bench_option_greeks,
+    bench_greek_menus,
     bench_option_bucketed_vega
 );
 criterion_main!(benches);

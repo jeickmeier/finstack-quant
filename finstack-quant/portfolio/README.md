@@ -47,7 +47,7 @@ through its module path. See the rustdoc for detail
 | `valuation::revalue_affected` | Selective repricing driven by changed `MarketFactorKey`s |
 | `valuation::PortfolioValuationOptions`, `RequestedMetrics` | Strict-risk policy and metric selection |
 | `DependencyIndex`, `MarketFactorKey`, `flatten_dependencies` (crate root) | Market-factor → position inverted index |
-| `metrics::aggregate_metrics` | FX-converted metric rollup; returns `PortfolioMetrics` |
+| `metrics::aggregate_metrics` | Signed holdings, complete totals and subtotals by financial basis |
 | `grouping::aggregate_by_book` | Book-tree rollup including descendants |
 | `cashflows::aggregate_full_cashflows` | Currency-preserving cashflow ladder (`PortfolioCashflows`) |
 | `positions_to_table`, `metrics_to_table`, `aggregated_metrics_to_table` | `core::table::TableEnvelope` exports |
@@ -149,22 +149,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 A larger end-to-end program lives in
 [`examples/portfolio_optimization.rs`](examples/portfolio_optimization.rs).
 
+## From an instrument measure to a portfolio total
+
+1. Each product declares which requested metrics apply to its terms. The
+   selected calculator owns the computation and the output unit. Valuations
+   core orchestrates dependencies and admits a canonical base mark before
+   enrichment. Product registrations and the actual pricing path identify
+   the financial shock. A composite preserves the compatible bases of its
+   children when reporting their exposures.
+2. The portfolio executor keeps the unscaled instrument result, signed lot
+   scale, metric bases and reporting FX evidence together on each holding.
+   `aggregate_metrics(&valuation)` applies the scale once to linear measures.
+   Prices, yields and ratios retain their instrument values. A qualified
+   `delta::AAPL` in shares needs no FX conversion. A monetary contribution
+   uses the spot recorded at valuation, even for a position with zero PV.
+3. Read `PortfolioMetrics.by_position` for native holding values and failure
+   diagnostics. Use `require_total` for a complete, unambiguous sum. For
+   example, workout-yield and curve DV01 can share a key but cannot be added.
+   Inspect `subtotals` for the separate bases, realized theta horizons and
+   missing positions. A published zero is a contribution. An empty group has
+   no total. Table exports and series retain these distinctions.
+
 ## Conventions that bite
 
 - **Base currency.** `Portfolio::base_currency` is the reporting currency for
   totals and every portfolio-level analytic. Position values are kept in both
-  native and base currency; summable risk metrics are FX-converted before
-  aggregation. `aggregate_metrics` takes the base currency and `as_of` from
-  the valuation it is handed.
-- **Spot FX for NAV, P&L, and risk.** Position PV, metric rollup, attribution,
-  scenario P&L, margin, and factor endpoints convert native amounts to base
-  with the market FX-matrix spot at `as_of`. `aggregate_metrics` prefers that
-  spot; the PV-implied ratio `value_base / value_native` is only a fallback
-  when the matrix or pair is missing, and is rejected when
-  `|value_native| <= 1e-6` (`FxConversionFailed` rather than a distorted
-  rate). The market spot is preferred because `value_base` was already
-  rounded to currency decimals, and that quantization would scale every
-  summable risk metric.
+  native and base currency. Summable monetary metrics are FX-converted before
+  aggregation. `aggregate_metrics` takes the base currency from the valuation
+  it is handed and needs no market.
+- **Spot FX for NAV, P&L, and risk.** Position PV, attribution, scenario P&L,
+  margin, and factor endpoints convert native amounts to base with the market
+  FX-matrix spot at `as_of`. Valuation stamps that spot on each out-of-base
+  position (`PositionValue.fx_rate`), and `aggregate_metrics` converts the
+  position's monetary metrics with that rate, so a position's PV and monetary risk
+  are always converted alike. A non-base position without a stamped rate fails
+  with `FxConversionFailed`.
 - **`quantity` is a lot multiplier under `Notional`.** Instruments carry
   deal notional. `Position.quantity` scales the already-built instrument:
   - `Units` — share or contract count.
@@ -183,29 +202,40 @@ A larger end-to-end program lives in
   bumped) market's spot FX at `as_of`, so FX factors flow through. A missing
   cross-currency spot fails the same way NAV does.
 - **`strict_risk` defaults to true.** A standard-metric risk run fails if a
-  requested metric cannot be computed. Set `strict_risk` to `false` only for
-  an intentional PV-preserving fallback. Cashflow aggregation is fail-closed
-  unless the caller sets `allow_partial`.
-- **Selective repricing.** `revalue_affected` consults the `DependencyIndex`.
-  Positions whose dependencies could not be resolved are repriced
-  unconditionally. A changed FX quote additionally forces a base-currency
-  refresh for every reused position, because a cross may be triangulated
-  through that quote. Mutating positions directly requires
-  `Portfolio::rebuild_index` before the next selective call.
+  requested metric cannot be computed. With `strict_risk = false`, an isolated
+  risk failure retains the canonical PV, model measures and required details.
+  `valuation_result.metric_failure` identifies the failed calculator or
+  dependency, its error category and the withheld batch. The same diagnostic
+  is available on `PortfolioMetrics.by_position[id].metric_failure`. Inspect
+  `degraded_positions` separately from structural `inapplicable_metrics`.
+  Base pricing, sizing and FX failures abort either policy. Cashflow
+  aggregation is fail-closed unless the caller sets `allow_partial`.
+- **Selective repricing.** `revalue_affected` verifies the prior valuation,
+  ordered holdings, date, configuration and requested risk against the
+  target. It checks changes against both market states, including linked
+  overnight projections and credit-index bindings. A changed-key list alone
+  cannot authorize reuse. Unresolved positions are repriced. A restored
+  valuation lacks live provenance and requires a fresh run. A changed FX
+  route refreshes reporting values and invalidates native marks that consume
+  FX, including conversions inside a composite.
 - **Serialization.** `Portfolio` intentionally has no direct
   `Serialize`/`Deserialize` — positions hold `Arc<dyn Instrument>`. Use
   `to_spec` / `from_spec`. `to_spec` records `instrument_spec: None` for any
   instrument that does not implement `to_instrument_json()`, and `from_spec`
   then returns an error for that position; there is no external-registry hook.
-- **Determinism.** Position pricing runs on Rayon above
-  `POSITION_PARALLEL_MIN_POSITIONS = 64` positions. The selective path has its
-  own gate (`SELECTIVE_PARALLEL_MIN_REPRICES = 64`) and additionally requires
-  the work set to be at least a quarter of the book, so a small dirty set in a
-  large portfolio stays serial; a forced base-currency refresh counts the whole
-  book as work rather than just the dirty set. Parallel results are collected
-  by index and folded serially with Neumaier summation, so totals, first-error
-  selection, and ordering are identical to the serial path. All evaluation
-  state and caches are request-local; see
+- **Shared lots.** Within a valuation job, positions holding the same immutable
+  instrument allocation share its unscaled pricing result. Each lot retains
+  its own quantity, entity, FX conversion and risk scaling. Matching IDs alone
+  do not establish that two instruments have the same terms. In Rust,
+  `PositionValue::valuation_result` holds an `Option<Arc<ValuationResult>>`.
+  Use `Arc::make_mut` to edit one result without affecting another lot or
+  the prior valuation.
+- **Determinism.** Automatic valuation uses Rayon from 16 distinct instruments
+  requiring pricing, including sparse updates. A batch using state-level
+  parallelism keeps each job serial. Workers return results in portfolio order
+  and a serial pass applies lot scaling and FX refreshes. Ordered Neumaier
+  summation preserves entity and portfolio totals. All evaluation state and
+  caches are request-local. See
   [INVARIANTS.md §2.6](../../INVARIANTS.md) for the full portfolio-evaluation
   contract.
 

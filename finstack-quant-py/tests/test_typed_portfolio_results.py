@@ -439,7 +439,7 @@ def test_aggregate_metrics_returns_typed_portfolio_metrics() -> None:
     market = _market()
     valuation = pf.value_portfolio(portfolio, market)
 
-    metrics = pf.aggregate_metrics(valuation, market)
+    metrics = pf.aggregate_metrics(valuation)
     expected = json.loads(metrics.to_json())
 
     assert isinstance(metrics, pf.PortfolioMetrics)

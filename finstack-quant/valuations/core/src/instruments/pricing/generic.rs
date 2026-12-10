@@ -60,6 +60,10 @@ where
         PricerKey::new(self.instrument_type, self.model_key)
     }
 
+    fn prices_composite_legs(&self) -> bool {
+        self.instrument_type == InstrumentType::Composite
+    }
+
     fn price_dyn(
         &self,
         instrument: &dyn Instrument,

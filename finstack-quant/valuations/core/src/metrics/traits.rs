@@ -44,6 +44,20 @@ pub trait MetricCalculator: Send + Sync {
     /// or invalid instrument configuration.
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64>;
 
+    /// Identify the actual rate experiment when a calculator can replay market quotes.
+    ///
+    /// # Arguments
+    ///
+    /// * `_instrument` - Product whose rate curve roles determine the active shock.
+    /// * `_market` - Snapshot supplying the curve recipes used for this result.
+    fn rate_shock_basis(
+        &self,
+        _instrument: &dyn Instrument,
+        _market: &MarketContext,
+    ) -> Option<crate::metrics::ShockBasis> {
+        Some(crate::metrics::ShockBasis::DirectRate)
+    }
+
     /// Lists metric IDs this calculator depends on.
     ///
     /// Dependencies will be computed first and made available via

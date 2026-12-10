@@ -571,6 +571,34 @@ fn parallel_bump_returns_error_on_invalid_curve() {
 }
 
 #[test]
+fn key_rate_rejects_nonpositive_extrapolated_target_or_neighbour() {
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(sample_base_date())
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.78), (10.0, 0.60)])
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("valid curve at its contractual knots");
+    // Extending the final slope gives 0.24 at 20Y and -0.12 at 30Y.
+    assert!((curve.df(20.0).expect("valid 20Y factor") - 0.24).abs() < 1e-12);
+    assert!(curve.df(30.0).is_err());
+    for bp in [-1.0, 1.0] {
+        let shock = |prev, target, next| {
+            curve.apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(prev),
+                target,
+                next,
+                bp,
+            ))
+        };
+        assert!(shock(10.0, 15.0, Some(20.0)).is_ok());
+        assert!(shock(15.0, 20.0, Some(30.0)).is_err());
+        assert!(shock(20.0, 30.0, None).is_err());
+    }
+}
+
+#[test]
 fn triangular_key_rate_bump_error_handling() {
     let curve = DiscountCurve::builder("VALID-KR")
         .base_date(sample_base_date())

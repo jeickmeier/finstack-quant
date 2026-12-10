@@ -200,6 +200,50 @@ mod tests {
     }
 
     #[test]
+    fn native_greek_bundle_reuses_work_without_publishing_sibling_values() {
+        struct Replacement;
+        impl MetricCalculator for Replacement {
+            fn calculate(&self, _: &mut MetricContext) -> Result<f64> {
+                Ok(123.0)
+            }
+        }
+        let mut registry = MetricRegistry::new();
+        super::super::register_fx_option_metrics(&mut registry).expect("registry");
+        registry.replace_metric(
+            MetricId::Gamma,
+            Arc::new(Replacement),
+            &[InstrumentType::FxOption],
+        );
+        let as_of = date!(2025 - 01 - 01);
+        let mut option = FxOption::example().expect("option");
+        option.expiry = date!(2026 - 01 - 01);
+        let market = Arc::new(market());
+        let expected = compute_greeks(&option, &market, as_of).expect("native Greeks");
+        for ids in [
+            [MetricId::Delta, MetricId::Gamma, MetricId::ForeignRho],
+            [MetricId::Gamma, MetricId::ForeignRho, MetricId::Delta],
+        ] {
+            let mut context = MetricContext::new(
+                Arc::new(option.clone()),
+                Arc::clone(&market),
+                as_of,
+                Money::from((0_i64, Currency::USD)),
+                MetricContext::default_config(),
+            );
+            COMPUTE_GREEKS_CALLS.with(|n| n.set(0));
+            let results = registry.compute(&ids, &mut context).expect("Greek menu");
+            assert_eq!(results.get(&MetricId::Delta), Some(&expected.delta));
+            assert_eq!(results.get(&MetricId::Gamma), Some(&123.0));
+            assert_eq!(
+                results.get(&MetricId::ForeignRho),
+                Some(&expected.rho_foreign_bp)
+            );
+            assert_eq!(context.computed.len(), ids.len());
+            COMPUTE_GREEKS_CALLS.with(|n| assert_eq!(n.get(), 1));
+        }
+    }
+
+    #[test]
     fn changing_instrument_invalidates_convention_greeks() {
         let mut option = FxOption::example().expect("option");
         option.expiry = date!(2026 - 01 - 01);

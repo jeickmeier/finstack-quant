@@ -70,6 +70,34 @@ fn build_validated_vol_map<V>(
 impl MarketContext {
     // Introspection and statistics
 
+    /// Check snapshot inputs outside the ordinary curve, scalar, surface,
+    /// series, credit-index and FX stores. Callers comparing those stores
+    /// separately must still invalidate a result when this returns false.
+    /// Shared immutable stores establish identity without serializing model data.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - Target snapshot to compare with the opening context, including
+    ///   fixing cutoffs, fitted models, inflation indices, dividends, specialist
+    ///   volatility stores and market hierarchy.
+    pub fn has_same_auxiliary_inputs(&self, other: &Self) -> bool {
+        fn shared<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
+            match (a, b) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        self.published_fixings == other.published_fixings
+            && self.cap_floor_hw1f_models == other.cap_floor_hw1f_models
+            && self.student_t_fits == other.student_t_fits
+            && self.hierarchy == other.hierarchy
+            && shared(&self.inflation_indices, &other.inflation_indices)
+            && shared(&self.dividends, &other.dividends)
+            && shared(&self.fx_delta_vol_surfaces, &other.fx_delta_vol_surfaces)
+            && shared(&self.vol_cubes, &other.vol_cubes)
+    }
+
     /// Get curve storage by ID (for generic access)
     pub fn curve(&self, id: impl AsRef<str>) -> Option<&CurveStorage> {
         self.get_curve_opt(id.as_ref())

@@ -9,7 +9,7 @@ import type {
   AggregatedMetric,
   MetricMetadata,
   PortfolioMetrics as PortfolioMetricsResult,
-  PortfolioMetricSeriesEntry,
+  MetricSeriesEntry,
 } from "finstack-quant-wasm";
 import { formatRaw } from "@/lib/finstack/format/format";
 import { labelFor } from "@/lib/finstack/format/label.mjs";
@@ -30,7 +30,7 @@ export interface PortfolioMetricsData {
 /** One base metric's decoded series (portfolio.portfolioMetricsSeries), in the order Rust returned it. */
 export interface PortfolioMetricSeriesData {
   base: string;
-  entries: readonly PortfolioMetricSeriesEntry[];
+  entries: readonly MetricSeriesEntry[];
 }
 export interface PortfolioMetricsProps {
   /** The returned metrics; null while none are available. */
@@ -53,6 +53,23 @@ function display(value: unknown, format: (value: number) => string) {
   return typeof value === "number" && Number.isFinite(value)
     ? format(value)
     : formatRaw(value as string | number | null | undefined);
+}
+function basisLabel(
+  basis: AggregatedMetric["basis"],
+  currency?: string | null,
+  days?: number | null,
+) {
+  const unit =
+    basis.aggregation === "factor_quantity"
+      ? "factor quantity"
+      : (currency ?? basis.aggregation.replaceAll("_", " "));
+  return [
+    unit,
+    basis.shock === "none" ? "" : basis.shock.replaceAll("_", " "),
+    days == null ? "" : `${days} days`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 type SeriesPoint = { index: number; bucket: string; total: number };
 /** Bars of one series group in the returned entry order; no tenor sort is applied. */
@@ -94,7 +111,7 @@ function seriesChart(
 /**
  * Presents native aggregated portfolio metrics: a bucketed series chart in
  * the order Rust returned it, the aggregated totals with their by-entity
- * values, each position's raw metrics, and the unaggregated, skipped and
+ * values, position-sized risk and per-unit levels, and the unaggregated, skipped and
  * degraded lists. Nothing is summed, converted or sorted.
  */
 export function PortfolioMetrics({
@@ -148,7 +165,7 @@ function MetricsView({
     if (!series) return [];
     const byGroup = Map.groupBy(
       series.entries.flatMap((entry, index) =>
-        Number.isFinite(entry.total)
+        entry.complete && Number.isFinite(entry.total)
           ? [
               {
                 group: entry.components.length > 1 ? entry.components[0]! : "",
@@ -184,6 +201,12 @@ function MetricsView({
         meta: { className: "text-left font-mono" },
       },
       {
+        id: "basis",
+        header: "Unit and basis",
+        accessorFn: (row) =>
+          basisLabel(row.basis, row.currency, row.theta_period_days),
+      },
+      {
         id: "total",
         header: "Total",
         accessorFn: (row) => row.total,
@@ -200,8 +223,22 @@ function MetricsView({
     ],
     [entityIds, formatValue],
   );
+  const subtotalColumns = useMemo<ColumnDef<{}, AggregatedMetric, any>[]>(
+    () => [
+      ...aggregatedColumns,
+      {
+        id: "coverage",
+        header: "Coverage",
+        accessorFn: (row) =>
+          row.missing_positions?.length
+            ? `Missing ${row.missing_positions.join(", ")}`
+            : "Separate basis",
+      },
+    ],
+    [aggregatedColumns],
+  );
   const positionColumns = useMemo<
-    ColumnDef<{}, { key: string; value: number }, any>[]
+    ColumnDef<{}, { key: string; value: number; basis: string }, any>[]
   >(
     () => [
       {
@@ -209,6 +246,11 @@ function MetricsView({
         header: "Metric",
         accessorFn: (row) => row.key,
         meta: { className: "text-left font-mono" },
+      },
+      {
+        id: "basis",
+        header: "Unit and basis",
+        accessorFn: (row) => row.basis,
       },
       {
         id: "value",
@@ -222,6 +264,8 @@ function MetricsView({
   );
   const position = metrics.by_position[selected];
   const unaggregated = metrics.unaggregated_metrics ?? [];
+  const subtotals = Object.values(metrics.subtotals ?? {}).flat();
+  const inapplicable = Object.entries(metrics.inapplicable_positions ?? {});
   const skipped = metrics.skipped_metrics ?? [];
   const degraded = metrics.degraded_positions ?? [];
   return (
@@ -250,11 +294,11 @@ function MetricsView({
               ))}
             </div>
           ) : (
-            <p role="status">No finite series entries returned</p>
+            <p role="status">No complete finite series entries returned</p>
           )}
           <p className="text-xs text-muted-foreground">
-            Buckets appear in the order Rust returned them; no tenor sort is
-            applied.
+            Complete totals appear in the order Rust returned them. See risk
+            subtotals for partial or mixed-basis buckets.
           </p>
         </ReportSection>
       )}
@@ -296,6 +340,22 @@ function MetricsView({
               {degraded.length ? degraded.join(", ") : "None"}
             </dd>
           </div>
+          {inapplicable.length > 0 && (
+            <div className="space-y-1">
+              <dt className="text-xs text-muted-foreground">
+                No applicable calculator
+              </dt>
+              <dd className="font-mono">
+                <ul>
+                  {inapplicable.map(([id, holdings]) => (
+                    <li key={id}>
+                      {id} · {holdings.join(", ")}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
         </dl>
       </ReportSection>
       <ReportSection title="Aggregated metrics">
@@ -303,12 +363,31 @@ function MetricsView({
           data={Object.values(metrics.aggregated)}
           columns={aggregatedColumns}
           getRowId={(row) => row.metric_id}
-          caption="Aggregated portfolio metrics in the base currency, with by-entity values"
+          caption="Complete portfolio totals by unit, shock basis and entity"
           captionVisibility="sr-only"
           density={density}
           emptyState="No aggregated metrics returned"
         />
       </ReportSection>
+      {subtotals.length > 0 && (
+        <ReportSection title="Risk subtotals">
+          <FinstackTable
+            data={subtotals}
+            columns={subtotalColumns}
+            getRowId={(row) =>
+              JSON.stringify([
+                row.metric_id,
+                row.basis,
+                row.currency,
+                row.theta_period_days,
+              ])
+            }
+            caption="Separate risk groups by basis and coverage"
+            captionVisibility="sr-only"
+            density={density}
+          />
+        </ReportSection>
+      )}
       <ReportSection title="Metrics by position">
         <div className="max-w-xs">
           <EnumField
@@ -322,13 +401,34 @@ function MetricsView({
         {position ? (
           <>
             <p className="text-xs text-muted-foreground">
-              Raw position metrics; native currency {position.currency}.
+              Position-sized risk and per-unit levels. Native currency{" "}
+              {position.currency}.
             </p>
+            {position.metric_failure && (
+              <p>Risk withheld · {position.metric_failure.message}</p>
+            )}
+            {Boolean(position.unrepresentable_metrics?.length) && (
+              <p>
+                Outside native numeric range ·{" "}
+                {position.unrepresentable_metrics?.join(", ")}
+              </p>
+            )}
             <FinstackTable
-              data={Object.entries(position.metrics).map(([key, value]) => ({
-                key,
-                value,
-              }))}
+              data={Object.entries(position.metrics).map(([key, value]) => {
+                const basis = position.metric_bases?.[key];
+                return {
+                  key,
+                  value,
+                  basis: basis
+                    ? basisLabel(
+                        basis,
+                        basis.aggregation === "position_only"
+                          ? null
+                          : position.currency,
+                      )
+                    : "Per unit",
+                };
+              })}
               columns={positionColumns}
               getRowId={(row) => row.key}
               caption={`Metrics of position ${selected}`}

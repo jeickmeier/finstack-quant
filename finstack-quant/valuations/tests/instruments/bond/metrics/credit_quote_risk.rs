@@ -63,6 +63,59 @@ fn build_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
 }
 
 #[test]
+fn quoted_credit_risk_matches_explicit_pin_for_every_bucket_and_menu_order() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = build_market(as_of);
+    let mut quoted = build_credit_bond(as_of);
+    quoted.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.0);
+    let price = |bond: &Bond, menu: &[MetricId]| {
+        bond.price_with_metrics(
+            &market,
+            as_of,
+            menu,
+            crate::instruments::test_support::credit::pricing_options(),
+        )
+        .expect("quoted credit risk")
+    };
+    let solved = price(&quoted, &[MetricId::Oas]);
+    let oas = solved.measures[&MetricId::Oas];
+    assert!(oas.abs() > 1e-8);
+    let mut pinned = quoted.clone();
+    pinned.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_quoted_oas(oas);
+    let mut menu = vec![
+        MetricId::BucketedDv01,
+        MetricId::Cs01,
+        MetricId::BucketedCs01,
+    ];
+    let reference = price(&pinned, &menu);
+    for id in &menu {
+        assert!(reference.measures[id].abs() > 1e-3, "{id}");
+    }
+    for order in 0..3 {
+        let result = price(&quoted, &menu);
+        assert_eq!(result.value, solved.value);
+        assert_eq!(
+            result.measures.contains_key(&MetricId::Oas),
+            menu.contains(&MetricId::Oas)
+        );
+        for (id, value) in &reference.measures {
+            assert_eq!(
+                result.measures.get(id),
+                Some(value),
+                "menu {menu:?}, key {id}"
+            );
+        }
+        if order == 0 {
+            menu.push(MetricId::Oas);
+        } else {
+            menu.reverse();
+        }
+    }
+}
+
+#[test]
 fn test_quoted_credit_bond_cs01_nonzero_and_matches_unquoted() {
     let as_of = date!(2025 - 01 - 01);
     let market = build_market(as_of);

@@ -5,6 +5,8 @@ use super::*;
 use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
 use crate::instruments::{Instrument, PricingOptions};
 use crate::metrics::MetricId;
+use crate::pricer::{InstrumentType, ModelKey, Pricer, PricerKey, PricingError, STANDARD};
+use crate::results::ValuationResult;
 use crate::results::composite::CompositeValuationDetails;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Tenor;
@@ -18,6 +20,7 @@ use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use indexmap::IndexMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use time::macros::date;
 
 fn equity_leg(id: &str, shares: f64, price: f64, score: f64) -> CompositeLegSpec {
@@ -30,6 +33,412 @@ fn equity_leg(id: &str, shares: f64, price: f64, score: f64) -> CompositeLegSpec
         ),
         score,
     )
+}
+
+fn chain_spec(depth: usize) -> Result<CompositeSpec> {
+    let mut child = equity_leg("LEAF", 1.0, 99.0, 1.0);
+    for level in 1..depth {
+        let name = format!("NODE-{level}");
+        let spec = CompositeSpec::new(
+            name.clone(),
+            Currency::USD,
+            Money::from((100_i64, Currency::USD)),
+            vec![equity_leg(&format!("SIDE-{level}"), 1.0, 1.0, 1.0), child],
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        );
+        let inner = spec.initialize_fixed(date!(2025 - 01 - 01))?.instrument;
+        child = CompositeLegSpec::new(name, InstrumentJson::Composite(Box::new(inner)), 1.0);
+    }
+    Ok(CompositeSpec::new(
+        "ROOT",
+        Currency::USD,
+        Money::from((100_i64, Currency::USD)),
+        vec![equity_leg("SIDE-0", 1.0, 1.0, 1.0), child],
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    ))
+}
+
+struct CountingEquity(Arc<AtomicUsize>);
+
+impl Pricer for CountingEquity {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(InstrumentType::Equity, ModelKey::Discounting)
+    }
+
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        _market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Ok(ValuationResult::stamped(
+            instrument.id(),
+            as_of,
+            Money::from((17_i64, Currency::USD)),
+        ))
+    }
+}
+
+#[test]
+fn replacement_composite_model_owns_the_headline_only() -> Result<()> {
+    struct Replacement;
+    impl Pricer for Replacement {
+        fn key(&self) -> PricerKey {
+            PricerKey::new(InstrumentType::Composite, ModelKey::Discounting)
+        }
+        fn price_dyn(
+            &self,
+            instrument: &dyn Instrument,
+            _market: &MarketContext,
+            as_of: finstack_quant_core::dates::Date,
+        ) -> std::result::Result<ValuationResult, PricingError> {
+            Ok(ValuationResult::stamped(
+                instrument.id(),
+                as_of,
+                Money::from((80_i64, Currency::USD)),
+            ))
+        }
+    }
+    let mut registry = STANDARD.pricers().clone();
+    registry.replace(Replacement);
+    let mut book = CompositeInstrument::example()?;
+    book.scenario_pricing_overrides.scenario_price_shock_decimal = Some(-0.25);
+    let result = book.price_with_metrics(
+        &MarketContext::new(),
+        date!(2025 - 01 - 01),
+        &[MetricId::Delta],
+        PricingOptions::default().with_registry(Arc::new(registry)),
+    )?;
+    assert_eq!(result.value.amount(), 60.0);
+    assert_eq!(
+        result
+            .measures
+            .get(&MetricId::composite(&MetricId::Delta, &["SHORT"])),
+        Some(&-1.0)
+    );
+    let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+        return Err(Error::Internal("replacement lost leg details".into()));
+    };
+    assert_eq!(details.leg_results[0].reporting_value.amount(), 100.0);
+    assert_eq!(details.leg_results[1].reporting_value.amount(), -90.0);
+    Ok(())
+}
+
+#[test]
+fn registered_child_valuation_counts_by_depth() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut registry = STANDARD.pricers().clone();
+    registry.replace(CountingEquity(Arc::clone(&calls)));
+    let options = PricingOptions {
+        registry: Some(Arc::new(registry)),
+        ..Default::default()
+    };
+    for depth in [1, 2, 4, 8] {
+        let composite = chain_spec(depth)?.initialize_fixed(as_of)?.instrument;
+        for menu in [&[][..], &[MetricId::Delta][..]] {
+            calls.store(0, Ordering::Relaxed);
+            let result = composite.price_with_metrics(
+                &MarketContext::new(),
+                as_of,
+                menu,
+                options.clone(),
+            )?;
+            let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+                return Err(Error::Internal("missing composite details".into()));
+            };
+            assert_eq!(calls.load(Ordering::Relaxed), depth + 1);
+            assert_eq!(result.value.amount(), 17.0 * (depth + 1) as f64);
+            assert_eq!(details.exposures.paths.len(), depth + 1);
+            for path in &details.exposures.paths {
+                assert_eq!(path.value.amount(), 17.0);
+                assert_eq!(path.quantity, 1.0);
+                if !menu.is_empty() {
+                    let delta =
+                        MetricId::composite(&MetricId::Delta, &[path.instrument_id.as_str()]);
+                    assert_eq!(result.measures.get(&delta), Some(&1.0));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn flat_books_validate_and_price_one_time_per_leg() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut registry = STANDARD.pricers().clone();
+    registry.replace(CountingEquity(Arc::clone(&calls)));
+    let options = PricingOptions::default().with_registry(Arc::new(registry));
+    for width in [2, 8, 32, 64] {
+        let mut spec = chain_spec(1)?;
+        spec.legs = (0..width)
+            .map(|i| {
+                equity_leg(
+                    &format!("SHARE-{i}"),
+                    1.0,
+                    123.0,
+                    if i % 2 == 0 { 1.0 } else { -2.0 },
+                )
+            })
+            .collect();
+        let book = spec.initialize_fixed(as_of)?.instrument;
+        calls.store(0, Ordering::Relaxed);
+        super::spec::LEG_VISITS.with(|count| count.set(0));
+        super::spec::DEFINITION_HASHES.with(|count| count.set(0));
+        let result = book.price_with_metrics(
+            &MarketContext::new(),
+            as_of,
+            &[MetricId::Delta],
+            options.clone(),
+        )?;
+        assert_eq!(calls.load(Ordering::Relaxed), width);
+        assert_eq!(super::spec::LEG_VISITS.with(|n| n.get()), width);
+        assert_eq!(super::spec::DEFINITION_HASHES.with(|n| n.get()), 0);
+        assert_eq!(result.value.amount(), -17.0 * width as f64 / 2.0);
+        assert_eq!(result.measures.len(), width);
+    }
+    Ok(())
+}
+
+#[test]
+fn identical_leaf_quotes_share_only_with_matching_inherited_settings() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut registry = STANDARD.pricers().clone();
+    registry.replace(CountingEquity(Arc::clone(&calls)));
+    let options = PricingOptions::default().with_registry(Arc::new(registry));
+    let mut spec = chain_spec(2)?;
+    spec.legs[0] = equity_leg("LEAF", 1.0, 99.0, -2.0);
+    let mut book = spec.initialize_fixed(as_of)?.instrument;
+    for (period, expected) in [(None, 2), (Some(Tenor::weekly()), 3)] {
+        let InstrumentJson::Composite(inner) = book.spec.legs[1].instrument.as_mut() else {
+            return Err(Error::Internal("missing inner holding".into()));
+        };
+        inner.metric_pricing_overrides.theta_period = period;
+        calls.store(0, Ordering::Relaxed);
+        let result = book.price_with_metrics(
+            &MarketContext::new(),
+            as_of,
+            &[MetricId::Delta],
+            options.clone(),
+        )?;
+        assert_eq!(calls.load(Ordering::Relaxed), expected);
+        assert_eq!(result.value.amount(), 0.0);
+        let delta = MetricId::composite(&MetricId::Delta, &["LEAF"]);
+        assert_eq!(result.measures.get(&delta), Some(&-1.0));
+        let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+            return Err(Error::Internal("missing details".into()));
+        };
+        assert_eq!(details.leg_results[0].native_value.amount(), -34.0);
+        assert_eq!(details.leg_results[1].native_value.amount(), 34.0);
+        assert_eq!(details.exposures.paths[2].path, ["ROOT", "NODE-1", "LEAF"]);
+    }
+    Ok(())
+}
+
+#[test]
+fn layered_shocks_apply_once_to_each_admitted_value() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let mut spec = chain_spec(2)?;
+    spec.legs[1].score = -2.0;
+    let InstrumentJson::Composite(inner) = spec.legs[1].instrument.as_mut() else {
+        return Err(Error::Internal("missing inner holding".into()));
+    };
+    inner
+        .scenario_pricing_overrides
+        .scenario_price_shock_decimal = Some(-0.25);
+    let InstrumentJson::Equity(leaf) = inner.spec.legs[1].instrument.as_mut() else {
+        return Err(Error::Internal("missing equity".into()));
+    };
+    leaf.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.5);
+    let mut book = spec.initialize_fixed(as_of)?.instrument;
+    book.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.1);
+    let market = MarketContext::new();
+    let result = book.price_with_metrics(&market, as_of, &[], PricingOptions::default())?;
+    let expected_inner = (1.0 + 99.0 * 1.5) * 0.75;
+    let expected = (1.0 - 2.0 * expected_inner) * 1.1;
+    assert!((result.value.amount() - expected).abs() < 1e-10);
+    assert!((book.value_raw(&market, as_of)? - expected).abs() < 1e-10);
+    let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+        return Err(Error::Internal("missing details".into()));
+    };
+    assert_eq!(
+        details.leg_results[1].valuation.value.amount(),
+        expected_inner
+    );
+    assert_eq!(
+        details.leg_results[1].reporting_value.amount(),
+        -2.0 * expected_inner
+    );
+    assert_eq!(details.exposures.paths[2].quantity, -2.0);
+    Ok(())
+}
+
+#[test]
+fn cross_currency_nested_translation_retains_provenance_and_layered_fx01() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let mut spec = chain_spec(2)?;
+    let InstrumentJson::Composite(inner) = spec.legs[1].instrument.as_mut() else {
+        return Err(Error::Internal("missing inner holding".into()));
+    };
+    inner.spec.reporting_currency = Currency::JPY;
+    inner.spec.capital = Money::from((10_000_i64, Currency::JPY));
+    inner
+        .scenario_pricing_overrides
+        .scenario_price_shock_decimal = Some(-0.25);
+    for leg in &mut inner.spec.legs {
+        let InstrumentJson::Equity(share) = leg.instrument.as_mut() else {
+            return Err(Error::Internal("missing equity".into()));
+        };
+        share.currency = Currency::JPY;
+    }
+    spec.fx01_pair = Some(crate::instruments::FxPair {
+        base: Currency::JPY,
+        quote: Currency::USD,
+    });
+    let mut book = spec.initialize_fixed(as_of)?.instrument;
+    book.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.1);
+    let fx = Arc::new(SimpleFxProvider::new());
+    fx.set_quotes(&[(Currency::JPY, Currency::USD, 0.01)])?;
+    let market = MarketContext::new().insert_fx(FxMatrix::new(fx, None));
+    let result =
+        book.price_with_metrics(&market, as_of, &[MetricId::Fx01], PricingOptions::default())?;
+    assert!((result.value.amount() - 1.925).abs() < 1e-10);
+    assert!((result.measures[&MetricId::Fx01] - 0.00825).abs() < 1e-10);
+    let pair = book.spec.fx01_pair.expect("ordered pair");
+    let deps = result
+        .provenance
+        .expect("pricing provenance")
+        .market_dependencies;
+    assert!(deps.fx_pairs.contains(&pair));
+    let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+        return Err(Error::Internal("missing nested holdings".into()));
+    };
+    assert_eq!(
+        details.leg_results[1].valuation.value,
+        Money::from((75_i64, Currency::JPY))
+    );
+    assert!((details.leg_results[1].reporting_value.amount() - 0.75).abs() < 1e-10);
+    Ok(())
+}
+
+#[test]
+fn retained_fx_failure_uses_the_same_child_prices_and_withholds_delta() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut registry = STANDARD.pricers().clone();
+    registry.replace(CountingEquity(Arc::clone(&calls)));
+    let options = PricingOptions {
+        retain_base_on_metric_failure: true,
+        ..PricingOptions::default().with_registry(Arc::new(registry))
+    };
+    let book = chain_spec(2)?.initialize_fixed(as_of)?.instrument;
+    let result = book.price_with_metrics(
+        &MarketContext::new(),
+        as_of,
+        &[MetricId::Delta, MetricId::Fx01],
+        options,
+    )?;
+    // Requesting FX01 directly requires a declared pair on the parent.
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
+    assert_eq!(result.value.amount(), 51.0);
+    let failure = result.metric_failure.expect("missing FX01 pair");
+    assert_eq!(failure.metric_id, Some(MetricId::Fx01));
+    assert_eq!(failure.withheld_metrics, [MetricId::Delta]);
+    assert!(result.measures.is_empty());
+    let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+        return Err(Error::Internal("missing retained leg details".into()));
+    };
+    assert_eq!(details.leg_results.len(), 2);
+    assert_eq!(details.exposures.paths.len(), 3);
+    assert!(details.metric_bases.is_empty());
+    assert!(
+        details
+            .exposures
+            .paths
+            .iter()
+            .all(|path| path.measures.is_empty())
+    );
+    assert!(
+        details
+            .leg_results
+            .iter()
+            .all(|leg| leg.valuation.measures.is_empty())
+    );
+    Ok(())
+}
+
+#[test]
+fn primitive_reductions_preserve_cancellation_and_reject_overflow() -> Result<()> {
+    use crate::results::composite::PrimitiveAggregate;
+    let rows = [1.0e16, 1.0, -1.0e16].map(|v| IndexMap::from([(MetricId::Dv01, v)]));
+    let reduce = |quantities: [f64; 3], currency| {
+        PrimitiveAggregate::from_paths(
+            "SHARE".into(),
+            "equity".into(),
+            Currency::USD,
+            quantities
+                .into_iter()
+                .zip(&rows)
+                .map(|(qty, measures)| (qty, Money::from((1_i64, currency)), measures)),
+        )
+    };
+    let total = reduce([1.0e16, 1.0, -1.0e16], Currency::USD)?;
+    assert_eq!(total.net_quantity, 1.0);
+    assert_eq!(total.net_measures[&MetricId::Dv01], 1.0);
+    assert_eq!(total.gross_measures[&MetricId::Dv01], 2e16);
+    assert!(reduce([f64::MAX, f64::MAX, 1.0], Currency::USD).is_err());
+    assert!(reduce([1.0; 3], Currency::JPY).is_err());
+    Ok(())
+}
+
+#[test]
+fn validation_visit_and_hash_counts_at_the_depth_limit() -> Result<()> {
+    let spec = chain_spec(MAX_COMPOSITE_DEPTH)?;
+    super::spec::LEG_VISITS.with(|n| n.set(0));
+    super::spec::DEFINITION_HASHES.with(|n| n.set(0));
+    spec.validate()?;
+    assert_eq!(super::spec::LEG_VISITS.with(|n| n.get()), 16);
+    assert_eq!(super::spec::DEFINITION_HASHES.with(|n| n.get()), 0);
+    Ok(())
+}
+
+#[test]
+fn definitions_are_compared_only_for_repeated_ids() -> Result<()> {
+    let mut spec = chain_spec(2)?;
+    spec.legs[0] = equity_leg("LEAF", 1.0, 99.0, -2.0);
+    super::spec::DEFINITION_HASHES.with(|n| n.set(0));
+    spec.validate()?;
+    assert_eq!(super::spec::DEFINITION_HASHES.with(|n| n.get()), 2);
+    spec.legs[0] = equity_leg("LEAF", 1.0, 98.0, -2.0);
+    let error = spec
+        .validate()
+        .expect_err("different price with the same ID");
+    assert!(error.to_string().contains("conflicting definitions"));
+    Ok(())
+}
+
+#[test]
+fn validation_rejects_the_first_extra_level_or_leg() -> Result<()> {
+    let over_depth = chain_spec(MAX_COMPOSITE_DEPTH + 1)?;
+    let error = over_depth.validate().expect_err("depth bound");
+    assert!(error.to_string().contains("maximum nesting depth"));
+    let mut spec = chain_spec(2)?;
+    // There are four leg entries including the nested composite itself.
+    for i in 4..MAX_COMPOSITE_LEGS {
+        spec.legs
+            .push(equity_leg(&format!("FILL-{i}"), 1.0, 1.0, 1.0));
+    }
+    spec.validate()?;
+    spec.legs.push(equity_leg("EXTRA", 1.0, 1.0, 1.0));
+    let error = spec.validate().expect_err("leg bound");
+    assert!(error.to_string().contains("maximum total leg count"));
+    Ok(())
 }
 
 #[test]
@@ -105,11 +514,32 @@ fn cross_currency_values_and_dependencies_use_reporting_fx() -> Result<()> {
     );
     let eur_delta = MetricId::composite(&MetricId::Delta, &["EUR-LEG"]);
     assert_eq!(result.measures.get(&eur_delta), Some(&1.0));
+    let registry = composite.family().metrics();
+    assert_eq!(
+        registry
+            .metric_basis_in_market(&eur_delta, &composite, &market)
+            .map(|basis| basis.aggregation),
+        Some(crate::metrics::MetricAggregation::FactorQuantity),
+    );
+    assert_eq!(
+        registry
+            .metric_basis(&MetricId::Fx01, &composite)
+            .map(|basis| basis.aggregation),
+        Some(crate::metrics::MetricAggregation::NativeMoney),
+    );
     let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
         return Err(Error::Internal(
             "cross-currency composite details are missing".to_string(),
         ));
     };
+    assert_eq!(
+        details.metric_bases.get(&eur_delta).copied(),
+        registry.metric_basis_in_market(&eur_delta, &composite, &market),
+    );
+    assert_eq!(
+        details.metric_bases.get(&MetricId::Fx01).copied(),
+        registry.metric_basis(&MetricId::Fx01, &composite),
+    );
     assert_eq!(details.leg_results[1].native_value.amount(), 100.0);
     assert_eq!(
         details.leg_results[1].native_value.currency(),
@@ -452,7 +882,31 @@ fn non_additive_metrics_are_rejected_at_composite_level() -> Result<()> {
             PricingOptions::default(),
         )
         .expect_err("modified duration is non-additive");
-    assert!(error.to_string().contains("not additive"));
+    assert!(error.to_string().contains("non-additive"));
+    Ok(())
+}
+
+#[test]
+fn inapplicable_menu_does_not_exempt_invalid_nested_holdings() -> Result<()> {
+    let mut composite = chain_spec(2)?
+        .initialize_fixed(date!(2025 - 01 - 01))?
+        .instrument;
+    let InstrumentJson::Composite(inner) = composite.spec.legs[1].instrument.as_mut() else {
+        return Err(Error::Internal("expected nested composite".into()));
+    };
+    inner.state.resolved_legs[0].quantity = 0.0;
+    let registry = composite.family().metrics();
+    let menu = composite.applicable_metrics(&[MetricId::DurationMod], registry);
+    assert!(menu.is_empty());
+    let err = composite
+        .price_with_metrics(
+            &MarketContext::new(),
+            date!(2025 - 01 - 01),
+            &menu,
+            PricingOptions::default(),
+        )
+        .expect_err("invalid quantities must fail before pricing");
+    assert!(err.to_string().contains("SIDE-1"), "{err}");
     Ok(())
 }
 
@@ -583,6 +1037,14 @@ fn composite_metric_overrides_are_leg_defaults_and_leg_settings_win() -> Result<
         .get(&MetricId::Theta)
         .copied()
         .ok_or_else(|| Error::Internal("composite theta missing".to_string()))?;
+    assert_eq!(
+        result.measures.get(&MetricId::ThetaPeriodDays),
+        details.leg_results[0]
+            .valuation
+            .measures
+            .get(&MetricId::ThetaPeriodDays),
+    );
+    assert!(result.measures.contains_key(&MetricId::ThetaPeriodDays));
     assert!(
         (total - (own_expected + inherit_expected)).abs() <= 1.0e-9 * total.abs().max(1.0),
         "primitive paths use the same defaults: {total}"

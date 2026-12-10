@@ -174,6 +174,16 @@ fn dv01_metrics() {
         .unwrap();
 
     let dv01 = res.measures[MetricId::Dv01.as_str()];
+    let bases = s
+        .family()
+        .metrics()
+        .metric_bases_in_market(res.measures.keys(), &s, &ctx);
+    let curve = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS"]);
+    assert_eq!(bases[&curve], bases[&MetricId::Dv01]);
+    assert_eq!(
+        bases[&curve].shock,
+        finstack_quant_valuations_core::metrics::ShockBasis::PerCurveRate
+    );
 
     // Dv01 is now configured in PerCurve mode, so it returns the sum of individual curve sensitivities
     // and stores the breakdown in measures with reversible composite curve keys.

@@ -145,22 +145,26 @@ pub enum FxSpotBasis {
 }
 
 impl FxSpotBasis {
+    /// Cash FX, its derivative with respect to the quote, and the discount
+    /// factor for the base-currency leg of a spot hedge.
     pub(crate) fn cash_rate(
         self,
         spot: f64,
         domestic: &impl Discounting,
         foreign: &impl Discounting,
         as_of: Date,
-    ) -> finstack_quant_core::Result<f64> {
-        let cash = match self {
-            Self::Cash => spot,
+    ) -> finstack_quant_core::Result<(f64, f64, f64)> {
+        let (conversion, base_df) = match self {
+            Self::Cash => (1.0, 1.0),
             Self::ValueDate { date } => {
-                spot * (domestic.df_between_dates(as_of, date)?
-                    / foreign.df_between_dates(as_of, date)?)
+                let quote_df = domestic.df_between_dates(as_of, date)?;
+                let base_df = foreign.df_between_dates(as_of, date)?;
+                (quote_df / base_df, base_df)
             }
         };
+        let cash = spot * conversion;
         finstack_quant_core::validation::validate_f64_positive(cash, "FX cash-equivalent rate")?;
-        Ok(cash)
+        Ok((cash, conversion, base_df))
     }
 }
 
@@ -194,6 +198,10 @@ pub(crate) struct FxForwardRateRequest<'a> {
 pub(crate) struct FxForwardInputs {
     /// Quote-per-base spot at the valuation date.
     pub(crate) spot: f64,
+    /// Derivative of cash FX with respect to the active spot quote.
+    pub(crate) spot_conversion: f64,
+    /// Base-currency discount factor to the spot hedge date.
+    pub(crate) spot_base_df: f64,
     /// Quote-currency discount factor to maturity.
     pub(crate) df_domestic: f64,
     /// Base-currency discount factor to maturity.
@@ -238,7 +246,7 @@ pub(crate) fn collect_fx_forward_inputs(
             request.context
         )));
     }
-    let spot = request.spot_basis.cash_rate(
+    let (spot, spot_conversion, spot_base_df) = request.spot_basis.cash_rate(
         raw_spot,
         domestic.as_ref(),
         foreign.as_ref(),
@@ -247,6 +255,8 @@ pub(crate) fn collect_fx_forward_inputs(
     let _ = cip_forward_from_dfs(spot, df_foreign, df_domestic, request.context)?;
     Ok(FxForwardInputs {
         spot,
+        spot_conversion,
+        spot_base_df,
         df_domestic,
         df_foreign,
     })

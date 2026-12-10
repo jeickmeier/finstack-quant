@@ -604,15 +604,14 @@ fn composite_reuses_leaf_results_only_within_one_request() {
     let mut composite = CompositeInstrument::example().unwrap();
     let market = Market::new();
     let as_of = date!(2025 - 01 - 02);
-    let (measures, detail) = match composite
-        .composite_valuation(&market, as_of, &[], options.clone())
-        .unwrap()
-    {
-        Some((measures, ValuationDetails::Composite(detail))) => (measures, detail),
-        other => panic!("composite valuation expected, got {other:?}"),
+    let result = composite
+        .price_with_metrics(&market, as_of, &[], options.clone())
+        .unwrap();
+    let Some(ValuationDetails::Composite(detail)) = result.details else {
+        panic!("composite valuation expected");
     };
     assert_eq!(calls.load(Ordering::SeqCst), 2);
-    assert!(measures.is_empty());
+    assert!(result.measures.is_empty());
     assert_eq!(
         detail
             .leg_results
@@ -628,10 +627,11 @@ fn composite_reuses_leaf_results_only_within_one_request() {
             .with_quoted_spot(120.0),
     );
     let detail = match composite
-        .composite_valuation(&market, as_of, &[], options)
+        .price_with_metrics(&market, as_of, &[], options)
         .unwrap()
+        .details
     {
-        Some((_, ValuationDetails::Composite(detail))) => detail,
+        Some(ValuationDetails::Composite(detail)) => detail,
         other => panic!("composite valuation expected, got {other:?}"),
     };
     assert_eq!(calls.load(Ordering::SeqCst), 4);

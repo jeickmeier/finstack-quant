@@ -188,7 +188,7 @@ fn collect_fx_option_inputs_no_vol_at_spot(
     let foreign_disc = request
         .market
         .get_discount(request.foreign_discount_curve_id.as_str())?;
-    let spot = request.spot_basis.cash_rate(
+    let (spot, ..) = request.spot_basis.cash_rate(
         spot,
         domestic_disc.as_ref(),
         foreign_disc.as_ref(),

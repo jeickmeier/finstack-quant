@@ -38,7 +38,7 @@ try {
     undefined,
     request.metrics,
   );
-  const metrics = native.aggregateMetrics(valuation, context);
+  const metrics = native.aggregateMetrics(valuation);
   const keys = Object.values(valuation.position_values).flatMap((position) =>
     Object.keys(position.valuation_result?.measures ?? {}),
   );

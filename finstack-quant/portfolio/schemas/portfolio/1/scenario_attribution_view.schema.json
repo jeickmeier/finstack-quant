@@ -2000,6 +2000,50 @@
       ],
       "type": "object"
     },
+    "MetricAggregation": {
+      "description": "Linear measure basis declared by the instrument's metric owner.",
+      "oneOf": [
+        {
+          "const": "native_money",
+          "description": "Monetary value or P&L in the producing instrument's value currency.",
+          "type": "string"
+        },
+        {
+          "const": "theta_period_money",
+          "description": "Monetary period total with the companion realized theta horizon.",
+          "type": "string"
+        },
+        {
+          "const": "factor_quantity",
+          "description": "Quantity of the underlying identified by the qualified metric key.",
+          "type": "string"
+        },
+        {
+          "const": "position_only",
+          "description": "Scales with the position, but lacks a common factor or summable unit.",
+          "type": "string"
+        }
+      ]
+    },
+    "MetricBasis": {
+      "additionalProperties": false,
+      "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/MetricAggregation",
+          "description": "How signed holding size and reporting FX apply to this output."
+        },
+        "shock": {
+          "$ref": "#/$defs/ShockBasis",
+          "description": "Financial experiment that must agree before amounts can be combined."
+        }
+      },
+      "required": [
+        "aggregation",
+        "shock"
+      ],
+      "type": "object"
+    },
     "MetricId": {
       "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage.",
       "type": "string"
@@ -2471,7 +2515,7 @@
           "type": "object"
         },
         "degraded_positions": {
-          "description": "Positions whose valuation fell back to PV-only because requested risk\nmetrics could not be computed.",
+          "description": "Positions with an admitted PV but an incomplete risk batch.",
           "items": {
             "$ref": "#/$defs/Id"
           },
@@ -2531,8 +2575,15 @@
           },
           "type": "array"
         },
+        "metric_bases": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MetricBasis"
+          },
+          "description": "Owner-declared scaling, units and shock basis for each emitted measure.\nMonetary contributions use the valuation's frozen FX rate, while factor\nquantities retain their units. Undeclared values stay per holding.",
+          "type": "object"
+        },
         "metric_scale": {
-          "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so non-summable metrics such as YTM remain\nunscaled at the position drill-down level.",
+          "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so ratios and levels such as YTM remain unscaled\nat the position drill-down level. Size-linear measures, including the\nunqualified Greeks, are multiplied by it.",
           "format": "double",
           "type": "number"
         },
@@ -2541,14 +2592,14 @@
           "description": "Position identifier"
         },
         "risk_error": {
-          "description": "Original metrics failure message when the valuation fell back to PV-only.",
+          "description": "Original failure message for an incomplete risk batch.",
           "type": [
             "string",
             "null"
           ]
         },
         "risk_metrics_complete": {
-          "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed to compute and the position fell back to\nPV-only.",
+          "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed and the canonical PV was retained.",
           "type": "boolean"
         },
         "valuation_result": {
@@ -3160,6 +3211,71 @@
         "explained_pnl"
       ],
       "type": "object"
+    },
+    "ShockBasis": {
+      "description": "Financial experiment underlying a sensitivity in its published unit.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "The metric key and unit already identify the experiment.",
+          "type": "string"
+        },
+        {
+          "const": "direct_rate",
+          "description": "One basis point on all selected curves, with no rate quote replay.",
+          "type": "string"
+        },
+        {
+          "const": "discount_rate",
+          "description": "One basis point on discount curves with projection rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "forward_rate",
+          "description": "One basis point on projection curves with discount rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "per_curve_rate",
+          "description": "Each selected curve moves by one basis point in a separate reprice.",
+          "type": "string"
+        },
+        {
+          "const": "rate_quote",
+          "description": "One basis point on input rate quotes, with a rebuilt curve.",
+          "type": "string"
+        },
+        {
+          "const": "workout_yield",
+          "description": "One basis point on the yield to the selected workout.",
+          "type": "string"
+        },
+        {
+          "const": "callable_oas",
+          "description": "One basis point on rates with the bond's option-adjusted spread fixed.",
+          "type": "string"
+        },
+        {
+          "const": "par_spread",
+          "description": "One basis point on par CDS quotes with hazard recalibration.",
+          "type": "string"
+        },
+        {
+          "const": "z_spread",
+          "description": "One basis point on the bond's discount spread.",
+          "type": "string"
+        },
+        {
+          "const": "option_adjusted_spread",
+          "description": "One basis point on the option-adjusted spread itself.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_rate",
+          "description": "One basis point on the hazard intensity.",
+          "type": "string"
+        }
+      ]
     },
     "ShockMagnitude": {
       "description": "Size and shape of one applied shock.\n\nSizes are the shock as requested on the (hierarchy-expanded) operation, in\nthat operation's own quote space, with the resolved location where the\nengine produced one. Delivery adjustments that change how the request\nreaches the market object — interpolation splits across neighbouring\nknots, solve-to-par recalibration, first-order hazard shifts, clamping —\nare reported in [`ApplicationReport::warnings`], not here.",

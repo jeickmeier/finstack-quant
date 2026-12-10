@@ -28,13 +28,13 @@ pub(crate) fn register_cms_option_metrics(
         registry: registry,
         instrument: InstrumentType::CmsOption,
         metrics: [
-            (Delta, DeltaCalculator),
-            (Vega, VegaCalculator),
-            (Rho, RhoCalculator),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            (Vanna, VannaCalculator),
-            (Volga, VolgaCalculator),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+            (Delta, DeltaCalculator, PositionOnly),
+            (Vega, VegaCalculator, PositionOnly),
+            (Rho, RhoCalculator, NativeMoney),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (Vanna, VannaCalculator, PositionOnly),
+            (Volga, VolgaCalculator, PositionOnly),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
             // Convexity adjustment risk (custom metric)
             (ConvexityAdjustmentRisk, ConvexityAdjustmentRiskCalculator::<CmsOption>(std::marker::PhantomData)),
         ]

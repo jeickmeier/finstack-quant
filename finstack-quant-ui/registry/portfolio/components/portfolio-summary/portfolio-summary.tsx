@@ -41,7 +41,7 @@ const entityColumns: ColumnDef<{}, EntityRow, any>[] = [
 /**
  * Presents a native portfolio valuation's totals: the base-currency total,
  * the by-entity values in entity registration order, the FX collapse policy
- * Rust stamped (as text) and the positions whose risk fell back to PV only.
+ * Rust stamped (as text) and the positions whose risk failed after successful pricing.
  * Every amount is shown as returned; nothing is summed or converted.
  */
 export function PortfolioSummary({
@@ -129,7 +129,7 @@ export function PortfolioSummary({
           </ul>
         ) : (
           <p className="text-muted-foreground">
-            No position fell back to PV only.
+            No position had a failed risk calculation.
           </p>
         )}
       </section>

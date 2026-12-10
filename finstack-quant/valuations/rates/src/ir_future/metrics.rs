@@ -31,8 +31,8 @@ pub(crate) fn register_ir_future_metrics(
             (FuturesPrice, FuturesPriceCalculator),
             (ImpliedForward, ImpliedForwardCalculator),
             (ConvexityAdjustment, ConvexityAdjustmentCalculator),
-            (Dv01, IrFutureDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            (BucketedDv01, IrFutureDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+            (Dv01, IrFutureDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (BucketedDv01, IrFutureDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
         ]
     }
     Ok(())

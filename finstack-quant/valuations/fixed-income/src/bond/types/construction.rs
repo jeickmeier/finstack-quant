@@ -1,6 +1,6 @@
 //! Bond constructors, factory methods, and schedule building.
 
-use finstack_quant_cashflows::builder::CashFlowSchedule;
+use finstack_quant_cashflows::builder::{CashFlowSchedule, CompiledCashFlowPlan};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, StubKind};
@@ -14,6 +14,12 @@ use time::macros::date;
 use super::CashflowSpec;
 use super::definitions::{Bond, BondSettlementConvention, CallPut, CallPutSchedule};
 use super::return_floor::ReturnFloorSpec;
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SCHEDULE_COMPILES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static SCHEDULE_PROJECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Terms of a floating-rate note built by [`Bond::floating`] and
 /// [`Bond::floating_with_convention`].
@@ -831,21 +837,37 @@ impl Bond {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> Result<CashFlowSchedule> {
-        use finstack_quant_cashflows::builder::CashFlowSchedule;
-
-        // If custom cashflows are set, return them directly
-        if let Some(ref custom) = self.custom_cashflows {
+        if let Some(custom) = &self.custom_cashflows {
             return Ok(custom.clone());
         }
+        Self::project_cashflow_plan(&self.compile_cashflow_plan()?, curves, as_of)
+    }
 
-        // Build the schedule using the cashflow builder and cashflow_spec
-        let mut b = CashFlowSchedule::builder();
-        let _ = b.principal(self.notional, self.issue_date, self.maturity);
+    /// Compile the contractual terms of a bond without a schedule override.
+    pub(crate) fn compile_cashflow_plan(&self) -> Result<CompiledCashFlowPlan> {
+        let mut builder = CashFlowSchedule::builder();
+        let _ = builder.principal(self.notional, self.issue_date, self.maturity);
+        self.cashflow_spec.add_to_builder(&mut builder)?;
+        #[cfg(test)]
+        SCHEDULE_COMPILES.with(|n| n.set(n.get() + 1));
+        builder.compile_plan()
+    }
 
-        self.cashflow_spec.add_to_builder(&mut b)?;
-
-        // Build the schedule with market curves for floating rate computation
-        b.build_as_of(curves, as_of)
+    /// Project amounts for one scenario using the bond's contractual dates.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - Contractual dates and amounts compiled from the original bond.
+    /// * `curves` - Projection curves and published benchmark fixings for this scenario.
+    /// * `as_of` - Observation cutoff for the fixing history.
+    pub(crate) fn project_cashflow_plan(
+        plan: &CompiledCashFlowPlan,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> Result<CashFlowSchedule> {
+        #[cfg(test)]
+        SCHEDULE_PROJECTIONS.with(|n| n.set(n.get() + 1));
+        plan.project_as_of(curves, as_of)
     }
 
     /// Create an example floating-rate note (FRN) for testing and documentation.

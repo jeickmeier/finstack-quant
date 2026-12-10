@@ -513,3 +513,143 @@ fn available_metrics_grouped_is_deterministic_and_standard_only() {
         ]
     );
 }
+
+#[test]
+fn aggregation_requires_a_declared_owner_and_a_real_quantity_factor() {
+    use crate::metrics::{MetricBasis, ShockBasis};
+
+    let mut registry = MetricRegistry::new();
+    let bond = MockInstrument::new(InstrumentType::Bond);
+    let calculator = || {
+        Arc::new(SuccessCalculator {
+            value: 1.0,
+            deps: vec![],
+        })
+    };
+    registry
+        .register_aggregate_metric(
+            MetricId::Delta,
+            calculator(),
+            &[bond.key()],
+            MetricAggregation::FactorQuantity,
+        )
+        .unwrap();
+    let named = MetricId::composite(&MetricId::Delta, &["AAPL"]);
+    let empty = MetricId::composite(&MetricId::Delta, &[""]);
+    let anonymous = MetricId::composite(&MetricId::Delta, &["leg1"]);
+    let basis = registry.metric_basis(&named, &bond).unwrap();
+    assert!(basis.is_additive(&named));
+    assert!(!basis.is_additive(&MetricId::Delta));
+    assert!(!basis.is_additive(&empty));
+    assert!(
+        !MetricBasis::new(MetricAggregation::PositionOnly, ShockBasis::None)
+            .is_additive(&anonymous)
+    );
+    assert_eq!(registry.metric_basis(&MetricId::Delta, &bond), Some(basis));
+    assert_eq!(registry.metric_basis(&MetricId::Gamma, &bond), None);
+
+    // Exact overrides must not inherit the base owner's unit.
+    registry.replace_metric(named.clone(), calculator(), &[bond.key()]);
+    assert_eq!(registry.metric_basis(&named, &bond), None);
+    registry.replace_metric(MetricId::Delta, calculator(), &[bond.key()]);
+    assert_eq!(registry.metric_basis(&MetricId::Delta, &bond), None);
+}
+
+#[test]
+fn rate_discovery_is_shared_across_buckets_but_never_across_owners() {
+    use crate::metrics::ShockBasis;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Replay(AtomicUsize);
+    impl MetricCalculator for Replay {
+        fn calculate(&self, _context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+            Ok(0.0)
+        }
+
+        fn rate_shock_basis(
+            &self,
+            _instrument: &dyn Instrument,
+            _market: &MarketContext,
+        ) -> Option<ShockBasis> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Some(ShockBasis::RateQuote)
+        }
+    }
+
+    let mut registry = MetricRegistry::new();
+    let bond = MockInstrument::new(InstrumentType::Bond);
+    let replay = Arc::new(Replay(AtomicUsize::new(0)));
+    registry
+        .register_aggregate_metric(
+            MetricId::BucketedDv01,
+            Arc::<Replay>::clone(&replay),
+            &[bond.key()],
+            MetricAggregation::NativeMoney,
+        )
+        .unwrap();
+    let ids = ["2y", "5y", "10y"]
+        .map(|tenor| MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", tenor]));
+    registry
+        .register_aggregate_metric(
+            ids[2].clone(),
+            Arc::new(SuccessCalculator {
+                value: 1.0,
+                deps: vec![],
+            }),
+            &[bond.key()],
+            MetricAggregation::NativeMoney,
+        )
+        .unwrap();
+    let market = MarketContext::new();
+    let bases = registry.metric_bases_in_market(ids.iter(), &bond, &market);
+    assert_eq!(bases[&ids[0]].shock, ShockBasis::RateQuote);
+    assert_eq!(bases[&ids[1]].shock, ShockBasis::RateQuote);
+    assert_eq!(bases[&ids[2]].shock, ShockBasis::DirectRate);
+    assert_eq!(replay.0.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        registry.metric_basis_in_market(&ids[0], &bond, &market),
+        Some(bases[&ids[0]])
+    );
+    assert_eq!(replay.0.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn direct_rate_roles_and_separate_curve_reprices_are_distinct() {
+    use crate::metrics::ShockBasis;
+    use crate::metrics::sensitivities::dv01::{Dv01CalculatorConfig, UnifiedDv01Calculator};
+
+    let bond = MockInstrument::new(InstrumentType::Bond);
+    let market = MarketContext::new();
+    for (config, expected) in [
+        (
+            Dv01CalculatorConfig::parallel_combined(),
+            ShockBasis::DirectRate,
+        ),
+        (
+            Dv01CalculatorConfig::parallel_discount_only(),
+            ShockBasis::DiscountRate,
+        ),
+        (
+            Dv01CalculatorConfig::parallel_forward_only(),
+            ShockBasis::ForwardRate,
+        ),
+        (
+            Dv01CalculatorConfig::parallel_per_curve(),
+            ShockBasis::PerCurveRate,
+        ),
+    ] {
+        let mut registry = MetricRegistry::new();
+        registry
+            .register_aggregate_metric(
+                MetricId::Pv01,
+                Arc::new(UnifiedDv01Calculator::new(config)),
+                &[bond.key()],
+                MetricAggregation::NativeMoney,
+            )
+            .unwrap();
+        let basis = registry
+            .metric_basis_in_market(&MetricId::Pv01, &bond, &market)
+            .unwrap();
+        assert_eq!(basis.shock, expected);
+    }
+}

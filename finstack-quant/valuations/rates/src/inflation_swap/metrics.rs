@@ -31,10 +31,10 @@ pub(crate) fn register_inflation_swap_metrics(
         instrument: InstrumentType::InflationSwap,
         metrics: [
             (ParRate, ParRateCalculator),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
-            (Inflation01, Inflation01Calculator::<InflationSwap>::new()),
-            (InflationConvexity, InflationGammaCalculator::<InflationSwap>::new()),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
+            (Inflation01, Inflation01Calculator::<InflationSwap>::new(), NativeMoney),
+            (InflationConvexity, InflationGammaCalculator::<InflationSwap>::new(), NativeMoney),
         ],
         custom: [
             ("fixed_leg_pv", FixedLegPvCalculator),
@@ -47,10 +47,10 @@ pub(crate) fn register_inflation_swap_metrics(
         instrument: InstrumentType::YoYInflationSwap,
         metrics: [
             (ParRate, YoYParRateCalculator),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
-            (Inflation01, Inflation01Calculator::<YoYInflationSwap>::new()),
-            (InflationConvexity, InflationGammaCalculator::<YoYInflationSwap>::new()),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
+            (Inflation01, Inflation01Calculator::<YoYInflationSwap>::new(), NativeMoney),
+            (InflationConvexity, InflationGammaCalculator::<YoYInflationSwap>::new(), NativeMoney),
         ]
     }
     Ok(())

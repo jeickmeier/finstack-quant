@@ -30,13 +30,14 @@ pub(crate) fn register_equity_trs_metrics(
         instrument: InstrumentType::EquityTotalReturnSwap,
         metrics: [
             // Equity TRS specific metrics
-            (Dividend01, Dividend01Calculator),
-            (IndexDelta, EquityDeltaCalculator),
+            (Dividend01, Dividend01Calculator, NativeMoney),
+            // PV per index point has no shared unit without the index coordinate.
+            (IndexDelta, EquityDeltaCalculator, PositionOnly),
             (ParSpread, ParSpreadCalculator),
             (FinancingAnnuity, FinancingAnnuityCalculator),
             // DV01 for financing leg sensitivity
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
         ]
     }
 

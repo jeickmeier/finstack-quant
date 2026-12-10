@@ -19,7 +19,9 @@ use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
-use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+use finstack_quant_valuations::instruments::fixed_income::bond::{
+    Bond, CallPut, CallPutSchedule, CashflowSpec,
+};
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::results::ValuationResult;
@@ -320,6 +322,63 @@ fn validate_metrics(result: &ValuationResult, metrics: &[MetricId], curves: &[&s
 }
 
 // Bucketed DV01 Benchmarks
+
+fn bench_bond_schedule_reuse(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bond_schedule_reuse");
+    let market = create_ir_market();
+    let fixed = create_bond(5);
+    let as_of = fixed.issue_date;
+    let mut floating = Bond::example_floating().expect("floating bond");
+    floating.issue_date = as_of;
+    floating.maturity = fixed.maturity;
+    let CashflowSpec::Floating(spec) = &mut floating.cashflow_spec else {
+        unreachable!("expected floating coupons")
+    };
+    spec.rate_spec.reset_lag_days = 0;
+    let mut callable = fixed.clone();
+    callable.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: Date::from_calendar_date(2027, Month::January, 1).unwrap(),
+            end: Date::from_calendar_date(2027, Month::January, 1).unwrap(),
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: vec![],
+    });
+    callable.instrument_pricing_overrides = callable
+        .instrument_pricing_overrides
+        .with_hw1f_sigma(0.01)
+        .with_hw1f_mean_reversion(0.03);
+    for (case, bond, curves) in [
+        ("fixed_11", &fixed, &["USD-OIS"][..]),
+        ("floating_22", &floating, &["USD-OIS", "USD-SOFR-3M"][..]),
+        ("callable_pv", &callable, &[][..]),
+    ] {
+        let metrics = if curves.is_empty() {
+            &[][..]
+        } else {
+            &[MetricId::BucketedDv01][..]
+        };
+        group.bench_function(case, |b| {
+            support::bench(
+                b,
+                || {
+                    bond.price_with_metrics(&market, as_of, metrics, Default::default())
+                        .expect("bond valuation")
+                },
+                |result| {
+                    validate_metrics(result, metrics, curves);
+                    assert!(result.value.amount() > 0.0);
+                    if curves.is_empty() {
+                        let bullet = fixed.value(&market, as_of).expect("fixed bullet PV");
+                        assert!(result.value.amount() < bullet.amount());
+                    }
+                },
+            );
+        });
+    }
+    group.finish();
+}
 
 fn bench_bond_bucketed_dv01(c: &mut Criterion) {
     let mut group = c.benchmark_group("bond_bucketed_dv01");
@@ -675,10 +734,57 @@ fn bench_combined_metrics(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_quoted_credit_risk(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bond_quoted_credit_risk");
+    for explicit in [false, true] {
+        let label = if explicit { "oas_first" } else { "implicit" };
+        group.bench_function(label, |b| {
+            let market = create_credit_market();
+            let mut bond = create_bond(5);
+            bond.credit_curve_id = Some("CORP-HAZARD".into());
+            bond.instrument_pricing_overrides
+                .market_quotes
+                .quoted_clean_price_pct = Some(98.0);
+            let mut metrics = vec![
+                MetricId::BucketedDv01,
+                MetricId::Cs01,
+                MetricId::BucketedCs01,
+            ];
+            if explicit {
+                metrics.insert(0, MetricId::Oas);
+            }
+            support::bench(
+                b,
+                || {
+                    bond.price_with_metrics(
+                        &market,
+                        bond.issue_date,
+                        &metrics,
+                        credit_support::pricing_options(),
+                    )
+                    .expect("quoted bond with calibrated credit")
+                },
+                |result| {
+                    validate_metrics(result, &[MetricId::BucketedDv01], &["USD-OIS"]);
+                    validate_metrics(
+                        result,
+                        &[MetricId::Cs01, MetricId::BucketedCs01],
+                        &["CORP-HAZARD"],
+                    );
+                    assert!(result.measures[&MetricId::Cs01] < 0.0);
+                },
+            );
+        });
+    }
+    group.finish();
+}
+
 // Criterion Configuration
 
 criterion_group!(
     benches,
+    bench_bond_schedule_reuse,
+    bench_quoted_credit_risk,
     bench_bond_bucketed_dv01,
     bench_swap_bucketed_dv01,
     bench_bond_bucketed_dv01_by_tenor,

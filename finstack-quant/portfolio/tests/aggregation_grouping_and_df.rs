@@ -48,8 +48,7 @@ fn dataframe_exports_have_expected_columns() {
         &Default::default(),
     )
     .unwrap();
-    let metrics =
-        finstack_quant_portfolio::metrics::aggregate_metrics(&valuation, &market).unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
 
     let table_pos = finstack_quant_portfolio::dataframe::positions_to_table(&valuation).unwrap();
     let table_m = finstack_quant_portfolio::dataframe::metrics_to_table(&metrics).unwrap();
@@ -72,11 +71,39 @@ fn dataframe_exports_have_expected_columns() {
         m_cols.contains(&"metric_id")
             && m_cols.contains(&"position_id")
             && m_cols.contains(&"value")
+            && m_cols.contains(&"unit")
+            && m_cols.contains(&"basis")
     );
     let ma_cols: Vec<&str> = table_ma
         .columns
         .iter()
         .map(|column| column.name.as_str())
         .collect();
-    assert!(ma_cols.contains(&"metric_id") && ma_cols.contains(&"total"));
+    for name in [
+        "metric_id",
+        "total",
+        "currency",
+        "basis",
+        "theta_period_days",
+        "complete",
+        "missing_positions",
+    ] {
+        assert!(ma_cols.contains(&name), "missing {name}");
+    }
+    let json = serde_json::to_value(&table_ma).unwrap();
+    let values = |name: &str| {
+        json["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|col| col["name"] == name)
+            .unwrap()["data"]["values"]
+            .clone()
+    };
+    assert_eq!(values("complete"), serde_json::json!([true]));
+    assert_eq!(values("currency"), serde_json::json!(["USD"]));
+    assert_eq!(values("missing_positions"), serde_json::json!(["[]"]));
+    let basis: finstack_quant_valuations::metrics::MetricBasis =
+        serde_json::from_str(values("basis")[0].as_str().unwrap()).unwrap();
+    assert_eq!(basis, metrics.aggregated["dv01"].basis);
 }

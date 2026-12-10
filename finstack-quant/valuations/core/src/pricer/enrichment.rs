@@ -15,6 +15,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(super) struct EnrichmentRequest<'a> {
     pub(super) instrument: &'a dyn Instrument,
+    pub(super) instrument_owner: Option<Arc<dyn Instrument>>,
     pub(super) model: ModelKey,
     pub(super) market: &'a MarketContext,
     pub(super) as_of: Date,
@@ -23,6 +24,7 @@ pub(super) struct EnrichmentRequest<'a> {
     pub(super) metric_registry: Option<Arc<MetricRegistry>>,
     pub(super) recalibration_provider: Option<Arc<dyn crate::recalibration::RecalibrationProvider>>,
     pub(super) pricer_registry: Arc<PricerRegistry>,
+    pub(super) retain_base_on_metric_failure: bool,
     pub(super) base_result: ValuationResult,
 }
 
@@ -32,6 +34,7 @@ pub(super) fn enrich(
 ) -> std::result::Result<ValuationResult, PricingError> {
     let EnrichmentRequest {
         instrument,
+        instrument_owner,
         model,
         market,
         as_of,
@@ -40,6 +43,7 @@ pub(super) fn enrich(
         metric_registry,
         recalibration_provider,
         pricer_registry,
+        retain_base_on_metric_failure,
         mut base_result,
     } = request;
     let err_ctx = PricingErrorContext::from_instrument(instrument).model(model);
@@ -51,29 +55,27 @@ pub(super) fn enrich(
     // returned result does not carry it.
     let pricer_seed = base_result.metric_seed.take();
 
-    let leg_options = crate::instruments::PricingOptions {
-        config: cfg.clone(),
-        market_history: market_history.clone(),
-        model: None,
-        registry: Some(Arc::clone(&pricer_registry)),
-        metric_registry: metric_registry.clone(),
-        recalibration_provider: recalibration_provider.clone(),
-        explain: finstack_quant_core::explain::ExplainOpts::default(),
-    };
-    if let Some((metric_measures, details)) = instrument
-        .composite_valuation(market, as_of, metrics, leg_options)
-        .map_err(|error| PricingError::from_core(error, err_ctx.clone()))?
+    let retain = retain_base_on_metric_failure && !metrics.is_empty();
+    if metrics.is_empty()
+        || matches!(
+            base_result.details,
+            Some(crate::results::ValuationDetails::Composite(_))
+        )
     {
-        base_result.details = Some(details);
-        attach_metric_measures(&mut base_result, metric_measures)
-            .map_err(|error| PricingError::from_core(error, err_ctx))?;
-        return Ok(base_result);
-    }
-
-    if metrics.is_empty() {
         return Ok(base_result);
     }
     let market = Arc::new(market.clone());
+
+    // An override may forward its options to another instrument. Only the
+    // exact allocation and concrete type of this borrow can supply ownership.
+    let native = || {
+        instrument_owner
+            .filter(|owner| {
+                std::ptr::addr_eq(owner.as_ref(), instrument)
+                    && owner.as_any().type_id() == instrument.as_any().type_id()
+            })
+            .unwrap_or_else(|| Arc::from(instrument.clone_box()))
+    };
 
     let compute = |instrument, metrics: &[MetricId], pricer_seed| {
         compute_metrics_dyn(
@@ -98,7 +100,6 @@ pub(super) fn enrich(
                 pricer_seed,
             },
         )
-        .map_err(|error| PricingError::from_core(error, err_ctx.clone()))
     };
 
     let equivalent = (model != ModelKey::Discounting
@@ -108,31 +109,54 @@ pub(super) fn enrich(
     .then(|| instrument.metrics_equivalent())
     .flatten();
 
-    let metric_measures = if let Some(equivalent) = equivalent {
+    // Both the normalized spread and native paths publish as one batch.
+    let batch = if let Some(equivalent) = equivalent {
         let (spread_metrics, risk_metrics): (Vec<_>, Vec<_>) = metrics
             .iter()
             .cloned()
             .partition(|metric| MetricId::SPREAD_EQUIVALENT_METRICS.contains(metric));
         // A native pricer seed cannot be installed into a normalized equivalent.
-        let mut measures = compute(Arc::from(equivalent), &spread_metrics, None)?;
-        if !risk_metrics.is_empty() {
-            let risk_measures = compute(
-                Arc::from(instrument.clone_box()),
-                &risk_metrics,
-                pricer_seed,
-            )?;
-            for (key, value) in risk_measures {
-                measures.insert(key, value);
+        compute(Arc::from(equivalent), &spread_metrics, None).and_then(|mut measures| {
+            if !risk_metrics.is_empty() {
+                measures.extend(compute(native(), &risk_metrics, pricer_seed)?);
             }
-        }
-        measures
+            Ok(measures)
+        })
     } else {
-        compute(Arc::from(instrument.clone_box()), metrics, pricer_seed)?
+        compute(native(), metrics, pricer_seed)
     };
+    match batch.and_then(|measures| attach_metric_measures(&mut base_result, measures)) {
+        Ok(()) => Ok(base_result),
+        Err(error) if retain => Ok(withheld_batch(base_result, metrics, error, err_ctx)),
+        Err(error) => Err(PricingError::from_core(error, err_ctx)),
+    }
+}
 
-    attach_metric_measures(&mut base_result, metric_measures)
-        .map_err(|error| PricingError::from_core(error, err_ctx))?;
-    Ok(base_result)
+fn withheld_batch(
+    mut base: ValuationResult,
+    metrics: &[MetricId],
+    error: finstack_quant_core::Error,
+    context: PricingErrorContext,
+) -> ValuationResult {
+    use finstack_quant_core::Error;
+    let metric_id = match &error {
+        Error::MetricCalculationFailed { metric_id, .. }
+        | Error::MetricNotApplicable { metric_id, .. }
+        | Error::UnknownMetric { metric_id, .. } => metric_id.parse().ok(),
+        _ => None,
+    };
+    let withheld_metrics = metrics
+        .iter()
+        .filter(|id| Some(*id) != metric_id.as_ref() && !base.measures.contains_key(*id))
+        .cloned()
+        .collect();
+    base.metric_failure = Some(Box::new(crate::results::MetricFailure {
+        metric_id,
+        withheld_metrics,
+        cause: error.kind(),
+        message: PricingError::from_core(error, context).to_string(),
+    }));
+    base
 }
 
 #[cfg(test)]
@@ -230,6 +254,18 @@ mod tests {
     }
 
     fn run(probe: &Probe, model: ModelKey, metrics: &[MetricId]) -> ValuationResult {
+        let result = run_with_policy(probe, model, metrics, false, None);
+        assert!(result.metric_failure.is_none());
+        result
+    }
+
+    fn run_with_policy(
+        probe: &Probe,
+        model: ModelKey,
+        metrics: &[MetricId],
+        retain_base_on_metric_failure: bool,
+        instrument_owner: Option<Arc<dyn Instrument>>,
+    ) -> ValuationResult {
         let mut registry = MetricRegistry::new();
         for metric in [MetricId::ZSpread, MetricId::Dv01, MetricId::ExpectedLoss] {
             registry
@@ -248,6 +284,7 @@ mod tests {
         let result = enrich(
             EnrichmentRequest {
                 instrument: probe,
+                instrument_owner,
                 model,
                 market: &MarketContext::new(),
                 as_of,
@@ -256,6 +293,7 @@ mod tests {
                 metric_registry: Some(Arc::new(registry)),
                 recalibration_provider: None,
                 pricer_registry: Arc::new(PricerRegistry::new()),
+                retain_base_on_metric_failure,
                 base_result,
             },
             metrics,
@@ -348,6 +386,53 @@ mod tests {
     }
 
     #[test]
+    fn shared_owner_stays_on_the_native_side_of_a_split_request() {
+        let probe = Arc::new(Probe {
+            normalizes: true,
+            ..Probe::default()
+        });
+        let result = run_with_policy(
+            &probe,
+            ModelKey::HazardRate,
+            &[MetricId::Dv01, MetricId::ZSpread],
+            false,
+            Some(Arc::<Probe>::clone(&probe)),
+        );
+        assert_eq!(probe.clones.load(Ordering::SeqCst), 0);
+        assert_eq!(Arc::strong_count(&probe), 1);
+        assert_eq!(
+            *probe.visits.lock().expect("visits"),
+            vec![(true, false), (false, true)]
+        );
+        assert_eq!(result.metric(MetricId::ZSpread), Some(1.0));
+        assert_eq!(result.metric(MetricId::Dv01), Some(2.0));
+    }
+
+    #[test]
+    fn native_failure_withholds_the_completed_normalized_pass() {
+        let probe = Probe {
+            normalizes: true,
+            ..Probe::default()
+        };
+        let result = run_with_policy(
+            &probe,
+            ModelKey::HazardRate,
+            &[MetricId::ZSpread, MetricId::ExpectedLoss, MetricId::Gamma],
+            true,
+            None,
+        );
+        assert_eq!(
+            *probe.visits.lock().expect("visits"),
+            vec![(true, false), (false, true)]
+        );
+        assert_eq!(result.measures.len(), 1);
+        assert_eq!(result.metric(MetricId::ExpectedLoss), Some(42.0));
+        let failure = result.metric_failure.expect("missing native calculator");
+        assert_eq!(failure.metric_id, Some(MetricId::Gamma));
+        assert_eq!(failure.withheld_metrics, [MetricId::ZSpread]);
+    }
+
+    #[test]
     fn model_measure_must_be_finite_even_without_requested_metrics() {
         let as_of = date!(2026 - 01 - 01);
         let mut base_result = ValuationResult::stamped(
@@ -361,6 +446,7 @@ mod tests {
         let err = enrich(
             EnrichmentRequest {
                 instrument: &Probe::default(),
+                instrument_owner: None,
                 model: ModelKey::Discounting,
                 market: &MarketContext::new(),
                 as_of,
@@ -369,6 +455,7 @@ mod tests {
                 metric_registry: None,
                 recalibration_provider: None,
                 pricer_registry: Arc::new(PricerRegistry::new()),
+                retain_base_on_metric_failure: false,
                 base_result,
             },
             &[],

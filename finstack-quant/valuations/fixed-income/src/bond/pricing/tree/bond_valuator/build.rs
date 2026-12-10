@@ -2,25 +2,35 @@
 
 use super::BondValuator;
 use crate::bond::Bond;
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 
 impl BondValuator {
     /// Create a bond valuator on an explicit time grid and model day-count
-    /// basis. This is the rates-credit entry point: callers pass
-    /// [`DayCount::Act365F`] so every balance, cashflow, reset, and exercise
-    /// date is mapped on the same axis used by that lattice.
+    /// basis. Rates-credit callers pass [`DayCount::Act365F`] so every balance,
+    /// cashflow, reset, and exercise date uses the lattice's time axis.
     ///
     /// Timing corrections use conditional discount factors evaluated by
     /// calendar date. They therefore remain valid when `grid_day_count`
     /// differs from the discount curve's own day-count convention.
+    ///
+    /// # Arguments
+    ///
+    /// * `bond` - Contract providing exercise rights, settlement and discount curve.
+    /// * `market_context` - Scenario discount curves and make-whole references.
+    /// * `as_of` - Calendar date at the root of the lattice.
+    /// * `time_steps` - Strictly increasing model times in years starting at zero.
+    /// * `grid_day_count` - Basis used to locate dated events on the lattice.
+    /// * `full_schedule` - Full scenario cashflows including principal history.
     pub(crate) fn new_with_time_steps_and_day_count(
         bond: Bond,
         market_context: &MarketContext,
         as_of: Date,
         time_steps: Vec<f64>,
         grid_day_count: DayCount,
+        full_schedule: &CashFlowSchedule,
     ) -> Result<Self> {
         use finstack_quant_core::cashflow::CFKind;
 
@@ -36,12 +46,11 @@ impl BondValuator {
         let num_steps = time_steps.len();
 
         let discount_curve = market_context.get_discount(&bond.discount_curve_id)?;
-        let full_schedule = bond.full_cashflow_schedule(market_context, as_of)?;
 
         // Exercise windows are inclusive of the valuation date. Contractual
         // holder cash on that date is paid before the exercise decision, while
         // ordinary settlement pricing continues to exclude `as_of` cashflows.
-        let event_dates = Self::exercise_event_dates(&full_schedule);
+        let event_dates = Self::exercise_event_dates(full_schedule);
         let mut exercise_dates = std::collections::HashSet::new();
         if let Some(ref call_put) = bond.call_put {
             for option in call_put.calls.iter().chain(&call_put.puts) {
@@ -54,9 +63,9 @@ impl BondValuator {
             }
         }
         let flows = if exercise_dates.contains(&as_of) {
-            bond.pricing_dated_cashflows_from_schedule_inclusive(&full_schedule, as_of, as_of)?
+            bond.pricing_dated_cashflows_from_schedule_inclusive(full_schedule, as_of, as_of)?
         } else {
-            bond.pricing_dated_cashflows_from_schedule(&full_schedule, as_of, as_of)?
+            bond.pricing_dated_cashflows_from_schedule(full_schedule, as_of, as_of)?
         };
         // A business-day adjustment can move the final contractual payment
         // beyond the unadjusted bond maturity. Use the actual final payment
@@ -85,7 +94,7 @@ impl BondValuator {
         let outstanding_by_date = full_schedule.outstanding_by_date()?;
         let mut outstanding_principal_vec = vec![bond.notional.amount(); num_steps];
         let recovery_path =
-            crate::bond::pricing::settlement::recovery_principal_path(&full_schedule)?;
+            crate::bond::pricing::settlement::recovery_principal_path(full_schedule)?;
         let mut balance_events = Vec::with_capacity(recovery_path.len());
         for (date, balance) in &recovery_path {
             // Historical events all belong to the initial node. Some day-count
@@ -296,7 +305,7 @@ impl BondValuator {
         if let Some(ref call_put) = bond.call_put {
             let accrual_cfg = bond.accrual_config();
             let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
-                &full_schedule,
+                full_schedule,
                 &accrual_cfg,
             )?;
             for call in &call_put.calls {

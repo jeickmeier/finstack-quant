@@ -140,8 +140,7 @@ fn test_aggregated_metrics_are_finite() {
         &Default::default(),
     )
     .unwrap();
-    let metrics =
-        finstack_quant_portfolio::metrics::aggregate_metrics(&valuation, &market).unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
 
     // Verify that all aggregated metrics are finite
     for (metric_id, agg_metric) in &metrics.aggregated {

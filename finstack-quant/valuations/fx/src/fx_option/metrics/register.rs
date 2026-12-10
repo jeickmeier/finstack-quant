@@ -17,27 +17,52 @@ pub(crate) fn register_fx_option_metrics(
         registry: registry,
         instrument: InstrumentType::FxOption,
         metrics: [
-            (Delta, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::delta()),
-            (Gamma, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::gamma()),
-            (Vega, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::vega()),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            // Override universal theta (carry) with model theta for FX options.
-            (Theta, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::theta()),
+            (Delta, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::delta(), PositionOnly),
+            (Gamma, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::gamma(), PositionOnly),
+            (Vega, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::vega(), PositionOnly),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (Theta, FxOptionThetaCalculator, ThetaPeriodMoney),
             (ImpliedVol, ImpliedVolCalculator),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
-            (Vanna, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::vanna()),
-            (Volga, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::volga()),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
+            (Vanna, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::vanna(), PositionOnly),
+            (Volga, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::volga(), PositionOnly),
             // Standard metrics for rho split by domestic/foreign.
-            (Rho, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::rho()),
-            (ForeignRho, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::foreign_rho()),
+            (Rho, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::rho(), NativeMoney),
+            (ForeignRho, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::foreign_rho(), NativeMoney),
             (DeltaForward, super::delta_conventions::DeltaForwardCalculator),
             (DeltaPremiumAdjustedSpot, super::delta_conventions::DeltaPremiumAdjustedSpotCalculator),
             (DeltaPremiumAdjustedForward, super::delta_conventions::DeltaPremiumAdjustedForwardCalculator),
-            (CrossGammaFxVol, CrossFactorCalculator::new(make_fx_bumper, make_vol_bumper)),
-            (CrossGammaFxRates, CrossFactorCalculator::new(make_fx_bumper, make_rates_bumper)),
+            (CrossGammaFxVol, CrossFactorCalculator::new(make_fx_bumper, make_vol_bumper), PositionOnly),
+            (CrossGammaFxRates, CrossFactorCalculator::new(make_fx_bumper, make_rates_bumper), PositionOnly),
         ]
     }
     Ok(())
+}
+
+/// Once exercise is known, roll the exchange to the earlier of the requested
+/// horizon and delivery. On delivery both legs remain in the closing mark.
+struct FxOptionThetaCalculator;
+
+impl finstack_quant_valuations_core::metrics::MetricCalculator for FxOptionThetaCalculator {
+    fn calculate(
+        &self,
+        context: &mut finstack_quant_valuations_core::metrics::MetricContext,
+    ) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_valuations_core::metrics::sensitivities::{
+            option_greeks::OptionGreekCalculator, theta::GenericThetaAny,
+        };
+        let option: &FxOption = context.instrument_as()?;
+        if context.as_of >= option.expiry
+            && matches!(
+                option.delivery,
+                crate::fx_option::FxOptionDelivery::Physical { .. }
+            )
+        {
+            GenericThetaAny.calculate(context)
+        } else {
+            OptionGreekCalculator::<FxOption>::theta().calculate(context)
+        }
+    }
 }
 
 /// Implied volatility metric for FX options.

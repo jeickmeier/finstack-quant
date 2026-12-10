@@ -109,7 +109,32 @@ fn price_bumped_pair(
     Ok((prices[0], prices[1]))
 }
 
-// Bermudan Delta Calculator
+/// The two first derivatives share the request's parallel rate bump. Gamma
+/// uses a wider, separately configured stencil and never reads this entry.
+#[derive(Clone, Copy)]
+struct ParallelRateChange {
+    difference: f64,
+    bump_bp: f64,
+}
+
+fn parallel_rate_change(context: &mut MetricContext) -> Result<ParallelRateChange> {
+    let bump_bp =
+        finstack_quant_valuations_core::metrics::sensitivities::bump_config::resolve(context)?
+            .rate_bump_bp;
+    if let Some(change) = context.ext::<ParallelRateChange>()
+        && change.bump_bp.to_bits() == bump_bp.to_bits()
+    {
+        return Ok(*change);
+    }
+    let swaption = context.instrument_as::<BermudanSwaption>()?;
+    let (up, down) = price_bumped_pair(swaption, context, bump_bp)?;
+    let change = ParallelRateChange {
+        difference: up - down,
+        bump_bp,
+    };
+    context.set_ext(change);
+    Ok(change)
+}
 
 /// Delta calculator for Bermudan swaptions.
 ///
@@ -120,17 +145,8 @@ pub(crate) struct BermudanDeltaCalculator;
 
 impl MetricCalculator for BermudanDeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let bump_bp =
-            finstack_quant_valuations_core::metrics::sensitivities::bump_config::resolve(context)?
-                .rate_bump_bp;
-        let swaption = context.instrument_as::<BermudanSwaption>()?;
-
-        let bump = bump_bp / 10000.0;
-        if bump <= 0.0 {
-            return Ok(0.0);
-        }
-        let (price_up, price_dn) = price_bumped_pair(swaption, context, bump_bp)?;
-        Ok((price_up - price_dn) / (2.0 * bump))
+        let change = parallel_rate_change(context)?;
+        Ok(change.difference / (2.0 * (change.bump_bp / 10000.0)))
     }
 }
 
@@ -148,15 +164,8 @@ pub(crate) struct BermudanDv01Calculator;
 
 impl MetricCalculator for BermudanDv01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let bump_bp =
-            finstack_quant_valuations_core::metrics::sensitivities::bump_config::resolve(context)?
-                .rate_bump_bp;
-        let swaption = context.instrument_as::<BermudanSwaption>()?;
-        if bump_bp <= 0.0 {
-            return Ok(0.0);
-        }
-        let (price_up, price_dn) = price_bumped_pair(swaption, context, bump_bp)?;
-        Ok((price_up - price_dn) / (2.0 * bump_bp))
+        let change = parallel_rate_change(context)?;
+        Ok(change.difference / (2.0 * change.bump_bp))
     }
 }
 

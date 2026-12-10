@@ -726,19 +726,14 @@ impl CashFlowBuilder {
         self.build_with_cutoff(Some(curves), Some(as_of))
     }
 
-    /// Build with an optional publication cutoff, moved to the market's
-    /// fixings-known-through date when that is later.
+    /// Build with an optional publication cutoff; the plan's projection moves
+    /// it to the market's fixings-known-through date when that is later.
     pub(crate) fn build_with_cutoff(
         &self,
         curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
         observation_date: Option<Date>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        let cutoff = observation_date.map(|as_of| {
-            curves
-                .and_then(|market| market.get_fixings_known_through())
-                .map_or(as_of, |known| known.max(as_of))
-        });
-        self.compile_plan()?.project(curves, cutoff)
+        self.compile_plan()?.project(curves, observation_date)
     }
 
     /// Compile the coupon schedule and project exact `(year_fraction, rate)` per period.
@@ -751,7 +746,11 @@ impl CashFlowBuilder {
             .project_period_rates(curves, observation_date)
     }
 
-    fn compile_plan(&self) -> finstack_quant_core::Result<CompiledCashFlowPlan> {
+    /// Validate the terms and compile market-independent dates and events.
+    ///
+    /// The returned plan owns its terms. Later changes to this builder do
+    /// not alter the plan or any projections made from it.
+    pub fn compile_plan(&self) -> finstack_quant_core::Result<CompiledCashFlowPlan> {
         if let Some(err) = &self.pending_error {
             return Err(err.clone());
         }

@@ -118,7 +118,7 @@ test('portfolio valuation keeps Monte Carlo seeds as bigint', () => {
     const report = portfolio.valuePortfolioWithMetrics(book, market, false, []);
     assertBigintsOnlyInValuations(report, 'valuePortfolioWithMetrics');
     assert.deepEqual(report.valuation, valuation);
-    assert.deepEqual(report.metrics, portfolio.aggregateMetrics(valuation, market));
+    assert.deepEqual(report.metrics, portfolio.aggregateMetrics(valuation));
   } finally {
     book.free();
     market.free();

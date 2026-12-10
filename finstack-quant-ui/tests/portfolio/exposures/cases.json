@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "c6fc1c4b0f4541408dec8245c0971286d0127d8f6f7ae7c38116d132ce37b143"
+      "sha256": "4797b154085aad4679d62acdc98ec176134765c4fa9c0f22cf6ce9ab60e4f3e7"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -242,7 +242,7 @@
       "error": {
         "name": "FinstackError",
         "kind": "validation",
-        "message": "Invalid input: metric 'ytm' is non-additive and cannot be aggregated as a primitive portfolio exposure"
+        "message": "Invalid input: metric 'ytm' is non-additive on primitive 'IRS-A'"
       }
     },
     "notApplicable": {
@@ -252,7 +252,7 @@
       "error": {
         "name": "FinstackError",
         "kind": "validation",
-        "message": "Valuation error for position 'DEP-1': Invalid input: Metric 'pv01' is not applicable to instrument type 'deposit' [instrument=DEP-USD-6M, type=deposit, model=discounting]"
+        "message": "Invalid input: metric 'pv01' is non-additive on primitive 'DEP-USD-6M'"
       }
     },
     "missingCurve": {

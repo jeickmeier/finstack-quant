@@ -59,14 +59,13 @@ impl MetricCalculator for ConvexityCalculator {
                     / 100.0,
             );
         }
-        let ytm = context.computed_metric(&MetricId::Ytm)?;
         // YTM dependency ensures cashflows are already built and cached
         let super::YieldRiskBasis {
             yield_rate,
             timed,
             compounding,
             price,
-        } = super::yield_risk_basis(context, ytm)?;
+        } = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
         let frequency = bond.cashflow_spec.frequency();
         if price.abs() < ZERO_TOLERANCE {
@@ -78,7 +77,7 @@ impl MetricCalculator for ConvexityCalculator {
         // d²DF/dy² = c·(c + 1) / (m + y)² · DF.
         let m = frequency.payments_per_year()?.max(1.0);
         let mut d2_price = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for &(_, t, amount) in &timed {
+        for &(_, t, amount) in timed.iter() {
             if t <= 0.0 {
                 continue;
             }

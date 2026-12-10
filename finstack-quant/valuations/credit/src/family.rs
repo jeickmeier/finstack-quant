@@ -24,12 +24,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
         crate::cds_index::CdsIndex,
         ModelKey::HazardRate
     );
-    register_generic!(
-        registry,
-        InstrumentType::CdsTranche,
-        crate::cds_tranche::CdsTranche,
-        ModelKey::HazardRate
-    );
+    registry.register(crate::cds_tranche::pricing::TrancheHazardPricer)?;
     register_generic!(
         registry,
         InstrumentType::CdsOption,

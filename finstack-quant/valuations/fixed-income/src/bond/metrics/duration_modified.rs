@@ -52,34 +52,18 @@ impl MetricCalculator for ModifiedDurationCalculator {
                 super::effective::effective_duration_convexity_cached(context, None)?.duration,
             );
         }
-        let workout = if has_options {
-            super::context_workout_path(context)?
-        } else {
-            None
-        };
-        let bond: &Bond = context.instrument_as()?;
-
-        let ytm = context.computed_metric(&MetricId::Ytm)?;
-
-        let d_mac = context.computed_metric(&MetricId::DurationMac)?;
-
-        let denominator_yield = if has_options {
-            workout.map_or(ytm, |path| path.yield_rate)
-        } else {
-            ytm
-        };
-
         let frequency = bond.cashflow_spec.frequency().payments_per_year()?.max(1.0);
-        let compounding = super::yield_risk_basis(context, ytm)?.compounding;
+        let d_mac = context.computed_metric(&MetricId::DurationMac)?;
+        let basis = super::yield_risk_basis(context)?;
         let denom = if matches!(
-            compounding,
+            basis.compounding,
             crate::bond::pricing::quote_conversions::YieldCompounding::Rate(
                 finstack_quant_core::math::Compounding::Simple,
             )
         ) {
-            1.0 + denominator_yield * d_mac
+            1.0 + basis.yield_rate * d_mac
         } else {
-            1.0 + denominator_yield / frequency
+            1.0 + basis.yield_rate / frequency
         };
         if denom <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(

@@ -26,19 +26,9 @@
 //!
 //! # Implementation Notes
 //!
-//! For IRS fixed legs we always treat coupons as simple interest; the
-//! compounding configuration affects coupon accrual (handled in cashflow
-//! builders), not the annuity weight calculation itself.
-//!
-//! Payment delay is applied using weekday-only business day adjustment
-//! (skipping weekends). For precise holiday-aware adjustments, use a full
-//! calendar-based schedule builder.
-//!
-//! # Numerical Stability
-//!
-//! Uses Kahan compensated summation to minimize floating-point rounding errors,
-//! which is critical for long-dated swaps (30Y+) with many periods. This ensures
-//! deterministic, accurate results across platforms.
+//! The discounting pricer sums accrual fractions alongside the fixed PV.
+//! Standalone metric contexts construct the same contractual periods, including
+//! the leg's holiday calendar and payment lag. Both use Neumaier summation.
 //!
 //! # References
 //!
@@ -58,6 +48,9 @@ pub(crate) struct AnnuityCalculator;
 
 impl MetricCalculator for AnnuityCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        if let Some(legs) = context.ext::<crate::irs::pricer::LegValues>() {
+            return Ok(legs.annuity);
+        }
         let irs: &InterestRateSwap = context.instrument_as()?;
         let as_of = context.as_of;
 
@@ -66,6 +59,11 @@ impl MetricCalculator for AnnuityCalculator {
             .get_discounting(&irs.fixed_leg.discount_curve_id)?;
 
         let fixed = irs.resolved_fixed_leg()?;
+        #[cfg(test)]
+        {
+            use crate::irs::cashflow::FIXED_BUILDS;
+            FIXED_BUILDS.set(FIXED_BUILDS.get() + 1);
+        }
         let periods = finstack_quant_cashflows::builder::build_periods(
             fixed.schedule_params(irs.adjust_fixed_accrual_dates),
         )?;

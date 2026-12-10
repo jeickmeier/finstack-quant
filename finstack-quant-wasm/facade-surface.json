@@ -3525,6 +3525,7 @@
       "portfolioOptimizationResultIsFeasible",
       "portfolioOptimizationResultNewPositionTrades",
       "portfolioOptimizationResultToTradeList",
+      "portfolioResultNew",
       "portfolioValuationGetEntityValue",
       "portfolioValuationGetPositionValue",
       "primitiveExposures",
@@ -3657,6 +3658,9 @@
     "kind": "function"
   },
   "portfolio.aggregateMetrics": {
+    "kind": "function"
+  },
+  "portfolio.portfolioResultNew": {
     "kind": "function"
   },
   "portfolio.portfolioMetricsSeries": {

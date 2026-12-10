@@ -94,9 +94,9 @@ pub struct OvernightCouponProjectionInput<'a> {
     pub compounded_spread: f64,
     /// When true, emit per-observation product-rule exposures.
     ///
-    /// Cap/floor and listed-rate futures need the daily loadings. IRS, XCCY,
-    /// TRS, basis, and revolver PV can leave this false so fully future
-    /// discount-curve coupons use the closed-form DF identity.
+    /// With no loadings, eligible coupons may use the discount identity.
+    /// Use [`project_overnight_coupon_daily`] for daily arithmetic with or
+    /// without the corresponding observation data.
     pub need_observation_exposures: bool,
 }
 
@@ -367,8 +367,40 @@ pub fn interval_context<'a>(
 /// The sensitivity differentiates the complete product, not a simple endpoint
 /// forward. Realized fixing factors have zero forward sensitivity; every future
 /// factor contributes through the product rule.
+///
+/// # Arguments
+///
+/// * `input` - Coupon dates, conventions, fixing state, curve and exposure
+///   request. Fully projected discount coupons without loadings can telescope.
 pub fn project_overnight_coupon(
     input: OvernightCouponProjectionInput<'_>,
+) -> Result<OvernightCouponProjection> {
+    project_coupon(input, true)
+}
+
+/// Compound in observation order, preserving daily rounding even for coupons
+/// whose discount factors would telescope. Use this for PVs that must match
+/// exported daily cashflows without retaining their observation-level data.
+///
+/// # Arguments
+///
+/// * `input` - Coupon dates, day count, curve and fixing state. Set
+///   `need_observation_exposures` only when the individual observation
+///   loadings or projected fixings will be consumed.
+pub fn project_overnight_coupon_daily(
+    input: OvernightCouponProjectionInput<'_>,
+) -> Result<OvernightCouponProjection> {
+    project_coupon(input, false)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static EXPOSURE_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn project_coupon(
+    input: OvernightCouponProjectionInput<'_>,
+    allow_discount_identity: bool,
 ) -> Result<OvernightCouponProjection> {
     let day_count_context = DayCountContext {
         calendar: Some(input.fixing_calendar),
@@ -396,7 +428,7 @@ pub fn project_overnight_coupon(
         ));
     }
 
-    if discount_identity_eligible(&input)? {
+    if allow_discount_identity && discount_identity_eligible(&input)? {
         return project_overnight_coupon_discount_identity(input, accrual_year_fraction);
     }
 
@@ -545,6 +577,8 @@ pub fn project_overnight_coupon(
     }
 
     let observation_exposures = if let Some(observation_factors) = observation_factors {
+        #[cfg(test)]
+        EXPOSURE_BUILDS.set(EXPOSURE_BUILDS.get() + 1);
         let mut prefixes = Vec::with_capacity(observation_factors.len() + 1);
         prefixes.push(1.0);
         for observation in &observation_factors {

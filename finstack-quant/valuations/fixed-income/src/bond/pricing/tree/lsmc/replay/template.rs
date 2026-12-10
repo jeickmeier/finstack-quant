@@ -50,6 +50,7 @@ impl ReplayTemplate {
         bond: &Bond,
         market: &MarketContext,
         as_of: Date,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
     ) -> Result<Self> {
         let times = tree.time_grid()?.to_vec();
         if times.len() < 2 || !times.windows(2).all(|window| window[1] > window[0]) {
@@ -79,7 +80,6 @@ impl ReplayTemplate {
             })
             .collect::<Result<Vec<_>>>()?;
         let discount = market.get_discount(&bond.discount_curve_id)?;
-        let schedule = bond.full_cashflow_schedule(market, as_of)?;
         let grid_day_count = DayCount::Act365F;
         let final_redemption_date = schedule
             .get_flows()
@@ -93,7 +93,7 @@ impl ReplayTemplate {
             market,
             as_of,
             times: &times,
-            schedule: &schedule,
+            schedule,
             discount: &discount,
             final_redemption_date,
         };

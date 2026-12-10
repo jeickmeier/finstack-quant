@@ -179,7 +179,7 @@ fn physical_exercise_marks_delivery_obligation() {
         .expect("physical delivery mark")
         .amount();
     assert!((pv - (121.0 - 100.0 * df) * 100.0).abs() < 1e-9);
-    let greeks = compute_greeks(&option, &market, expiry, true).expect("delivery risk");
+    let greeks = compute_greeks(&option, &market, expiry).expect("delivery risk");
     assert!((greeks.delta - 100.0).abs() < 1e-12);
 }
 
@@ -218,10 +218,10 @@ fn theta_day_basis_is_explicit_and_configurable() {
     trading.metric_pricing_overrides.theta_day_basis = Some(ThetaDayBasis::Trading252);
     let market = market(as_of, 100.0, 0.2, 0.05, 0.01);
 
-    let calendar_theta = compute_greeks(&calendar, &market, as_of, true)
+    let calendar_theta = compute_greeks(&calendar, &market, as_of)
         .expect("calendar theta")
         .theta;
-    let trading_theta = compute_greeks(&trading, &market, as_of, true)
+    let trading_theta = compute_greeks(&trading, &market, as_of)
         .expect("trading theta")
         .theta;
     assert!((trading_theta / calendar_theta - 365.0 / 252.0).abs() < 1e-12);
@@ -285,14 +285,9 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
     opt.discrete_dividends = vec![(date(2025, 7, 1), 8.0)];
 
     let base_rate = 0.04;
-    let analytic = compute_greeks(
-        &opt,
-        &market(as_of, 100.0, 0.20, base_rate, 0.0),
-        as_of,
-        true,
-    )
-    .expect("analytic greeks")
-    .rho;
+    let analytic = compute_greeks(&opt, &market(as_of, 100.0, 0.20, base_rate, 0.0), as_of)
+        .expect("analytic greeks")
+        .rho;
 
     // Central finite-difference rho of the full PV over the curve rate.
     // compute_pv re-derives r (and hence S*) from the curve, so this FD
@@ -350,8 +345,8 @@ fn cash_settlement_has_zero_delta_at_expiry() {
     put.exercise = Some(EquityOptionExercise::new(as_of, 100.0, as_of, true));
     let curves = market(as_of, 100.0, 0.20, 0.03, 0.01);
 
-    let call_greeks = compute_greeks(&call, &curves, as_of, true).expect("call greeks");
-    let put_greeks = compute_greeks(&put, &curves, as_of, true).expect("put greeks");
+    let call_greeks = compute_greeks(&call, &curves, as_of).expect("call greeks");
+    let put_greeks = compute_greeks(&put, &curves, as_of).expect("put greeks");
 
     assert_eq!(call_greeks, EquityOptionGreeks::default());
     assert_eq!(put_greeks, EquityOptionGreeks::default());
@@ -378,7 +373,7 @@ fn short_dated_tree_gamma_is_well_conditioned() {
     // Zero dividend yield => American call == European call.
     let curves = market(as_of, 100.0, 0.20, 0.03, 0.0);
 
-    let tree_greeks = compute_greeks(&american, &curves, as_of, true).expect("tree greeks");
+    let tree_greeks = compute_greeks(&american, &curves, as_of).expect("tree greeks");
 
     // Analytic European gamma with the same inputs.
     let inputs = collect_inputs(&american, &curves, as_of).expect("inputs");
@@ -578,7 +573,7 @@ fn post_expiry_value_and_greeks_are_zero_without_market_data() {
     option.exercise = Some(EquityOptionExercise::new(expiry, 100.0, expiry, false));
     let empty = MarketContext::new();
     let pv = compute_pv(&option, &empty, as_of).expect("post-expiry PV");
-    let greeks = compute_greeks(&option, &empty, as_of, true).expect("post-expiry greeks");
+    let greeks = compute_greeks(&option, &empty, as_of).expect("post-expiry greeks");
     assert_eq!(pv.amount(), 0.0);
     assert_eq!(greeks.delta, 0.0);
     assert_eq!(greeks.gamma, 0.0);
@@ -623,14 +618,9 @@ fn holiday_clock_prices_source_expiry_and_reports_quote_vega() {
     assert!((pv(0.20) - 0.502616705).abs() < 1e-6);
     let h = 0.0001;
     let quote_vega = (pv(0.20 + h) - pv(0.20 - h)) * 0.01 / (2.0 * h);
-    let native_vega = compute_greeks(
-        &call,
-        &curves.insert_surface(holiday_surface(0.20)),
-        as_of,
-        false,
-    )
-    .unwrap()
-    .vega;
+    let native_vega = compute_greeks(&call, &curves.insert_surface(holiday_surface(0.20)), as_of)
+        .unwrap()
+        .vega;
     assert!(
         (native_vega - quote_vega).abs() < 1e-7,
         "{native_vega} vs {quote_vega}"
@@ -755,4 +745,258 @@ fn equity_surface_requires_dated_calibration_positive_source_time_and_pathwise_c
         .value(&curves, as_of)
         .expect_err("dividend before expiry");
     assert!(error.to_string().contains("matching"), "{error}");
+}
+
+#[test]
+fn native_greeks_respect_registry_replacements_in_any_order() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
+    use finstack_quant_valuations_core::pricer::InstrumentType;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Replacement {
+        calls: AtomicUsize,
+        fail: bool,
+    }
+    impl MetricCalculator for Replacement {
+        fn calculate(&self, _: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            if self.fail {
+                return Err(finstack_quant_core::Error::Validation(
+                    "custom gamma failed".into(),
+                ));
+            }
+            Ok(123.0)
+        }
+    }
+    let as_of = date(2025, 1, 1);
+    let opt = option(date(2026, 1, 1), OptionType::Call, ExerciseStyle::European);
+    let curves = market(as_of, 100.0, 0.20, 0.03, 0.01);
+    for fail in [false, true] {
+        let replacement = Arc::new(Replacement {
+            calls: AtomicUsize::new(0),
+            fail,
+        });
+        let mut registry = crate::EQUITY.metrics().clone();
+        registry.replace_metric(
+            MetricId::Gamma,
+            Arc::<Replacement>::clone(&replacement),
+            &[InstrumentType::EquityOption],
+        );
+        let options = PricingOptions::default().with_metric_registry(Arc::new(registry));
+        for ids in [
+            vec![MetricId::Delta],
+            vec![MetricId::Gamma],
+            vec![MetricId::Delta, MetricId::Gamma],
+            vec![MetricId::Gamma, MetricId::Delta, MetricId::Gamma],
+        ] {
+            let result = opt.price_with_metrics(&curves, as_of, &ids, options.clone());
+            let requests_gamma = ids.contains(&MetricId::Gamma);
+            assert_eq!(
+                replacement.calls.swap(0, Ordering::Relaxed),
+                usize::from(requests_gamma),
+                "{ids:?}"
+            );
+            if fail && requests_gamma {
+                assert!(
+                    result
+                        .expect_err("failed replacement")
+                        .to_string()
+                        .contains("custom gamma failed")
+                );
+            } else {
+                let result = result.expect("registered Greeks");
+                assert_eq!(
+                    result.metric(MetricId::Gamma),
+                    requests_gamma.then_some(123.0)
+                );
+                assert_eq!(result.metric(MetricId::ThetaPeriodDays), None);
+            }
+        }
+    }
+}
+
+#[test]
+fn native_greeks_cache_is_scoped_to_market_and_theta_horizon() {
+    use finstack_quant_core::dates::Tenor;
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    let as_of = date(2025, 1, 1);
+    let mut opt = option(date(2026, 1, 1), OptionType::Call, ExerciseStyle::European);
+    let mut deltas = Vec::new();
+    for spot in [95.0, 105.0] {
+        let curves = market(as_of, spot, 0.20, 0.03, 0.01);
+        for (tenor, days) in [(Tenor::daily(), 1.0), (Tenor::weekly(), 7.0)] {
+            opt.metric_pricing_overrides.theta_period = Some(tenor);
+            let price = |ids: &[MetricId]| {
+                opt.price_with_metrics(&curves, as_of, ids, PricingOptions::default())
+                    .expect("option Greeks")
+            };
+            let delta = price(&[MetricId::Delta])
+                .metric(MetricId::Delta)
+                .expect("delta");
+            let theta = price(&[MetricId::Theta])
+                .metric(MetricId::Theta)
+                .expect("theta");
+            for ids in [
+                [MetricId::Theta, MetricId::Delta],
+                [MetricId::Delta, MetricId::Theta],
+            ] {
+                let result = price(&ids);
+                assert_eq!(result.metric(MetricId::Delta), Some(delta));
+                assert_eq!(result.metric(MetricId::Theta), Some(theta));
+                assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(days));
+            }
+            deltas.push(delta);
+        }
+    }
+    assert!(deltas[0] < deltas[2]);
+}
+
+#[test]
+fn american_tree_prices_per_greek_menu() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let as_of = date(2025, 1, 1);
+    let opt = option(date(2026, 1, 1), OptionType::Call, ExerciseStyle::American);
+    let curves = market(as_of, 100.0, 0.20, 0.03, 0.01);
+    for (ids, count) in [
+        (vec![], 1),
+        (vec![MetricId::Delta], 3),
+        (vec![MetricId::Gamma], 3),
+        (vec![MetricId::Vega], 3),
+        (vec![MetricId::Rho], 3),
+        (vec![MetricId::Theta], 2),
+        (vec![MetricId::Delta, MetricId::Theta], 4),
+        (vec![MetricId::Theta, MetricId::Delta], 4),
+        (
+            vec![
+                MetricId::Gamma,
+                MetricId::Delta,
+                MetricId::Theta,
+                MetricId::Vega,
+                MetricId::Rho,
+            ],
+            10,
+        ),
+    ] {
+        black::TREE_PRICES.with(|n| n.set(0));
+        let result = opt
+            .price_with_metrics(&curves, as_of, &ids, PricingOptions::default())
+            .expect("American option");
+        assert_eq!(black::TREE_PRICES.with(|n| n.get()), count, "{ids:?}");
+        for id in ids {
+            assert!(result.metric(id).is_some_and(|v| v.is_finite() && v != 0.0));
+        }
+    }
+}
+
+#[test]
+fn tree_greeks_match_separate_spot_vol_rate_and_date_reprices() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    let as_of = date(2025, 1, 1);
+    let next = date(2025, 1, 2);
+    let expiry = date(2025, 1, 22);
+    for style in [ExerciseStyle::American, ExerciseStyle::Bermudan] {
+        let mut opt = option(expiry, OptionType::Put, style);
+        if style == ExerciseStyle::Bermudan {
+            opt.exercise_dates = Some(vec![next, expiry]);
+        }
+        opt.discrete_dividends = vec![(next, 1.0)];
+        opt.instrument_pricing_overrides.model_config.tree_steps = Some(51);
+        let price = |day, spot, vol, rate| {
+            opt.value(&market(day, spot, vol, rate, 0.0), day)
+                .expect("fresh tree price")
+                .amount()
+        };
+        let base = price(as_of, 100.0, 0.2, 0.0);
+        let spot = |s| price(as_of, s, 0.2, 0.0);
+        let vol = |v| price(as_of, 100.0, v, 0.0);
+        let rate = |r| price(as_of, 100.0, 0.2, r);
+        // The short maturity floors gamma's relative spot width at 2%.
+        // Tomorrow's cum-to-ex transfer reduces the observed spot by USD 1.
+        let expected = [
+            (MetricId::Delta, (spot(101.0) - spot(99.0)) / 2.0),
+            (
+                MetricId::Gamma,
+                (spot(102.0) - 2.0 * base + spot(98.0)) / 4.0,
+            ),
+            (MetricId::Vega, (vol(0.21) - vol(0.19)) / 2.0),
+            (MetricId::Rho, (rate(0.01) - rate(-0.01)) / 200.0),
+            (MetricId::Theta, price(next, 99.0, 0.2, 0.0) - base),
+        ];
+        let curves = market(as_of, 100.0, 0.2, 0.0, 0.0);
+        let ids: Vec<_> = expected.iter().map(|(id, _)| id.clone()).collect();
+        let price_menu = |menu: &[MetricId]| {
+            opt.price_with_metrics(&curves, as_of, menu, PricingOptions::default())
+                .expect("tree metrics")
+        };
+        let all = price_menu(&ids);
+        for (id, reference) in expected {
+            let single = price_menu(std::slice::from_ref(&id));
+            let measured = all.metric(id.clone()).expect("Greek in menu");
+            assert_eq!(single.metric(id.clone()), Some(measured));
+            assert!(
+                (measured - reference).abs() < 1e-7,
+                "{style:?} {id}: {measured} vs {reference}"
+            );
+        }
+    }
+}
+
+#[test]
+fn tree_greeks_avoid_unrequested_stochastic_shocks_and_roll_to_intrinsic() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let as_of = date(2025, 1, 1);
+    let mut opt = option(date(2025, 1, 2), OptionType::Call, ExerciseStyle::American);
+    opt.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.0);
+    // Enough work for the 201-step deterministic path but not for bumped vol.
+    opt.instrument_pricing_overrides
+        .model_config
+        .tree_node_budget = Some(300);
+    let curves = market(as_of, 110.0, 0.2, 0.03, 0.0);
+    black::TREE_PRICES.with(|n| n.set(0));
+    let result = opt
+        .price_with_metrics(
+            &curves,
+            as_of,
+            &[MetricId::Delta, MetricId::Theta],
+            PricingOptions::default(),
+        )
+        .expect("deterministic Delta and Theta");
+    assert_eq!(black::TREE_PRICES.with(|n| n.get()), 3);
+    let delta = result.metric(MetricId::Delta).expect("delta");
+    assert!((delta - opt.quantity).abs() < 1e-8);
+    let theta = result.metric(MetricId::Theta).expect("theta");
+    assert!((theta - (10.0 * opt.quantity - result.value.amount())).abs() < 1e-8);
+    let err = opt
+        .price_with_metrics(&curves, as_of, &[MetricId::Vega], PricingOptions::default())
+        .expect_err("stochastic vega must enforce its own budget");
+    assert!(err.to_string().contains("node evaluations"), "{err}");
+    opt.instrument_pricing_overrides
+        .model_config
+        .tree_node_budget = None;
+    let result = opt
+        .price_with_metrics(&curves, as_of, &[MetricId::Vega], PricingOptions::default())
+        .expect("one-sided vega");
+    opt.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.01);
+    let up = opt
+        .value(&curves, as_of)
+        .expect("positive-volatility price");
+    assert!(
+        (result.metric(MetricId::Vega).expect("vega") - (up.amount() - result.value.amount()))
+            .abs()
+            < 1e-8
+    );
 }

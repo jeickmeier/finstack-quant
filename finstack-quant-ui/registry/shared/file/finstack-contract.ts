@@ -49,7 +49,7 @@ import type {
   RollingGreeks,
   TableEnvelope,
   PortfolioMetrics,
-  PortfolioMetricSeriesEntry,
+  MetricSeriesEntry,
   PortfolioValuation,
   ScenarioPnlBatchItem,
   ScenarioRevalueView,
@@ -1339,7 +1339,7 @@ export interface PortfolioApi {
   /** portfolio.portfolioMetricsSeries: decoded entries of one base metric, in the order Rust returns them. */
   portfolioMetricsSeries(
     request: PortfolioMetricsSeriesRequest,
-  ): Promise<Envelope<PortfolioMetricSeriesEntry[]>>;
+  ): Promise<Envelope<MetricSeriesEntry[]>>;
   /** Build with Portfolio.fromSpec through the handle cache and return its canonical PortfolioSpec JSON. */
   validatePortfolio(specJson: string): Promise<Envelope<string>>;
   /** portfolio.scenarioPnl over the cached Portfolio and MarketContext handles; the whole batch fails on the earliest failing scenario. */

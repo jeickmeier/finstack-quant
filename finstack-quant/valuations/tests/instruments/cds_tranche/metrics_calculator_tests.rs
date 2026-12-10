@@ -330,6 +330,7 @@ fn test_dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads() {
                 spec: BumpSpec::parallel_bp(bp),
             }])
             .expect("discount bump");
+        let frozen_pv = tranche.value_raw(&bumped, as_of).expect("fixed-hazard PV");
         let hazard = Arc::new(
             crate::instruments::test_support::credit::calibrated_hazard_curve(
                 &bumped,
@@ -352,10 +353,17 @@ fn test_dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads() {
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG.42", index)
             .expect("rebuilt index dependencies");
-        tranche.value_raw(&rebuilt, as_of).expect("pv")
+        (tranche.value_raw(&rebuilt, as_of).expect("pv"), frozen_pv)
     };
-    let expected = (pv_at(1.0) - pv_at(-1.0)) / 2.0;
+    let (up, frozen_up) = pv_at(1.0);
+    let (down, frozen_down) = pv_at(-1.0);
+    let expected = (up - down) / 2.0;
+    let frozen = (frozen_up - frozen_down) / 2.0;
     assert!(expected.abs() > 1e-6, "fixture must carry rate risk");
+    assert!(
+        (expected - frozen).abs() > 1e-6 * expected.abs(),
+        "the fixture must distinguish rate-driven hazard replay from pure re-discounting"
+    );
     assert!(
         (dv01 - expected).abs() <= 1e-6 * expected.abs(),
         "tranche DV01 with hazard replay {dv01} vs re-bootstrapped {expected}"

@@ -267,7 +267,7 @@ print("Requested metric families:", risk_requests)
 risk = value_portfolio(book, market, strict_risk=True, metrics=risk_requests)
 
 # One row per position and metric. The BBB sleeve adds its two tranche measures.
-native_risk = aggregate_metrics(risk, market).to_position_table().to_pandas()
+native_risk = aggregate_metrics(risk).to_position_table().to_pandas()
 risk_table = pd.concat(
     [
         native_risk[["position_id", "metric_id", "value"]].set_axis(
@@ -1702,7 +1702,7 @@ risk = value_portfolio(book, market, strict_risk=True, metrics=risk_requests)
 
 # One row per position and metric.
 risk_table = (
-    aggregate_metrics(risk, market)
+    aggregate_metrics(risk)
     .to_position_table()
     .to_pandas()[["position_id", "metric_id", "value"]]
     .set_axis(["position", "metric", "value"], axis=1)

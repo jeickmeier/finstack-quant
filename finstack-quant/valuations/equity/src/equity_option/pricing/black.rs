@@ -16,9 +16,15 @@ use finstack_quant_models::trees::binomial_tree::{
 };
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
-use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lr_nodes;
+use finstack_quant_valuations_core::instruments::{
+    Instrument, OptionGreekKind, OptionGreeks, SettlementType,
+};
+use finstack_quant_valuations_core::metrics::{MetricContext, MetricId, MetricSeed};
+use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_core::pricer::expect_inst;
+use finstack_quant_valuations_core::results::ValuationResult;
+use std::sync::Arc;
 
 /// Present value using Black–Scholes; result currency is the instrument currency.
 pub(crate) fn compute_pv(
@@ -26,11 +32,19 @@ pub(crate) fn compute_pv(
     curves: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    Ok(price_with_tree(inst, curves, as_of)?.0)
+}
+
+fn price_with_tree(
+    inst: &EquityOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<(Money, Option<TreeValuation>)> {
     if let Some(value) = resolve_lifecycle_value(inst, curves, as_of)? {
-        return Ok(value);
+        return Ok((value, None));
     }
     let ccy = inst.currency;
-    let unit_price = match inst.exercise_style {
+    let (unit_price, tree) = match inst.exercise_style {
         ExerciseStyle::European => {
             let super::inputs::EquityOptionInputs {
                 spot,
@@ -40,11 +54,14 @@ pub(crate) fn compute_pv(
                 t_vol: t,
                 ..
             } = collect_inputs(inst, curves, as_of)?;
-            bs_price_unchecked(spot, inst.strike, r, q, sigma, t, inst.option_type)
+            (
+                bs_price_unchecked(spot, inst.strike, r, q, sigma, t, inst.option_type),
+                None,
+            )
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
-            let (params, _) = early_exercise_market_params(inst, curves, as_of)?;
-            PreparedEquityTree::new(inst, as_of, params.volatility == 0.0)?.price(&params)?
+            let state = TreeValuation::new(inst, curves, as_of)?;
+            (state.unit_price, Some(state))
         }
     };
 
@@ -52,7 +69,10 @@ pub(crate) fn compute_pv(
         unit_price,
         "equity option unit price",
     )?;
-    Money::from_model_value(unit_price * inst.quantity, ccy)
+    Ok((
+        Money::from_model_value(unit_price * inst.quantity, ccy)?,
+        tree,
+    ))
 }
 /// Cash greeks for an equity option (scaled by contract size; vega per 1% vol,
 /// rho per 1bp).
@@ -87,12 +107,10 @@ pub(crate) struct EquityOptionGreeks {
 /// * `inst` - Equity option and contractual exercise dates.
 /// * `curves` - Discount, carry, volatility and spot market data.
 /// * `as_of` - Valuation date of the requested risk.
-/// * `include_tree_theta` - Whether to construct the next calendar day's event-aligned tree for theta.
 pub(crate) fn compute_greeks(
     inst: &EquityOption,
     curves: &MarketContext,
     as_of: Date,
-    include_tree_theta: bool,
 ) -> Result<EquityOptionGreeks> {
     if let Some(lifecycle_value) = resolve_lifecycle_value(inst, curves, as_of)? {
         if inst.quantity == 0.0 {
@@ -205,11 +223,11 @@ pub(crate) fn compute_greeks(
             ..Default::default()
         });
     }
-    let inputs = collect_inputs(inst, curves, as_of)?;
-    let (spot, r, q, sigma, t) = (inputs.spot, inputs.r, inputs.q, inputs.sigma, inputs.t_vol);
-
     match inst.exercise_style {
         ExerciseStyle::European => {
+            let inputs = collect_inputs(inst, curves, as_of)?;
+            let (spot, r, q, sigma, t) =
+                (inputs.spot, inputs.r, inputs.q, inputs.sigma, inputs.t_vol);
             let greeks_unit = bs_greeks(
                 &OptionMarketParams {
                     spot,
@@ -283,48 +301,24 @@ pub(crate) fn compute_greeks(
             })
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
-            let (params, _) = early_exercise_market_params(inst, curves, as_of)?;
-            let tree = PreparedEquityTree::new(inst, as_of, false)?;
-            let rolled_price = if include_tree_theta {
-                let rolled = as_of.next_day().ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "equity theta roll exceeds calendar".into(),
-                    )
-                })?;
-                let cash: f64 = future_discrete_dividends(inst, as_of)
-                    .filter(|(date, _)| *date <= rolled)
-                    .map(|(_, amount)| *amount)
-                    .sum();
-                let market = OptionMarketParams {
-                    spot: params.spot - cash,
-                    time_to_expiry: inst.day_count.year_fraction(
-                        rolled,
-                        inst.expiry,
-                        DayCountContext::default(),
-                    )?,
-                    ..params
-                };
-                let pv = if rolled == inst.expiry {
-                    market.option_type.intrinsic(market.spot, market.strike)
-                } else {
-                    PreparedEquityTree::new(inst, rolled, market.volatility == 0.0)?
-                        .price(&market)?
-                };
-                Some(pv)
-            } else {
-                None
-            };
-            tree_finite_difference_greeks(
-                &params,
-                inst.quantity,
-                rolled_price,
-                inst.metric_pricing_overrides.theta_days_per_year(),
-                |market| tree.price(market),
-            )
+            let state = TreeValuation::new(inst, curves, as_of)?;
+            Ok(EquityOptionGreeks {
+                delta: state.delta()? * inst.quantity,
+                gamma: state.gamma()? * inst.quantity,
+                vega: state.vega(inst, as_of)? * inst.quantity,
+                theta: state.theta(inst, as_of)? * inst.quantity,
+                rho: state.rho()? * inst.quantity / 100.0,
+            })
         }
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static TREE_PRICES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[derive(Debug, Clone)]
 struct PreparedEquityTree {
     tree: BinomialTree,
     rights: Option<Vec<(usize, DividendPhase)>>,
@@ -391,77 +385,137 @@ impl PreparedEquityTree {
             .rights
             .as_deref()
             .map_or(LatticeExercise::American, LatticeExercise::Bermudan);
+        #[cfg(test)]
+        TREE_PRICES.with(|n| n.set(n.get() + 1));
         self.tree.price_at_nodes(params, exercise, &self.dividends)
     }
 }
 
-fn tree_finite_difference_greeks(
-    params: &OptionMarketParams,
-    scale: f64,
-    rolled_price: Option<f64>,
-    theta_days_per_year: f64,
-    mut price_fn: impl FnMut(&OptionMarketParams) -> Result<f64>,
-) -> Result<EquityOptionGreeks> {
-    let base_price = price_fn(params)?;
+/// The exact unscaled base price is needed for gamma and dated theta. It
+/// cannot be recovered by dividing a rounded Money result by the position.
+#[derive(Debug, Clone)]
+pub(crate) struct TreeValuation {
+    params: OptionMarketParams,
+    tree: PreparedEquityTree,
+    unit_price: f64,
+}
 
-    // Delta: small 1%-of-spot central bump (accuracy-limited; the first
-    // difference's noise is O(ε_tree / h), so a small bump is fine).
-    let h_s = params.spot * 0.01;
-    let mut p_up = params.clone();
-    p_up.spot += h_s;
-    let price_up = price_fn(&p_up)?;
-    let mut p_dn = params.clone();
-    p_dn.spot -= h_s;
-    let price_dn = price_fn(&p_dn)?;
+impl MetricSeed for TreeValuation {
+    fn seed(&self, context: &mut MetricContext) {
+        context.set_ext(self.clone());
+    }
+}
 
-    let delta_unit = (price_up - price_dn) / (2.0 * h_s);
+impl TreeValuation {
+    pub(crate) fn new(inst: &EquityOption, curves: &MarketContext, as_of: Date) -> Result<Self> {
+        let params = early_exercise_market_params(inst, curves, as_of)?;
+        let tree = PreparedEquityTree::new(inst, as_of, params.volatility == 0.0)?;
+        let unit_price = tree.price(&params)?;
+        Ok(Self {
+            params,
+            tree,
+            unit_price,
+        })
+    }
 
-    // LR adapts its lattice to spot and strike. A bounded 2%-5% spot
-    // stencil resolves curvature without spanning most of the payoff domain
-    // at high volatility. Both spot evaluations remain strictly positive.
-    let gamma_unit = {
-        let vol_t = params.volatility * params.time_to_expiry.sqrt();
-        let h_g = params.spot * (0.1 * vol_t).clamp(0.02, 0.05);
-        let mut up = params.clone();
-        let mut down = params.clone();
-        up.spot += h_g;
-        down.spot -= h_g;
-        (price_fn(&up)? - 2.0 * base_price + price_fn(&down)?) / (h_g * h_g)
-    };
+    pub(crate) fn greek(
+        &self,
+        inst: &EquityOption,
+        as_of: Date,
+        kind: OptionGreekKind,
+    ) -> Result<OptionGreeks> {
+        let mut result = OptionGreeks::default();
+        match kind {
+            OptionGreekKind::Delta => result.delta = Some(self.delta()? * inst.quantity),
+            OptionGreekKind::Gamma => result.gamma = Some(self.gamma()? * inst.quantity),
+            OptionGreekKind::Vega => result.vega = Some(self.vega(inst, as_of)? * inst.quantity),
+            OptionGreekKind::Theta => result.theta = Some(self.theta(inst, as_of)? * inst.quantity),
+            OptionGreekKind::Rho => result.rho_bp = Some(self.rho()? * inst.quantity / 100.0),
+            _ => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "unsupported equity tree Greek {}",
+                    kind.metric_id()
+                )));
+            }
+        }
+        Ok(result)
+    }
 
-    // Vega (1% vol bump)
-    let h_v = 0.01;
-    let mut p_v_up = params.clone();
-    p_v_up.volatility += h_v;
-    let price_v_up = price_fn(&p_v_up)?;
-    let mut p_v_dn = params.clone();
-    p_v_dn.volatility = (p_v_dn.volatility - h_v).max(0.0);
-    let price_v_dn = price_fn(&p_v_dn)?;
-    let actual_vol_width = p_v_up.volatility - p_v_dn.volatility;
-    let vega_unit = (price_v_up - price_v_dn) / actual_vol_width * h_v;
+    fn spot_pair(&self, h: f64) -> Result<(f64, f64)> {
+        let mut p = self.params.clone();
+        p.spot = self.params.spot + h;
+        let up = self.tree.price(&p)?;
+        p.spot = self.params.spot - h;
+        Ok((up, self.tree.price(&p)?))
+    }
 
-    // Rho: central difference over a ±1% rate bump (wide enough to stay
-    // clear of lattice noise), which gives the PV change per 1%; divided by
-    // 100 below to report per 1bp.
-    let h_r = 0.01;
-    let mut p_r_up = params.clone();
-    p_r_up.rate += h_r;
-    let price_r_up = price_fn(&p_r_up)?;
-    let mut p_r_dn = params.clone();
-    p_r_dn.rate -= h_r;
-    let price_r_dn = price_fn(&p_r_dn)?;
-    let rho_pct = (price_r_up - price_r_dn) / 2.0;
+    fn delta(&self) -> Result<f64> {
+        let h = self.params.spot * 0.01;
+        let (up, down) = self.spot_pair(h)?;
+        Ok((up - down) / (2.0 * h))
+    }
 
-    // The dated roll is one calendar day. Convert to the configured reporting year.
-    let theta_unit = rolled_price.map_or(0.0, |pv| (pv - base_price) * 365.0 / theta_days_per_year);
+    fn gamma(&self) -> Result<f64> {
+        // The adaptive LR grid requires a wider stencil for curvature.
+        let vol_t = self.params.volatility * self.params.time_to_expiry.sqrt();
+        let h = self.params.spot * (0.1 * vol_t).clamp(0.02, 0.05);
+        let (up, down) = self.spot_pair(h)?;
+        Ok((up - 2.0 * self.unit_price + down) / (h * h))
+    }
 
-    Ok(EquityOptionGreeks {
-        delta: delta_unit * scale,
-        gamma: gamma_unit * scale,
-        vega: vega_unit * scale,
-        theta: theta_unit * scale,
-        rho: rho_pct * scale / 100.0,
-    })
+    fn vega(&self, inst: &EquityOption, as_of: Date) -> Result<f64> {
+        let mut p = self.params.clone();
+        p.volatility += 0.01;
+        let up_vol = p.volatility;
+        // A zero-volatility base may admit a deterministic grid that is
+        // over budget for stochastic pricing. Check the shocked budget too.
+        let up = if self.params.volatility == 0.0 {
+            PreparedEquityTree::new(inst, as_of, false)?.price(&p)?
+        } else {
+            self.tree.price(&p)?
+        };
+        p.volatility = (self.params.volatility - 0.01).max(0.0);
+        let down = if self.params.volatility == 0.0 {
+            self.unit_price
+        } else {
+            self.tree.price(&p)?
+        };
+        Ok((up - down) / (up_vol - p.volatility) * 0.01)
+    }
+
+    fn rho(&self) -> Result<f64> {
+        // Central 1% rate shock. The caller scales the result to one bp.
+        let mut p = self.params.clone();
+        p.rate += 0.01;
+        let up = self.tree.price(&p)?;
+        p.rate = self.params.rate - 0.01;
+        Ok((up - self.tree.price(&p)?) / 2.0)
+    }
+
+    fn theta(&self, inst: &EquityOption, as_of: Date) -> Result<f64> {
+        let rolled = as_of.next_day().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("equity theta roll exceeds calendar".into())
+        })?;
+        let cash: f64 = future_discrete_dividends(inst, as_of)
+            .filter(|(date, _)| *date <= rolled)
+            .map(|(_, amount)| *amount)
+            .sum();
+        let market = OptionMarketParams {
+            spot: self.params.spot - cash,
+            time_to_expiry: inst.day_count.year_fraction(
+                rolled,
+                inst.expiry,
+                DayCountContext::default(),
+            )?,
+            ..self.params
+        };
+        let pv = if rolled == inst.expiry {
+            market.option_type.intrinsic(market.spot, market.strike)
+        } else {
+            PreparedEquityTree::new(inst, rolled, market.volatility == 0.0)?.price(&market)?
+        };
+        Ok((pv - self.unit_price) * 365.0 / inst.metric_pricing_overrides.theta_days_per_year())
+    }
 }
 
 /// Registry pricer for Equity Option using Black-Scholes model.
@@ -479,51 +533,48 @@ impl finstack_quant_valuations_core::pricer::Pricer for SimpleEquityOptionBlackP
         )
     }
 
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        self.price_for_metrics_dyn(instrument, market, as_of, &[])
+    }
+
     #[tracing::instrument(
         name = "equity_option.black.price_dyn",
         level = "debug",
-        skip(self, instrument, market),
-        fields(
-            pricer = ?self.key(),
-            inst_id = %instrument.id(),
-            as_of = %as_of,
-        ),
+        skip(self, instrument, market, metrics),
+        fields(pricer = ?self.key(), inst_id = %instrument.id(), as_of = %as_of),
         err,
     )]
-    fn price_dyn(
+    fn price_for_metrics_dyn(
         &self,
-        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<
-        finstack_quant_valuations_core::results::ValuationResult,
-        finstack_quant_valuations_core::pricer::PricingError,
-    > {
-        use finstack_quant_valuations_core::instruments::Instrument;
-
-        // Type-safe downcasting
-        let equity_option = expect_inst::<crate::equity_option::EquityOption>(
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+        metrics: &[MetricId],
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let option = expect_inst::<EquityOption>(
             instrument,
             finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
         )?;
-
-        // Use the provided as_of date for consistency
-        let pv = compute_pv(equity_option, market, as_of).map_err(|e| {
-            finstack_quant_valuations_core::pricer::PricingError::model_failure_with_context(
+        let (pv, tree) = price_with_tree(option, market, as_of).map_err(|e| {
+            PricingError::model_failure_with_context(
                 e.to_string(),
                 finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
-                    equity_option,
+                    option,
                 )
                 .model(self.key().model),
             )
         })?;
-
-        Ok(
-            finstack_quant_valuations_core::results::ValuationResult::stamped(
-                equity_option.id(),
-                as_of,
-                pv,
-            ),
-        )
+        let mut result = ValuationResult::stamped(option.id(), as_of, pv);
+        if !metrics.is_empty()
+            && let Some(tree) = tree
+        {
+            result = result.with_metric_seed(Arc::new(tree));
+        }
+        Ok(result)
     }
 }

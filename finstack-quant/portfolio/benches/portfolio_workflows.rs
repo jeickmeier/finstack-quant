@@ -16,8 +16,10 @@ use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_portfolio::replay::{
     ReplayConfig, ReplayErrorPolicy, ReplayMode, ReplayTimeline, replay_portfolio,
 };
-use finstack_quant_portfolio::scenarios::scenario_pnl;
-use finstack_quant_portfolio::valuation::{PortfolioValuationOptions, RequestedMetrics};
+use finstack_quant_portfolio::scenarios::{apply_scenario_and_revalue, scenario_pnl};
+use finstack_quant_portfolio::valuation::{
+    PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+};
 use finstack_quant_scenarios::{CurveKind, OperationSpec, ScenarioSpec};
 use std::hint::black_box;
 
@@ -50,18 +52,59 @@ fn bench_scenario_pnl_workflows(criterion: &mut Criterion) {
     let market = create_market_context();
     let config = FinstackConfig::default();
 
+    // The attribution fixture removes unsupported credit rows from the source book.
+    assert_eq!(portfolio.positions().len(), 110);
+    let check = |scenarios: &[ScenarioSpec]| {
+        let opts = PortfolioValuationOptions {
+            strict_risk: true,
+            metrics: RequestedMetrics::Only(vec![]),
+        };
+        let base = value_portfolio(&portfolio, &market, &config, &opts).expect("opening marks");
+        let items = scenario_pnl(&portfolio, scenarios, &market, &config).expect("scenario batch");
+        assert_eq!(items.len(), scenarios.len());
+        for (item, scenario) in items.iter().zip(scenarios) {
+            assert_eq!(item.scenario_id, scenario.id);
+            let fresh =
+                apply_scenario_and_revalue(&portfolio, scenario, &market, &config, Some(&opts))
+                    .expect("independent full reprice")
+                    .valuation;
+            let expected = fresh
+                .total_base_currency
+                .checked_sub(base.total_base_currency)
+                .expect("same currency");
+            assert!(expected.amount().abs() > 1e-6);
+            assert_eq!(item.pnl.total, expected);
+            assert_eq!(item.pnl.by_position.len(), portfolio.positions().len());
+            for ((id, pnl), (fresh_id, row)) in
+                item.pnl.by_position.iter().zip(&fresh.position_values)
+            {
+                assert_eq!(id, fresh_id);
+                assert_eq!(
+                    *pnl,
+                    row.value_base
+                        .checked_sub(base.position_values[id].value_base)
+                        .expect("same currency")
+                );
+            }
+        }
+    };
+
     let single = market_scenarios(1);
-    group.bench_function("single/120pos", |bencher| {
-        bencher.iter(|| {
-            scenario_pnl(
-                black_box(&portfolio),
-                black_box(&single),
-                black_box(&market),
-                black_box(&config),
-            )
-            .expect("single scenario P&L benchmark")
-        });
-    });
+    group.bench_function(
+        format!("single/{}pos", portfolio.positions().len()),
+        |bencher| {
+            check(&single);
+            bencher.iter(|| {
+                scenario_pnl(
+                    black_box(&portfolio),
+                    black_box(&single),
+                    black_box(&market),
+                    black_box(&config),
+                )
+                .expect("single scenario P&L benchmark")
+            });
+        },
+    );
 
     for scenario_count in [10usize, 100] {
         let scenarios = market_scenarios(scenario_count);
@@ -70,6 +113,9 @@ fn bench_scenario_pnl_workflows(criterion: &mut Criterion) {
             BenchmarkId::new("repeated_single", scenario_count),
             &scenario_count,
             |bencher, _| {
+                for scenario in &scenarios {
+                    check(std::slice::from_ref(scenario));
+                }
                 bencher.iter(|| {
                     scenarios
                         .iter()
@@ -91,6 +137,7 @@ fn bench_scenario_pnl_workflows(criterion: &mut Criterion) {
             BenchmarkId::new("bounded_batch", scenario_count),
             &scenario_count,
             |bencher, _| {
+                check(&scenarios);
                 bencher.iter(|| {
                     scenario_pnl(
                         black_box(&portfolio),

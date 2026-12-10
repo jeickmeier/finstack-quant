@@ -11,7 +11,9 @@
 ///
 /// `metrics` entries name a built-in `MetricId` variant; the optional `custom`
 /// list takes string ids registered through `MetricId::custom`. Every
-/// calculator is wrapped in an `Arc`.
+/// calculator is wrapped in an `Arc`. The optional third tuple element
+/// names a [`MetricAggregation`](crate::metrics::MetricAggregation) variant.
+/// Without it the owner supplies no sizing or aggregation convention.
 ///
 /// See unit tests and `examples/` for usage.
 #[macro_export]
@@ -23,7 +25,7 @@ macro_rules! register_metrics {
             $(($metric_id:ident, $calculator:expr_2021 $(, $aggregation:ident)?)),* $(,)?
         ]
         $(, custom: [
-            $(($custom_id:literal, $custom_calculator:expr_2021)),* $(,)?
+            $(($custom_id:literal, $custom_calculator:expr_2021 $(, $custom_aggregation:ident)?)),* $(,)?
         ])?
         $(,)?
     ) => {{
@@ -35,11 +37,8 @@ macro_rules! register_metrics {
                 Arc::new($calculator), &[$instrument] $(, $aggregation)?);
         )*
         $($(
-            $registry.register_metric(
-                MetricId::custom($custom_id),
-                Arc::new($custom_calculator),
-                &[$instrument],
-            )?;
+            $crate::register_metrics!(@register $registry, MetricId::custom($custom_id),
+                Arc::new($custom_calculator), &[$instrument] $(, $custom_aggregation)?);
         )*)?
     }};
     (@register $registry:expr_2021, $id:expr_2021, $calculator:expr_2021, $instruments:expr_2021) => {
@@ -102,12 +101,24 @@ mod tests {
                 (Accrued, DummyCalculator, NativeMoney),
                 (Ytm, DummyCalculator),
             ],
-            custom: [("custom_metric", DummyCalculator)]
+            custom: [("custom_metric", DummyCalculator, NativeMoney)]
         }
 
         assert!(registry.is_applicable(&MetricId::Accrued, InstrumentType::Bond));
         assert!(registry.is_applicable(&MetricId::Ytm, InstrumentType::Bond));
-        assert!(registry.is_applicable(&MetricId::custom("custom_metric"), InstrumentType::Bond));
+        let custom = MetricId::custom("custom_metric");
+        let basis = registry
+            .declared_basis(&custom, InstrumentType::Bond)
+            .unwrap();
+        assert_eq!(
+            basis.aggregation,
+            crate::metrics::MetricAggregation::NativeMoney
+        );
+        assert!(
+            registry
+                .declared_basis(&MetricId::Ytm, InstrumentType::Bond)
+                .is_none()
+        );
         Ok(())
     }
 }

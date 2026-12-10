@@ -26,8 +26,7 @@ impl MetricCalculator for YieldDv01Calculator {
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let duration_mod = context.computed_metric(&MetricId::DurationMod)?;
-        let ytm = context.computed_metric(&MetricId::Ytm)?;
-        let price = super::yield_risk_basis(context, ytm)?.price;
+        let price = super::yield_risk_basis(context)?.price;
         Ok(-(price * duration_mod * 0.0001))
     }
 }

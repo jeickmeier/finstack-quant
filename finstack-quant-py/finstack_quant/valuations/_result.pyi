@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.valuations import MetricFailure
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
@@ -41,7 +42,13 @@ class ValuationResult(_FactoryOnly):
     >>> from finstack_quant.valuations.instruments import Bond, price_instrument
     >>> as_of = datetime.date(2024, 1, 15)
     >>> bond = Bond.fixed(
-    ...     "B", Money(1000.0, Currency("USD")), Rate(0.05), as_of, datetime.date(2026, 1, 15), StubKind.NONE, "USD-OIS"
+    ...     "B",
+    ...     Money(1000.0, Currency("USD")),
+    ...     Rate(0.05),
+    ...     as_of,
+    ...     datetime.date(2026, 1, 15),
+    ...     StubKind.NONE,
+    ...     "USD-OIS",
     ... )
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
     >>> result = price_instrument(bond, market, "2024-01-15", metrics=["ytm", "dv01"])
@@ -596,6 +603,24 @@ class ValuationResult(_FactoryOnly):
         ------
         ValueError
             If the metadata cannot be serialized to a Python object.
+        """
+        ...
+
+    @property
+    def metric_failure(self) -> MetricFailure | None:
+        """Describe an isolated risk failure after successful base pricing.
+
+        Returns
+        -------
+        MetricFailure or None
+            The failed metric or dependency in ``metric_id``, the other
+            ``withheld_metrics``, the typed ``cause`` and diagnostic ``message``.
+            Returns ``None`` for successful enrichment or a PV-only request.
+
+        Raises
+        ------
+        ValueError
+            If the diagnostic cannot be converted to a Python object.
         """
         ...
 

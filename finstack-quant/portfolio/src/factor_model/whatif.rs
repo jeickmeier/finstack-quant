@@ -262,6 +262,7 @@ impl FactorModel {
         let (stressed_market, changed_factor_keys) =
             self.stressed_market_with_factor_keys(portfolio, market, as_of, stresses)?;
 
+        let fx_revision = market.fx().and_then(|fx| fx.get_quote_revision());
         let base_valuation = evaluate_raw_portfolio(RawEvaluationInput {
             portfolio,
             market,
@@ -272,25 +273,24 @@ impl FactorModel {
 
         let affected_indices = changed_factor_keys
             .as_ref()
-            .map(|changed_factor_keys| -> Result<Option<Vec<usize>>> {
-                if changed_factor_keys
-                    .iter()
-                    .any(|key| matches!(key, crate::dependencies::MarketFactorKey::Fx { .. }))
+            .and_then(|changed_factor_keys| {
+                if crate::dependencies::fx_changed(market, fx_revision, &stressed_market)
+                    || changed_factor_keys
+                        .iter()
+                        .any(|key| matches!(key, crate::dependencies::MarketFactorKey::Fx { .. }))
                 {
                     // Translation through bumped spot FX can move every cross-currency
                     // position, including instruments that do not declare an FX
                     // dependency. Reprice the whole book so convert_to_base sees the
                     // bumped matrix.
-                    Ok(None)
+                    None
                 } else {
-                    Ok(Some(portfolio.dependency_index().affected_positions(
-                        changed_factor_keys,
-                        &stressed_market,
-                    )?))
+                    portfolio
+                        .dependency_index()
+                        .affected_between(changed_factor_keys, market, &stressed_market)
+                        .ok()
                 }
-            })
-            .transpose()?
-            .flatten();
+            });
         let stressed_valuation = evaluate_raw_portfolio(RawEvaluationInput {
             portfolio,
             market: &stressed_market,
