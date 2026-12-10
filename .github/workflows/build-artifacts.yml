@@ -221,6 +221,11 @@ jobs:
           cache: true
           install_args: node npm:playwright
 
+      # The mise cache restores the Playwright CLI but not its per-user browser
+      # cache, so install the matching headless shell on every fresh runner.
+      - name: Install Playwright browser
+        run: playwright install chromium --only-shell
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist-wasm
