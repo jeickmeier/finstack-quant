@@ -255,18 +255,23 @@ mod tests {
     }
 
     #[test]
-    fn binomial_pmf_all_matches_statrs() {
-        use statrs::distribution::{Binomial, Discrete};
+    fn binomial_pmf_all_matches_log_factorial_reference() {
+        let log_pmf_ref = |n: usize, k: usize, p: f64| -> f64 {
+            let log_choose = libm::lgamma((n + 1) as f64)
+                - libm::lgamma((k + 1) as f64)
+                - libm::lgamma((n - k + 1) as f64);
+            let log_prob = log_choose + (k as f64) * p.ln() + ((n - k) as f64) * (-p).ln_1p();
+            log_prob.exp()
+        };
 
         for &(n, p) in &[(10usize, 0.3f64), (50, 0.05), (126, 0.5), (20, 0.9)] {
-            let reference = Binomial::new(p, n as u64).expect("valid binomial");
             let pmf = binomial_pmf_all(n, p).expect("valid probability should produce a PMF");
             assert_eq!(pmf.len(), n + 1);
             for (k, &prob) in pmf.iter().enumerate() {
-                let expected = reference.pmf(k as u64);
+                let expected = log_pmf_ref(n, k, p);
                 assert!(
                     (prob - expected).abs() < 1e-10,
-                    "n={n}, k={k}, p={p}: recurrence {prob} vs statrs {expected}"
+                    "n={n}, k={k}, p={p}: recurrence {prob} vs log-factorial {expected}"
                 );
             }
             let total: f64 = pmf.iter().sum();
@@ -292,13 +297,22 @@ mod tests {
 
     #[test]
     fn binomial_pmf_matches_independent_distribution_at_extreme_probabilities() {
-        use statrs::distribution::{Binomial, Discrete};
-        for (n, p) in [(2_000, 0.001), (2_000, 0.5), (2_000, 0.999)] {
-            let reference = Binomial::new(p, n as u64).expect("valid distribution");
+        for (n, p) in [(2_000usize, 0.001_f64), (2_000, 0.5), (2_000, 0.999)] {
             let values = binomial_pmf_all(n, p).expect("valid probability");
             assert!((values.iter().sum::<f64>() - 1.0).abs() < 1e-10);
+            let log_p = p.ln();
+            let log_1mp = (-p).ln_1p();
+            let log_n_fact = libm::lgamma((n + 1) as f64);
             for (k, actual) in values.into_iter().enumerate() {
-                assert!((actual - reference.pmf(k as u64)).abs() < 1e-10);
+                let log_pmf =
+                    log_n_fact - libm::lgamma((k + 1) as f64) - libm::lgamma((n - k + 1) as f64)
+                        + (k as f64) * log_p
+                        + ((n - k) as f64) * log_1mp;
+                let expected = log_pmf.exp();
+                assert!(
+                    (actual - expected).abs() < 1e-10,
+                    "n={n}, p={p}, k={k}: actual={actual}, expected={expected}"
+                );
             }
         }
     }

@@ -313,23 +313,105 @@ fn triangular_key_rate_bumps_partition_the_parallel_hazard_shift() {
         .apply_bump(BumpSpec::parallel_bp(10.0))
         .expect("parallel bump");
 
-    let mut summed = [0.0; 4];
+    let query_times = [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 7.5, 10.0, 12.0];
+    let mut summed_rates = vec![0.0; query_times.len()];
+    let mut summed_integrals = vec![0.0; query_times.len()];
     for i in 0..buckets.len() {
         let bumped = curve.apply_bump(spec_for(i)).expect("key-rate bump");
-        for (k, ((_, base_lambda), (_, lambda))) in
-            curve.iter_knots().zip(bumped.iter_knots()).enumerate()
-        {
-            summed[k] += lambda - base_lambda;
+        for (idx, &t) in query_times.iter().enumerate() {
+            summed_rates[idx] += bumped.hazard_rate(t).unwrap() - curve.hazard_rate(t).unwrap();
+            summed_integrals[idx] += bumped.integrated_hazard(0.0, t).unwrap()
+                - curve.integrated_hazard(0.0, t).unwrap();
         }
     }
-    for (k, ((_, base_lambda), (_, lambda))) in
-        curve.iter_knots().zip(parallel.iter_knots()).enumerate()
-    {
-        assert!((summed[k] - (lambda - base_lambda)).abs() < 1e-15);
+    for (idx, &t) in query_times.iter().enumerate() {
+        let par_rate_diff = parallel.hazard_rate(t).unwrap() - curve.hazard_rate(t).unwrap();
+        let par_int_diff =
+            parallel.integrated_hazard(0.0, t).unwrap() - curve.integrated_hazard(0.0, t).unwrap();
+        assert!(
+            (summed_rates[idx] - par_rate_diff).abs() < 1e-15,
+            "rate partition mismatch at t={t}"
+        );
+        assert!(
+            (summed_integrals[idx] - par_int_diff).abs() < 1e-14,
+            "integral partition mismatch at t={t}"
+        );
     }
     let first = curve.apply_bump(spec_for(0)).expect("first bucket");
-    let lambda_2y = first.iter_knots().nth(1).expect("2y knot").1;
-    assert!((lambda_2y - (0.012 + 0.5 * 0.0010)).abs() < 1e-15);
+    assert!((first.hazard_rate(2.0).unwrap() - (0.012 + 0.5 * 0.0010)).abs() < 1e-15);
+
+    // Flat curve key-rate ladder distributes 10Y survival risk across all four buckets
+    // and sums exactly to the parallel shift (and round-trips through JSON).
+    let flat = HazardCurve::flat("FLAT-KR", base, 0.02, 0.40, DayCount::Act365F).unwrap();
+    let flat_parallel = flat.apply_bump(BumpSpec::parallel_bp(10.0)).unwrap();
+    let mut flat_int_sum = 0.0;
+    for i in 0..buckets.len() {
+        let bumped = flat.apply_bump(spec_for(i)).unwrap();
+        let diff = bumped.integrated_hazard(0.0, 10.0).unwrap()
+            - flat.integrated_hazard(0.0, 10.0).unwrap();
+        assert!(diff > 0.0, "flat curve bucket {i} must carry positive risk");
+        flat_int_sum += diff;
+        // Overlay persists across JSON round-trip.
+        let json = serde_json::to_string(&bumped).unwrap();
+        let restored: HazardCurve = serde_json::from_str(&json).unwrap();
+        assert!(
+            (restored.sp(10.0).unwrap() - bumped.sp(10.0).unwrap()).abs() < 1e-15,
+            "overlay roundtrip mismatch on bucket {i}"
+        );
+    }
+    let flat_par_diff = flat_parallel.integrated_hazard(0.0, 10.0).unwrap()
+        - flat.integrated_hazard(0.0, 10.0).unwrap();
+    assert!((flat_int_sum - flat_par_diff).abs() < 1e-14);
+}
+
+#[test]
+fn conditioned_hazard_bumps_use_live_coordinates_and_leave_expired_knots_untouched() {
+    let base = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+    let curve = HazardCurve::builder("COND-KR")
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .recovery_rate(0.40)
+        .knots([
+            (1.0, 0.010),
+            (3.0, 0.015),
+            (5.0, 0.020),
+            (7.0, 0.025),
+            (10.0, 0.030),
+        ])
+        .build()
+        .unwrap();
+    let cond = curve.condition(base + Duration::days(365 * 2)).unwrap();
+    let bumped = cond
+        .apply_bump(BumpSpec::triangular_key_rate_bp(3.0, 5.0, 7.0, 10.0))
+        .unwrap();
+
+    // Live 5Y (source 7Y) shifts +10bp, live 3Y (source 5Y) unchanged, expired 1Y untouched.
+    assert!((bumped.hazard_rate(5.0).unwrap() - 0.0260).abs() < 1e-15);
+    assert!((bumped.hazard_rate(3.0).unwrap() - 0.0200).abs() < 1e-15);
+    assert!((bumped.source_hazard_rate(1.0).unwrap() - 0.010).abs() < 1e-15);
+    let target_5y = cond.base_date() + Duration::days(365 * 5);
+    assert!((bumped.hazard_rate_on_date(target_5y).unwrap() - 0.0260).abs() < 1e-15);
+
+    // Downward parallel shock succeeds even when an expired knot is smaller than the shock.
+    let low_front = HazardCurve::builder("LOW-FRONT")
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .recovery_rate(0.40)
+        .knots([(1.0, 0.0005), (5.0, 0.020)])
+        .build()
+        .unwrap();
+    let cond_1y = low_front.condition(base + Duration::days(365)).unwrap();
+    let down = cond_1y
+        .apply_bump(BumpSpec::parallel_bp(-10.0))
+        .expect("expired 5bp knot must not block -10bp live parallel bump");
+    assert!((down.hazard_rate(2.0).unwrap() - 0.0190).abs() < 1e-15);
+    assert!((down.source_hazard_rate(0.5).unwrap() - 0.0005).abs() < 1e-15);
+
+    // Negative live intensity under a triangular key-rate bump is rejected atomically.
+    assert!(
+        cond.apply_bump(BumpSpec::triangular_key_rate_bp(3.0, 5.0, 7.0, -300.0))
+            .is_err()
+    );
 }
 
 mod seniority_tests {

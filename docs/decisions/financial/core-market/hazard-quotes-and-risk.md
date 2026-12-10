@@ -104,6 +104,20 @@ remain pending; observed implementation evidence stays separate below.
    This operation is distinct from both a continuous-zero factor shock and a
    fitted CDS quote bump, even when their ordinary outputs look similar.
 
+   **Accepted amendment (2026-12-09, Core Stepwise Audit Slice 6):** Conditioned
+   hazard curves evaluate bump weights in live remaining-maturity coordinates
+   `rem = source_t - offset` and leave expired knots (`source_t <= offset`)
+   untouched (neither mutated nor rejected on downward shocks). Additive
+   `TriangularKeyRate` shocks apply a continuous piecewise-linear intensity
+   overlay `Δλ(u) = shift * w(u - offset)` on `u >= offset` via
+   `PiecewiseLinearAdjustment` (persisted on `RawHazardCurve`, analytically
+   integrated alongside base piecewise-constant segments, and validated
+   non-negative `λ_base + Δλ >= 0` across all live knots, adjustment
+   breakpoints, and the constant tail), supporting key-rate ladders uniformly
+   on both multi-knot and `HazardCurve::flat` curves. Direct `Parallel` shocks
+   on unadjusted curves update live intensities directly (and merge onto the
+   overlay when an overlay is already active).
+
 5. **Target parameters and quotes exactly.** Direct individual targets name
    exact existing positive ending parameters, scoped to the selected source.
    Reject off-grid/missing/nonfinite/duplicate targets, including requests beyond

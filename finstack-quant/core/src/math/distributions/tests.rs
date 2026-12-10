@@ -3,21 +3,20 @@ use super::*;
 #[test]
 fn test_chi_squared_quantile_roundtrip() {
     let df = 5.0;
-    let test_probs = [0.1, 0.25, 0.5, 0.75, 0.9];
+    // 60-digit Decimal reference quantiles for chi-squared(df = 5).
+    let refs = [
+        (0.1_f64, 1.610_307_986_962_323_f64),
+        (0.25_f64, 2.674_602_809_432_163_f64),
+        (0.5_f64, 4.351_460_191_095_527_f64),
+        (0.75_f64, 6.625_679_763_829_25_f64),
+        (0.9_f64, 9.236_356_899_781_118_f64),
+    ];
 
-    for &p in &test_probs {
+    for (p, expected) in refs {
         let x = chi_squared_quantile(p, df).expect("Valid p and df");
-        let p_back = {
-            use statrs::distribution::{ChiSquared, ContinuousCDF};
-            ChiSquared::new(df).expect("valid df").cdf(x)
-        };
         assert!(
-            (p - p_back).abs() < 1e-10,
-            "Round-trip failed for p={}, df={}, got x={}, p_back={}",
-            p,
-            df,
-            x,
-            p_back
+            (x - expected).abs() < 1e-11,
+            "Quantile mismatch for p={p}, df={df}: got x={x}, expected={expected}"
         );
     }
 }
@@ -54,8 +53,6 @@ fn chi_squared_quantile_resolves_four_degree_lower_tail_mass() {
 
 #[test]
 fn chi_squared_quantile_supports_fractional_degrees_and_checks_subnormal_results() {
-    use statrs::function::gamma::ln_gamma;
-
     for (df, p) in [(0.01, 0.5), (0.1, 0.5), (0.1, 1e-12), (2.00001, 1e-6)] {
         let quantile = chi_squared_quantile(p, df).expect("valid fractional df");
         assert!(quantile.is_finite() && quantile > 0.0);
@@ -72,7 +69,7 @@ fn chi_squared_quantile_supports_fractional_degrees_and_checks_subnormal_results
             })
             .sum::<f64>()
             / f64::from(intervals);
-        let cdf = (a * y.ln() - ln_gamma(a + 1.0)).exp() * integral;
+        let cdf = (a * y.ln() - libm::lgamma(a + 1.0)).exp() * integral;
         assert!(
             (cdf / p - 1.0).abs() < 1e-10,
             "df={df}, p={p}: quantile={quantile}, integral CDF={cdf}"
@@ -90,16 +87,22 @@ fn chi_squared_quantile_supports_fractional_degrees_and_checks_subnormal_results
 
 #[test]
 fn chi_squared_quantile_verifies_relative_upper_tail_accuracy() {
-    use statrs::distribution::{ChiSquared, ContinuousCDF};
-
+    // 60-digit Decimal upper-tail reference quantiles for the exact IEEE-754
+    // double `p = 1.0 - 1e-12` (whose complement is `9.999778782798785e-13`).
     let p = 1.0 - 1e-12;
-    for df in [0.01, 0.1, 1.0, 4.0, 30.0, 1_000.0] {
+    let refs = [
+        (0.01_f64, 38.680_511_672_683_04_f64),
+        (0.1_f64, 43.395_360_961_525_26_f64),
+        (1.0_f64, 50.844_171_332_449_17_f64),
+        (4.0_f64, 62.199_792_058_107_59_f64),
+        (30.0_f64, 120.052_092_067_524_03_f64),
+        (1_000.0_f64, 1_347.620_221_764_636_7_f64),
+    ];
+    for (df, expected) in refs {
         let x = chi_squared_quantile(p, df).expect("valid upper tail");
-        let survival = ChiSquared::new(df).expect("valid df").sf(x);
         assert!(
-            (survival / (1.0 - p) - 1.0).abs() < 1e-9,
-            "df={df}: survival={survival}, target={}",
-            1.0 - p
+            (x - expected).abs() / expected < 1e-11,
+            "df={df}: x={x}, expected={expected}"
         );
     }
 }

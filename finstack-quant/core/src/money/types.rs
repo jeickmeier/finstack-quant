@@ -764,9 +764,9 @@ impl Money {
     /// # Errors
     ///
     /// Returns `InputError::NonFiniteValue` for a NaN or infinite scalar,
-    /// `InputError::ConversionOverflow` when the scalar's text is outside the
-    /// Decimal domain or the product overflows, or
-    /// `InputError::DecimalUnderflow` when a nonzero product rounds to zero.
+    /// `InputError::ConversionOverflow` when the product's magnitude exceeds
+    /// the Decimal range, or `InputError::DecimalUnderflow` when a nonzero
+    /// product rounds to zero at 28 decimal places.
     ///
     /// # Arguments
     ///

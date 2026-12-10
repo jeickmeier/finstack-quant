@@ -4548,6 +4548,10 @@ class CurveStateHazard(TypedDict):
     Hazard curve state
     """
 
+    adjustment: NotRequired[PiecewiseLinearAdjustment | None]
+    """
+    Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+    """
     base: DateWire
     """
     Base date.
@@ -6036,6 +6040,10 @@ class PriorMarketObjectHazardCurve(TypedDict):
     Pre-built default hazard-rate curve.
     """
 
+    adjustment: NotRequired[PiecewiseLinearAdjustment | None]
+    """
+    Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+    """
     base: DateWire
     """
     Base date.

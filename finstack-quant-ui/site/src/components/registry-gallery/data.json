@@ -793,8 +793,8 @@
           "id": "CDX-NA-IG-46_CORR",
           "detachment_points": [3, 7.000000000000001, 10, 15, 30],
           "correlations": [
-            0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-            0.23176095147543135, 0.24888578922990862
+            0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+            0.23176095139664288, 0.2488857885072075
           ]
         },
         {
@@ -1379,8 +1379,8 @@
           "id": "CDX-NA-IG-46_CORR",
           "detachment_points": [3, 7.000000000000001, 10, 15, 30],
           "correlations": [
-            0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-            0.23176095147543135, 0.24888578922990862
+            0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+            0.23176095139664288, 0.2488857885072075
           ]
         },
         {
@@ -7364,8 +7364,8 @@
                 "id": "CDX-NA-IG-46_CORR",
                 "detachment_points": [3, 7.000000000000001, 10, 15, 30],
                 "correlations": [
-                  0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-                  0.23176095147543135, 0.24888578922990862
+                  0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+                  0.23176095139664288, 0.2488857885072075
                 ]
               },
               {
@@ -7634,11 +7634,11 @@
           "report": {
             "success": true,
             "residuals": {
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 3.4694469519666666e-13,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.7976501084164e-11,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 2.3129646346666666e-14,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 8.673617379999998e-14,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.083454193566667e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 1.1564823173333334e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.779869192787602e-11,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 1.0408340855866666e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 1.7347234759749997e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.517135062566667e-13,
               "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 5.796144814107507e-8,
               "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.699663409488906e-9,
               "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005784977531730906,
@@ -7651,12 +7651,12 @@
               "USD-OIS:USD-SOFR-DEP-1M:tolerance_ratio": 5.911715561524033e-9,
               "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
             },
-            "iterations": 436,
-            "objective_value": 0.0000014521793352087885,
-            "max_residual": 8.797650108416401e-14,
-            "rmse": 2.6356468180041686e-14,
+            "iterations": 437,
+            "objective_value": 0.0000014521793352081157,
+            "max_residual": 8.779869192787602e-14,
+            "rmse": 2.6319371895720945e-14,
             "max_residual_ratio": 0.000005784977531730906,
-            "rmse_ratio": 0.0000014521793352087885,
+            "rmse_ratio": 0.0000014521793352081157,
             "validation_passed": true,
             "convergence_reason": "Plan execution completed",
             "metadata": {
@@ -7740,18 +7740,18 @@
             "CDX-NA-IG-46-BASE-CORR-STEP": {
               "success": true,
               "residuals": {
-                "CDX-IG-46-0-3": 3.469446951966667e-16,
-                "CDX-IG-46-10-15": 8.797650108416401e-14,
-                "CDX-IG-46-15-30": 2.3129646346666666e-17,
-                "CDX-IG-46-3-7": 8.673617379999998e-17,
-                "CDX-IG-46-7-10": 7.083454193566667e-16
+                "CDX-IG-46-0-3": -1.1564823173333334e-16,
+                "CDX-IG-46-10-15": 8.779869192787602e-14,
+                "CDX-IG-46-15-30": -1.0408340855866667e-16,
+                "CDX-IG-46-3-7": 1.7347234759749996e-16,
+                "CDX-IG-46-7-10": 7.517135062566667e-16
               },
-              "iterations": 36,
-              "objective_value": 3.934588904831341e-14,
-              "max_residual": 8.797650108416401e-14,
-              "rmse": 3.934588904831341e-14,
+              "iterations": 37,
+              "objective_value": 3.9266346094248173e-14,
+              "max_residual": 8.779869192787602e-14,
+              "rmse": 3.9266346094248173e-14,
               "validation_passed": true,
-              "convergence_reason": "generic bootstrap calibration converged: max_residual (8.80e-14) within tolerance (1.00e-3)",
+              "convergence_reason": "generic bootstrap calibration converged: max_residual (8.78e-14) within tolerance (1.00e-3)",
               "metadata": {
                 "solver_max_iterations": "100",
                 "solver_tolerance": "1.00e-12",
@@ -7775,7 +7775,7 @@
                 "version": "0.11.0"
               },
               "worst_quote_id": "CDX-IG-46-10-15",
-              "worst_quote_residual": 8.797650108416401e-14,
+              "worst_quote_residual": 8.779869192787602e-14,
               "success_tolerance": 0.001,
               "solver_method": "sequential_bootstrap",
               "residual_units": "discounted_upfront_fraction"
@@ -12998,8 +12998,8 @@
                 "id": "CDX-NA-IG-46_CORR",
                 "detachment_points": [3, 7.000000000000001, 10, 15, 30],
                 "correlations": [
-                  0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-                  0.23176095147543135, 0.24888578922990862
+                  0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+                  0.23176095139664288, 0.2488857885072075
                 ]
               },
               {
@@ -13285,11 +13285,11 @@
           "report": {
             "success": true,
             "residuals": {
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 3.4694469519666666e-13,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.7976501084164e-11,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 2.3129646346666666e-14,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 8.673617379999998e-14,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.083454193566667e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 1.1564823173333334e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.779869192787602e-11,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 1.0408340855866666e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 1.7347234759749997e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.517135062566667e-13,
               "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 5.796144814107507e-8,
               "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.699663409488906e-9,
               "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005784977531730906,
@@ -13302,12 +13302,12 @@
               "USD-OIS:USD-SOFR-DEP-1M:tolerance_ratio": 5.911715561524033e-9,
               "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
             },
-            "iterations": 436,
-            "objective_value": 0.0000014521793352087885,
-            "max_residual": 8.797650108416401e-14,
-            "rmse": 2.6356468180041686e-14,
+            "iterations": 437,
+            "objective_value": 0.0000014521793352081157,
+            "max_residual": 8.779869192787602e-14,
+            "rmse": 2.6319371895720945e-14,
             "max_residual_ratio": 0.000005784977531730906,
-            "rmse_ratio": 0.0000014521793352087885,
+            "rmse_ratio": 0.0000014521793352081157,
             "validation_passed": true,
             "convergence_reason": "Plan execution completed",
             "metadata": {
@@ -13391,18 +13391,18 @@
             "CDX-NA-IG-46-BASE-CORR-STEP": {
               "success": true,
               "residuals": {
-                "CDX-IG-46-0-3": 3.469446951966667e-16,
-                "CDX-IG-46-10-15": 8.797650108416401e-14,
-                "CDX-IG-46-15-30": 2.3129646346666666e-17,
-                "CDX-IG-46-3-7": 8.673617379999998e-17,
-                "CDX-IG-46-7-10": 7.083454193566667e-16
+                "CDX-IG-46-0-3": -1.1564823173333334e-16,
+                "CDX-IG-46-10-15": 8.779869192787602e-14,
+                "CDX-IG-46-15-30": -1.0408340855866667e-16,
+                "CDX-IG-46-3-7": 1.7347234759749996e-16,
+                "CDX-IG-46-7-10": 7.517135062566667e-16
               },
-              "iterations": 36,
-              "objective_value": 3.934588904831341e-14,
-              "max_residual": 8.797650108416401e-14,
-              "rmse": 3.934588904831341e-14,
+              "iterations": 37,
+              "objective_value": 3.9266346094248173e-14,
+              "max_residual": 8.779869192787602e-14,
+              "rmse": 3.9266346094248173e-14,
               "validation_passed": true,
-              "convergence_reason": "generic bootstrap calibration converged: max_residual (8.80e-14) within tolerance (1.00e-3)",
+              "convergence_reason": "generic bootstrap calibration converged: max_residual (8.78e-14) within tolerance (1.00e-3)",
               "metadata": {
                 "solver_max_iterations": "100",
                 "solver_tolerance": "1.00e-12",
@@ -13426,7 +13426,7 @@
                 "version": "0.11.0"
               },
               "worst_quote_id": "CDX-IG-46-10-15",
-              "worst_quote_residual": 8.797650108416401e-14,
+              "worst_quote_residual": 8.779869192787602e-14,
               "success_tolerance": 0.001,
               "solver_method": "sequential_bootstrap",
               "residual_units": "discounted_upfront_fraction"
@@ -64696,8 +64696,8 @@
         {
           "beta": 0.193303567437568,
           "std_err": 0.05525247321898878,
-          "ci_lower": 0.08483659723036405,
-          "ci_upper": 0.3017705376447719,
+          "ci_lower": 0.08483659723034497,
+          "ci_upper": 0.301770537644791,
           "n_obs": 756,
           "confidence_level": 0.95
         },
@@ -69065,8 +69065,8 @@
         "default_point": null,
         "horizons": [0.5, 1, 2, 3, 5, 10],
         "default_probabilities": [
-          0.0019500516120603815, 0.020759845258390343, 0.07525079984838666,
-          0.1207911503784265, 0.1833658439745175, 0.26423686540063307
+          0.0019500516121412261, 0.020759845259313587, 0.07525079984505767,
+          0.1207911503726386, 0.18336584395798722, 0.26423686540063307
         ],
         "distance_to_default": [
           2.8861305666443076, 2.038302495063963, 1.4377619824632548,
@@ -69076,31 +69076,31 @@
           {
             "grade": "BBB",
             "central_pd": 0.002,
-            "input_pd": 0.0019500516120603815,
+            "input_pd": 0.0019500516121412261,
             "grade_index": 3
           },
           {
             "grade": "B",
             "central_pd": 0.04,
-            "input_pd": 0.020759845258390343,
+            "input_pd": 0.020759845259313587,
             "grade_index": 5
           },
           {
             "grade": "CCC",
             "central_pd": 0.12,
-            "input_pd": 0.07525079984838666,
+            "input_pd": 0.07525079984505767,
             "grade_index": 6
           },
           {
             "grade": "CCC",
             "central_pd": 0.12,
-            "input_pd": 0.1207911503784265,
+            "input_pd": 0.1207911503726386,
             "grade_index": 6
           },
           {
             "grade": "CCC",
             "central_pd": 0.12,
-            "input_pd": 0.1833658439745175,
+            "input_pd": 0.18336584395798722,
             "grade_index": 6
           },
           {
@@ -69111,19 +69111,19 @@
           }
         ],
         "implied_spread": [
-          0.002341431975701445, 0.012534132221441702, 0.023100760751164764,
-          0.025078398902654245, 0.02331114675646606, 0.01726193191771863
+          0.0023414319757985923, 0.01253413222200269, 0.02310076075011884,
+          0.025078398901406198, 0.02331114675423721, 0.01726193191771863
         ],
         "debt_spread": [
-          0.0001916002006336442, 0.0017667693194893695, 0.005247937922050362,
-          0.007304510501199079, 0.009019959105114038, 0.009375410256907477
+          0.00019160020064297096, 0.001766769319590356, 0.005247937918860863,
+          0.007304510500666697, 0.009019959102937104, 0.009375410257760081
         ],
         "maturity": 5,
         "recovery": 0.4,
-        "cds_par_spread": 0.023936463273530044,
+        "cds_par_spread": 0.023936463271273748,
         "implied_equity": {
-          "value": 50.63484718383464,
-          "vol": 0.4582212856376535
+          "value": 50.634847183297296,
+          "vol": 0.458221285644078
         },
         "errors": {}
       }
@@ -69146,8 +69146,8 @@
       },
       "report": {
         "model": {
-          "asset_value": 98.52142065620828,
-          "asset_vol": 0.2030351296945777,
+          "asset_value": 98.52142065620838,
+          "asset_vol": 0.20303512969457477,
           "debt_barrier": 50,
           "risk_free_rate": 0.03,
           "payout_rate": 0,
@@ -69157,66 +69157,65 @@
         "default_point": 50,
         "horizons": [0.5, 1, 2, 3, 5, 10],
         "default_probabilities": [
-          9.826424658800987e-7, 0.00035356472194204966, 0.0076011012673561935,
-          0.022281120073663244, 0.05509499259367572, 0.11456521704562975
+          9.826424658019461e-7, 0.0003535647219130466, 0.007601101267680365,
+          0.022281120074655807, 0.05509499259132016, 0.11456521704019547
         ],
         "distance_to_default": [
-          4.7569616433581805, 3.3867998941234205, 2.4275258716114743,
-          2.0087633180051814, 1.5973397929527562, 1.202601843195131
+          4.756961643358259, 3.3867998941234774, 2.427525871611517,
+          2.0087633180052182, 1.5973397929527882, 1.2026018431951593
         ],
         "grades": [
           {
             "grade": "AAA",
             "central_pd": 0.00004,
-            "input_pd": 9.826424658800987e-7,
+            "input_pd": 9.826424658019461e-7,
             "grade_index": 0
           },
           {
             "grade": "AA",
             "central_pd": 0.0002,
-            "input_pd": 0.00035356472194204966,
+            "input_pd": 0.0003535647219130466,
             "grade_index": 1
           },
           {
             "grade": "BB",
             "central_pd": 0.01,
-            "input_pd": 0.0076011012673561935,
+            "input_pd": 0.007601101267680365,
             "grade_index": 4
           },
           {
             "grade": "B",
             "central_pd": 0.04,
-            "input_pd": 0.022281120073663244,
+            "input_pd": 0.022281120074655807,
             "grade_index": 5
           },
           {
             "grade": "B",
             "central_pd": 0.04,
-            "input_pd": 0.05509499259367572,
+            "input_pd": 0.05509499259132016,
             "grade_index": 5
           },
           {
             "grade": "CCC",
             "central_pd": 0.12,
-            "input_pd": 0.11456521704562975,
+            "input_pd": 0.11456521704019547,
             "grade_index": 6
           }
         ],
         "implied_spread": [
-          0.0000011791713067092048, 0.00021216133779023756,
-          0.002285546151132663, 0.004486279078189885, 0.006723145172355406,
-          0.0071215837117430516
+          0.00000117917130648716, 0.0002121613377729144, 0.0022855461512303644,
+          0.004486279078391121, 0.006723145172063081, 0.007121583711392923
         ],
         "debt_spread": [
-          5.350909831307663e-8, 0.000017641974605942912, 0.00033043361142499433,
-          0.0008690188584505668, 0.0018164456923322313, 0.002840470439343398
+          5.350909831307663e-8, 0.000017641974604499598, 0.00033043361144199197,
+          0.0008690188585000636, 0.0018164456914446434, 0.002840470438378104
         ],
         "maturity": 5,
         "recovery": 0.4,
-        "cds_par_spread": 0.00651346098323259,
+        "cds_par_spread": 0.006513460982967538,
         "implied_equity": {
-          "value": 55.87510959248689,
-          "vol": 0.350798497799075
+          "value": 55.875109592297726,
+          "vol": 0.3507984977999386
         },
         "errors": {}
       }
@@ -69349,13 +69348,13 @@
         "result": {
           "score": -2.5077,
           "zone": "safe",
-          "implied_pd": 0.006075989496763018,
+          "implied_pd": 0.006075989497021209,
           "model": "Zmijewski Probit (1984)"
         },
         "grade": {
           "grade": "BB",
           "central_pd": 0.01,
-          "input_pd": 0.006075989496763018,
+          "input_pd": 0.006075989497021209,
           "grade_index": 4
         }
       }
@@ -69855,16 +69854,16 @@
       "envelope": {
         "ok": true,
         "value": {
-          "price": 9.826297782739111,
+          "price": 9.826297782739118,
           "implied_vol": 0.2,
           "greeks": {
             "kind": "black_scholes",
-            "delta": 0.6117631008098845,
+            "delta": 0.6117631008098846,
             "gamma": 0.01887964716453252,
             "vega": 0.3775929432906503,
             "theta": -0.015703197115093385,
             "rho_r": 0.5135001229824934,
-            "rho_q": -0.6117631008098845
+            "rho_q": -0.6117631008098846
           }
         }
       }
@@ -69882,22 +69881,22 @@
         },
         "solve": {
           "kind": "implied_vol",
-          "price": 9.826297782739111
+          "price": 9.826297782739118
         }
       },
       "envelope": {
         "ok": true,
         "value": {
-          "price": 9.826297782739111,
-          "implied_vol": 0.2,
+          "price": 9.826297782739118,
+          "implied_vol": 0.20000000000000004,
           "greeks": {
             "kind": "black_scholes",
-            "delta": 0.6117631008098845,
-            "gamma": 0.01887964716453252,
+            "delta": 0.6117631008098846,
+            "gamma": 0.018879647164532515,
             "vega": 0.3775929432906503,
-            "theta": -0.015703197115093385,
+            "theta": -0.01570319711509339,
             "rho_r": 0.5135001229824934,
-            "rho_q": -0.6117631008098845
+            "rho_q": -0.6117631008098846
           }
         }
       }
@@ -69920,11 +69919,11 @@
       "envelope": {
         "ok": true,
         "value": {
-          "price": 4.513759046893119,
+          "price": 4.513759046893126,
           "implied_vol": 0.25,
           "greeks": {
             "kind": "forward",
-            "delta": -0.35251212877862625,
+            "delta": -0.3525121287786262,
             "gamma": 0.021007207249695493,
             "vega": 26.259009062119368
           }
@@ -69943,19 +69942,19 @@
         },
         "solve": {
           "kind": "implied_vol",
-          "price": 4.513759046893119
+          "price": 4.513759046893126
         }
       },
       "envelope": {
         "ok": true,
         "value": {
-          "price": 4.513759046893119,
-          "implied_vol": 0.24999999999999983,
+          "price": 4.513759046893126,
+          "implied_vol": 0.25000000000000006,
           "greeks": {
             "kind": "forward",
-            "delta": -0.35251212877862614,
-            "gamma": 0.021007207249695504,
-            "vega": 26.259009062119365
+            "delta": -0.35251212877862625,
+            "gamma": 0.02100720724969549,
+            "vega": 26.259009062119368
           }
         }
       }
@@ -70036,16 +70035,16 @@
       "envelope": {
         "ok": true,
         "value": {
-          "price": 9.826297782739111,
+          "price": 9.826297782739118,
           "implied_vol": 0.2,
           "greeks": {
             "kind": "black_scholes",
-            "delta": 0.6117631008098845,
+            "delta": 0.6117631008098846,
             "gamma": 0.01887964716453252,
             "vega": 0.3775929432906503,
             "theta": -0.02274471010717891,
             "rho_r": 0.5135001229824934,
-            "rho_q": -0.6117631008098845
+            "rho_q": -0.6117631008098846
           }
         }
       }

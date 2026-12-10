@@ -1696,7 +1696,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/core/market-browser/cases.json",
-      "sha256": "33880d442227d3b752f681056f60b18a5a5144f0f9b559198e3051386dcac4bb"
+      "sha256": "01a8110b699ab9177437380f40518ecc218467ea30ac17e6b2af2bbc74ec6931"
     },
     {
       "path": "finstack-quant-ui/tests/core/curve-query/cases.json",
@@ -1708,7 +1708,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/calibration/cases.json",
-      "sha256": "9dd99efb6b329dab7f3e0b91c777aed484061b0d42042819215f32b8c2ab2d66"
+      "sha256": "1516121404df6ea5a6f286448e623fbada7c17c95f9acd2f09507f365dd4b3d2"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/cases.json",
@@ -1780,7 +1780,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/analytics/benchmark.json",
-      "sha256": "e373f2fa6f5ec6cc16f6d7be77030b489aee4221d8986428539841997b45ccda"
+      "sha256": "f7408eaac2268b4d16efc2adb62f5d9fc14209805554a3d21491c26d38dd7454"
     },
     {
       "path": "finstack-quant-ui/tests/analytics/correlation/cases.json",
@@ -1792,11 +1792,11 @@
     },
     {
       "path": "finstack-quant-ui/tests/models/credit/merton.json",
-      "sha256": "df2c9c9525f842227bc207a537e9230a43dd4a69b1354a8e29208952b7631a4f"
+      "sha256": "e5dd264a431609426c7cea27cffedf1da28a93c5c53c34885346c15b68b8d1bc"
     },
     {
       "path": "finstack-quant-ui/tests/models/credit/scorecard.json",
-      "sha256": "d73f7ac4c2343c994bd48ea33a5355ef902654114823a7073a63e08ee05a507b"
+      "sha256": "dd4665e0995be84832b83c648f8ade2697b3ba01f1bc8a2599353c74522035d9"
     },
     {
       "path": "finstack-quant-ui/tests/models/risk/cases.json",
@@ -1804,7 +1804,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/models/options/cases.json",
-      "sha256": "ad517f0ab8bfa5c96c193b639cc8c042d538d76fa6a5ec929697eab950b90a13"
+      "sha256": "5141f675848fd1d0c7bfc40de1cafbc8fef93b739af8984700be21832734e21e"
     },
     {
       "path": "finstack-quant-ui/tests/models/liability-management/cases.json",

@@ -145,6 +145,16 @@ contracts. Observed behavior remains separately recorded below.
     Actual reset dates, in-arrears rules, observation shifts, publication
     eligibility and information cutoffs retain their product/0045 owners.
 
+    **Accepted amendment (2026-12-09, Core Stepwise Audit Slice 7):** Align
+    fixing-date derivation with ISDA 2006 §6.2(b) / ISDA 2021 §6.5 and
+    QuantLib `IborCoupon::fixingDate`: for each period start `s`, first adjust
+    `reset = adjust(s, business_day_convention, calendar)` (when a calendar is
+    configured; `Unadjusted` leaves `s` unchanged) and then subtract
+    `fixing_lag` business days (`reset.add_business_days(-lag, calendar)` for
+    `lag > 0`, or `reset` for `lag == 0`). Require `calendar_id.is_some()`
+    whenever `fixing_lag_business_days.is_some()` unless
+    `business_day_convention == Unadjusted` with `lag == 0`.
+
 11. **Use necessary date comparisons and one explicit resource ceiling.**
     Keep at most **100,000 final grid dates including both endpoints** as
     a fixed resource/admission limit, not a financial maturity convention.

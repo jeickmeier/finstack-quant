@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { core, portfolio } from '../../index.js';
+import init, { core, models, portfolio } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -220,4 +220,57 @@ test('dividend schedules round-trip entitlement and payment dates and reject mix
   }
   event.amount.currency = 'JPY';
   assert.throws(() => core.MarketContext.fromJson(JSON.stringify(state)));
+});
+
+test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
+  // Slices 1 & 2: smooth normCdf & high-precision standardNormalInvCdf.
+  const k = Math.SQRT1_2;
+  assert.ok(
+    core.normCdf(k - 1e-15) <= core.normCdf(k) && core.normCdf(k) <= core.normCdf(k + 1e-15)
+  );
+  assert.ok(Math.abs(core.standardNormalInvCdf(1e-300) - -37.0470962993612) < 1e-12);
+
+  // Slice 3: high-df Student-t & BetaRecovery.quantile off statrs.
+  assert.ok(Math.abs(core.studentTInvCdf(0.025, 3e7) - -1.9599640636157651) < 1e-12);
+  assert.ok(Math.abs(core.studentTCdf(1.96, 1e18) - 0.9750021048517795) < 1e-12);
+  const recovery = new models.credit.lgd.BetaRecovery(0.4, 0.2);
+  try {
+    const q = recovery.quantile(0.5);
+    assert.ok(q > 0 && q < 1);
+  } finally {
+    recovery.free();
+  }
+
+  // Slice 7: Schedule fixing dates adjust period starts to reset dates before fixing lag.
+  const gblo = core.Schedule.builder(core.createDate(2025, 3, 15), core.createDate(2025, 9, 15))
+    .frequency('3M')
+    .stubRule('none')
+    .grid('natural')
+    .adjustWith('modified_following', 'gblo')
+    .fixingLagBusinessDays(0)
+    .build();
+  const eom = core.Schedule.builder(core.createDate(2025, 5, 31), core.createDate(2025, 11, 30))
+    .frequency('6M')
+    .stubRule('none')
+    .grid('end_of_month')
+    .adjustWith('modified_following', 'target2')
+    .fixingLagBusinessDays(2)
+    .build();
+  try {
+    assert.deepEqual(Array.from(gblo.fixingDates), ['2025-03-17', '2025-06-16']);
+    assert.deepEqual(Array.from(eom.fixingDates), ['2025-05-28']);
+  } finally {
+    gblo.free();
+    eom.free();
+  }
+
+  // Slice 8: Money.checkedMulF64 admits deep discount factors without scale > 28 cliff.
+  const vnd = new core.Money(25_000_000_000_000, 'VND');
+  const pv = vnd.checkedMulF64(Math.exp(-30));
+  try {
+    assert.ok(Math.abs(pv.amount - 2.339405742210044) < 1e-12);
+  } finally {
+    pv.free();
+    vnd.free();
+  }
 });

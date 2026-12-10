@@ -1229,6 +1229,17 @@
           "additionalProperties": false,
           "description": "Hazard curve state",
           "properties": {
+            "adjustment": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PiecewiseLinearAdjustment"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
+            },
             "base": {
               "$ref": "#/$defs/DateWire",
               "description": "Base date."

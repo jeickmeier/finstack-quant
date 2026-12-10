@@ -3178,6 +3178,10 @@ export type Local80 =
       transform?: Local88 | null;
     }
   | {
+      /**
+       * Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+       */
+      adjustment?: Local84 | null;
       base: Local10;
       /**
        * Registered holiday calendar id of the business-day time axis.

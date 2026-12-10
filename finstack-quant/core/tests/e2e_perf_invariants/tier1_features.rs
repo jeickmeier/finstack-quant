@@ -447,7 +447,7 @@ fn fa1_t1_schedule_stubs_grids_and_payment_fixing_lags() -> Res {
     assert!(Schedule::from_spec(rt)? == sc);
     for (i, w) in sc.get_dates().windows(2).enumerate() {
         assert!(sc.get_payment_dates()[i] == adjust(w[1], mf, j)?.add_business_days(2, j)?);
-        assert!(sc.get_fixing_dates()[i] == w[0].add_business_days(-2, j)?);
+        assert!(sc.get_fixing_dates()[i] == adjust(w[0], mf, j)?.add_business_days(-2, j)?);
     }
     Ok(())
 }

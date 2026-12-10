@@ -4,7 +4,7 @@ use super::super::common::signed_curve_year_fraction;
 use super::builder::surviving_source_knots;
 use super::*;
 use crate::dates::Date;
-use crate::market_data::bumps::{BumpSpec, Bumpable};
+use crate::market_data::bumps::{BumpSpec, BumpType, Bumpable};
 use crate::math::interp::exact_f64_eq;
 use crate::math::units::ONE_BASIS_POINT;
 use crate::types::CurveId;
@@ -45,6 +45,7 @@ impl HazardCurve {
             .knots(self.iter_knots())
             .hazard_calibration_opt(self.hazard_calibration.clone());
         builder.source = self.source.clone();
+        builder.adjustment = self.adjustment.clone();
         builder
     }
 
@@ -69,67 +70,78 @@ impl HazardCurve {
         Ok(bumped)
     }
 
-    /// Apply a direct intensity parameter shock in place.
+    /// Apply a direct intensity shock in place.
     ///
     /// Supports additive `RateBp`, `Percent`, and `Fraction` shocks in annual
     /// decimal intensity units (`RateBp` = `1e-4`, `Percent` = `1e-2`, `Fraction`
-    /// = `1.0`). Triangular shocks sample bucket weights at the stored ending
-    /// parameters on the original source clock without inserting breakpoints.
-    /// Zero valid shifts preserve existing state and `hazard_calibration`.
+    /// = `1.0`). On unadjusted curves, `Parallel` shocks update live intensities
+    /// directly while leaving expired conditioned knots untouched.
+    /// `TriangularKeyRate` shocks (and shocks stacked onto an existing overlay)
+    /// merge a continuous piecewise-linear intensity overlay `Δλ(u)` in live
+    /// remaining-maturity coordinates `u - offset` (`u >= offset`), validated
+    /// non-negative everywhere on `[offset, +∞)`. Zero valid shifts preserve
+    /// existing state and `hazard_calibration`.
     pub(crate) fn bump_in_place(&mut self, spec: &BumpSpec) -> crate::Result<()> {
         let shift = spec.resolve_additive_or_error("HazardCurve")?;
         if exact_f64_eq(shift, 0.0) {
             return Ok(());
         }
 
-        if let Some(src) = &self.source {
-            let mut next_src_knots = Vec::with_capacity(src.knot_points.len());
-            for &(source_t, source_lambda) in &src.knot_points {
-                let weight = spec.bump_type.weight(source_t);
-                let shifted = source_lambda + shift * weight;
+        if matches!(spec.bump_type, BumpType::Parallel) && self.adjustment.is_zero() {
+            let mut next_lambdas = Vec::with_capacity(self.lambdas.len());
+            for &lambda in self.lambdas.iter() {
+                let shifted = lambda + shift;
                 if !shifted.is_finite() || shifted < 0.0 {
                     return Err(crate::InputError::UnsupportedBump {
                         reason: "non-finite or negative hazard rate after bump".to_string(),
                     }
                     .into());
                 }
-                next_src_knots.push((source_t, shifted));
+                next_lambdas.push(shifted);
             }
-            let surviving = surviving_source_knots(&next_src_knots, src.offset);
-            if surviving.len() != self.knots.len()
-                || surviving
+            if let Some(src) = &mut self.source {
+                let surviving = surviving_source_knots(&src.knot_points, src.offset);
+                let matched_live = surviving.len() == self.knots.len()
+                    && surviving
+                        .iter()
+                        .zip(self.knots.iter())
+                        .all(|(&(t, _), &k)| exact_f64_eq(t, k));
+                if !matched_live {
+                    return Err(crate::Error::Validation(
+                        "conditioned hazard bump knot structure diverged from source".to_string(),
+                    ));
+                }
+                for point in &mut src.knot_points {
+                    if point.0 > src.offset {
+                        let rem = point.0 - src.offset;
+                        if let Some(live_idx) =
+                            self.knots.iter().position(|&k| exact_f64_eq(k, rem))
+                        {
+                            point.1 = next_lambdas[live_idx];
+                        }
+                    }
+                }
+                if src
+                    .knot_points
                     .iter()
-                    .zip(self.knots.iter())
-                    .any(|(&(t, _), &k)| !exact_f64_eq(t, k))
-            {
-                return Err(crate::Error::Validation(
-                    "conditioned hazard bump knot structure diverged from source".to_string(),
-                ));
+                    .all(|&(source_t, _)| source_t <= src.offset)
+                    && let Some(last) = src.knot_points.last_mut()
+                    && !next_lambdas.is_empty()
+                {
+                    last.1 = next_lambdas[0];
+                }
             }
-            let next_lambdas: Vec<f64> = surviving.into_iter().map(|(_, lambda)| lambda).collect();
             self.lambdas = next_lambdas.into_boxed_slice();
             self.cum_hazard = Self::compute_cum_hazard(&self.knots, &self.lambdas);
-            if let Some(src_mut) = &mut self.source {
-                src_mut.knot_points = next_src_knots;
-            }
             self.hazard_calibration = None;
             return Ok(());
         }
 
-        let mut next_lambdas = Vec::with_capacity(self.lambdas.len());
-        for (&t, &lambda) in self.knots.iter().zip(self.lambdas.iter()) {
-            let weight = spec.bump_type.weight(t);
-            let shifted = lambda + shift * weight;
-            if !shifted.is_finite() || shifted < 0.0 {
-                return Err(crate::InputError::UnsupportedBump {
-                    reason: "non-finite or negative hazard rate after bump".to_string(),
-                }
-                .into());
-            }
-            next_lambdas.push(shifted);
-        }
-        self.lambdas = next_lambdas.into_boxed_slice();
-        self.cum_hazard = Self::compute_cum_hazard(&self.knots, &self.lambdas);
+        let offset = self.offset();
+        let mut next_adjustment = self.adjustment.clone();
+        next_adjustment.add_intensity_bump(offset, shift, spec.bump_type)?;
+        self.validate_adjustment_non_negative(&next_adjustment)?;
+        self.adjustment = next_adjustment;
         self.hazard_calibration = None;
         Ok(())
     }
@@ -263,6 +275,9 @@ impl HazardCurve {
             }
         }
         next.lambdas = next_lambdas.into_boxed_slice();
+        if !next.adjustment.is_zero() {
+            next.validate_adjustment_non_negative(&next.adjustment)?;
+        }
         next.cum_hazard = Self::compute_cum_hazard(&next.knots, &next.lambdas);
         next.hazard_calibration = None;
         Ok(next)
@@ -319,6 +334,7 @@ impl HazardCurve {
             knot_points: src_knots,
             offset,
         });
+        builder.adjustment = self.adjustment.clone();
         builder.build()
     }
 }

@@ -18,7 +18,8 @@
 //! - Log-space calculations prevent overflow for large parameters
 //! - Binomial PMF via mode-centered outward ratios and compensated normalization
 //! - Defensive checks for boundary conditions (p=0, p=1, k>n)
-//! - Gamma-function and incomplete-gamma evaluation delegates to the `statrs` crate
+//! - Log-Gamma evaluation delegates to `libm::lgamma`; regularized incomplete-gamma
+//!   log tails use an owned Stirling-stabilized, iteration-bounded kernel
 //!
 //! # Use Cases
 //!
@@ -86,6 +87,8 @@ pub use beta_gamma::sample_beta;
 
 mod chi_squared;
 pub use chi_squared::{MAX_CHI_SQUARED_DF, chi_squared_quantile};
+
+pub(crate) mod incomplete_gamma;
 
 #[cfg(test)]
 mod tests;

@@ -4505,6 +4505,17 @@
           "additionalProperties": false,
           "description": "Pre-built default hazard-rate curve.",
           "properties": {
+            "adjustment": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PiecewiseLinearAdjustment"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
+            },
             "base": {
               "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
               "description": "Base date."

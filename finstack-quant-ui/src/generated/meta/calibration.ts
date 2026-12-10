@@ -7626,6 +7626,21 @@ export default [
     "description": "Pre-built default hazard-rate curve."
   },
   {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/adjustment",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/adjustment",
+    "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/adjustment/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/adjustment/anyOf/0",
+    "ref": "#/$defs/PiecewiseLinearAdjustment",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseLinearAdjustment"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/adjustment/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/adjustment/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/base",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/base",
     "description": "Base date.",

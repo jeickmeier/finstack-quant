@@ -17,9 +17,8 @@ smallvec = { version = "1.15", default-features = false, features = ["serde"] }
 serde = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
 serde_json = { workspace = true }
-statrs = { version = "0.18", default-features = false }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
-libm = "0.2"
+libm = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std", "serde-serialize"] }
 time = { workspace = true }
 schemars = { workspace = true, optional = true }

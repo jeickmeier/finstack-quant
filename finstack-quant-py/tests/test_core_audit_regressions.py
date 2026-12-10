@@ -364,3 +364,55 @@ def test_one_one_is_rejected_for_annualized_market_clocks() -> None:
     for target in [date(2025, 1, 2), date(2026, 1, 1), date(2035, 1, 1)]:
         years = (target - date(2025, 1, 1)).days / 365
         assert curve.df(target) == pytest.approx(math.exp(-0.05 * years))
+
+
+def test_core_stepwise_audit_2026_12_regressions() -> None:
+    from finstack_quant.core.math import (
+        norm_cdf,
+        standard_normal_inv_cdf,
+        student_t_cdf,
+        student_t_inv_cdf,
+    )
+    from finstack_quant.models.credit.lgd import BetaRecovery
+
+    # Slices 1 & 2: smooth libm norm_cdf & double-precision owned standard_normal_inv_cdf.
+    knot = 1.0 / math.sqrt(2.0)
+    assert norm_cdf(math.nextafter(knot, -math.inf)) <= norm_cdf(knot) <= norm_cdf(math.nextafter(knot, math.inf))
+    assert standard_normal_inv_cdf(1e-300) == pytest.approx(-37.0470962993612, rel=1e-14)
+    assert standard_normal_inv_cdf(1.0 - math.ulp(1.0) / 2.0) == pytest.approx(8.209536151601387, rel=1e-14)
+
+    # Slice 3: high-df Student-t & checked BetaRecovery.quantile (off statrs).
+    assert student_t_inv_cdf(0.025, 3e7) == pytest.approx(-1.9599640636157651, abs=1e-12)
+    assert student_t_cdf(1.96, 1e18) == pytest.approx(0.9750021048517795, abs=1e-12)
+    recovery = BetaRecovery(0.4, 0.2)
+    q = recovery.quantile(0.5)
+    assert 0.0 < q < 1.0
+
+    # Slice 7: Schedule fixing dates adjust period start to contractual reset date before lag.
+    gblo = (
+        Schedule
+        .builder(date(2025, 3, 15), date(2025, 9, 15))
+        .frequency("3M")
+        .stub_rule("none")
+        .grid("natural")
+        .adjust_with("modified_following", "gblo")
+        .fixing_lag_business_days(0)
+        .build()
+    )
+    assert gblo.fixing_dates == [date(2025, 3, 17), date(2025, 6, 16)]
+
+    eom = (
+        Schedule
+        .builder(date(2025, 5, 31), date(2025, 11, 30))
+        .frequency("6M")
+        .stub_rule("none")
+        .grid("end_of_month")
+        .adjust_with("modified_following", "target2")
+        .fixing_lag_business_days(2)
+        .build()
+    )
+    assert eom.fixing_dates == [date(2025, 5, 28)]
+
+    # Slice 8: Money scaling admits multi-digit f64 factors below ~4.19e-13.
+    vnd_pv = Money(25_000_000_000_000, "VND") * math.exp(-30.0)
+    assert vnd_pv.amount == pytest.approx(2.33940574221004375, rel=1e-14)

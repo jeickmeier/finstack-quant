@@ -8,7 +8,7 @@
 //! are not part of the public API. For rounding examples, see `Money` documentation.
 
 use crate::config::RoundingMode;
-use crate::decimal::f64_to_decimal;
+use crate::decimal::{decimal_from_parts, f64_to_decimal, shortest_parts};
 use crate::{Error, InputError};
 use num_bigint::BigInt;
 use rust_decimal::Decimal;
@@ -150,10 +150,83 @@ pub(crate) fn repr_div(a: Decimal, divisor: Decimal) -> Result<Decimal, Error> {
     Ok(quotient)
 }
 
-/// `f64` adapter for [`repr_mul`]: the scalar is admitted by its shortest
-/// round-trip text (record 012 #4) and then multiplied exactly as a Decimal.
+/// `f64` adapter for [`repr_mul`] (record 012 #4/#7, amended 2026-12-09):
+/// multiplies `a` directly by `rhs`'s shortest round-trip decimal text in
+/// `BigInt` and rounds once, half-even, at the greatest fitting scale in
+/// `0..=28`.
+///
+/// Rejects non-finite `rhs` with `InputError::NonFiniteValue`, product overflow
+/// with `InputError::ConversionOverflow`, and nonzero product underflow
+/// (`|z| < 0.5e-28`) with `InputError::DecimalUnderflow`.
 pub(crate) fn repr_mul_f64(a: Decimal, rhs: f64) -> Result<Decimal, Error> {
-    repr_mul(a, f64_to_decimal(rhs)?)
+    let (rhs_neg, rhs_coeff, rhs_power) = shortest_parts(rhs)?;
+    if a.is_zero() || rhs_coeff == 0 {
+        return Ok(Decimal::ZERO);
+    }
+    // Fast zero-allocation path when `rhs` itself fits directly in `Decimal`.
+    if let Ok(factor) = decimal_from_parts(rhs_neg, rhs_coeff, rhs_power) {
+        return repr_mul(a, factor);
+    }
+
+    let negative = a.is_sign_negative() ^ rhs_neg;
+    let net_power = rhs_power - i64::from(a.scale());
+    if net_power >= 0 {
+        // MAX_COEFFICIENT < 10^29, so any positive product with power >= 29 overflows.
+        if net_power >= 29 {
+            return Err(InputError::ConversionOverflow.into());
+        }
+        let exact = BigInt::from(a.mantissa().unsigned_abs())
+            * BigInt::from(rhs_coeff)
+            * pow10(net_power as u32);
+        let Some(coeff) = u128::try_from(&exact)
+            .ok()
+            .filter(|&c| c <= MAX_COEFFICIENT)
+        else {
+            return Err(InputError::ConversionOverflow.into());
+        };
+        let signed = coeff as i128;
+        return Ok(Decimal::from_i128_with_scale(
+            if negative { -signed } else { signed },
+            0,
+        ));
+    }
+
+    let raw_scale = (-net_power) as u64;
+    // |a.mantissa()| < 10^29 and rhs_coeff < 10^17 => exact < 10^46.
+    // Beyond raw_scale = 75, exact / 10^raw_scale < 10^-29 < 0.5e-28.
+    if raw_scale > 75 {
+        return Err(InputError::DecimalUnderflow.into());
+    }
+    let raw_scale = raw_scale as u32;
+    let exact = BigInt::from(a.mantissa().unsigned_abs()) * BigInt::from(rhs_coeff);
+    let max_target = Decimal::MAX_SCALE.min(raw_scale);
+    for target in (0..=max_target).rev() {
+        let drop = raw_scale - target;
+        let divisor = pow10(drop);
+        let quotient = &exact / &divisor;
+        let remainder = &exact % &divisor;
+        let twice_remainder = remainder * 2_u8;
+        let odd = (&quotient % 2_u8) == BigInt::from(1_u8);
+        let rounded = if twice_remainder > divisor || (twice_remainder == divisor && odd) {
+            quotient + 1_u8
+        } else {
+            quotient
+        };
+        if let Some(coeff) = u128::try_from(&rounded)
+            .ok()
+            .filter(|&c| c <= MAX_COEFFICIENT)
+        {
+            if coeff == 0 {
+                return Err(InputError::DecimalUnderflow.into());
+            }
+            let signed = coeff as i128;
+            return Ok(Decimal::from_i128_with_scale(
+                if negative { -signed } else { signed },
+                target,
+            ));
+        }
+    }
+    Err(InputError::ConversionOverflow.into())
 }
 
 /// `f64` adapter for [`repr_div`]; `0.0` and `-0.0` are division by zero.
@@ -666,5 +739,39 @@ mod tests {
         ));
         assert!(repr_div_f64(Decimal::ONE, -0.0).is_err());
         assert!(repr_mul_f64(Decimal::ONE, f64::NAN).is_err());
+        assert!(repr_mul_f64(Decimal::ZERO, f64::INFINITY).is_err());
+        assert_eq!(
+            repr_mul_f64(Decimal::ZERO, 1e-300).ok(),
+            Some(Decimal::ZERO)
+        );
+
+        // Direct BigInt single-round multiplication admits multi-digit f64 factors
+        // below ~4.19e-13 without premature scale > 28 ConversionOverflow.
+        let vnd_notional = Decimal::from(25_000_000_000_000_i64);
+        let df_30 = (-30.0_f64).exp();
+        let pv = repr_mul_f64(vnd_notional, df_30).expect("VND * exp(-30) fits Decimal");
+        assert_eq!(pv.normalize().to_string(), "2.33940574221004375");
+
+        // Exact half-even rounding and genuine nonzero product underflow (< 0.5e-28).
+        assert!(matches!(
+            repr_mul_f64(Decimal::ONE, 5e-29),
+            Err(Error::Input(InputError::DecimalUnderflow))
+        ));
+        assert!(matches!(
+            repr_mul_f64(Decimal::ONE, 1e-300),
+            Err(Error::Input(InputError::DecimalUnderflow))
+        ));
+        assert_eq!(
+            repr_mul_f64(Decimal::from(3), 5e-29).ok(),
+            Some(Decimal::new(2, 28))
+        );
+        assert_eq!(
+            repr_mul_f64(Decimal::new(1, 20), 1e30).ok(),
+            Some(Decimal::from(10_000_000_000_i64))
+        );
+        assert!(matches!(
+            repr_mul_f64(Decimal::ONE, 1e300),
+            Err(Error::Input(InputError::ConversionOverflow))
+        ));
     }
 }

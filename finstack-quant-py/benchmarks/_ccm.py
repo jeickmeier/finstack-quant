@@ -19,9 +19,7 @@ _SCALAR_REL_TOL = 1e-12
 _CHOLESKY_ABS_TOL = 1e-11
 _STATS_ABS_TOL = 1e-10
 _BS_ABS_TOL = 1e-10
-# The fixed Gaussian conditional-PD fixture uses statrs' central erfc branch.
-# Match the owning CDF precision gate in core/math/special_functions.rs rather
-# than imposing the general scalar arithmetic bound on that approximation.
+# Match the owning CDF precision gate in core/math/special_functions/normal.rs.
 _COPULA_ABS_TOL = 1e-11
 _MC_SANITY_STDERRS = 6.0
 _NUMERICAL_BOUNDS = {

@@ -52,6 +52,7 @@
     "type": "hazard",
     "route": "stored-knots",
     "fields": [
+      "adjustment",
       "base",
       "calendar_id",
       "currency",
@@ -70,7 +71,7 @@
       "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
       "pointer": "#/$defs/CurveState/oneOf/2",
       "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-      "sha256": "2530ffa3526dc9868a3556d2a4314495096612346ed089f66200fda0360f30b1",
+      "sha256": "14cc1fb9cb1711c36ef0f0d75b52bbc14349c8b8349052b24c3f0973244f161f",
       "description": "Hazard curve state"
     }
   },

@@ -325,16 +325,17 @@ declare module './pkg/finstack_quant_wasm.js' {
      */
     adjustWith(convention: string, calendar: string): this;
     /**
-     * Set the fixing lag in business days before each period's accrual start.
+     * Set the fixing lag in business days before each period's adjusted reset date.
      *
      * # Arguments
      *
-     * * `lag` - Number of business days the fixing precedes the accrual
-     *   start; it needs a calendar (`adjustWith`), or `build` fails.
+     * * `lag` - Number of business days the fixing precedes the adjusted period
+     *   start (contractual reset date); a positive lag or non-`Unadjusted`
+     *   convention needs a calendar (`adjustWith`), or `build` fails.
      *
      * @returns This builder, updated in place.
      * @throws `TypeError` if `lag` is not an integer.
-     * @param lag - Number of business days the fixing precedes the accrual start; it needs a calendar (`adjustWith`), or `build` fails.
+     * @param lag - Number of business days the fixing precedes the adjusted period start (contractual reset date); a positive lag or non-`Unadjusted` convention needs a calendar (`adjustWith`), or `build` fails.
      */
     fixingLagBusinessDays(lag: number): this;
     /**

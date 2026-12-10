@@ -226,8 +226,7 @@ fn test_el_ordering_by_subordination() {
     let el_frac_mezz = el_mezz / mezzanine.notional.amount();
     let el_frac_senior = el_senior / senior.notional.amount();
 
-    // Note: With statrs providing more accurate normal distribution functions,
-    // very small numerical differences can occur. Use epsilon comparison for near-equal values.
+    // Use epsilon comparison for near-equal values in the far tail.
     const EPSILON: f64 = 1e-10;
 
     assert!(

@@ -4310,8 +4310,8 @@
               "id": "CDX-NA-IG-46_CORR",
               "detachment_points": [3, 7.000000000000001, 10, 15, 30],
               "correlations": [
-                0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-                0.23176095147543135, 0.24888578922990862
+                0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+                0.23176095139664288, 0.2488857885072075
               ]
             },
             {
@@ -4580,11 +4580,11 @@
         "report": {
           "success": true,
           "residuals": {
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 3.4694469519666666e-13,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.7976501084164e-11,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 2.3129646346666666e-14,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 8.673617379999998e-14,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.083454193566667e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 1.1564823173333334e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.779869192787602e-11,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 1.0408340855866666e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 1.7347234759749997e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.517135062566667e-13,
             "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 5.796144814107507e-8,
             "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.699663409488906e-9,
             "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005784977531730906,
@@ -4597,12 +4597,12 @@
             "USD-OIS:USD-SOFR-DEP-1M:tolerance_ratio": 5.911715561524033e-9,
             "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
           },
-          "iterations": 436,
-          "objective_value": 0.0000014521793352087885,
-          "max_residual": 8.797650108416401e-14,
-          "rmse": 2.6356468180041686e-14,
+          "iterations": 437,
+          "objective_value": 0.0000014521793352081157,
+          "max_residual": 8.779869192787602e-14,
+          "rmse": 2.6319371895720945e-14,
           "max_residual_ratio": 0.000005784977531730906,
-          "rmse_ratio": 0.0000014521793352087885,
+          "rmse_ratio": 0.0000014521793352081157,
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
@@ -4686,18 +4686,18 @@
           "CDX-NA-IG-46-BASE-CORR-STEP": {
             "success": true,
             "residuals": {
-              "CDX-IG-46-0-3": 3.469446951966667e-16,
-              "CDX-IG-46-10-15": 8.797650108416401e-14,
-              "CDX-IG-46-15-30": 2.3129646346666666e-17,
-              "CDX-IG-46-3-7": 8.673617379999998e-17,
-              "CDX-IG-46-7-10": 7.083454193566667e-16
+              "CDX-IG-46-0-3": -1.1564823173333334e-16,
+              "CDX-IG-46-10-15": 8.779869192787602e-14,
+              "CDX-IG-46-15-30": -1.0408340855866667e-16,
+              "CDX-IG-46-3-7": 1.7347234759749996e-16,
+              "CDX-IG-46-7-10": 7.517135062566667e-16
             },
-            "iterations": 36,
-            "objective_value": 3.934588904831341e-14,
-            "max_residual": 8.797650108416401e-14,
-            "rmse": 3.934588904831341e-14,
+            "iterations": 37,
+            "objective_value": 3.9266346094248173e-14,
+            "max_residual": 8.779869192787602e-14,
+            "rmse": 3.9266346094248173e-14,
             "validation_passed": true,
-            "convergence_reason": "generic bootstrap calibration converged: max_residual (8.80e-14) within tolerance (1.00e-3)",
+            "convergence_reason": "generic bootstrap calibration converged: max_residual (8.78e-14) within tolerance (1.00e-3)",
             "metadata": {
               "solver_max_iterations": "100",
               "solver_tolerance": "1.00e-12",
@@ -4721,7 +4721,7 @@
               "version": "0.11.0"
             },
             "worst_quote_id": "CDX-IG-46-10-15",
-            "worst_quote_residual": 8.797650108416401e-14,
+            "worst_quote_residual": 8.779869192787602e-14,
             "success_tolerance": 0.001,
             "solver_method": "sequential_bootstrap",
             "residual_units": "discounted_upfront_fraction"
@@ -9943,8 +9943,8 @@
               "id": "CDX-NA-IG-46_CORR",
               "detachment_points": [3, 7.000000000000001, 10, 15, 30],
               "correlations": [
-                0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-                0.23176095147543135, 0.24888578922990862
+                0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+                0.23176095139664288, 0.2488857885072075
               ]
             },
             {
@@ -10230,11 +10230,11 @@
         "report": {
           "success": true,
           "residuals": {
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 3.4694469519666666e-13,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.7976501084164e-11,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 2.3129646346666666e-14,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 8.673617379999998e-14,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.083454193566667e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 1.1564823173333334e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.779869192787602e-11,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 1.0408340855866666e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 1.7347234759749997e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.517135062566667e-13,
             "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 5.796144814107507e-8,
             "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.699663409488906e-9,
             "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005784977531730906,
@@ -10247,12 +10247,12 @@
             "USD-OIS:USD-SOFR-DEP-1M:tolerance_ratio": 5.911715561524033e-9,
             "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
           },
-          "iterations": 436,
-          "objective_value": 0.0000014521793352087885,
-          "max_residual": 8.797650108416401e-14,
-          "rmse": 2.6356468180041686e-14,
+          "iterations": 437,
+          "objective_value": 0.0000014521793352081157,
+          "max_residual": 8.779869192787602e-14,
+          "rmse": 2.6319371895720945e-14,
           "max_residual_ratio": 0.000005784977531730906,
-          "rmse_ratio": 0.0000014521793352087885,
+          "rmse_ratio": 0.0000014521793352081157,
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
@@ -10336,18 +10336,18 @@
           "CDX-NA-IG-46-BASE-CORR-STEP": {
             "success": true,
             "residuals": {
-              "CDX-IG-46-0-3": 3.469446951966667e-16,
-              "CDX-IG-46-10-15": 8.797650108416401e-14,
-              "CDX-IG-46-15-30": 2.3129646346666666e-17,
-              "CDX-IG-46-3-7": 8.673617379999998e-17,
-              "CDX-IG-46-7-10": 7.083454193566667e-16
+              "CDX-IG-46-0-3": -1.1564823173333334e-16,
+              "CDX-IG-46-10-15": 8.779869192787602e-14,
+              "CDX-IG-46-15-30": -1.0408340855866667e-16,
+              "CDX-IG-46-3-7": 1.7347234759749996e-16,
+              "CDX-IG-46-7-10": 7.517135062566667e-16
             },
-            "iterations": 36,
-            "objective_value": 3.934588904831341e-14,
-            "max_residual": 8.797650108416401e-14,
-            "rmse": 3.934588904831341e-14,
+            "iterations": 37,
+            "objective_value": 3.9266346094248173e-14,
+            "max_residual": 8.779869192787602e-14,
+            "rmse": 3.9266346094248173e-14,
             "validation_passed": true,
-            "convergence_reason": "generic bootstrap calibration converged: max_residual (8.80e-14) within tolerance (1.00e-3)",
+            "convergence_reason": "generic bootstrap calibration converged: max_residual (8.78e-14) within tolerance (1.00e-3)",
             "metadata": {
               "solver_max_iterations": "100",
               "solver_tolerance": "1.00e-12",
@@ -10371,7 +10371,7 @@
               "version": "0.11.0"
             },
             "worst_quote_id": "CDX-IG-46-10-15",
-            "worst_quote_residual": 8.797650108416401e-14,
+            "worst_quote_residual": 8.779869192787602e-14,
             "success_tolerance": 0.001,
             "solver_method": "sequential_bootstrap",
             "residual_units": "discounted_upfront_fraction"

@@ -127,6 +127,10 @@ export type DA33B682660A7Dfa1Ea09 =
     }
   | {
       /**
+       * Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+       */
+      adjustment?: D_2A71F59Be0C75Aa6F4272 | null;
+      /**
        * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
        */
       base: string;
@@ -1467,6 +1471,20 @@ export interface D_2A71F59Be0C75Aa6F4271 {
   segments: D_683Ec38B8D36Db5534Bc[];
 }
 /**
+ * A flat function representation: repeated shocks merge on a breakpoint union
+ * rather than forming a recursively nested transformation history.
+ */
+export interface D_2A71F59Be0C75Aa6F4272 {
+  /**
+   * Constant value before the first breakpoint.
+   */
+  initial_value: number;
+  /**
+   * Sorted, merged linear segments.
+   */
+  segments: D_683Ec38B8D36Db5534Bc[];
+}
+/**
  * Exact valuation-layer inputs required to replay a hazard-curve calibration.
  *
  * The core market-data crate stores these payloads without interpreting them;
@@ -1547,20 +1565,6 @@ export interface DF411B3891Ba92Dd52290 {
    * Publisher-qualified identifier of the statistical series.
    */
   series_id: string;
-}
-/**
- * A flat function representation: repeated shocks merge on a breakpoint union
- * rather than forming a recursively nested transformation history.
- */
-export interface D_2A71F59Be0C75Aa6F4272 {
-  /**
-   * Constant value before the first breakpoint.
-   */
-  initial_value: number;
-  /**
-   * Sorted, merged linear segments.
-   */
-  segments: D_683Ec38B8D36Db5534Bc[];
 }
 /**
  * Validated distributions for one security, share basis and currency.

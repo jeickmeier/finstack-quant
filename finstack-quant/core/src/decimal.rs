@@ -273,7 +273,7 @@ pub fn f64_to_decimal(value: f64) -> Result<Decimal> {
 
 /// Construct the already-scanned shortest spelling without formatting and
 /// parsing its coefficient a second time.
-fn decimal_from_parts(negative: bool, coefficient: u128, power: i64) -> Result<Decimal> {
+pub(crate) fn decimal_from_parts(negative: bool, coefficient: u128, power: i64) -> Result<Decimal> {
     let overflow = || Error::from(InputError::ConversionOverflow);
     let (coefficient, scale) = if power >= 0 {
         let shift = u32::try_from(power).map_err(|_| overflow())?;
@@ -400,7 +400,7 @@ pub fn f64_to_decimal_model_value(value: f64) -> Result<Decimal> {
 
 /// Sign, coefficient and power of ten of the shortest round-trip text of a
 /// finite `f64` (`value = ±coefficient * 10^power`); signed zero is zero.
-fn shortest_parts(value: f64) -> Result<(bool, u128, i64)> {
+pub(crate) fn shortest_parts(value: f64) -> Result<(bool, u128, i64)> {
     use core::fmt::Write;
 
     if !value.is_finite() {

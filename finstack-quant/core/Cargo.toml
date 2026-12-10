@@ -26,7 +26,7 @@ lru = { version = "0.18", default-features = false }
 indexmap = { workspace = true, features = ["serde"] }
 rust_decimal = { workspace = true }
 schemars = { workspace = true, optional = true }
-statrs = { version = "0.18", default-features = false }
+libm = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std", "serde-serialize"] }
 # Exact binary-rational weights preserve consequential quantile/tail residuals.
 num-bigint = "0.4"

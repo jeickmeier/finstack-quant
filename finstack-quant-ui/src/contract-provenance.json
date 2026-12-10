@@ -572,7 +572,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "a683598fd53191766d062350e767c932f78eafbab12ab1f683a17ca36a532ebe",
+          "sha256": "cb517f1547b2583607df96b65531ef54706adbf82c663fdf1eabb533b155e75f",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -586,7 +586,7 @@
           "uri": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
           "pointer": "#",
           "source": "finstack-quant/calibration/schemas/calibration/1/calibration.schema.json",
-          "sha256": "48b5ac7891fb549bad25d7389935a6411309df898c7452c046582168c77c25b9",
+          "sha256": "92f5103e3d27fb09e7e9aed64ae02bbeb75bc0a583e220b3741988f65b113824",
           "description": "Canonical typed calibration request and result envelope."
         }
       ]
@@ -1025,7 +1025,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#/$defs/CurveState",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "bbf3742222de55bb93af29038ae223da0a464499c99be7ca3538dda038f7ec84",
+          "sha256": "baa3a41cf4d95c08fb6b135493ff78550b3b9c34ccb27c5d9dd32c79685fd8a6",
           "description": "Serializable state representation for any curve type.\n\nProduced when persisting market data snapshots through serde."
         }
       ]
@@ -1344,7 +1344,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "a683598fd53191766d062350e767c932f78eafbab12ab1f683a17ca36a532ebe",
+          "sha256": "cb517f1547b2583607df96b65531ef54706adbf82c663fdf1eabb533b155e75f",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]

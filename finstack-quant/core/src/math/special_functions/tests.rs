@@ -88,11 +88,9 @@ fn invalid_student_t_df_is_consistent_across_build_profiles() {
 
 #[test]
 fn student_t_large_df_uses_exact_tail_not_normal_cutoff() {
-    use statrs::distribution::{ContinuousCDF, StudentsT};
-
-    let dist = StudentsT::new(0.0, 1.0, 101.0).unwrap();
-    let exact_cdf = dist.cdf(-3.0);
-    let exact_quantile = dist.inverse_cdf(0.001);
+    // 60-digit exact Student-t(df = 101) reference values.
+    let exact_cdf = 1.700_240_800_340_542e-3_f64;
+    let exact_quantile = -3.172_892_665_740_569_4_f64;
 
     assert!(
         (student_t_cdf(-3.0, 101.0).expect("valid checked inputs") - exact_cdf).abs() < 1e-14,
@@ -479,4 +477,264 @@ fn test_general_normal_helpers_reject_non_positive_std_dev() {
         .abs()
             < 1e-12
     );
+}
+
+#[test]
+fn norm_cdf_is_monotonic_and_smooth_across_former_statrs_knots() {
+    use std::f64::consts::SQRT_2;
+
+    // Former statrs erfc knot boundaries scaled by ±sqrt(2) where norm_cdf
+    // previously jumped non-monotonically (including ±1/sqrt(2) -> x = ±1.0 and ±0.5*sqrt(2)).
+    let knots = [
+        -10.0,
+        -6.0 * SQRT_2,
+        -4.0 * SQRT_2,
+        -2.0 * SQRT_2,
+        -SQRT_2,
+        -1.0,
+        -std::f64::consts::FRAC_1_SQRT_2,
+        -0.5,
+        0.0,
+        0.5,
+        std::f64::consts::FRAC_1_SQRT_2,
+        1.0,
+        SQRT_2,
+        2.0 * SQRT_2,
+        4.0 * SQRT_2,
+        6.0 * SQRT_2,
+        10.0,
+    ];
+    for &k in &knots {
+        let mut prev = norm_cdf(k.next_down().next_down()).unwrap();
+        for x in [k.next_down(), k, k.next_up(), k.next_up().next_up()] {
+            let cur = norm_cdf(x).unwrap();
+            assert!(
+                cur >= prev,
+                "norm_cdf non-monotonic near {k}: {prev} > {cur} at {x}"
+            );
+            prev = cur;
+        }
+    }
+
+    // Black-Scholes central finite-difference Gamma across d1 = 1/sqrt(2)
+    // (S=100, r=0.05, q=0, sigma=0.20, T=1.0, K=93.106950; analytic Gamma ≈ 0.0155348280).
+    let k = 93.106_950_f64;
+    let r = 0.05_f64;
+    let sigma = 0.20_f64;
+    let t = 1.0_f64;
+    let bs_call = |s: f64| {
+        let sqrt_t = t.sqrt();
+        let d1 = ((s / k).ln() + (r + 0.5 * sigma * sigma) * t) / (sigma * sqrt_t);
+        let d2 = d1 - sigma * sqrt_t;
+        s * norm_cdf(d1).unwrap() - k * (-r * t).exp() * norm_cdf(d2).unwrap()
+    };
+    let s = 100.0_f64;
+    let h = 1e-4_f64;
+    let fd_gamma = (bs_call(s + h) - 2.0 * bs_call(s) + bs_call(s - h)) / (h * h);
+    let d1 = ((s / k).ln() + (r + 0.5 * sigma * sigma) * t) / (sigma * t.sqrt());
+    let analytic_gamma = norm_pdf(d1).unwrap() / (s * sigma * t.sqrt());
+    let rel_err = ((fd_gamma - analytic_gamma) / analytic_gamma).abs();
+    assert!(
+        rel_err < 1e-3,
+        "FD Gamma corrupted near d1=1/sqrt(2): fd={fd_gamma}, analytic={analytic_gamma}, rel_err={rel_err:.3e}"
+    );
+
+    // Smoothness of log_norm_cdf across the -10.0 seam.
+    let left = log_norm_cdf((-10.0_f64).next_down()).unwrap();
+    let mid = log_norm_cdf(-10.0).unwrap();
+    let right = log_norm_cdf((-10.0_f64).next_up()).unwrap();
+    assert!((mid - left).abs() < 1e-13);
+    assert!((right - mid).abs() < 1e-13);
+}
+
+#[test]
+fn ln_gamma_matches_high_precision_references() {
+    // 50-digit references for ln(Gamma(x)) across [1e-10, 1e300].
+    let cases = [
+        (1e-10_f64, 23.025_850_929_882_734_f64),
+        (0.5_f64, 0.572_364_942_924_700_1_f64),
+        (1.0_f64, 0.0_f64),
+        (2.0_f64, 0.0_f64),
+        (10.0_f64, 12.801_827_480_081_47_f64),
+        (1e6_f64, 12_815_504.569_147_611_f64),
+        (1e300_f64, 6.897_755_278_982_137e302_f64),
+    ];
+    for (x, expected) in cases {
+        let got = ln_gamma(x).unwrap();
+        let scale = expected.abs().max(1.0);
+        assert!(
+            (got - expected).abs() <= 1e-13 * scale,
+            "ln_gamma({x}) = {got}, expected {expected}"
+        );
+    }
+    assert!(ln_gamma(0.0).is_err());
+    assert!(ln_gamma(-1.0).is_err());
+    assert!(ln_gamma(f64::NAN).is_err());
+    assert!(ln_gamma(f64::INFINITY).is_err());
+    assert!(ln_gamma(f64::MAX).is_err());
+}
+
+#[test]
+fn erf_inv_erfc_inv_and_norm_inv_hit_double_precision() {
+    // Domain edges and out-of-domain rejection.
+    assert_eq!(erf_inv(0.0).unwrap(), 0.0);
+    assert_eq!(erf_inv(1.0).unwrap(), f64::INFINITY);
+    assert_eq!(erf_inv(-1.0).unwrap(), f64::NEG_INFINITY);
+    assert!(erf_inv(1.0_f64.next_up()).is_err());
+    assert!(erf_inv((-1.0_f64).next_down()).is_err());
+    assert!(erf_inv(f64::NAN).is_err());
+
+    assert_eq!(erfc_inv(1.0).unwrap(), 0.0);
+    assert_eq!(erfc_inv(0.0).unwrap(), f64::INFINITY);
+    assert_eq!(erfc_inv(2.0).unwrap(), f64::NEG_INFINITY);
+    assert!(erfc_inv(-1e-16).is_err());
+    assert!(erfc_inv(2.0_f64.next_up()).is_err());
+    assert!(erfc_inv(f64::NAN).is_err());
+
+    // 60-digit Decimal reference values for standard_normal_inv_cdf across central,
+    // near-median, and far-tail probabilities.
+    let norm_refs = [
+        (1e-300_f64, -37.047_096_299_361_2_f64),
+        (1e-100_f64, -21.273_453_560_965_326_f64),
+        (1e-12_f64, -7.034_483_825_301_132_f64),
+        (1e-6_f64, -4.753_424_308_822_899_f64),
+        (0.1_f64, -1.281_551_565_544_600_4_f64),
+        (0.5 - 1e-12, -2.506_572_823_701_860_3e-12_f64),
+        (0.5 + 1e-12, 2.506_572_823_701_860_3e-12_f64),
+        (1.0 - f64::EPSILON / 2.0, 8.209_536_151_601_387_f64),
+    ];
+    for (p, expected) in norm_refs {
+        let got = standard_normal_inv_cdf(p).unwrap();
+        let ulp_tol = 4.0 * f64::EPSILON * expected.abs();
+        assert!(
+            (got - expected).abs() <= ulp_tol,
+            "standard_normal_inv_cdf({p}) = {got:.17e}, expected {expected:.17e}"
+        );
+    }
+
+    // Round-trip accuracy across central and tail regions (< 2e-15).
+    for p in [
+        1e-6,
+        0.01,
+        0.1,
+        0.25,
+        0.5 - 1e-12,
+        0.5,
+        0.5 + 1e-12,
+        0.75,
+        0.9,
+        1.0 - 1e-6,
+    ] {
+        let x = standard_normal_inv_cdf(p).unwrap();
+        let p_back = norm_cdf(x).unwrap();
+        assert!(
+            (p_back - p).abs() < 2e-15,
+            "norm_cdf(inv({p})) = {p_back}, diff = {:e}",
+            (p_back - p).abs()
+        );
+    }
+
+    // Subnormal and extreme-tail finiteness for erfc_inv and standard_normal_inv_cdf.
+    assert!(erfc_inv(f64::from_bits(1)).unwrap().is_finite());
+    assert!(
+        standard_normal_inv_cdf(f64::from_bits(1))
+            .unwrap()
+            .is_finite()
+    );
+    assert!((erf_inv(0.5).unwrap() - erfc_inv(0.5).unwrap()).abs() < 1e-15);
+    assert!((erf_inv(-0.75).unwrap() + erfc_inv(0.25).unwrap()).abs() < 1e-15);
+    assert!((erfc_inv(1.75).unwrap() + erfc_inv(0.25).unwrap()).abs() < 1e-15);
+}
+
+#[test]
+fn beta_quantile_handles_endpoints_validation_and_diverse_shapes() {
+    use crate::math::stats::OnlineStats;
+
+    // Exact endpoints and invalid inputs.
+    assert_eq!(beta_quantile(0.0, 2.0, 3.0).unwrap(), 0.0);
+    assert_eq!(beta_quantile(1.0, 2.0, 3.0).unwrap(), 1.0);
+    for (p, a, b) in [
+        (-0.1, 2.0, 2.0),
+        (1.1, 2.0, 2.0),
+        (f64::NAN, 2.0, 2.0),
+        (0.5, 0.0, 2.0),
+        (0.5, -1.0, 2.0),
+        (0.5, 2.0, 0.0),
+        (0.5, f64::INFINITY, 2.0),
+        (0.5, 2.0, f64::NAN),
+    ] {
+        assert!(
+            beta_quantile(p, a, b).is_err(),
+            "expected err for ({p}, {a}, {b})"
+        );
+    }
+
+    // Closed-form arcsine law Beta(0.5, 0.5): Q(p) = sin²(π p / 2).
+    for p in [1e-6, 0.05, 0.25, 0.5, 0.75, 0.95, 1.0 - 1e-4] {
+        let expected = (0.5 * std::f64::consts::PI * p).sin().powi(2);
+        let actual = beta_quantile(p, 0.5, 0.5).unwrap();
+        assert!(
+            (actual - expected).abs() < 1e-11,
+            "Beta(0.5, 0.5) at p={p}: got {actual}, expected {expected}"
+        );
+    }
+    // Near 1.0 where 1 - x ≈ 2.47e-12, f64 ULP quantization alone exceeds the
+    // 1e-8 log-tail residual gate, so CORE-NUMERICS-12 requires failing closed.
+    assert!(beta_quantile(1.0 - 1e-6, 0.5, 0.5).is_err());
+
+    // Symmetry and interior validity across balanced and large-shape pairs.
+    for (a, b) in [(2.0, 2.0), (500.0, 200.0)] {
+        let mut prev = 0.0_f64;
+        for p in [1e-6, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 1.0 - 1e-6] {
+            let x = beta_quantile(p, a, b).unwrap();
+            assert!(0.0 < x && x < 1.0, "non-interior ({a}, {b}, {p}) -> {x}");
+            assert!(x > prev, "non-monotone ({a}, {b}, {p}): {prev} >= {x}");
+            prev = x;
+            let mirror = beta_quantile(1.0 - p, b, a).unwrap();
+            assert!(
+                (x + mirror - 1.0).abs() < 1e-9,
+                "symmetry failed for ({a}, {b}, {p}): x={x}, mirror={mirror}"
+            );
+        }
+    }
+    // Highly skewed Beta(0.2, 5.0) and Beta(5.0, 0.2): resolvable interior probabilities
+    // match exact mirror symmetry, while near-1 quantiles whose complement rounds
+    // below f64 resolution fail closed per CORE-NUMERICS-12.
+    for p in [0.25, 0.5, 0.75] {
+        let x = beta_quantile(p, 0.2, 5.0).unwrap();
+        let mirror = beta_quantile(1.0 - p, 5.0, 0.2).unwrap();
+        assert!(0.0 < x && x < 1.0);
+        assert!((x + mirror - 1.0).abs() < 1e-9);
+    }
+    assert!(beta_quantile(0.99, 5.0, 0.2).is_err());
+    // Extreme lower-tail resolution via widened seed clamp.
+    let small_tail = beta_quantile(1e-6, 0.2, 5.0).unwrap();
+    assert!(0.0 < small_tail && small_tail < 1e-20);
+
+    // OnlineStats::get_ci_half_width must succeed at count = 20_000_000 (df = 19_999_999).
+    let mut base = OnlineStats::new();
+    for v in [1.0, 2.0, 3.0, 4.0, 5.0] {
+        base.update(v).unwrap();
+    }
+    let mut total = OnlineStats::new();
+    let mut chunk = base;
+    let mut remaining = 4_000_000_usize; // 4_000_000 * 5 = 20_000_000
+    while remaining > 0 {
+        if remaining & 1 == 1 {
+            total.merge(&chunk).unwrap();
+        }
+        remaining >>= 1;
+        if remaining > 0 {
+            let copy = chunk;
+            chunk.merge(&copy).unwrap();
+        }
+    }
+    assert_eq!(total.get_count(), 20_000_000);
+    let half_width = total
+        .get_ci_half_width(0.05)
+        .expect("CI half-width should succeed at 20M observations")
+        .expect("non-empty half-width");
+    let expected_se = total.get_stderr().unwrap().unwrap();
+    let expected_hw = 1.959_964_103 * expected_se;
+    assert!((half_width - expected_hw).abs() / expected_hw < 1e-6);
 }

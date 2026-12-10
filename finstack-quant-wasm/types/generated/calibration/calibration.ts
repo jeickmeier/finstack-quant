@@ -2036,6 +2036,10 @@ export type PriorMarketObject =
     }
   | {
       /**
+       * Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+       */
+      adjustment?: PiecewiseLinearAdjustment | null;
+      /**
        * Base date.
        */
       base: valuations.DateWire;
@@ -2701,6 +2705,10 @@ export type CurveState =
       type: "forward";
     }
   | {
+      /**
+       * Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+       */
+      adjustment?: PiecewiseLinearAdjustment | null;
       /**
        * Base date.
        */

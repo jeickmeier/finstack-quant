@@ -119,6 +119,18 @@ source behavior remains separately recorded below.
    near ties; a per-operation half-quantum budget is not exact conservation,
    an accumulated-chain error bound or permission for premature financial rounding.
 
+   **Accepted amendment (2026-12-09, Core Stepwise Audit Slice 8):** While
+   standalone float input admission (`f64_to_decimal` / `Money::new`) keeps
+   point 4's strict `Decimal` domain, `Money::checked_mul_f64` (`repr_mul_f64`)
+   multiplies `(amount.mantissa(), amount.scale())` directly by the `f64`'s
+   shortest round-trip decimal text (`±coeff * 10^power`) in `BigInt`, rounding
+   once half-even at the greatest scale in `0..=28` whose coefficient fits `M`.
+   Overflow remains `InputError::ConversionOverflow` and nonzero product
+   underflow (`|z| < 0.5e-28`) remains `InputError::DecimalUnderflow`. This
+   eliminates premature `scale > 28` rejection of multi-digit finite `f64`
+   model factors below `~4.19e-13` (such as long-horizon discount factors) and
+   eliminates double rounding.
+
 8. **Require scale and mode for financial rounding.** Make the public
    Money rounding operation select an explicit decimal-place scale `0..=28`
    and an explicit mode. Remove None-to-currency-scale/Bankers and invalid-

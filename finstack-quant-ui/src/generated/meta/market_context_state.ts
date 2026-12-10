@@ -1933,6 +1933,21 @@ export default [
     "description": "Hazard curve state"
   },
   {
+    "path": "#/$defs/d_a33b682660a7dfa1ea09/oneOf/2/properties/adjustment",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CurveState/oneOf/2/properties/adjustment",
+    "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
+  },
+  {
+    "path": "#/$defs/d_a33b682660a7dfa1ea09/oneOf/2/properties/adjustment/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CurveState/oneOf/2/properties/adjustment/anyOf/0",
+    "ref": "#/$defs/PiecewiseLinearAdjustment",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/PiecewiseLinearAdjustment"
+  },
+  {
+    "path": "#/$defs/d_a33b682660a7dfa1ea09/oneOf/2/properties/adjustment/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CurveState/oneOf/2/properties/adjustment/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_a33b682660a7dfa1ea09/oneOf/2/properties/base",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CurveState/oneOf/2/properties/base",
     "description": "Base date.",

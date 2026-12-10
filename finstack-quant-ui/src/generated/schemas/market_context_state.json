@@ -2053,6 +2053,17 @@
           "additionalProperties": false,
           "description": "Hazard curve state",
           "properties": {
+            "adjustment": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/d_2a71f59be0c75aa6f427"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
+            },
             "base": {
               "$ref": "#/$defs/d_42ed66bb80d77e9fa456",
               "description": "Base date."

@@ -634,15 +634,16 @@ class ScheduleBuilder(_FactoryOnly):
 
     def fixing_lag_business_days(self, lag: int) -> ScheduleBuilder:
         """
-        Set a T-minus fixing lag from each period's unadjusted accrual start.
+        Set a T-minus fixing lag from each period's adjusted reset date.
 
         Parameters
         ----------
         lag : int
-            Non-negative business-day lookback from each period's accrual
-            start. Zero stores the accrual start itself. A positive lag
-            requires a calendar from ``adjust_with``. Negative values are
-            rejected at ``build()``.
+            Non-negative business-day lookback from each period's reset date
+            (period start adjusted by the schedule's business-day convention
+            and calendar). Zero stores the adjusted reset date itself. A
+            positive lag requires a calendar from ``adjust_with``. Negative
+            values are rejected at ``build()``.
 
         Returns
         -------

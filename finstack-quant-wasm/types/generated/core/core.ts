@@ -316,6 +316,10 @@ export type CurveState =
     }
   | {
       /**
+       * Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+       */
+      adjustment?: PiecewiseLinearAdjustment | null;
+      /**
        * Base date.
        */
       base: DateWire;

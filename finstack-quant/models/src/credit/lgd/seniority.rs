@@ -242,21 +242,9 @@ impl BetaRecovery {
     ///
     /// # Arguments
     ///
-    /// * `p` - Probability or model parameter in the range required by the enclosing calculation.
+    /// * `p` - Probability in `[0, 1]` at which to evaluate the Beta recovery quantile.
     pub fn quantile(&self, p: f64) -> Result<f64> {
-        use statrs::distribution::{Beta, ContinuousCDF};
-        if !p.is_finite() || !(0.0..=1.0).contains(&p) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "BetaRecovery::quantile probability must be finite and in [0, 1], got {p}"
-            )));
-        }
-        let dist = Beta::new(self.alpha, self.beta_param).map_err(|e| {
-            finstack_quant_core::Error::Validation(format!(
-                "BetaRecovery::quantile: invalid Beta(alpha={}, beta={}): {e}",
-                self.alpha, self.beta_param
-            ))
-        })?;
-        Ok(dist.inverse_cdf(p))
+        finstack_quant_core::math::special_functions::beta_quantile(p, self.alpha, self.beta_param)
     }
 
     /// LGD = 1 - recovery. Returns mean LGD.
