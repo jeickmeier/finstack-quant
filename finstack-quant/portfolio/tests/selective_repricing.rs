@@ -1456,12 +1456,14 @@ fn changing_grid_bump_or_policy_invalidates_even_an_empty_manifest() {
 
 #[test]
 fn detached_or_altered_prior_rows_cannot_prove_reuse() {
+    use finstack_quant_valuations::metrics::{MetricAggregation, MetricBasis, ShockBasis};
+
     let (portfolio, probes) = build_dependency_probe_portfolio(3);
     let cfg = FinstackConfig::default();
     let market = MarketContext::new();
     let options = selective_pv_options();
     let fresh = value_portfolio(&portfolio, &market, &cfg, &options).expect("fresh");
-    for alteration in 0..7 {
+    for alteration in 0..11 {
         let mut stale = fresh.clone();
         let row = &mut stale.position_values["POSITION_0001"];
         match alteration {
@@ -1475,6 +1477,15 @@ fn detached_or_altered_prior_rows_cannot_prove_reuse() {
             3 => stale.as_of += time::Duration::days(1),
             4 => stale.fx_collapse_policy = FxConversionPolicy::PeriodEnd,
             5 => row.inapplicable_metrics.push(MetricId::Dv01),
+            6 => row.value_native = Money::from((999_i64, Currency::USD)),
+            7 => row.fx_rate = Some(1.0),
+            8 => row.fx_triangulated = Some(false),
+            9 => {
+                Arc::make_mut(&mut row.metric_bases).insert(
+                    MetricId::Dv01,
+                    MetricBasis::new(MetricAggregation::NativeMoney, ShockBasis::DirectRate),
+                );
+            }
             _ => {
                 stale = serde_json::from_value(serde_json::to_value(&fresh).expect("json"))
                     .expect("restored")

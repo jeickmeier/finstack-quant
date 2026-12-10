@@ -243,11 +243,77 @@ either order at one or four workers. A separate `isolate1` diagnostic
 used ten samples and a one-second measurement target for each product
 group. Individual medians moved in both directions under load. In the
 final controls, the 164 deposits and the large selective cases no longer
-showed a slowdown. The OIS schedule export retained a small cost increase
-of 3–5 microseconds. Its projected-fixing path still creates the full
-observation data and calls the same daily calculation. The PV optimization
-skips that work only when the caller does not need the observations.
-The precise cause of the export timing difference remains unresolved.
+showed a slowdown. The initial OIS schedule export retained a cost increase
+of 3–5 microseconds. The [export follow-up](#overnight-schedule-export)
+revisited the daily calculation and the cost of retaining fixings.
+
+### Overnight schedule export
+
+On 9 December 2026, a four-second macOS `sample` profile of the optimized
+`ois_cashflow_schedule/5Y` case at `2c2cf48d2a` placed date addition and
+business-day checks at the top of the stack in 356 of 3,238 main-thread
+samples. The loop found the next business day twice per observation
+without lookback. Export also built daily risk loadings only to read each
+observation's date and raw rate. These costs were present in the earlier
+reference too. The profile cannot attribute the original small difference
+to a single change.
+
+The [daily projector](../finstack-quant/valuations/core/src/instruments/pricing/overnight/projection.rs)
+now appends raw fixings directly to the schedule buffer. It reuses the
+next business day for the quoted interval, even if the coupon stops midway
+through a weekend. Lookback still uses a separate observation interval.
+The five annual coupons avoid five sets of factor, prefix, suffix and
+exposure vectors. Callers requesting individual risk loadings retain the
+product-rule calculation.
+
+The [projection tests](../finstack-quant/valuations/core/src/instruments/pricing/overnight/tests.rs)
+check that the no-lookback walk visits each calendar date at most once
+per coupon, builds zero exposure vectors and returns the full calculation's
+fixings in order. A missing historical fixing rolls back only the failing
+coupon. The [swap benchmark](../finstack-quant/valuations/rates/benches/swap_pricing.rs)
+requires ten cashflows and 1,254 dated USD-OIS observations from 2 January
+2025 through 31 December 2029. All 19 overnight benchmark captures matched
+byte for byte across the archived correctness build, the opening checkout
+and the fix. All 29 diagnostic records from the 12 OIS regression tests
+matched the archived reference by case.
+
+For a matched comparison, build the opening checkout and the fix with the
+same lockfile, LTO off and 16 codegen units. Run the following on each.
+
+```sh
+RAYON_NUM_THREADS=4 FQ_BENCH_SAMPLE_SIZE=15 FQ_BENCH_WARM_UP_TIME=1 \
+FQ_BENCH_MEASUREMENT_TIME=2 FQ_BENCH_NRESAMPLES=10000 \
+CARGO_PROFILE_BENCH_LTO=off CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 \
+mise run rust-bench-crate -- finstack-quant-valuations-rates swap_pricing \
+  --filter '^ois_cashflow_schedule/5Y$'
+```
+
+Four rotating rounds each ran all three optimized binaries, with the
+second and fourth rounds reversing the previous order. The table shows
+Criterion medians in microseconds. The archived reference predates the
+current lockfile and serves as a historical control.
+
+| Build | Round 1 | Round 2 | Round 3 | Round 4 | Median of runs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Archived correctness build | 268.66 | 277.61 | 213.36 | 206.84 | 241.01 |
+| Opening checkout | 225.07 | 241.39 | 219.38 | 251.48 | 233.23 |
+| Direct export | 165.88 | 173.72 | 170.07 | 169.85 | 169.96 |
+
+Direct export was faster in every round and reduced the median of runs
+by 27.1% against the opening checkout. Concurrent builds affected the
+absolute times. Compare within rounds and avoid comparing these times
+directly to the earlier quiet runs.
+
+After the workspace gate passed, two lower-load runs used 25 samples
+and a three-second measurement target. Each cell gives the median and
+its 95% confidence interval in microseconds. The first run measured the
+archived build, opening checkout and direct export in that order. The
+second reversed the order.
+
+| Order | Archived correctness build | Opening checkout | Direct export | Change from opening |
+| --- | ---: | ---: | ---: | ---: |
+| Forward | 167.08 [166.23, 169.22] | 168.03 [165.42, 174.18] | 120.82 [119.13, 121.87] | −28.1% |
+| Reverse | 166.07 [164.05, 168.97] | 171.79 [169.73, 172.92] | 121.39 [119.92, 123.07] | −29.3% |
 
 ### Regression evidence
 
