@@ -496,7 +496,7 @@ class PortfolioCashflows(_FactoryOnly):
             If ``market`` is not a ``MarketContext``.
         ValueError
             If the currency, date, or a ``discount_curves`` key is invalid.
-        PortfolioError
+        KeyError
             If an FX rate, discount curve, or discount factor required for
             base-currency conversion is unavailable.
         """

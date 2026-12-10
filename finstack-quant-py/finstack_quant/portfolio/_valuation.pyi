@@ -559,7 +559,7 @@ class PortfolioValuation(_FactoryOnly):
         """
         ...
 
-    def get_position_value(self, position_id: str) -> PositionValue:
+    def get_position_value(self, position_id: str) -> PositionValue | None:
         """
         Look up one position's valuation.
 
@@ -570,17 +570,18 @@ class PortfolioValuation(_FactoryOnly):
 
         Returns
         -------
-        PositionValue
-            Typed valuation for the position.
+        PositionValue or None
+            Typed valuation for the position, or ``None`` when
+            ``position_id`` was not valued (as ``PortfolioMetrics.get_metric``
+            returns ``None`` for an unknown metric).
 
-        Raises
-        ------
-        KeyError
-            If ``position_id`` was not valued.
+        Notes
+        -----
+        This lookup does not raise.
         """
         ...
 
-    def get_entity_value(self, entity_id: str) -> Money:
+    def get_entity_value(self, entity_id: str) -> Money | None:
         """
         Look up one entity's base-currency total.
 
@@ -591,13 +592,13 @@ class PortfolioValuation(_FactoryOnly):
 
         Returns
         -------
-        Money
-            Base-currency rollup for the entity.
+        Money or None
+            Base-currency rollup for the entity, or ``None`` when
+            ``entity_id`` has no valued positions.
 
-        Raises
-        ------
-        KeyError
-            If ``entity_id`` has no valued positions.
+        Notes
+        -----
+        This lookup does not raise.
         """
         ...
 
@@ -759,9 +760,15 @@ def value_portfolio(
     ValueError
         If a requested metric name is neither a standard metric identifier
         nor registered in the standard metric registry.
+    KeyError
+        If a curve or other market datum a position prices from is missing,
+        or an FX rate needed to convert a position into the base currency is
+        unavailable.
+    RuntimeError
+        If pricing or strict risk evaluation fails in computation.
     PortfolioError
-        If market lookup, FX conversion, pricing, or strict risk evaluation
-        fails.
+        A ``ValueError`` subclass raised when a position or the portfolio
+        fails validation.
 
     Examples
     --------

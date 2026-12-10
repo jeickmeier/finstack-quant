@@ -638,11 +638,41 @@ test('rebalanceFromSpec applies the optimizer solution to the spec portfolio', (
     ]
   );
   rebalanced.free();
+  // A NaN slack (an undefined average) is a JavaScript number in the result;
+  // passing the result back must still read.
+  const undefinedSlack = structuredClone(result);
+  undefinedSlack.constraint_slacks.budget = NaN;
+  portfolio.rebalanceFromSpec(spec, undefinedSlack).free();
   const foreign = structuredClone(result);
   foreign.implied_quantities.ZZZ = 1;
   assert.throws(
     () => portfolio.rebalanceFromSpec(spec, foreign),
     (e) => e.kind === 'validation' && /ZZZ/.test(e.message)
+  );
+});
+
+test('optimizePortfolio returns an infeasible solve as NaN numbers, as Python does', () => {
+  // Two positions each held at weight >= 0.6 cannot sum to a budget of 1.
+  const spec = JSON.stringify({
+    portfolio: BOOK,
+    objective: { maximize: { weighted_sum: { metric: { constant: 1.0 } } } },
+    constraints: [
+      { budget: { rhs: 1.0 } },
+      { weight_bounds: { label: null, filter: 'all', min: 0.6, max: 1.0 } },
+    ],
+    weighting: 'notional_weight',
+    missing_metric_policy: 'zero',
+    label: null,
+  });
+  const result = portfolio.optimizePortfolio(spec, FLAT_USD_MARKET);
+  assert.equal(result.status, 'infeasible');
+  assert.equal(typeof result.objective_value, 'number');
+  assert.ok(Number.isNaN(result.objective_value));
+  assert.ok(Number.isNaN(result.turnover));
+  // Passed back, it is rejected for being infeasible, not for its NaNs.
+  assert.throws(
+    () => portfolio.rebalanceFromSpec(spec, result),
+    (e) => e.kind === 'validation' && /infeasible/i.test(e.message)
   );
 });
 

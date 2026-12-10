@@ -3,7 +3,8 @@
 use super::JsPortfolio;
 use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, json_text};
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::{encode_non_finite, restore_non_finite_map, to_js_err, to_js_value_numeric};
+use finstack_quant_portfolio::optimization::PortfolioOptimizationResult;
 use wasm_bindgen::prelude::*;
 
 /// Optimize portfolio weights using the LP-based optimizer.
@@ -42,7 +43,11 @@ pub fn optimize_portfolio(
     let result =
         finstack_quant_portfolio::optimization::optimize_portfolio(&spec, &market, &config)
             .map_err(to_js_err)?;
-    to_js_value(&result)
+    // NaN objective, turnover and undefined-average slacks come back as
+    // JavaScript numbers, as Python returns floats.
+    let js = to_js_value_numeric(&result)?;
+    restore_non_finite_map(&js, "constraint_slacks")?;
+    Ok(js)
 }
 
 /// Rebalance a spec's portfolio to an optimization result.
@@ -71,7 +76,11 @@ pub fn rebalance_from_spec(
 ) -> Result<JsPortfolio, JsValue> {
     let spec: finstack_quant_portfolio::optimization::PortfolioOptimizationSpec =
         serde_json::from_str(&json_text(&spec_json, "specJson")?).map_err(to_js_err)?;
-    let result: finstack_quant_portfolio::optimization::PortfolioOptimizationResult =
+    // The object `optimizePortfolio` returned holds NaN as numbers, which JSON
+    // cannot carry; write them back as the wire's sentinels first.
+    let result_json =
+        encode_non_finite::<PortfolioOptimizationResult>(&result_json, &["constraint_slacks"])?;
+    let result: PortfolioOptimizationResult =
         serde_json::from_str(&json_text(&result_json, "resultJson")?).map_err(to_js_err)?;
     let portfolio = finstack_quant_portfolio::optimization::rebalance_from_spec(&spec, &result)
         .map_err(to_js_err)?;

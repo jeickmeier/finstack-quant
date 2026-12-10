@@ -782,9 +782,14 @@ def apply_scenario_and_revalue(
         If ``portfolio``, ``scenario`` or ``market`` is not its typed class.
     ValueError
         If an option is malformed.
+    KeyError
+        If a curve or other market datum a position prices from is missing,
+        or an FX rate needed for the base currency is unavailable.
+    RuntimeError
+        If valuation fails in computation.
     PortfolioError
-        If portfolio construction, scenario application, market lookup, FX
-        conversion, or valuation fails.
+        A ``ValueError`` subclass raised when portfolio construction or
+        scenario application fails validation.
 
     Examples
     --------
@@ -842,10 +847,18 @@ def scenario_pnl(
         If ``portfolio`` or ``market`` is not its typed class, or
         ``scenarios`` is not a list of ``ScenarioSpec`` objects (a bare
         ``ScenarioSpec`` or JSON text included).
+    KeyError
+        If a curve or other market datum a position prices from is missing,
+        or an FX rate needed for the base currency is unavailable.
+    RuntimeError
+        If a valuation fails in computation.
     PortfolioError
-        If scenario application or a valuation fails, including for missing
-        market data or mismatched base and shocked currencies. The reported
-        error is for the earliest failing input scenario.
+        A ``ValueError`` subclass raised when scenario application fails
+        validation, including mismatched base and shocked currencies.
+
+    Notes
+    -----
+    The reported error is for the earliest failing input scenario.
 
     Examples
     --------

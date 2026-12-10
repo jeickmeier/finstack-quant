@@ -3034,26 +3034,6 @@ class RatesCurvesAttribution(TypedDict):
     Total forward curves P&L.
     """
 
-class ReconciliationReportDict(TypedDict):
-    """
-    Report from reconciling an attribution's effect buckets against its total.
-    """
-
-    is_reconciled: bool
-    """
-    Whether the reconciliation passes within tolerance.
-    """
-    tolerance: float
-    """
-    Tolerance used for the check.
-    """
-    total_residual: float
-    """
-    Total minus the sum of its effect buckets: `total_pnl - (factor buckets
-    + fx_translation_pnl)` for P&L attribution, `active_return - (allocation
-    + carry + treasury + spread + selection)` for Campisi attribution.
-    """
-
 class ReferenceReturn(TypedDict):
     """
     One reference (e.g.
@@ -6507,6 +6487,30 @@ Serialized as an internally tagged object: `{"type": "gbm", "r": 0.03, ...}`.
 Parameters are re-validated when [`simulate_paths`](super::simulate_paths) runs, so a spec read
 from JSON cannot bypass the range checks of the Rust constructors.
 """
+
+class ReconciliationReportDict(TypedDict):
+    """
+    Report from reconciling an attribution's effect buckets against its total.
+    """
+
+    is_reconciled: bool
+    """
+    Whether the reconciliation passes within tolerance.
+    """
+    tolerance: float
+    """
+    Tolerance used for the check.
+    """
+    total_residual: NonFiniteF64Wire
+    """
+    Total minus the sum of its effect buckets: `total_pnl - (factor buckets
+    + fx_translation_pnl)` for P&L attribution, `active_return - (allocation
+    + carry + treasury + spread + selection)` for Campisi attribution.
+
+    `NaN` when the buckets cannot be summed (an overflowing bucket total);
+    non-finite values travel as the string sentinels `"nan"`, `"inf"` and
+    `"-inf"` so the report round-trips.
+    """
 
 class ReplayConfigDict(TypedDict):
     """

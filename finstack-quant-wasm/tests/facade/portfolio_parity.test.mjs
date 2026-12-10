@@ -160,6 +160,35 @@ test('attributePortfolioPnl and its result methods match Python', () => {
   );
 });
 
+test('attributePortfolioPnlWithReport forwards config and names its tolerance', () => {
+  const args = [
+    book,
+    marketT0,
+    marketT1,
+    inputs.as_of_t0,
+    inputs.as_of_t1,
+    inputs.attribution_method,
+  ];
+  const report = portfolio.attributePortfolioPnlWithReport(...args, {
+    reconciliationTolerance: inputs.reconciliation_tolerance,
+  });
+  assert.deepEqual(wire(report.attribution), wire(portfolio.attributePortfolioPnl(...args)));
+  assertClose(wire(report.reconciliation), expected.attribution_reconciliation_check);
+  // The config reaches the attribution: a malformed one is rejected.
+  assert.throws(
+    () =>
+      portfolio.attributePortfolioPnlWithReport(...args, {
+        reconciliationTolerance: inputs.reconciliation_tolerance,
+        config: { rounding: 'nope' },
+      }),
+    (error) => error.kind === 'validation'
+  );
+  assert.throws(
+    () => portfolio.attributePortfolioPnlWithReport(...args, {}),
+    (error) => error instanceof TypeError && /reconciliationTolerance/.test(error.message)
+  );
+});
+
 test('FactorModel handle reuses one model and matches Python', () => {
   const model = portfolio.FactorModel.fromConfig(inputs.factor_model_config);
   try {
@@ -276,7 +305,7 @@ test('valuation and metrics lookups match Python', () => {
   assert.equal(portfolio.portfolioMetricsGetPositionMetrics(metrics, 'NOPE'), undefined);
 });
 
-test('valuePortfolioWithMetrics preserves native aggregation and JavaScript position order', () => {
+test('valuePortfolioWithMetrics aggregates the same in any position order', () => {
   const spec = structuredClone(inputs.portfolio_spec);
   const position = spec.positions[0];
   spec.entities = {
@@ -292,7 +321,15 @@ test('valuePortfolioWithMetrics preserves native aggregation and JavaScript posi
     const { valuation, metrics } = portfolio.valuePortfolioWithMetrics(numericBook, marketT0);
     assert.deepEqual(valuation, portfolio.valuePortfolio(numericBook, marketT0));
     assert.deepEqual(metrics, portfolio.aggregateMetrics(valuation));
-    assert.deepEqual(Object.keys(metrics.aggregated.dv01.by_entity), ['EARLIER', 'LATER']);
+    // Rust folds by position id ("10" < "2"), whatever order the host lists
+    // positions in, so the entity met first is LATER on every host.
+    assert.deepEqual(Object.keys(metrics.aggregated.dv01.by_entity), ['LATER', 'EARLIER']);
+    assert.equal(
+      metrics.aggregated.dv01.total,
+      portfolio.aggregateMetrics(
+        JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v))
+      ).aggregated.dv01.total
+    );
   } finally {
     numericBook.free();
   }

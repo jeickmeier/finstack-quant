@@ -1112,3 +1112,32 @@ fn reconciliation_check_fails_when_result_invalid_even_if_numbers_net() {
         "must not report reconciled when result_invalid is set"
     );
 }
+
+#[test]
+fn reconciliation_report_round_trips_a_nan_residual() {
+    use finstack_quant_core::wire::NonFiniteFields;
+    // Buckets that cannot be summed leave a NaN residual; the wire must carry
+    // it back as NaN rather than `null`, which no `f64` reads.
+    let report = ReconciliationReport {
+        total_residual: f64::NAN,
+        is_reconciled: false,
+        tolerance: f64::NAN,
+    };
+    let json = serde_json::to_value(&report).expect("serialize");
+    let sentinels: Vec<&str> = json
+        .as_object()
+        .expect("object")
+        .iter()
+        .filter(|(_, v)| v.is_string())
+        .map(|(k, _)| k.as_str())
+        .collect();
+    assert_eq!(sentinels, ReconciliationReport::NON_FINITE_FIELDS);
+
+    let report = ReconciliationReport {
+        tolerance: 1e-6,
+        ..report
+    };
+    let json = serde_json::to_string(&report).expect("serialize");
+    let decoded: ReconciliationReport = serde_json::from_str(&json).expect("deserialize");
+    assert!(decoded.total_residual.is_nan(), "{json}");
+}

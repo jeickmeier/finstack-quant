@@ -94,12 +94,7 @@ pub fn value_portfolio_with_metrics(
         metrics: PortfolioMetrics,
     }
 
-    let mut valuation = value(portfolio, market, strict_risk.as_ref(), metrics.as_ref())?;
-    // Match the fold order of aggregateMetrics when given the JavaScript
-    // valuation object, which enumerates canonical array indices first.
-    valuation
-        .position_values
-        .sort_by_cached_key(|id, _| js_object_key_order(id.as_str()));
+    let valuation = value(portfolio, market, strict_risk.as_ref(), metrics.as_ref())?;
     let metrics = aggregate_metrics(&valuation).map_err(to_js_err)?;
     to_js_value_with_bigints(&ValuationWithMetrics { valuation, metrics })
 }
@@ -130,14 +125,4 @@ fn value(
         &options,
     )
     .map_err(to_js_err)
-}
-
-// JavaScript enumerates canonical array indices (0 to u32::MAX - 1) first.
-// All other keys compare equal, preserving their insertion order.
-fn js_object_key_order(key: &str) -> u32 {
-    if key == "0" || matches!(key.as_bytes(), [b'1'..=b'9', ..]) {
-        key.parse().unwrap_or(u32::MAX)
-    } else {
-        u32::MAX
-    }
 }

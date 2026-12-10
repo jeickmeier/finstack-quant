@@ -11759,11 +11759,13 @@ export interface PortfolioNamespace {
    */
   readonly attributePortfolioPnl: typeof wasm.attributePortfolioPnl;
   /**
-   * Attribute portfolio P&L and project its report using the default configuration.
+   * Attribute portfolio P&L and project its report.
    *
-   * The explanation, reconciliation and bucket shares come from the native result.
-   * Position details contain the explanation, residual verdict and bucket shares
-   * for each position, keyed by its identifier in the attribution.
+   * The attribution is the one `attributePortfolioPnl` returns for the same
+   * arguments and `options.config`. The explanation, reconciliation and bucket
+   * shares come from that native result. Position details contain the
+   * explanation, residual verdict and bucket shares for each position, keyed by
+   * its identifier in the attribution.
    *
    * @param portfolio - Built portfolio whose positions are attributed.
    * @param marketT0 - Market handle supplying opening prices, curves, fixings and FX.
@@ -11771,9 +11773,9 @@ export interface PortfolioNamespace {
    * @param asOfT0 - ISO-8601 date of the opening snapshot.
    * @param asOfT1 - ISO-8601 date of the closing snapshot.
    * @param method - Attribution method wire value, such as `"parallel"` or `{ waterfall: ["carry", "rates_curves"] }`, or the equivalent JSON text.
-   * @param reconciliationTolerance - Maximum absolute reconciliation gap in base-currency units.
+   * @param options - Report options: `reconciliationTolerance`, the maximum absolute reconciliation gap in base-currency units (required, finite), and an optional `config`, a `FinstackConfig` as a plain object or JSON text (omit for the Rust default configuration).
    * @returns The attribution, explanation, reconciliation, bucket shares and reporting details keyed by position.
-   * @throws TypeError for a mistyped argument, or FinstackError for an invalid date or method, missing pricing or FX inputs, calculation failure, or an unserializable result.
+   * @throws TypeError for a mistyped argument (including `options` that is not an object or a missing `reconciliationTolerance`), or FinstackError for an invalid date, method or config, missing pricing or FX inputs, calculation failure, or an unserializable result.
    */
   readonly attributePortfolioPnlWithReport: typeof wasm.attributePortfolioPnlWithReport;
   /**

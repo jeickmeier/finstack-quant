@@ -2248,7 +2248,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
             "type_name": "ReconciliationReport",
             "kind": "output",
-            "bytes": 1101
+            "bytes": 2622
           },
           {
             "path": "schemas/portfolio/1/reference_return.schema.json",
@@ -5486,7 +5486,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
             "type_name": "ReconciliationReport",
             "kind": "output",
-            "bytes": 1101
+            "bytes": 2622
           },
           {
             "domain": "portfolio",

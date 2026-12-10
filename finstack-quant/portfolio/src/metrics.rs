@@ -315,8 +315,9 @@ pub struct SkippedMetric {
 /// # Parallelism
 ///
 /// Per-position metrics are collected in parallel using rayon and then
-/// deterministically aggregated with a serial Neumaier fold to ensure
-/// consistency across runs.
+/// deterministically aggregated with a serial Neumaier fold in position-id
+/// order, so totals are bit-identical whatever order the valuation lists its
+/// positions in. `by_position` keeps the valuation's order.
 ///
 /// # References
 ///
@@ -518,9 +519,14 @@ fn aggregate_collected_metrics(collected: Vec<PositionMetricData>) -> Result<Por
     let mut skipped_metrics: Vec<SkippedMetric> = Vec::new();
     let mut unaggregated: FxHashSet<String> = FxHashSet::default();
 
-    for data in collected {
+    // Fold in position-id order, so totals and the order of `aggregated` and
+    // `by_entity` do not depend on the order the valuation lists positions in
+    // (a JavaScript object enumerates integer-like ids first).
+    let mut fold_order: Vec<&PositionMetricData> = collected.iter().collect();
+    fold_order.sort_by(|a, b| a.position_id.cmp(&b.position_id));
+    for data in fold_order {
         let fx_rate = data.fx_rate;
-        let entity_id = data.entity_id;
+        let entity_id = &data.entity_id;
 
         for (metric_id, value) in &data.metrics {
             let metric_name = metric_id.as_str();
@@ -559,7 +565,10 @@ fn aggregate_collected_metrics(collected: Vec<PositionMetricData>) -> Result<Por
                 unaggregated.insert(metric_name.to_string());
             }
         }
+    }
 
+    // `by_position` keeps the valuation's position order.
+    for data in collected {
         by_position.insert(
             data.position_id,
             PositionMetrics {
@@ -922,6 +931,53 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn totals_and_entity_order_do_not_depend_on_position_order() {
+        fn data(position: &str, entity: &str, dv01: f64) -> PositionMetricData {
+            PositionMetricData {
+                position_id: position.into(),
+                entity_id: entity.into(),
+                currency: Currency::USD,
+                metrics: IndexMap::from([(MetricId::Dv01, dv01)]),
+                bases: IndexMap::new(),
+                fx_rate: 1.0,
+            }
+        }
+        // Python folds a book in insertion order ("10", "2", "A"); a JavaScript
+        // object hands the same book over as ("2", "10", "A").
+        let insertion = vec![
+            data("10", "LATER", 0.1),
+            data("2", "EARLIER", 0.2),
+            data("A", "LATER", 0.3),
+        ];
+        let js_order = vec![
+            insertion[1].clone(),
+            insertion[0].clone(),
+            insertion[2].clone(),
+        ];
+        let a = aggregate_collected_metrics(insertion).expect("finite metrics");
+        let b = aggregate_collected_metrics(js_order).expect("finite metrics");
+
+        let dv01 = &MetricId::Dv01;
+        assert_eq!(
+            a.aggregated[dv01].total.to_bits(),
+            b.aggregated[dv01].total.to_bits()
+        );
+        // Folded by position id: "10" < "2" < "A", so LATER is met first.
+        let entities = |m: &PortfolioMetrics| -> Vec<String> {
+            m.aggregated[dv01]
+                .by_entity
+                .keys()
+                .map(ToString::to_string)
+                .collect()
+        };
+        assert_eq!(entities(&a), ["LATER", "EARLIER"]);
+        assert_eq!(entities(&b), ["LATER", "EARLIER"]);
+        // `by_position` keeps each input's own order.
+        let positions: Vec<_> = b.by_position.keys().map(ToString::to_string).collect();
+        assert_eq!(positions, ["2", "10", "A"]);
+    }
+
     #[test]
     fn streaming_metric_totals_preserve_mixed_sign_cancellation() {
         let metric = MetricId::Dv01;

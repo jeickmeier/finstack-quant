@@ -29,8 +29,13 @@ from finstack_quant.portfolio import (
     PortfolioError,
     PortfolioResult,
     UnsupportedContractVersionError,
+    aggregate_full_cashflows,
+    apply_scenario_and_revalue,
+    attribute_portfolio_pnl,
+    scenario_pnl,
     value_portfolio,
 )
+from finstack_quant.scenarios import ScenarioSpec
 
 REPARENTED_ERRORS = [
     AnalyticsError,
@@ -217,6 +222,31 @@ class TestRealFailuresRaiseTheMappedClass:
         portfolio = Portfolio.from_json(_portfolio_json(base_currency="EUR"))
         with pytest.raises(KeyError, match=r"(?i)fx"):
             value_portfolio(portfolio, _usd_market())
+
+    def test_scenario_paths_raise_key_error_on_a_missing_curve(self) -> None:
+        """Scenario revaluation reports a market miss as ``KeyError``, as valuation does."""
+        portfolio = Portfolio.from_json(_portfolio_json(discount_curve_id="MISSING-CURVE"))
+        scenario = ScenarioSpec.from_json(json.dumps({"id": "NOOP", "operations": []}))
+        with pytest.raises(KeyError, match="MISSING-CURVE") as excinfo:
+            apply_scenario_and_revalue(portfolio, scenario, MarketContext())
+        assert not isinstance(excinfo.value, PortfolioError)
+        with pytest.raises(KeyError, match="MISSING-CURVE") as excinfo:
+            scenario_pnl(portfolio, [scenario], MarketContext())
+        assert not isinstance(excinfo.value, PortfolioError)
+
+    def test_attribution_raises_key_error_on_a_missing_curve(self) -> None:
+        """Portfolio attribution reports a market miss as ``KeyError``."""
+        portfolio = Portfolio.from_json(_portfolio_json(discount_curve_id="MISSING-CURVE"))
+        with pytest.raises(KeyError, match="MISSING-CURVE") as excinfo:
+            attribute_portfolio_pnl(portfolio, MarketContext(), MarketContext(), AS_OF, "2025-01-16", "parallel")
+        assert not isinstance(excinfo.value, PortfolioError)
+
+    def test_cashflow_collapse_raises_key_error_on_missing_fx(self) -> None:
+        """Collapsing USD cashflows into EUR with no FX is a missing FX rate."""
+        cashflows = aggregate_full_cashflows(Portfolio.from_json(_portfolio_json()), _usd_market())
+        with pytest.raises(KeyError, match=r"(?i)fx") as excinfo:
+            cashflows.collapse_to_base_by_date_kind(_usd_market(), "EUR", AS_OF)
+        assert not isinstance(excinfo.value, PortfolioError)
 
     def test_the_same_market_prices_cleanly_in_the_native_base(self) -> None:
         """Control for the two portfolio triggers: neither fixture is simply broken."""

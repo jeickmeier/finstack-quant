@@ -954,7 +954,7 @@ def test_factor_assignment_report_to_unmatched_dataframe() -> None:
 
 def test_credit_vol_report_to_level_dataframe() -> None:
     """One row per hierarchy level; columns built explicitly, not via serde."""
-    report = build_credit_vol_report(_credit_vol_decomposition(), _credit_model())
+    report = build_credit_vol_report(_credit_vol_decomposition(), _credit_model(), by_position=False)
     df = report.to_level_table().to_pandas()
 
     assert isinstance(df, pd.DataFrame)

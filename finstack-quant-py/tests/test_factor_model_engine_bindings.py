@@ -159,4 +159,4 @@ def test_build_credit_vol_report_rejects_unattributable_factors(factor_id: str) 
     )
 
     with pytest.raises(ValueError, match=factor_id.replace(".", r"\.")):
-        build_credit_vol_report(decomposition, _two_level_model())
+        build_credit_vol_report(decomposition, _two_level_model(), by_position=False)

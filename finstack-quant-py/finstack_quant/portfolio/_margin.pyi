@@ -862,9 +862,12 @@ def portfolio_margin(
     Raises
     ------
     PortfolioError
-        If positions in one netting set carry conflicting margin
-        specifications, ``current_im_collateral`` names an unknown CSA id, or a
-        required FX rate is unavailable.
+        A ``ValueError`` subclass raised when positions in one netting set
+        carry conflicting margin specifications or ``current_im_collateral``
+        names an unknown CSA id.
+    KeyError
+        If an FX rate needed to convert a netting set into the base currency,
+        or a curve a position prices from, is unavailable.
     TypeError
         If ``as_of`` is neither a string nor date-like.
     ValueError

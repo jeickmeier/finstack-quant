@@ -147,22 +147,20 @@ serde_repr!(PyPortfolioValuation, "PortfolioValuation");
 impl PyPortfolioValuation {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.get_position_value")]
     #[pyo3(text_signature = "($self, position_id)")]
-    fn get_position_value(&self, position_id: &str) -> PyResult<PyPositionValue> {
+    fn get_position_value(&self, position_id: &str) -> Option<PyPositionValue> {
         self.inner
             .get_position_value(position_id)
             .map(|value| PyPositionValue {
                 inner: value.clone(),
             })
-            .ok_or_else(|| crate::errors::key_error(format!("position '{position_id}' not valued")))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.get_entity_value")]
     #[pyo3(text_signature = "($self, entity_id)")]
-    fn get_entity_value(&self, entity_id: &str) -> PyResult<PyMoney> {
+    fn get_entity_value(&self, entity_id: &str) -> Option<PyMoney> {
         self.inner
             .get_entity_value(entity_id)
             .map(|money| PyMoney::from_inner(*money))
-            .ok_or_else(|| crate::errors::key_error(format!("entity '{entity_id}' not valued")))
     }
 
     fn __len__(&self) -> usize {

@@ -113,7 +113,7 @@ pub fn portfolio_attribution_reconciliation_check(
 ) -> Result<JsValue, JsValue> {
     let attribution: PortfolioAttribution = from_js_json(&attribution, "attribution")?;
     let tolerance = js_f64(&tolerance, "tolerance")?;
-    to_js_value(&attribution.reconciliation_check(tolerance))
+    crate::utils::to_js_value_numeric(&attribution.reconciliation_check(tolerance))
 }
 
 /// Look up one position's value in a portfolio valuation.

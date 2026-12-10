@@ -102,7 +102,7 @@ export function createPortfolioService(
             request.asOfT0,
             request.asOfT1,
             request.method,
-            request.reconciliationTolerance,
+            { reconciliationTolerance: request.reconciliationTolerance },
           );
         return {
           ...report,

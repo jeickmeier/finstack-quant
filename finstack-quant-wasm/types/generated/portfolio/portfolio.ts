@@ -7252,8 +7252,12 @@ export interface ReconciliationReport {
    * Total minus the sum of its effect buckets: `total_pnl - (factor buckets
    * + fx_translation_pnl)` for P&L attribution, `active_return - (allocation
    * + carry + treasury + spread + selection)` for Campisi attribution.
+   *
+   * `NaN` when the buckets cannot be summed (an overflowing bucket total);
+   * non-finite values travel as the string sentinels `"nan"`, `"inf"` and
+   * `"-inf"` so the report round-trips.
    */
-  total_residual: number;
+  total_residual: NonFiniteF64Wire;
   [k: string]: unknown;
 }
 /**

@@ -193,6 +193,12 @@ pub struct PortfolioOptimizationResult {
     pub label: Option<String>,
 }
 
+impl finstack_quant_core::wire::NonFiniteFields for PortfolioOptimizationResult {
+    // Top-level scalars only; the `constraint_slacks` map values use the same
+    // encoding and are decoded by hosts separately.
+    const NON_FINITE_FIELDS: &'static [&'static str] = &["objective_value", "turnover"];
+}
+
 impl PortfolioOptimizationResult {
     /// Whether the solution can be consumed (the status is
     /// [`OptimizationStatus::Optimal`]).
@@ -505,6 +511,28 @@ mod tests {
         let json = serde_json::to_value(&solved).expect("serialize");
         assert_eq!(json["status"], serde_json::json!("infeasible"));
         assert!(json.get("is_feasible").is_none());
+    }
+
+    #[test]
+    fn non_finite_fields_name_exactly_the_sentinel_scalars() {
+        use finstack_quant_core::wire::NonFiniteFields;
+        let mut infeasible = result();
+        infeasible.objective_value = f64::NAN;
+        infeasible.turnover = f64::NAN;
+        let json = serde_json::to_value(&infeasible).expect("serialize");
+        let mut sentinels: Vec<&str> = json
+            .as_object()
+            .expect("object")
+            .iter()
+            .filter(|(_, v)| {
+                v.as_str()
+                    .and_then(finstack_quant_core::wire::non_finite_f64::parse_sentinel)
+                    .is_some()
+            })
+            .map(|(k, _)| k.as_str())
+            .collect();
+        sentinels.sort_unstable();
+        assert_eq!(sentinels, PortfolioOptimizationResult::NON_FINITE_FIELDS);
     }
 
     #[test]

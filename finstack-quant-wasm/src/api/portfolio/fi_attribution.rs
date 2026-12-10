@@ -81,5 +81,5 @@ pub fn fi_attribution_result_reconciliation_check(
     let tolerance = js_f64(&tolerance, "tolerance")?;
     let result: finstack_quant_portfolio::fi_attribution::FiAttributionResult =
         from_js_json(&result, "result")?;
-    to_js_value(&result.reconciliation_check(tolerance).map_err(to_js_err)?)
+    crate::utils::to_js_value_numeric(&result.reconciliation_check(tolerance).map_err(to_js_err)?)
 }

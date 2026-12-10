@@ -179,11 +179,24 @@ pub struct ReconciliationReport {
     /// Total minus the sum of its effect buckets: `total_pnl - (factor buckets
     /// + fx_translation_pnl)` for P&L attribution, `active_return - (allocation
     /// + carry + treasury + spread + selection)` for Campisi attribution.
+    ///
+    /// `NaN` when the buckets cannot be summed (an overflowing bucket total);
+    /// non-finite values travel as the string sentinels `"nan"`, `"inf"` and
+    /// `"-inf"` so the report round-trips.
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
+    )]
     pub total_residual: f64,
     /// Whether the reconciliation passes within tolerance.
     pub is_reconciled: bool,
     /// Tolerance used for the check.
     pub tolerance: f64,
+}
+
+impl finstack_quant_core::wire::NonFiniteFields for ReconciliationReport {
+    const NON_FINITE_FIELDS: &'static [&'static str] = &["total_residual"];
 }
 
 pub(super) struct PositionAttributionData {
