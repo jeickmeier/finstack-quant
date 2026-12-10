@@ -13,6 +13,22 @@ use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use std::sync::Arc;
 use time::Duration;
 
+/// The native value of the portfolio's only position, priced on its own and
+/// scaled to the position size.
+fn bond_value(
+    portfolio: &Portfolio,
+    market: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+) -> f64 {
+    let position = portfolio.positions().first().expect("one position");
+    position
+        .instrument
+        .value(market, as_of)
+        .expect("bond prices")
+        .amount()
+        * position.scale_factor()
+}
+
 #[test]
 fn test_attribution_parallel_rates_shift() {
     let as_of_t0 = base_date();
@@ -239,26 +255,24 @@ fn test_attribution_fx_translation() {
     )
     .unwrap();
 
-    // FX translation P&L should reflect the rate change
-    // Translation P&L = Principal_T0 * (R1 - R0)
-    // With flat curve, bond PV ≈ notional = EUR 1M
-    // EUR/USD moves 1.10 -> 1.12, so translation ≈ 1M * 0.02 = USD 20,000
-    // Note: Actual implementation also includes translation of P&L flow
-    // so we allow wider tolerance but still verify sign and magnitude
+    // Two-currency golden. The bond priced on its own, in EUR, is V0 at T0 and
+    // V1 at T1 (the EUR curve does not move). EUR/USD goes 1.10 -> 1.12, so in
+    // USD the book makes V1·1.12 − V0·1.10, and translating the opening value
+    // at the new rate is worth V0·(1.12 − 1.10).
+    assert_eq!(attribution.fx_translation_pnl.currency(), Currency::USD);
+    let v0 = bond_value(&portfolio, &market_t0, as_of_t0);
+    let v1 = bond_value(&portfolio, &market_t1, as_of_t1);
+    let total = v1 * 1.12 - v0 * 1.10;
+    let translation = v0 * (1.12 - 1.10);
     assert!(
-        attribution.fx_translation_pnl.currency() == Currency::USD,
-        "FX translation P&L should be in base currency"
-    );
-    let translation_amount = attribution.fx_translation_pnl.amount();
-    assert!(
-        translation_amount > 0.0,
-        "EUR appreciation should produce positive FX translation P&L, got: {}",
-        translation_amount
+        (attribution.total_pnl.amount() - total).abs() <= 1e-6,
+        "total {} vs V1·FX1 − V0·FX0 = {total}",
+        attribution.total_pnl.amount()
     );
     assert!(
-        translation_amount < 50_000.0,
-        "FX translation P&L should be reasonable magnitude (~20k expected), got: {}",
-        translation_amount
+        (attribution.fx_translation_pnl.amount() - translation).abs() <= 1e-6,
+        "translation {} vs V0·(FX1 − FX0) = {translation}",
+        attribution.fx_translation_pnl.amount()
     );
 
     // Reconciliation via the library's own check, which covers ALL factor
@@ -337,27 +351,24 @@ fn test_attribution_carry_theta() {
     )
     .unwrap();
 
-    // Carry includes both accrued interest and theta (time value effect)
-    // For a 5% coupon bond at 5% discount rate, carry should be close to the coupon accrual
-    // 1-day accrual ≈ 1M * 0.05 / 365 ≈ 136.99 USD
-    // Theta may add or subtract from this depending on bond price vs par
+    // Same market at both dates, so the whole P&L is the time roll: carry is
+    // V(T1) − V(T0) for the bond priced on its own, and every other bucket is 0.
+    assert_eq!(attribution.carry.currency(), Currency::USD);
+    let roll =
+        bond_value(&portfolio, &market, as_of_t1) - bond_value(&portfolio, &market, as_of_t0);
     assert!(
-        attribution.carry.currency() == Currency::USD,
-        "Carry should be in base currency"
+        roll.abs() > 1.0,
+        "a one-day roll of a 5% bond is not zero: {roll}"
     );
-    let carry_amount = attribution.carry.amount();
-    // Carry can be positive or negative depending on bond price vs par
-    // Just verify it's computed (finite) and reasonable magnitude
     assert!(
-        carry_amount.is_finite(),
-        "Carry should be finite, got: {}",
-        carry_amount
+        (attribution.carry.amount() - roll).abs() <= 1e-6,
+        "carry {} vs V(T1) − V(T0) = {roll}",
+        attribution.carry.amount()
     );
-    // For a 1Y bond at ~$1M, 1-day carry should be less than ~$1000 in magnitude
     assert!(
-        carry_amount.abs() < 1000.0,
-        "Carry magnitude should be reasonable for 1-day hold, got: {}",
-        carry_amount
+        (attribution.total_pnl.amount() - roll).abs() <= 1e-6,
+        "total {} vs roll {roll}",
+        attribution.total_pnl.amount()
     );
 }
 

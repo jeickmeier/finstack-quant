@@ -749,7 +749,13 @@ mod tests {
             .expect("test should succeed");
 
         assert_eq!(valuation.position_values.len(), 1);
-        assert!(valuation.total_base_currency.amount().abs() >= 0.0);
+        // One base-currency position: the total is exactly its value.
+        let only = valuation
+            .position_values
+            .values()
+            .next()
+            .expect("one position");
+        assert_eq!(valuation.total_base_currency, only.value_base);
         assert_eq!(valuation.by_entity.len(), 1);
     }
 

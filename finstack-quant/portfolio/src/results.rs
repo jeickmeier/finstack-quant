@@ -142,8 +142,17 @@ mod tests {
         let stamped = PortfolioResult::new(valuation, metrics, &config, Some(stamp));
         assert_eq!(stamped.meta.timestamp, Some(stamp));
 
-        // Note: With flat curve, deposit PV is small but portfolio results should be present
-        assert!(results.valuation.total_base_currency.amount().abs() >= 0.0);
+        // The envelope carries the valuation it was built from, unchanged.
+        let positions_total: f64 = results
+            .valuation
+            .position_values
+            .values()
+            .map(|value| value.value_base.amount())
+            .sum();
+        assert_eq!(
+            results.valuation.total_base_currency.amount(),
+            positions_total
+        );
 
         assert_eq!(results.metrics.get_total("absent"), None);
         let missing = results

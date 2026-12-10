@@ -9,15 +9,17 @@ from __future__ import annotations
 
 from datetime import date
 import json
+import math
 import pickle
+from typing import Any
 
 import pandas as pd
 import pytest
 
 from finstack_quant.core.config import FinstackConfig
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, FxMatrix, MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.margin import ImMethodology, NettingSetId
+from finstack_quant.margin import CsaSpec, ImMethodology, NettingSetId
 from finstack_quant.portfolio import (
     CsrQuoteClassification,
     CsrQuoteSource,
@@ -29,6 +31,7 @@ from finstack_quant.portfolio import (
     portfolio_frtb_sensitivities,
     portfolio_margin,
 )
+from finstack_quant.valuations.instruments import InterestRateSwap, price_instrument
 
 AS_OF = "2025-01-15"
 
@@ -309,3 +312,92 @@ def test_frtb_wire_roundtrip_preserves_nested_types_and_quote_coordinates() -> N
         assert type(decoded) is type(restored) is type(value)
         assert json.loads(decoded.to_json()) == wire
         assert json.loads(restored.to_json()) == wire
+
+
+# A margined position, priced and converted to base
+
+
+SWAP_AS_OF = "2023-12-01"  # before the example swap's first fixing, so no fixings are needed
+
+
+def _margined_swap_envelope() -> dict[str, Any]:
+    """The 10M USD pay-fixed example swap under the USD regulatory CSA, VM only.
+
+    The CSA makes no IM election: SIMM refuses a non-USD base, and this book's
+    base is EUR.
+    """
+    csa = json.loads(CsaSpec.usd_regulatory().to_json())
+    csa["im_params"] = None
+    payload = json.loads(InterestRateSwap.example().to_json())
+    payload["instrument"]["spec"]["margin_spec"] = {"csa": csa, "clearing_status": "bilateral"}
+    return payload
+
+
+def _swap_market(*, with_fx: bool = True) -> MarketContext:
+    as_of = date.fromisoformat(SWAP_AS_OF)
+    market = MarketContext()
+    market.insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+    market.insert(ForwardCurve.flat("USD-SOFR-3M", as_of, 0.06, "act_360"))
+    if with_fx:
+        fx = FxMatrix(None)
+        fx.set_quotes([("EUR", "USD", 1.25)])
+        market.insert_fx(fx)
+    return market
+
+
+def _eur_book(quantity: float) -> Portfolio:
+    swap = _margined_swap_envelope()["instrument"]
+    return Portfolio.from_json(
+        json.dumps({
+            "id": "MARGINED",
+            "as_of": SWAP_AS_OF,
+            "base_currency": "EUR",
+            "entities": {"FUND": {"id": "FUND"}},
+            "positions": [
+                {
+                    "position_id": "IRS",
+                    "entity_id": "FUND",
+                    "instrument_id": swap["spec"]["id"],
+                    "instrument_spec": swap,
+                    "quantity": quantity,
+                    "unit": "units",
+                }
+            ],
+        })
+    )
+
+
+@pytest.mark.parametrize("quantity", [1.0, 2.0])
+def test_margined_position_scales_by_quantity_and_converts_to_base(quantity: float) -> None:
+    """Variation margin on a held swap, against a hand calculation.
+
+    The swap alone prices to MTM (USD, positive: we pay 4% against a 6%
+    forward). The netting set's exposure is ``quantity * MTM``; the CSA (zero
+    threshold, 500k USD MTA) calls it rounded up to its 10k USD rounding, and
+    the call is collateral received, so VM is negative. EUR/USD is 1.25, so
+    VM in EUR is that USD amount over 1.25. At MTM 968,835.32:
+    one unit calls 970,000 USD -> -776,000 EUR; two units call 1,940,000 USD
+    -> -1,552,000 EUR.
+    """
+    market = _swap_market()
+    swap = InterestRateSwap.from_json(json.dumps(_margined_swap_envelope()))
+    mtm = price_instrument(swap, market, SWAP_AS_OF).value.amount
+    exposure = quantity * mtm
+    called_usd = math.ceil(exposure / 10_000.0) * 10_000.0
+    expected_vm_eur = -called_usd / 1.25
+
+    result = portfolio_margin(_eur_book(quantity), market, SWAP_AS_OF)
+
+    assert result.degraded_positions == []
+    assert result.positions_without_margin == 0
+    assert result.total_positions == 1
+    assert str(result.total_variation_margin.currency) == "EUR"
+    assert result.total_variation_margin.amount == pytest.approx(expected_vm_eur, abs=1e-6)
+    assert expected_vm_eur == {1.0: -776_000.0, 2.0: -1_552_000.0}[quantity]
+    assert result.total_initial_margin.amount == 0.0
+
+
+def test_margined_position_without_the_fx_rate_raises_key_error() -> None:
+    """Converting the USD netting set into the EUR base needs EUR/USD."""
+    with pytest.raises(KeyError, match=r"(?i)fx|EUR|USD"):
+        portfolio_margin(_eur_book(1.0), _swap_market(with_fx=False), SWAP_AS_OF)

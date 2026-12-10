@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import pickle
 
 import pytest
@@ -132,7 +133,25 @@ class TestValuationAndResult:
         assert valuation.as_of == AS_OF
         assert valuation.degraded_positions == []
         metrics = aggregate_metrics(valuation)
-        assert metrics.get_total("dv01") is not None
+        # Hand DV01: the 5% semiannual bond pays 25,000 on each Jan/Jul 15 from
+        # 2025-07-15 (modified following on usny) plus 1M at maturity, discounted
+        # on the flat 4% continuous act/365F curve. A +1bp parallel move changes
+        # PV by -sum(CF * t * exp(-0.04 t)) * 1e-4 = -796.1138 USD.
+        paid = [dt.date(2025 + (k + 1) // 2, 7 if k % 2 == 0 else 1, 15) for k in range(18)]
+        rolled = {
+            dt.date(2028, 1, 15): dt.date(2028, 1, 18),  # Saturday, then MLK Day
+            dt.date(2028, 7, 15): dt.date(2028, 7, 17),
+            dt.date(2029, 1, 15): dt.date(2029, 1, 16),  # MLK Day
+            dt.date(2029, 7, 15): dt.date(2029, 7, 16),
+            dt.date(2033, 1, 15): dt.date(2033, 1, 18),
+            dt.date(2034, 1, 15): dt.date(2034, 1, 17),
+        }
+        hand = 0.0
+        for k, day in enumerate(paid):
+            t = (rolled.get(day, day) - AS_OF).days / 365.0
+            hand -= (25_000.0 + (1_000_000.0 if k == 17 else 0.0)) * t * math.exp(-0.04 * t) * 1e-4
+        assert hand == pytest.approx(-796.1138, abs=1e-4)
+        assert metrics.get_total("dv01") == pytest.approx(hand, rel=1e-6)
         assert metrics.get_total("theta") is None
         assert metrics.get_metric("dv01")["metric_id"] == "dv01"
         assert metrics.get_position_metrics("P1")["currency"] == "USD"
@@ -145,8 +164,9 @@ class TestValuationAndResult:
         assert valuation.get_position_value("P1").risk_metrics_complete
         assert str(valuation.get_entity_value("ACME").currency) == "USD"
         assert valuation.fx_collapse_policy == "cashflow_date"
-        with pytest.raises(KeyError):
-            valuation.get_position_value("nope")
+        # A miss returns None, as the Rust accessor and WASM (undefined) do.
+        assert valuation.get_position_value("nope") is None
+        assert valuation.get_entity_value("nope") is None
         frame = valuation.to_pandas()
         assert "risk_metrics_complete" in frame.columns
         assert "risk_error" in frame.columns

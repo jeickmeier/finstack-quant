@@ -104,13 +104,17 @@ fn apply_scenario_and_revalue_succeeds() {
     let base_total = base_valuation.total_base_currency.amount();
     let shocked_total = shocked_valuation.total_base_currency.amount();
 
-    // For a 30-day deposit, +10bp should have a small but measurable impact
-    // Don't assert sign as deposits may behave differently than bonds
+    // Hand value. The deposit repays 1M · (1 + 4.5% · 30/360) = 1,003,750 in
+    // 30 days; t = 30/365 on the curve's act/365F clock. The curve is flat at
+    // DF = 1, and +10bp multiplies DF(t) by exp(−0.001 t), so the P&L is
+    // 1,003,750 · (exp(−0.001 · 30/365) − 1) ≈ −82.495 USD: a loss, since a
+    // long deposit loses value when rates rise.
+    let t = 30.0 / 365.0;
+    let expected = 1_003_750.0 * ((-0.001_f64 * t).exp() - 1.0);
+    let pnl = shocked_total - base_total;
     assert!(
-        (shocked_total - base_total).abs() > 0.01,
-        "Scenario should have measurable impact: base={}, shocked={}",
-        base_total,
-        shocked_total
+        (pnl - expected).abs() < 1e-6,
+        "+10bp P&L {pnl} vs hand {expected} (base={base_total}, shocked={shocked_total})"
     );
 }
 
