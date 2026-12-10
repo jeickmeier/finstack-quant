@@ -12,11 +12,11 @@ use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::money::Money;
 use finstack_quant_valuations::metrics::{MetricBasis, MetricId};
 use finstack_quant_valuations::results::{ValuationDetails, ValuationResult};
 use indexmap::IndexMap;
 use std::borrow::Cow;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Weak};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -85,22 +85,33 @@ pub(crate) struct EvaluationProvenance {
 
 // An Arc copy or a Weak reference prevents mutation of the underlying result
 // through Arc::get_mut. Arc::make_mut detaches, which invalidates this identity.
-// The remaining public row fields can change independently of the result.
+// Compare the independently mutable fields directly. Hashing both Decimal
+// amounts on capture and again on reuse is expensive for large books.
 #[derive(Debug)]
 struct RowEvidence {
     result: Weak<ValuationResult>,
     bases: Weak<IndexMap<MetricId, MetricBasis>>,
-    metadata: u64,
+    native: Money,
+    base: Money,
+    fx_rate: Option<u64>,
+    triangulated: Option<bool>,
+    inapplicable: Box<[MetricId]>,
 }
 
-fn row_metadata(row: &PositionValue) -> u64 {
-    let mut hash = DefaultHasher::new();
-    row.value_native.hash(&mut hash);
-    row.value_base.hash(&mut hash);
-    row.fx_rate.map(f64::to_bits).hash(&mut hash);
-    row.fx_triangulated.hash(&mut hash);
-    row.inapplicable_metrics.hash(&mut hash);
-    hash.finish()
+impl RowEvidence {
+    fn matches(&self, row: &PositionValue, instrument_id: &str) -> bool {
+        self.native == row.value_native
+            && self.base == row.value_base
+            && self.fx_rate == row.fx_rate.map(f64::to_bits)
+            && self.triangulated == row.fx_triangulated
+            && self.inapplicable.as_ref() == row.inapplicable_metrics
+            && self.bases.as_ptr() == Arc::as_ptr(&row.metric_bases)
+            && row.valuation_result.as_ref().is_some_and(|result| {
+                self.result.as_ptr() == Arc::as_ptr(result)
+                    && result.metric_failure.is_none()
+                    && result.instrument_id == instrument_id
+            })
+    }
 }
 
 impl EvaluationProvenance {
@@ -124,7 +135,11 @@ impl EvaluationProvenance {
                         .map(Arc::downgrade)
                         .unwrap_or_default(),
                     bases: Arc::downgrade(&row.metric_bases),
-                    metadata: row_metadata(row),
+                    native: row.value_native,
+                    base: row.value_base,
+                    fx_rate: row.fx_rate.map(f64::to_bits),
+                    triangulated: row.fx_triangulated,
+                    inapplicable: row.inapplicable_metrics.as_slice().into(),
                 })
                 .collect(),
         })
@@ -581,19 +596,12 @@ fn prior_matches_portfolio(
             continue;
         }
 
-        let evidence = &provenance.rows[index];
         if !value.risk_metrics_complete
             || value.risk_error.is_some()
-            || Arc::as_ptr(&value.metric_bases) != evidence.bases.as_ptr()
-            || evidence.metadata != row_metadata(value)
+            || !provenance.rows[index].matches(value, position.instrument.id())
             || value.entity_id != position.entity_id
             || value.metric_scale.to_bits() != position.scale_factor().to_bits()
             || value.value_base.currency() != portfolio.base_currency
-            || value.valuation_result.as_ref().is_none_or(|result| {
-                result.metric_failure.is_some()
-                    || result.instrument_id != position.instrument.id()
-                    || Arc::as_ptr(result) != evidence.result.as_ptr()
-            })
         {
             return false;
         }

@@ -13,7 +13,7 @@ use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxRateResult};
 use finstack_quant_valuations::instruments::PricingOptions;
-use finstack_quant_valuations::metrics::{MetricId, MetricRegistry};
+use finstack_quant_valuations::metrics::{MetricBasis, MetricId, MetricRegistry};
 use finstack_quant_valuations::pricer::STANDARD;
 use indexmap::IndexMap;
 use std::sync::Arc;
@@ -86,9 +86,13 @@ pub(crate) fn evaluate_portfolio(input: EvaluationInput<'_>) -> Result<Portfolio
         #[cfg(not(target_arch = "wasm32"))]
         (PositionExecution::Parallel, _) | (PositionExecution::Auto, MIN_PARALLEL_PRICES..) => {
             use rayon::prelude::*;
-            // Adjacent positions often contain the same expensive product.
-            // Let idle workers steal even the last pair of distinct prices.
-            let results: Vec<_> = jobs.par_iter().with_max_len(1).map(price).collect();
+            let prices = jobs.par_iter().map(price);
+            let results: Vec<_> = match input.profile.metrics {
+                // Let Rayon batch cheap PVs. For risk, adjacent positions
+                // can each require an expensive set of bumped prices.
+                EvaluationMetricProfile::PvOnly => prices.collect(),
+                EvaluationMetricProfile::Menu(_) => prices.with_max_len(1).collect(),
+            };
             merge_positions(&input, &schedule, results.into_iter())
         }
         _ => merge_positions(&input, &schedule, jobs.iter().map(price)),
@@ -338,17 +342,24 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
 
     let value_native = position.scale_value(valuation_result.value)?;
     let (value_base, fx) = collapse_to_base(input, value_native)?;
-    // A composite resolves the basis of each key against the children
-    // that actually emitted it. The parent's registry alone cannot do so.
+    // Share the empty map only when the model emitted no measures. A PV-only
+    // request can still carry model measures or child-specific composite bases.
     let metric_bases = match valuation_result.details.as_ref() {
         Some(finstack_quant_valuations::results::ValuationDetails::Composite(details)) => {
-            details.metric_bases.clone()
+            Arc::new(details.metric_bases.clone())
         }
-        _ => metric_registry.metric_bases_in_market(
+        _ if valuation_result.measures.is_empty() => {
+            // Keep workers from contending on a single reference count.
+            thread_local! {
+                static EMPTY_BASES: Arc<IndexMap<MetricId, MetricBasis>> = Arc::default();
+            }
+            EMPTY_BASES.with(Arc::clone)
+        }
+        _ => Arc::new(metric_registry.metric_bases_in_market(
             valuation_result.measures.keys(),
             position.instrument.as_ref(),
             input.market,
-        ),
+        )),
     };
 
     Ok(PositionValue {
@@ -362,7 +373,7 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
         risk_metrics_complete,
         risk_error,
         inapplicable_metrics,
-        metric_bases: Arc::new(metric_bases),
+        metric_bases,
         valuation_result: Some(Arc::new(valuation_result)),
     })
 }
