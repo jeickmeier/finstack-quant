@@ -7,7 +7,7 @@ export default [
     "examples": [
       {
         "meta": {
-          "fx_policy_applied": null,
+          "fx_policy_applied": "cashflow_date",
           "numeric_mode": "f64",
           "rounding": {
             "ingest_scale_by_currency": {},
@@ -22,16 +22,29 @@ export default [
         "metrics": {
           "aggregated": {
             "dv01": {
+              "basis": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
               "by_entity": {
                 "ACME_CORP": -8.5
               },
+              "currency": "USD",
               "metric_id": "dv01",
+              "missing_positions": [],
+              "theta_period_days": null,
               "total": -8.5
             }
           },
           "by_position": {
             "POS_001": {
               "currency": "USD",
+              "metric_bases": {
+                "dv01": {
+                  "aggregation": "native_money",
+                  "shock": "direct_rate"
+                }
+              },
               "metrics": {
                 "dv01": -8.5
               }
@@ -51,9 +64,40 @@ export default [
           "position_values": {
             "POS_001": {
               "entity_id": "ACME_CORP",
+              "metric_bases": {
+                "dv01": {
+                  "aggregation": "native_money",
+                  "shock": "direct_rate"
+                }
+              },
               "metric_scale": 1,
               "position_id": "POS_001",
               "risk_metrics_complete": true,
+              "valuation_result": {
+                "as_of": "2024-01-01",
+                "instrument_id": "DEP_1M",
+                "measures": {
+                  "dv01": -8.5
+                },
+                "meta": {
+                  "fx_policy_applied": null,
+                  "numeric_mode": "f64",
+                  "rounding": {
+                    "ingest_scale_by_currency": {},
+                    "output_scale_by_currency": {},
+                    "tolerances": {
+                      "generic_epsilon": 1e-10
+                    },
+                    "version": 1
+                  },
+                  "version": "0.11.0"
+                },
+                "schema_version": 1,
+                "value": {
+                  "amount": "1000125.5",
+                  "currency": "USD"
+                }
+              },
               "value_base": {
                 "amount": "1000125.5",
                 "currency": "USD"
@@ -194,6 +238,17 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeLegValuation"
   },
   {
+    "path": "#/$defs/d_11c88c8641cb7ae81898/properties/metric_bases",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeValuationDetails/properties/metric_bases",
+    "description": "Sizing, units and shock convention of each additive output. Preserve\nthe bases chosen by the contributing legs when exporting a valuation."
+  },
+  {
+    "path": "#/$defs/d_11c88c8641cb7ae81898/properties/metric_bases/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeValuationDetails/properties/metric_bases/additionalProperties",
+    "ref": "#/$defs/MetricBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricBasis"
+  },
+  {
     "path": "#/$defs/d_11c88c8641cb7ae81898/properties/reporting_currency",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeValuationDetails/properties/reporting_currency",
     "description": "Currency of all reported values and additive risk measures.",
@@ -227,6 +282,35 @@ export default [
     "path": "#/$defs/d_11c88c8641cb7ae81898/properties/weighting_inputs/additionalProperties",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeValuationDetails/properties/weighting_inputs/additionalProperties",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation",
+    "description": "Linear measure basis declared by the instrument's metric owner."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation/oneOf/0",
+    "const": "native_money",
+    "description": "Monetary value or P&L in the producing instrument's value currency."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation/oneOf/1",
+    "const": "theta_period_money",
+    "description": "Monetary period total with the companion realized theta horizon."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation/oneOf/2",
+    "const": "factor_quantity",
+    "description": "Quantity of the underlying identified by the qualified metric key."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation/oneOf/3",
+    "const": "position_only",
+    "description": "Scales with the position, but lacks a common factor or summable unit."
   },
   {
     "path": "#/$defs/d_1a872a78f6334f77801f",
@@ -339,6 +423,53 @@ export default [
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/RoundingMode/oneOf/4",
     "const": "ceil",
     "description": "Round toward positive infinity."
+  },
+  {
+    "path": "#/$defs/d_291c6905f9e2e5b07346",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ErrorKind",
+    "description": "Coarse classification of an [`Error`] for host-language exception mapping.\n\nLanguage bindings map this three-way split onto their native exception\ntypes (Python `KeyError` / `ValueError` / `RuntimeError`; JS error\n`kind` of `\"not_found\"` / `\"validation\"` / `\"computation\"`), so the\npartition is defined once here, by variant, never by message text."
+  },
+  {
+    "path": "#/$defs/d_291c6905f9e2e5b07346/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ErrorKind/oneOf/0",
+    "const": "not_found",
+    "description": "A lookup by identifier failed (curve, calendar, FX pair, generic id)."
+  },
+  {
+    "path": "#/$defs/d_291c6905f9e2e5b07346/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ErrorKind/oneOf/1",
+    "const": "validation",
+    "description": "The inputs were rejected before or during computation."
+  },
+  {
+    "path": "#/$defs/d_291c6905f9e2e5b07346/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ErrorKind/oneOf/2",
+    "const": "computation",
+    "description": "The computation itself failed operationally (solver non-convergence,\ncalibration, internal invariant, dependency cycle, allocation limit)."
+  },
+  {
+    "path": "#/$defs/d_2985aa96d0b8ba7c699b",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricId",
+    "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage."
+  },
+  {
+    "path": "#/$defs/d_2fe67c835c230bcf7831",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricBasis",
+    "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon."
+  },
+  {
+    "path": "#/$defs/d_2fe67c835c230bcf7831/properties/aggregation",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricBasis/properties/aggregation",
+    "description": "How signed holding size and reporting FX apply to this output.",
+    "ref": "#/$defs/MetricAggregation",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation"
+  },
+  {
+    "path": "#/$defs/d_2fe67c835c230bcf7831/properties/shock",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricBasis/properties/shock",
+    "description": "Financial experiment that must agree before amounts can be combined.",
+    "ref": "#/$defs/ShockBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis"
   },
   {
     "path": "#/$defs/d_35c446142142801cbb82",
@@ -491,7 +622,7 @@ export default [
   {
     "path": "#/$defs/d_4387faa8406186f84585",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics",
-    "description": "Complete portfolio metrics results.\n\nHolds both aggregated metrics and per-position values returned\nby `aggregate_metrics`.\n\n# Completeness of the aggregated totals\n\nA total in [`aggregated`](Self::aggregated) is not necessarily a sum over\nevery position in the portfolio. Four fields make each omission visible,\nand consumers that report totals should surface all four:\n\n- [`degraded_positions`](Self::degraded_positions) — positions that fell\n  back to a PV-only valuation, so they carry **no** risk measures and\n  contribute zero to every total.\n- [`inapplicable_positions`](Self::inapplicable_positions) — per metric,\n  positions whose instrument type has no calculator for it. Usually the\n  instrument has no such exposure, but not always (a basket of bonds has\n  rate risk and no `dv01` calculator), so the list is disclosed rather\n  than assumed harmless.\n- [`skipped_metrics`](Self::skipped_metrics) — individual non-finite\n  values excluded from a total.\n- [`unaggregated_metrics`](Self::unaggregated_metrics) — metrics that\n  exist per position but are not portfolio-summable, so they have no\n  total at all.\n\n[`aggregated_metrics_to_table`](crate::dataframe::aggregated_metrics_to_table)\ncarries the per-metric counts as columns."
+    "description": "Complete portfolio metrics results.\n\nHolds both aggregated metrics and per-position values returned\nby `aggregate_metrics`.\n\nOnly complete, unambiguous totals are exposed through the key-only\naccessors. Inspect [`Self::subtotals`] for separate shock bases, theta\nhorizons and incomplete groups. A position with no applicable measure\ndoes not contribute a zero or prevent a complete total."
   },
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/aggregated",
@@ -507,7 +638,7 @@ export default [
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/by_position",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/by_position",
-    "description": "Metrics by position (all metrics), with explicit native currency context.\n\nSize-linear measures (sensitivities and the unqualified Greeks\n`delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the\nposition's signed quantity scale. Ratios and levels (`ytm`,\n`duration`, prices) stay per unit."
+    "description": "Metrics by position with signed sizing and native currency context.\n\nSize-linear measures (sensitivities and the unqualified Greeks\n`delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the\nposition's signed quantity scale. Ratios and levels (`ytm`,\n`duration`, prices) stay per unit."
   },
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/by_position/additionalProperties",
@@ -518,7 +649,7 @@ export default [
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/degraded_positions",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/degraded_positions",
-    "description": "Positions that carried no risk measures at all because their valuation\nfell back to PV-only.\n\nMirrored from\n[`PortfolioValuation::degraded_positions`](crate::valuation::PortfolioValuation::degraded_positions)\n(positions with `risk_metrics_complete == false`). Such positions\ncontribute zero to every total without producing a\n[`SkippedMetric`] entry — that field only records non-finite values —\nso this list is the only signal that the aggregate is partial."
+    "description": "Positions with an admitted PV but a failed risk batch. Affected\nsums are labeled with the actual missing positions in [`Self::subtotals`]."
   },
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/degraded_positions/items",
@@ -553,9 +684,24 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/SkippedMetric"
   },
   {
+    "path": "#/$defs/d_4387faa8406186f84585/properties/subtotals",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/subtotals",
+    "description": "Distinct financial bases or incomplete sums grouped by the original key.\nA key appears here or in [`Self::aggregated`], never both. A group\nrequires at least one successful contribution, including an actual zero."
+  },
+  {
+    "path": "#/$defs/d_4387faa8406186f84585/properties/subtotals/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/subtotals/additionalProperties"
+  },
+  {
+    "path": "#/$defs/d_4387faa8406186f84585/properties/subtotals/additionalProperties/items",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/subtotals/additionalProperties/items",
+    "ref": "#/$defs/AggregatedMetric",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric"
+  },
+  {
     "path": "#/$defs/d_4387faa8406186f84585/properties/unaggregated_metrics",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioMetrics/properties/unaggregated_metrics",
-    "description": "Metric identifiers present in [`by_position`](Self::by_position) that\nwere not aggregated into a portfolio total because they are not\nsummable across positions (for example `ytm`, `duration`, or any\nmetric outside the additive allowlist).\n\nSorted and de-duplicated. The per-position values remain available in\n`by_position` in their native currency."
+    "description": "Metric identifiers present in [`by_position`](Self::by_position) that\nwere not aggregated into a portfolio total because they are not\nsummable across positions (for example `ytm`, `duration`, or any\nmeasure lacking a compatible owner declaration).\n\nSorted and de-duplicated. The per-position values remain available in\n`by_position` in their native currency."
   },
   {
     "path": "#/$defs/d_4387faa8406186f84585/properties/unaggregated_metrics/items",
@@ -718,6 +864,29 @@ export default [
     "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion.",
     "ref": "#/$defs/Currency",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency"
+  },
+  {
+    "path": "#/$defs/d_4c9f70df3fae292254b9",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind",
+    "description": "Coarse classification of an [`Error`] for host-language exception mapping.\n\nLanguage bindings map this three-way split onto their native exception\ntypes (Python `KeyError` / `ValueError` / `RuntimeError`; JS error\n`kind` of `\"not_found\"` / `\"validation\"` / `\"computation\"`), so the\npartition is defined once here, by variant, never by message text."
+  },
+  {
+    "path": "#/$defs/d_4c9f70df3fae292254b9/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind/oneOf/0",
+    "const": "not_found",
+    "description": "A lookup by identifier failed (curve, calendar, FX pair, generic id)."
+  },
+  {
+    "path": "#/$defs/d_4c9f70df3fae292254b9/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind/oneOf/1",
+    "const": "validation",
+    "description": "The inputs were rejected before or during computation."
+  },
+  {
+    "path": "#/$defs/d_4c9f70df3fae292254b9/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind/oneOf/2",
+    "const": "computation",
+    "description": "The computation itself failed operationally (solver non-convergence,\ncalibration, internal invariant, dependency cycle, allocation limit)."
   },
   {
     "path": "#/$defs/d_50031480484f668e0fc3",
@@ -1819,22 +1988,11 @@ export default [
   {
     "path": "#/$defs/d_5f9b0fddaa5554bb881f/properties/degraded_positions",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioValuation/properties/degraded_positions",
-    "description": "Positions whose valuation fell back to PV-only because requested risk\nmetrics could not be computed."
+    "description": "Positions with an admitted PV but an incomplete risk batch."
   },
   {
     "path": "#/$defs/d_5f9b0fddaa5554bb881f/properties/degraded_positions/items",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioValuation/properties/degraded_positions/items",
-    "ref": "#/$defs/Id",
-    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Id"
-  },
-  {
-    "path": "#/$defs/d_5f9b0fddaa5554bb881f/properties/fallback_positions",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioValuation/properties/fallback_positions",
-    "description": "Positions whose PV did not come from the canonical pricer: pricing\nfailed and `Instrument::value` supplied the PV (best-effort runs only).\n\nA superset of [`degraded_positions`](Self::degraded_positions): it also\nlists PV-only runs, where nothing risk-related is missing but the\nposition switched pricing paths, so\n[`total_base_currency`](Self::total_base_currency) mixes models. Each\nposition's [`PositionValue::risk_error`] records the canonical failure."
-  },
-  {
-    "path": "#/$defs/d_5f9b0fddaa5554bb881f/properties/fallback_positions/items",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PortfolioValuation/properties/fallback_positions/items",
     "ref": "#/$defs/Id",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Id"
   },
@@ -2012,7 +2170,7 @@ export default [
   {
     "path": "#/$defs/d_7d066baa2c2b52a3cf08",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation",
-    "description": "Linear measure basis declared by the instrument's metric owner.\n\nSerializes as `native_money`, `theta_period_money` or `factor_quantity`."
+    "description": "Linear measure basis declared by the instrument's metric owner."
   },
   {
     "path": "#/$defs/d_7d066baa2c2b52a3cf08/oneOf/0",
@@ -2033,6 +2191,12 @@ export default [
     "description": "Quantity of the underlying identified by the qualified metric key."
   },
   {
+    "path": "#/$defs/d_7d066baa2c2b52a3cf08/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation/oneOf/3",
+    "const": "position_only",
+    "description": "Scales with the position, but lacks a common factor or summable unit."
+  },
+  {
     "path": "#/$defs/d_82043e53bf45ab06b64b",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ToleranceConfig",
     "description": "Numerical tolerance configuration for floating-point comparisons.\n\nProvides the configurable epsilon for generic floating-point zero-checks.\nThe default is chosen to balance numerical stability with practical\nprecision requirements.\n\n# Examples\n```rust\nuse finstack_quant_core::config::ToleranceConfig;\n\nlet mut tol = ToleranceConfig::default();\nassert_eq!(tol.generic_epsilon, 1e-10);\n\n// Customize for stricter comparisons\ntol.generic_epsilon = 1e-12;\n```"
@@ -2048,7 +2212,14 @@ export default [
   {
     "path": "#/$defs/d_97356da37e043f45cd2f",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric",
-    "description": "Aggregated metric across the portfolio.\n\nContains portfolio-wide totals as well as breakdowns by entity.\n\n# Additive versus non-additive metrics\n\nSumming currency-denominated rate and credit sensitivities across\npositions is standard desk practice: `dv01`, `cs01`, `pv01` and their\nbucketed series all measure a change per basis point of the *same* kind of\nrisk factor, and their sum is a portfolio-level number a risk manager can\nhedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and\n`index_delta` are likewise currency-denominated and linear in size.\n\nUnqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)\nare not additive because their risk factors may differ across positions.\nPortfolio totals require factor-qualified keys such as\n`delta::<underlying>` whose producer declares an aggregation basis\n([`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases)):\na `factor_quantity` key such as an equity's `delta::AAPL` (a share count)\nis summed without FX conversion, a money key such as\n`bucketed_vega::<surface>::<expiry>::<strike>` is FX-converted, and an\nundeclared factor-qualified key is listed on\n[`PortfolioMetrics::unaggregated_metrics`] instead of being summed.\nInstrument-specific measures such as yield and duration remain in\n[`PortfolioMetrics::by_position`] and are listed on\n[`PortfolioMetrics::unaggregated_metrics`]."
+    "description": "One ordered sum of compatible contributions to a named metric.\nNative money is translated at valuation FX. Named factor quantities\nretain their original units. Incompatible risk experiments and horizons\nare reported separately in [`PortfolioMetrics::subtotals`]."
+  },
+  {
+    "path": "#/$defs/d_97356da37e043f45cd2f/properties/basis",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/basis",
+    "description": "Owner-declared unit family and economic shock for this group.",
+    "ref": "#/$defs/MetricBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricBasis"
   },
   {
     "path": "#/$defs/d_97356da37e043f45cd2f/properties/by_entity",
@@ -2061,14 +2232,47 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_97356da37e043f45cd2f/properties/currency",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/currency",
+    "description": "Reporting currency for money measures. Factor quantities have no currency."
+  },
+  {
+    "path": "#/$defs/d_97356da37e043f45cd2f/properties/currency/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/currency/anyOf/0",
+    "ref": "#/$defs/Currency",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Currency"
+  },
+  {
+    "path": "#/$defs/d_97356da37e043f45cd2f/properties/currency/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/currency/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_97356da37e043f45cd2f/properties/metric_id",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/metric_id",
     "description": "Metric identifier"
   },
   {
+    "path": "#/$defs/d_97356da37e043f45cd2f/properties/missing_positions",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/missing_positions",
+    "default": [],
+    "description": "Applicable holdings without qualified contributions. Empty for a complete group."
+  },
+  {
+    "path": "#/$defs/d_97356da37e043f45cd2f/properties/missing_positions/items",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/missing_positions/items",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_97356da37e043f45cd2f/properties/theta_period_days",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/theta_period_days",
+    "description": "Realized calendar-day horizon for a theta total.",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_97356da37e043f45cd2f/properties/total",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/AggregatedMetric/properties/total",
-    "description": "Total value across all positions (for summable metrics)",
+    "description": "Signed sum for this basis and horizon, subject to the stated coverage.",
     "format": "double"
   },
   {
@@ -2223,6 +2427,32 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Currency"
   },
   {
+    "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metric_bases",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/metric_bases",
+    "description": "Producer metadata keyed by the complete factor coordinate."
+  },
+  {
+    "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metric_bases/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/metric_bases/additionalProperties",
+    "ref": "#/$defs/MetricBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricBasis"
+  },
+  {
+    "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metric_failure",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/metric_failure",
+    "description": "Failed calculator or dependency and the requested keys withheld with it.\nPresent even if this position published no measures."
+  },
+  {
+    "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metric_failure/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/metric_failure/anyOf/0",
+    "ref": "#/$defs/MetricFailure",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure"
+  },
+  {
+    "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metric_failure/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/metric_failure/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metrics",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/metrics",
     "description": "Metric values for the position: size-linear measures position-sized,\nratios and levels per unit."
@@ -2231,6 +2461,17 @@ export default [
     "path": "#/$defs/d_9b659acc39ed3d59936d/properties/metrics/additionalProperties",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/metrics/additionalProperties",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_9b659acc39ed3d59936d/properties/unrepresentable_metrics",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/unrepresentable_metrics",
+    "description": "Measures whose signed native value is outside binary64 range.\nTheir converted value may still be representable in a monetary total."
+  },
+  {
+    "path": "#/$defs/d_9b659acc39ed3d59936d/properties/unrepresentable_metrics/items",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionMetrics/properties/unrepresentable_metrics/items",
+    "ref": "#/$defs/MetricId",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricId"
   },
   {
     "path": "#/$defs/d_9bbbe0cc70b45831cb71",
@@ -3289,13 +3530,13 @@ export default [
   {
     "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/metric_bases",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionValue/properties/metric_bases",
-    "description": "Aggregation basis the metric registry declares for each of this\nposition's measures, keyed by the measure's full identifier.\n\n`native_money` and `theta_period_money` measures are amounts in the\nnative currency and are FX-converted before summation;\n`factor_quantity` measures (for example `delta::AAPL` on an equity, a\nshare count) are quantities of the named factor and are summed\nunconverted. A measure absent here has no declared basis: a\nfactor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left\nout of portfolio totals, because neither its units nor its factor are\nknown, and any other additive measure is treated as a native-currency\namount."
+    "description": "Owner-declared scaling, units and shock basis for each emitted measure.\nMonetary contributions use the valuation's frozen FX rate, while factor\nquantities retain their units. Undeclared values stay per holding."
   },
   {
     "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/metric_bases/additionalProperties",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionValue/properties/metric_bases/additionalProperties",
-    "ref": "#/$defs/MetricAggregation",
-    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricAggregation"
+    "ref": "#/$defs/MetricBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricBasis"
   },
   {
     "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/metric_scale",
@@ -3313,12 +3554,12 @@ export default [
   {
     "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/risk_error",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionValue/properties/risk_error",
-    "description": "Original metrics failure message when the valuation fell back to PV-only."
+    "description": "Original failure message for an incomplete risk batch."
   },
   {
     "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/risk_metrics_complete",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/PositionValue/properties/risk_metrics_complete",
-    "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed to compute and the position fell back to\nPV-only."
+    "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed and the canonical PV was retained."
   },
   {
     "path": "#/$defs/d_9dd4a741b7fdcbfadbb3/properties/valuation_result",
@@ -3375,6 +3616,92 @@ export default [
     "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion.",
     "ref": "#/$defs/Currency",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/Currency"
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure",
+    "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::measures`]."
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/cause",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/cause",
+    "description": "Typed error category, including the cause of a failed dependency.",
+    "ref": "#/$defs/ErrorKind",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind"
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/message",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/message",
+    "description": "Diagnostic from the selected pricer and the failing calculation."
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/metric_id",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/metric_id",
+    "description": "Calculator or dependency that failed, absent for a batch-wide failure."
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/metric_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/metric_id/anyOf/0",
+    "ref": "#/$defs/MetricId",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricId"
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/metric_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/metric_id/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/withheld_metrics",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/withheld_metrics",
+    "description": "Other requested keys withheld atomically, in original request order."
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/withheld_metrics/items",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/withheld_metrics/items",
+    "ref": "#/$defs/MetricId",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricId"
+  },
+  {
+    "path": "#/$defs/d_a66ab32a04ebec481d35",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure",
+    "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::measures`]."
+  },
+  {
+    "path": "#/$defs/d_a66ab32a04ebec481d35/properties/cause",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure/properties/cause",
+    "description": "Typed error category, including the cause of a failed dependency.",
+    "ref": "#/$defs/ErrorKind",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ErrorKind"
+  },
+  {
+    "path": "#/$defs/d_a66ab32a04ebec481d35/properties/message",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure/properties/message",
+    "description": "Diagnostic from the selected pricer and the failing calculation."
+  },
+  {
+    "path": "#/$defs/d_a66ab32a04ebec481d35/properties/metric_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure/properties/metric_id",
+    "description": "Calculator or dependency that failed, absent for a batch-wide failure."
+  },
+  {
+    "path": "#/$defs/d_a66ab32a04ebec481d35/properties/metric_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure/properties/metric_id/anyOf/0",
+    "ref": "#/$defs/MetricId",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricId"
+  },
+  {
+    "path": "#/$defs/d_a66ab32a04ebec481d35/properties/metric_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure/properties/metric_id/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a66ab32a04ebec481d35/properties/withheld_metrics",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure/properties/withheld_metrics",
+    "description": "Other requested keys withheld atomically, in original request order."
+  },
+  {
+    "path": "#/$defs/d_a66ab32a04ebec481d35/properties/withheld_metrics/items",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricFailure/properties/withheld_metrics/items",
+    "ref": "#/$defs/MetricId",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/MetricId"
   },
   {
     "path": "#/$defs/d_a6f21a39d7967d35897d",
@@ -3495,8 +3822,7 @@ export default [
   {
     "path": "#/$defs/d_b0d7641f1637cdf418b1/properties/value",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/SkippedMetric/properties/value",
-    "description": "The non-finite value that was encountered.",
-    "format": "double"
+    "description": "Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic."
   },
   {
     "path": "#/$defs/d_b16b97f8b5fc4df27f1e",
@@ -4579,6 +4905,83 @@ export default [
     "description": "Naira (566)"
   },
   {
+    "path": "#/$defs/d_cc995d1854de6d7b1398",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis",
+    "description": "Financial experiment underlying a sensitivity in its published unit."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/0",
+    "const": "none",
+    "description": "The metric key and unit already identify the experiment."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/1",
+    "const": "direct_rate",
+    "description": "One basis point on all selected curves, with no rate quote replay."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/10",
+    "const": "option_adjusted_spread",
+    "description": "One basis point on the option-adjusted spread itself."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/11",
+    "const": "hazard_rate",
+    "description": "One basis point on the hazard intensity."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/2",
+    "const": "discount_rate",
+    "description": "One basis point on discount curves with projection rates held fixed."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/3",
+    "const": "forward_rate",
+    "description": "One basis point on projection curves with discount rates held fixed."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/4",
+    "const": "per_curve_rate",
+    "description": "Each selected curve moves by one basis point in a separate reprice."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/5",
+    "const": "rate_quote",
+    "description": "One basis point on input rate quotes, with a rebuilt curve."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/6",
+    "const": "workout_yield",
+    "description": "One basis point on the yield to the selected workout."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/7",
+    "const": "callable_oas",
+    "description": "One basis point on rates with the bond's option-adjusted spread fixed."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/8",
+    "const": "par_spread",
+    "description": "One basis point on par CDS quotes with hazard recalibration."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/9",
+    "const": "z_spread",
+    "description": "One basis point on the bond's discount spread."
+  },
+  {
     "path": "#/$defs/d_ccd53ca701e8c5bb4008",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/FxValuationDetails",
     "description": "Metadata for FX-bearing valuation paths (FX forwards, FX options, quanto).\n\nCaptures the FX policy applied at pricing time so downstream audit /\nreconciliation can trace whether a quoted rate came from a direct\nmarket quote or via triangulation through the matrix pivot currency.\nMirrors the \"FX policy visibility\" invariant in `ARCHITECTURE.md`: the\napplied conversion strategy is recorded per layer (valuations, statements,\nportfolio)."
@@ -4587,6 +4990,83 @@ export default [
     "path": "#/$defs/d_ccd53ca701e8c5bb4008/properties/fx_triangulated",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/FxValuationDetails/properties/fx_triangulated",
     "description": "`true` when the FX spot was obtained via triangulation through the\n[`FxMatrix`](finstack_quant_core::money::fx::FxMatrix) pivot currency\nrather than a direct quote. Mirrors\n[`FxRateResult.triangulated`](finstack_quant_core::money::fx::FxRateResult).\n`None` when the instrument resolved spot from an explicit market\nscalar (`fx_spot_id`) rather than the matrix."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis",
+    "description": "Financial experiment underlying a sensitivity in its published unit."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/0",
+    "const": "none",
+    "description": "The metric key and unit already identify the experiment."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/1",
+    "const": "direct_rate",
+    "description": "One basis point on all selected curves, with no rate quote replay."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/10",
+    "const": "option_adjusted_spread",
+    "description": "One basis point on the option-adjusted spread itself."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/11",
+    "const": "hazard_rate",
+    "description": "One basis point on the hazard intensity."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/2",
+    "const": "discount_rate",
+    "description": "One basis point on discount curves with projection rates held fixed."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/3",
+    "const": "forward_rate",
+    "description": "One basis point on projection curves with discount rates held fixed."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/4",
+    "const": "per_curve_rate",
+    "description": "Each selected curve moves by one basis point in a separate reprice."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/5",
+    "const": "rate_quote",
+    "description": "One basis point on input rate quotes, with a rebuilt curve."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/6",
+    "const": "workout_yield",
+    "description": "One basis point on the yield to the selected workout."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/7",
+    "const": "callable_oas",
+    "description": "One basis point on rates with the bond's option-adjusted spread fixed."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/8",
+    "const": "par_spread",
+    "description": "One basis point on par CDS quotes with hazard recalibration."
+  },
+  {
+    "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/9",
+    "const": "z_spread",
+    "description": "One basis point on the bond's discount spread."
   },
   {
     "path": "#/$defs/d_d5837ae057e724b8713e",
@@ -5101,6 +5581,21 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ResultsMeta"
   },
   {
+    "path": "#/$defs/d_efef57815a2be6cc006b/properties/metric_failure",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/properties/metric_failure",
+    "description": "Failure of a requested risk batch when best effort retained the admitted\nbase valuation. Absent for successful batches and PV-only requests."
+  },
+  {
+    "path": "#/$defs/d_efef57815a2be6cc006b/properties/metric_failure/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/properties/metric_failure/anyOf/0",
+    "ref": "#/$defs/MetricFailure",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure"
+  },
+  {
+    "path": "#/$defs/d_efef57815a2be6cc006b/properties/metric_failure/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/properties/metric_failure/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_efef57815a2be6cc006b/properties/provenance",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/properties/provenance",
     "description": "How the result was produced: model, requested date, declared market\ndependencies, scenario adjustment and sensitivity bump sizes.\n\nStamped by the pricer registry. Absent on results constructed directly."
@@ -5145,6 +5640,25 @@ export default [
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/FxConversionPolicy/oneOf/1",
     "const": "period_end",
     "description": "The rate applicable on a reporting period's closing date."
+  },
+  {
+    "path": "#/$defs/d_f671d74fdb3e074eeccc",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricBasis",
+    "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon."
+  },
+  {
+    "path": "#/$defs/d_f671d74fdb3e074eeccc/properties/aggregation",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricBasis/properties/aggregation",
+    "description": "How signed holding size and reporting FX apply to this output.",
+    "ref": "#/$defs/MetricAggregation",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation"
+  },
+  {
+    "path": "#/$defs/d_f671d74fdb3e074eeccc/properties/shock",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricBasis/properties/shock",
+    "description": "Financial experiment that must agree before amounts can be combined.",
+    "ref": "#/$defs/ShockBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis"
   },
   {
     "path": "#/$defs/d_fcd765f028a63b1f206f",

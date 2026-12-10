@@ -6,7 +6,7 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::valuations::PyValuationResult;
@@ -51,29 +51,24 @@ py_getters!(PyPositionValue("PositionValue", module = "finstack_quant.portfolio.
         .iter()
         .map(|metric| metric.as_str().to_owned())
         .collect();
-    metric_bases -> std::collections::BTreeMap<String, String> = s
-        .inner
-        .metric_bases
-        .iter()
-        .map(|(metric, basis)| (metric.as_str().to_owned(), metric_basis_name(*basis).to_owned()))
-        .collect();
     valuation_result -> Option<PyValuationResult> = s
         .inner
         .valuation_result
-        .clone()
+        .as_deref()
+        .cloned()
         .map(|inner| PyValuationResult { inner });
 });
 serde_repr!(PyPositionValue, "PositionValue");
 
-/// Wire spelling of a metric aggregation basis.
-fn metric_basis_name(basis: finstack_quant_valuations::metrics::MetricAggregation) -> &'static str {
-    use finstack_quant_valuations::metrics::MetricAggregation;
-    match basis {
-        MetricAggregation::NativeMoney => "native_money",
-        MetricAggregation::ThetaPeriodMoney => "theta_period_money",
-        MetricAggregation::FactorQuantity => "factor_quantity",
-    }
-}
+serde_getters!(
+    PyPositionValue(
+        "PositionValue",
+        module = "finstack_quant.portfolio._valuation"
+    ) | s
+        | {
+            metric_bases = &s.inner.metric_bases;
+        }
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation")]
 #[pyclass(
@@ -108,12 +103,6 @@ py_getters!(PyPortfolioValuation("PortfolioValuation", module = "finstack_quant.
     degraded_positions -> Vec<String> = s
         .inner
         .degraded_positions
-        .iter()
-        .map(|id| id.as_str().to_owned())
-        .collect();
-    fallback_positions -> Vec<String> = s
-        .inner
-        .fallback_positions
         .iter()
         .map(|id| id.as_str().to_owned())
         .collect();

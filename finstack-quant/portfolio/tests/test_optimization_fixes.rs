@@ -138,7 +138,7 @@ impl MetricInstrument {
         }
     }
 
-    /// Metric pricing fails while the PV-only `base_value` still succeeds.
+    /// The risk batch fails while the PV is still admitted.
     pub(crate) fn with_failing_metrics(mut self) -> Self {
         self.failing_metrics = true;
         self
@@ -163,6 +163,39 @@ impl Instrument for MetricInstrument {
 
     fn key(&self) -> InstrumentType {
         InstrumentType::Basket
+    }
+
+    fn applicable_metrics(
+        &self,
+        menu: &[MetricId],
+        _registry: &finstack_quant_valuations::metrics::MetricRegistry,
+    ) -> Vec<MetricId> {
+        // The mock computes the measures it carries; a failing one is asked
+        // for the whole menu, so its batch has something to fail.
+        menu.iter()
+            .filter(|id| self.failing_metrics || self.measures.contains_key(*id))
+            .cloned()
+            .collect()
+    }
+
+    fn metric_basis(
+        &self,
+        registry: &finstack_quant_valuations::metrics::MetricRegistry,
+        id: &MetricId,
+    ) -> Option<finstack_quant_valuations::metrics::MetricBasis> {
+        use finstack_quant_valuations::metrics::{MetricAggregation, MetricBasis, ShockBasis};
+        // The mock publishes outputs a bond would: declare them as the bond
+        // calculators do. Greeks are size-linear: a factor-qualified one is a
+        // quantity of that factor, an unqualified one has no portfolio sum.
+        if [MetricId::Delta, MetricId::Gamma, MetricId::Vega].contains(&id.base()) {
+            let aggregation = if id.as_str().contains("::") {
+                MetricAggregation::FactorQuantity
+            } else {
+                MetricAggregation::PositionOnly
+            };
+            return Some(MetricBasis::new(aggregation, ShockBasis::None));
+        }
+        registry.declared_basis(id, InstrumentType::Bond)
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -197,16 +230,23 @@ impl Instrument for MetricInstrument {
         &self,
         _curves: &MarketContext,
         as_of: Date,
-        _metrics: &[MetricId],
+        metrics: &[MetricId],
         _options: finstack_quant_valuations::instruments::PricingOptions,
     ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
+        let mut result = ValuationResult::stamped(self.id(), as_of, self.value);
         if self.failing_metrics {
-            return Err(
-                finstack_quant_core::Error::Validation("metric pricing fails".to_string()).into(),
-            );
+            // PV is admitted; the risk batch fails as a whole and is withheld.
+            result.metric_failure = Some(Box::new(
+                finstack_quant_valuations::results::MetricFailure {
+                    metric_id: None,
+                    withheld_metrics: metrics.to_vec(),
+                    cause: finstack_quant_core::ErrorKind::Validation,
+                    message: "metric pricing fails".to_string(),
+                },
+            ));
+            return Ok(result);
         }
-        Ok(ValuationResult::stamped(self.id(), as_of, self.value)
-            .with_measures(self.measures.clone()))
+        Ok(result.with_measures(self.measures.clone()))
     }
 }
 

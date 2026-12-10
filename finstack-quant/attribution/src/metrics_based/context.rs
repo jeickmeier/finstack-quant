@@ -14,7 +14,7 @@ use finstack_quant_valuations::results::ValuationResult;
 use std::sync::Arc;
 
 use super::shifts::{
-    CreditKeyRateBucket, RateCurveFamily, average_over, extract_credit_keyrates,
+    CreditKeyRateBucket, CreditMoveBasis, RateCurveFamily, average_over, extract_credit_keyrates,
     extract_hazard_intensity_keyrates, extract_keyrate_per_curve, measure_credit_curve_shift_bp,
     measure_parallel_hazard_shift_bp, measure_per_tenor_rate_shift, measure_rate_curve_shift_bp,
     measure_scalar_native_amount_diff,
@@ -30,16 +30,29 @@ pub(super) struct MarketShifts {
     pub(super) unmeasured_hazard_moved: bool,
     pub(super) avg_vol_shift_abs: Option<f64>,
     pub(super) vol_shift_error: Option<String>,
+    /// Percentage move of the primary FX pair (`fx_exposure()`, else the
+    /// first declared FX pair).
     pub(super) fx_shift_pct: Option<f64>,
+    /// Absolute move of that pair's rate (quote per base), paired with an FX
+    /// option's spot Delta.
+    pub(super) fx_spot_diff: Option<f64>,
     pub(super) avg_spot_shift_pct: Option<f64>,
 }
 
 pub(super) struct MetricsContext<'a> {
     pub(super) instrument: &'a Arc<dyn Instrument>,
     pub(super) market_t0: &'a MarketContext,
+    /// The opening market conditioned to T₁ (forwards realized, as theta
+    /// rolls it). Rate moves are measured from it so a curve that only rolls
+    /// down its forwards shows no rate move.
+    pub(super) market_t0_rolled: MarketContext,
     pub(super) market_t1: &'a MarketContext,
     pub(super) val_t0: &'a ValuationResult,
     pub(super) time_period_days: f64,
+    /// Opening valuation date of the attribution window.
+    pub(super) as_of_t0: Date,
+    /// Closing valuation date of the attribution window.
+    pub(super) as_of_t1: Date,
     pub(super) ccy: Currency,
     pub(super) market_deps: MarketDependencies,
     pub(super) rates_curve_ids: Vec<CurveId>,
@@ -51,6 +64,16 @@ pub(super) struct MetricsContext<'a> {
 }
 
 impl<'a> MetricsContext<'a> {
+    /// Where this window's credit moves are measured.
+    pub(super) fn credit_basis(&self) -> CreditMoveBasis<'_> {
+        CreditMoveBasis {
+            opening: self.market_t0,
+            rolled: &self.market_t0_rolled,
+            closing: self.market_t1,
+            as_of: self.as_of_t1,
+        }
+    }
+
     /// Factor P&L in the attribution currency. A non-finite `amount` is noted
     /// on `attribution`, sets `invalid`, and yields zero.
     pub(super) fn money(
@@ -78,7 +101,8 @@ impl<'a> MetricsContext<'a> {
         as_of_t0: Date,
         as_of_t1: Date,
     ) -> Result<Self> {
-        let market_deps = instrument.market_dependencies()?;
+        let market_deps =
+            crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
 
         // Discount first, then forward; first occurrence wins so a curve that
         // is both discount and projection is measured once, while preserving
@@ -105,10 +129,12 @@ impl<'a> MetricsContext<'a> {
                 rates_curves.push((id.clone(), family));
             }
         }
+        let market_t0_rolled =
+            crate::pnl_support::opening_rolled_to(market_t0, as_of_t0, as_of_t1)?;
         let mut rate_shifts = Vec::with_capacity(rates_curves.len());
         for (id, family) in &rates_curves {
             if let Some(shift) = crate::pnl_support::measured_unless_missing(
-                measure_rate_curve_shift_bp(id.as_str(), *family, market_t0, market_t1),
+                measure_rate_curve_shift_bp(id.as_str(), *family, &market_t0_rolled, market_t1),
             )? {
                 rate_shifts.push(shift);
             }
@@ -126,7 +152,7 @@ impl<'a> MetricsContext<'a> {
             let moves = match measure_per_tenor_rate_shift(
                 curve_id.as_str(),
                 *family,
-                market_t0,
+                &market_t0_rolled,
                 market_t1,
                 &tenors,
             ) {
@@ -150,11 +176,17 @@ impl<'a> MetricsContext<'a> {
                     .collect(),
             );
         }
+        let credit_basis = CreditMoveBasis {
+            opening: market_t0,
+            rolled: &market_t0_rolled,
+            closing: market_t1,
+            as_of: as_of_t1,
+        };
         let credit_keyrates = extract_credit_keyrates(
             &val_t0.measures,
             &market_deps.curves.credit_curves,
             market_t0,
-            market_t1,
+            &credit_basis,
             &finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default(),
         )?;
         let hazard_keyrates = extract_hazard_intensity_keyrates(
@@ -180,7 +212,7 @@ impl<'a> MetricsContext<'a> {
                 finstack_quant_valuations::metrics::MetricId::CrossGammaCreditVol.as_str(),
             );
         let (avg_credit_shift_bp, credit_curves_measured) =
-            average_credit(&market_deps, market_t0, market_t1, require_par_spread)?;
+            average_credit(&market_deps, &credit_basis, require_par_spread)?;
         let direct_credit = credit_keyrates.is_empty()
             && !val_t0
                 .measures
@@ -216,13 +248,23 @@ impl<'a> MetricsContext<'a> {
             market_t0,
             market_t1,
             as_of_t0,
+            as_of_t1,
         ) {
             Ok(movement) => (movement, None),
             Err(error) => (None, Some(error.to_string())),
         };
-        let fx_shift_pct = match instrument.fx_exposure() {
-            Some((base_currency, quote_currency)) => crate::pnl_support::measured_unless_missing(
-                measure_fx_quote_diff(
+        // `fx_exposure()` names the pair explicitly; instruments whose FX
+        // risk is declared only as a dependency (FX options, cross-currency
+        // swaps, quantos) use their first declared pair.
+        let primary_pair = instrument.fx_exposure().or_else(|| {
+            market_deps
+                .fx_pairs
+                .first()
+                .map(|pair| (pair.base, pair.quote))
+        });
+        let fx_measurement = match primary_pair {
+            Some((base_currency, quote_currency)) => {
+                crate::pnl_support::measured_unless_missing(measure_fx_quote_diff(
                     &FxQuoteDiffParams {
                         base: base_currency,
                         quote: quote_currency,
@@ -234,18 +276,22 @@ impl<'a> MetricsContext<'a> {
                     },
                     market_t0,
                     market_t1,
-                )
-                .map(|m| m.diff),
-            )?,
+                ))?
+            }
             None => None,
         };
+        let fx_shift_pct = fx_measurement.as_ref().map(|m| m.diff);
+        let fx_spot_diff = fx_measurement.as_ref().map(|m| m.rate_t1 - m.rate_t0);
         let avg_spot_shift_pct = average_spot(&market_deps, market_t0, market_t1)?;
         Ok(Self {
             instrument,
             market_t0,
+            market_t0_rolled,
             market_t1,
             val_t0,
             time_period_days: (as_of_t1 - as_of_t0).whole_days() as f64,
+            as_of_t0,
+            as_of_t1,
             ccy: val_t1.value.currency(),
             market_deps,
             rates_curve_ids,
@@ -263,6 +309,7 @@ impl<'a> MetricsContext<'a> {
                 avg_vol_shift_abs,
                 vol_shift_error,
                 fx_shift_pct,
+                fx_spot_diff,
                 avg_spot_shift_pct,
             },
         })
@@ -271,20 +318,19 @@ impl<'a> MetricsContext<'a> {
 
 fn average_credit(
     deps: &MarketDependencies,
-    t0: &MarketContext,
-    t1: &MarketContext,
+    basis: &CreditMoveBasis<'_>,
     require_par_spread: bool,
 ) -> finstack_quant_core::Result<(Option<f64>, usize)> {
     let mut shifts = Vec::with_capacity(deps.curves.credit_curves.len());
     for id in &deps.curves.credit_curves {
         if !require_par_spread
-            && let Ok(h0) = t0.get_hazard(id.as_str())
+            && let Ok(h0) = basis.opening.get_hazard(id.as_str())
             && h0.hazard_calibration().is_none()
         {
             continue;
         }
         if let Some(shift) = crate::pnl_support::measured_unless_missing(
-            measure_credit_curve_shift_bp(id.as_str(), t0, t1),
+            measure_credit_curve_shift_bp(id.as_str(), basis),
         )? {
             shifts.push(shift);
         }
@@ -315,7 +361,14 @@ fn volatility_shift(
     t0: &MarketContext,
     t1: &MarketContext,
     as_of_t0: Date,
+    as_of_t1: Date,
 ) -> Result<Option<f64>> {
+    // An instrument that expires inside the window has no volatility exposure
+    // at T₁, and its expiry cannot be placed on the closing surface's clock:
+    // its vega pairs with no move.
+    if instrument.expiry().is_some_and(|expiry| expiry <= as_of_t1) {
+        return Ok(Some(0.0));
+    }
     let mut result: Option<f64> = None;
     for id in deps.unique_vol_surface_ids() {
         let dependency = deps
@@ -340,24 +393,7 @@ fn volatility_shift(
                 measure_vol_surface_shift(id.as_str(), t0, t1, opening, closing, strike)?
             } else {
                 // Aggregate Vega without a contractual reference requires a parallel move.
-                let mut uniform: Option<f64> = None;
-                for &tenor in surface.expiries().iter().chain(closing_surface.expiries()) {
-                    for &strike in surface
-                        .secondary_values()
-                        .iter()
-                        .chain(closing_surface.secondary_values())
-                    {
-                        let movement =
-                            measure_vol_surface_shift(id.as_str(), t0, t1, tenor, tenor, strike)?;
-                        if uniform.is_some_and(|first| (first - movement).abs() > 1e-11) {
-                            return Err(finstack_quant_core::Error::Validation(format!(
-                                "Vega for '{id}' requires reference expiry/strike or bucketed risk for a non-parallel surface move"
-                            )));
-                        }
-                        uniform = Some(movement);
-                    }
-                }
-                uniform.unwrap_or(0.0)
+                crate::pnl_support::uniform_vol_surface_shift(id.as_str(), t0, t1)?
             }
         } else if t0.get_price(id.as_str()).is_ok() {
             // Scalar volatility has the same decimal convention as surface values.

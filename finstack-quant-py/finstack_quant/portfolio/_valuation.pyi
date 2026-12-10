@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.portfolio import MetricBasis
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
@@ -202,7 +203,7 @@ class PositionValue(_FactoryOnly):
         Returns
         -------
         bool
-            ``True`` when no requested metric fell back to PV-only valuation.
+            ``True`` when all applicable requests completed, including PV-only requests.
 
         Notes
         -----
@@ -213,7 +214,7 @@ class PositionValue(_FactoryOnly):
     @property
     def risk_error(self) -> str | None:
         """
-        Original metric-failure message when valuation fell back to PV-only.
+        Original failure message for a withheld metric batch.
 
         Returns
         -------
@@ -259,35 +260,20 @@ class PositionValue(_FactoryOnly):
         ...
 
     @property
-    def metric_bases(self) -> dict[str, str]:
-        """
-        Aggregation basis the metric registry declares for each measure.
-
-        ``"native_money"`` and ``"theta_period_money"`` measures are amounts in
-        the native currency and are FX-converted before portfolio summation;
-        ``"factor_quantity"`` measures (for example an equity's
-        ``delta::AAPL``, a share count) are quantities of the named factor and
-        are summed unconverted. A measure missing here has no declared basis:
-        a factor-qualified Greek (``delta::<x>``, ``vega::<x>``) is then left
-        out of portfolio totals, and any other additive measure is treated as
-        a native-currency amount.
+    def metric_bases(self) -> dict[str, MetricBasis]:
+        """Read the financial basis the owner stamped on each measure.
 
         Returns
         -------
-        dict[str, str]
-            Basis name keyed by full metric identifier. Empty when no measure
-            declares one.
+        dict[str, MetricBasis]
+            Full identifiers mapped to ``aggregation`` (money, factor quantity
+            or position only) and ``shock`` (for example direct rates or workout
+            yield). Undeclared measures have no entry.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-
-        Examples
-        --------
-        >>> from finstack_quant.portfolio import PositionValue
-        >>> doc = '{"position_id":"p1","entity_id":"e1","value_native":{"amount":"1","currency":"USD"},"value_base":{"amount":"1","currency":"USD"},"metric_scale":1.0,"risk_metrics_complete":true,"metric_bases":{"delta::AAPL":"factor_quantity"}}'
-        >>> PositionValue.from_json(doc).metric_bases
-        {'delta::AAPL': 'factor_quantity'}
+        Raises
+        ------
+        ValueError
+            If the metric metadata cannot be converted to a dictionary.
         """
         ...
 
@@ -506,35 +492,12 @@ class PortfolioValuation(_FactoryOnly):
     @property
     def degraded_positions(self) -> list[str]:
         """
-        Positions that fell back to PV-only valuation.
+        Positions retaining their admitted PV after an isolated risk failure.
 
         Returns
         -------
         list[str]
             Position ids whose requested risk metrics could not be computed.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def fallback_positions(self) -> list[str]:
-        """
-        Positions whose PV did not come from the canonical pricer.
-
-        In a best-effort run (``strict_risk=False``) a position whose pricing
-        fails is valued with the instrument's own ``value`` path instead. This
-        lists every such position, including PV-only runs where no risk was
-        requested, so a ``total_base_currency`` that mixes pricing models is
-        visible. Each position's ``risk_error`` records the failure.
-
-        Returns
-        -------
-        list[str]
-            Position ids, in portfolio order; a superset of
-            ``degraded_positions``.
 
         Notes
         -----
@@ -612,8 +575,10 @@ class PortfolioValuation(_FactoryOnly):
         ``value_base``, ``currency_native``, ``currency_base``, ``fx_rate``
         (float64: base-currency units per native unit applied to the row, null
         when the native currency is the base currency), ``fx_triangulated``
-        (bool or null), ``risk_metrics_complete`` (bool), and ``risk_error``
-        (string, null unless the position degraded to PV-only).
+        (bool or null), ``risk_metrics_complete`` (bool), ``risk_error``,
+        ``risk_error_kind`` and ``failed_metric`` (nullable diagnostic strings),
+        and ``withheld_metrics`` and ``inapplicable_metrics`` (JSON arrays
+        of metric identifiers).
 
         Returns
         -------
@@ -723,11 +688,11 @@ def value_portfolio(
     market : MarketContext
         Market context supplying curves, quotes, and FX data.
     strict_risk : bool or None, default None
-        Whether absent or failed risk calculations abort the valuation rather
-        than being recorded as diagnostics. ``None`` uses the Rust
-        ``PortfolioValuationOptions`` default, ``True``: a standard-metric
-        risk run fails closed. Set ``False`` only for an intentional
-        PV-preserving fallback.
+        Defaults to ``True``, which aborts on a required risk failure.
+        With ``False``, an isolated metric error retains the admitted PV and
+        withholds the failed batch. Inspect ``valuation_result.metric_failure``
+        for the cause and withheld keys. Base validation, pricing and
+        required FX errors always abort the valuation.
     metrics : list[str] or None, default None
         Metric identifiers to offer every position. ``None`` requests the
         standard portfolio risk set; an empty list performs PV-only

@@ -78,7 +78,10 @@ pub use ids::metric_id::MetricId;
 pub use ids::suggest::closest_metric_names;
 pub use ids::unit::MetricUnit;
 pub use period_cash::{PeriodCash, collect_period_cash};
-pub use registry::engine::{DuplicateMetricRegistration, MetricAggregation, MetricRegistry};
+pub use registry::engine::{
+    DuplicateMetricRegistration, MetricAggregation, MetricBasis, MetricRegistry, ShockBasis,
+};
+pub use sensitivities::theta::rolled_value;
 pub use traits::{MetricCalculator, MetricContext, MetricSeed, metric_not_found};
 #[doc(hidden)]
 pub use universal::{PricerPublishedMetric, register_universal_metrics};

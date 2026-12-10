@@ -4127,9 +4127,8 @@ class OperationSpecEquityPricePct(TypedDict):
     """
     Equity price percent shock.
 
-    `pct` may be `<= -100`: stocks can be stressed to zero or below in
-    tail-risk scenarios, since downstream pricers handle non-positive prices
-    (default events, fair-value floors).
+    `pct >= -100`: exactly -100% wipes the price to zero (a default-style
+    stress); below -100% is rejected at validation.
     """
 
     ids: list[str]
@@ -4146,7 +4145,8 @@ class OperationSpecInstrumentPricePctByAttr(TypedDict):
     """
     Instrument price shock by exact attribute match.
 
-    `pct` may be `<= -100`: legitimate write-down stress.
+    `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    rejected at validation.
     """
 
     attrs: dict[str, str]
@@ -4164,6 +4164,12 @@ class OperationSpecCurveParallelBp(TypedDict):
     """
     Parallel additive shift in rate basis points for a discount, forward,
     par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
+
+    The rate shifted depends on the curve kind: the continuous zero rate
+    for discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp
+    shock moves a 12M simple forward at 10% by about 110.6bp), the
+    annual-compounded CPI growth rate for inflation curves, and the par
+    CDS spread quotes (re-solved to par) for par CDS curves.
     Commodity curves use [`OperationSpec::CommodityCurveParallelPct`].
     Volatility index curves use [`OperationSpec::VolIndexParallelPts`].
     """
@@ -4263,10 +4269,12 @@ class OperationSpecVolSurfaceParallelPct(TypedDict):
 
     Shocks are **sticky-strike** multiplicative grid moves: each stored
     `(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.
-    Run surface diagnostics separately on the shocked artifact.
+    Each calendar-arbitrage violation on the shocked grid (total variance
+    falling with expiry in a column) is reported as a
+    `VolSurfaceCalendarArbitrage` warning; the shock still applies.
 
-    `pct` must satisfy `pct >= -100` (`-100%` collapses vols to `0.0`;
-    `pct < -100` fails validation).
+    `pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses
+    vols to `0.0`; `pct < -100` fails validation).
     """
 
     kind: Literal["vol_surface_parallel_pct"]
@@ -4311,6 +4319,11 @@ class OperationSpecVolSurfaceBucketPct(TypedDict):
 class OperationSpecStmtForecastPercent(TypedDict):
     """
     Statement forecast percent change.
+
+    Scales every forecast period of the node: explicit forecast values in
+    place and, for a node with a forecast spec, each spec-driven period's
+    evaluated value, written back as an explicit value. A node with neither
+    is a validation error; actual periods are never changed.
     """
 
     kind: Literal["stmt_forecast_percent"]
@@ -4326,6 +4339,10 @@ class OperationSpecStmtForecastPercent(TypedDict):
 class OperationSpecStmtForecastAssign(TypedDict):
     """
     Statement forecast value assignment.
+
+    Assigns the value to every forecast period of the node, including the
+    spec-driven periods of a node with a forecast spec. A node with neither
+    explicit forecast values nor a forecast spec is a validation error.
     """
 
     kind: Literal["stmt_forecast_assign"]
@@ -4342,6 +4359,9 @@ class OperationSpecStmtForecastAssign(TypedDict):
 class OperationSpecInstrumentSpreadBpByAttr(TypedDict):
     """
     Instrument spread shock by exact attribute match (FI only).
+
+    Matches whose pricer cannot read the scenario spread are left unchanged
+    and reported, as for [`OperationSpec::InstrumentSpreadBpByType`].
     """
 
     attrs: dict[str, str]
@@ -4359,7 +4379,8 @@ class OperationSpecInstrumentPricePctByType(TypedDict):
     """
     Instrument price shock by type.
 
-    `pct` may be `<= -100`: legitimate write-down stress.
+    `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    rejected at validation.
     """
 
     instrument_types: list[InstrumentType]
@@ -4375,6 +4396,11 @@ class OperationSpecInstrumentPricePctByType(TypedDict):
 class OperationSpecInstrumentSpreadBpByType(TypedDict):
     """
     Instrument spread shock by type.
+
+    Only instruments whose pricer reads the scenario spread take the shock
+    (today bonds with no options, no credit curve and no price-pinning
+    quote). Any other match is left unchanged, is not counted as applied and
+    raises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).
     """
 
     bp: float
@@ -5765,9 +5791,18 @@ class RollForwardReport(TypedDict):
     """
     Instruments whose carry calculation failed but did not abort the roll.
     """
-    instrument_carry: list[tuple[str, dict[str, Money]] | list[str | dict[str, Money]]]
+    instrument_carry: list[tuple[str, Money] | list[str | Money]]
     """
-    Per-instrument carry accrual (if instruments provided), grouped by currency.
+    Carry of each instrument over the roll, as `(instrument id, amount)`
+    in input order, when instruments were supplied.
+
+    One amount per instrument, in that instrument's PV currency:
+    `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+    the same window. Cash paid in another currency is converted at its
+    payment-date FX rate. An instrument whose last payment falls inside
+    the roll is valued at that date. The roll records crossed coupon
+    fixings with existing observations taking priority, where theta keeps
+    the opening projection; that is the one input in which the two differ.
     """
     new_date: DateWire
     """
@@ -5779,7 +5814,8 @@ class RollForwardReport(TypedDict):
     """
     total_carry: dict[str, Money]
     """
-    Total P&L from carry, grouped by currency.
+    Sum of `instrument_carry` per PV currency, with no cross-currency
+    conversion.
     """
 
 RollRule: TypeAlias = _host_RollRule | Literal["none", "imm"]
@@ -6010,11 +6046,6 @@ class ScenarioPricingOverrides(TypedDict):
     curve) bonds, shock the hazard curve instead (e.g. a par-CDS curve bump).
     """
 
-ScenarioSchema: TypeAlias = Literal["finstack_quant.scenario/1"]
-"""
-Exact schema marker accepted by [`ScenarioEnvelope`].
-"""
-
 class ScenarioValidationReportDict(TypedDict):
     """
     Structural validation diagnostics without scenario application.
@@ -6124,7 +6155,7 @@ class SensitivityStep(TypedDict):
     | Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |
     | Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |
     | Metrics-based | `Vol`, `Volga` | `vol_pnl` |
-    | Metrics-based | `Fx` | `fx_pnl` |
+    | Metrics-based | `Fx`, `FxGamma` | `fx_pnl` |
     | Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |
     | Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |
     | Metrics-based | `ModelParameters` | `model_params_pnl` |
@@ -6925,8 +6956,9 @@ Strategy for aligning requested tenor bumps with curve pillars.
 existing pillar. [`TenorMatchMode::Interpolate`] distributes the bump
 across the two adjacent knots, then **calibrates those pillar deltas so
 the curve's native interpolant hits the requested shock at the requested
-tenor** (discount zeros, inflation implied annual rates, forward rates,
-and commodity price forwards). The initial guess is the minimum-norm
+tenor** (discount and forward continuous zero rates `−ln P(t)/t`,
+inflation implied annual-compounded CPI growth, and commodity price
+forwards). The initial guess is the minimum-norm
 `1/Σw²` split; a few scale/Newton iterations adjust it when the live
 interpolant is not linear-on-rate. On-pillar requests reduce to a single
 full-size pillar bump. Delivery is first-order only for par-CDS
@@ -7242,6 +7274,11 @@ UnaryOp: TypeAlias = Literal["neg", "not"]
 Unary operators for expressions.
 """
 
+UnresolvedTargetKind: TypeAlias = Literal["equity", "instrument_types", "instrument_attrs"]
+"""
+Kind of target named by a [`Warning::UnresolvedTarget`].
+"""
+
 class UpfrontFeeAmount(TypedDict):
     """
     Absolute amount in the facility currency.
@@ -7442,21 +7479,30 @@ class WarningDiscountCurveHeuristic(TypedDict):
     Reason text describing the heuristic path.
     """
 
-class WarningEquityNotFound(TypedDict):
+class WarningUnresolvedTarget(TypedDict):
     """
-    Equity identifier was missing from the market context; no bump applied.
+    A shock named a target that resolved to nothing, so it was not applied
+    and is not counted in `operations_applied`: an equity id absent from
+    the market, or an instrument filter that matched no instrument.
+    Unknown curves, surfaces, statement nodes and rate-binding curves are
+    errors instead.
     """
 
-    id: str
+    kind: Literal["unresolved_target"]
+    target: str
     """
-    Equity price identifier.
+    The unresolved identifier or filter, as written in the operation.
     """
-    kind: Literal["equity_not_found"]
+    target_kind: UnresolvedTargetKind
+    """
+    What kind of target failed to resolve.
+    """
 
 class WarningRateBindingNoForecastValues(TypedDict):
     """
     Rate binding produced no statement update because the target node has
-    no explicit forecast values.
+    no forecast period to assign: no explicit forecast value and no
+    forecast spec. The binding is not counted as applied.
     """
 
     curve_id: str
@@ -7488,21 +7534,6 @@ class WarningRateBindingFailed(TypedDict):
     Underlying error message.
     """
 
-class WarningStatementNodeNoValues(TypedDict):
-    """
-    Statement node had no forecast values to modify.
-    """
-
-    kind: Literal["statement_node_no_values"]
-    node_id: str
-    """
-    Statement node identifier.
-    """
-    op: str
-    """
-    Operation that was attempted (e.g. `"forecast_percent"`).
-    """
-
 class WarningStatementOpFailed(TypedDict):
     """
     Statement operation failed.
@@ -7522,28 +7553,6 @@ class WarningStatementOpFailed(TypedDict):
     Underlying error message.
     """
 
-class WarningModelEvaluation(TypedDict):
-    """
-    Model evaluator emitted a warning during re-evaluation.
-    """
-
-    detail: str
-    """
-    Free-text detail from the evaluator (already includes context).
-    """
-    kind: Literal["model_evaluation"]
-
-class WarningModelReevaluationFailed(TypedDict):
-    """
-    Model re-evaluation failed.
-    """
-
-    kind: Literal["model_reevaluation_failed"]
-    reason: str
-    """
-    Underlying error message.
-    """
-
 class WarningFxTriangulationInconsistent(TypedDict):
     """
     FX shock left a non-pivot direct quote inconsistent with the pivot-
@@ -7556,36 +7565,29 @@ class WarningFxTriangulationInconsistent(TypedDict):
     """
     kind: Literal["fx_triangulation_inconsistent"]
 
-class WarningInstrumentShockFallback(TypedDict):
+class WarningInstrumentShockNotApplied(TypedDict):
     """
-    Instrument shock fell back to attribute metadata because no pricing
-    override was exposed by the instrument's pricer.
+    A matched instrument's pricer cannot honour the shock, so it was left
+    unchanged: not counted in `operations_applied` and not listed in
+    `changed_instrument_indices`. A price shock needs scenario pricing
+    overrides; a spread shock also needs the pricer to read the scenario
+    spread (today only bonds with no options, no credit curve and no
+    price-pinning quote do).
     """
 
     inst_type: InstrumentType
     """
-    Canonical instrument type that could not apply the shock directly.
+    Canonical type of the instrument that could not take the shock.
     """
-    kind: Literal["instrument_shock_fallback"]
-    label: str
+    instrument_id: str
     """
-    Instrument label (id / name / unidentified).
+    Identifier of the instrument left unchanged.
     """
+    kind: Literal["instrument_shock_not_applied"]
     shock_kind: str
     """
     Whether the shock is a price (`"price"`) or spread (`"spread"`).
     """
-
-class WarningInstrumentShockNoMatch(TypedDict):
-    """
-    Instrument shock found no instruments matching the filter.
-    """
-
-    filter_desc: str
-    """
-    Free-text description of the filter (e.g. `IndexMap` debug form).
-    """
-    kind: Literal["instrument_shock_no_match"]
 
 class WarningCorrelationShockNoMatch(TypedDict):
     """
@@ -7649,6 +7651,41 @@ class WarningInterpolatedNodeBumpFirstOrder(TypedDict):
     """
     kind: Literal["interpolated_node_bump_first_order"]
 
+class WarningVolSurfaceCalendarArbitrage(TypedDict):
+    """
+    A shocked strike volatility surface has calendar arbitrage on its
+    stored grid: in one strike column, total variance `σ²·t` falls from an
+    expiry to the next. The shock still applies. The check is a
+    fixed-strike heuristic (see `VolSurface::calendar_violations`), run
+    only on unshifted strike surfaces; one warning per adjacent pair.
+    """
+
+    earlier_expiry: float
+    """
+    Earlier expiry, in years.
+    """
+    earlier_total_variance: float
+    """
+    Total variance at the earlier expiry.
+    """
+    kind: Literal["vol_surface_calendar_arbitrage"]
+    later_expiry: float
+    """
+    Later expiry, in years.
+    """
+    later_total_variance: float
+    """
+    Total variance at the later expiry, below the earlier one.
+    """
+    secondary_value: float
+    """
+    Strike of the column.
+    """
+    vol_surface_id: str
+    """
+    Volatility-surface identifier.
+    """
+
 class WarningVolSurfaceBucketEmptySelection(TypedDict):
     """
     Vol-surface bucket shock selected zero grid points (no-op).
@@ -7679,20 +7716,17 @@ class WarningTimeRollInstrumentFailed(TypedDict):
 
 Warning: TypeAlias = (
     WarningDiscountCurveHeuristic
-    | WarningEquityNotFound
+    | WarningUnresolvedTarget
     | WarningRateBindingNoForecastValues
     | WarningRateBindingFailed
-    | WarningStatementNodeNoValues
     | WarningStatementOpFailed
-    | WarningModelEvaluation
-    | WarningModelReevaluationFailed
     | WarningFxTriangulationInconsistent
-    | WarningInstrumentShockFallback
-    | WarningInstrumentShockNoMatch
+    | WarningInstrumentShockNotApplied
     | WarningCorrelationShockNoMatch
     | WarningCorrelationClamped
     | WarningTenorExtrapolated
     | WarningInterpolatedNodeBumpFirstOrder
+    | WarningVolSurfaceCalendarArbitrage
     | WarningVolSurfaceBucketEmptySelection
     | WarningTimeRollInstrumentFailed
 )
@@ -8115,8 +8149,10 @@ class AttributionMethodTaylor(TypedDict):
     """
     Sensitivity-based Taylor expansion (first/second order).
 
-    Computes sensitivities at T₀ via bump-and-reprice, then multiplies by
-    observed market moves to decompose P&L. Optionally includes second-order
+    Computes sensitivities via bump-and-reprice, then multiplies by
+    observed market moves to decompose P&L. Rate, forward, credit and vol
+    sensitivities are measured at the horizon (the opening market rolled to
+    T₁, where theta ends). Optionally includes second-order
     gamma/convexity terms.
     """
 
@@ -10315,7 +10351,10 @@ class OperationSpecCurveNodeBp(TypedDict):
     """
     Node-specific additive rate shifts in basis points.
 
-    One basis point is 0.0001 in decimal rate space.
+    One basis point is 0.0001 in decimal rate space, in the rate named for
+    [`OperationSpec::CurveParallelBp`]. An interpolated inflation node must
+    lie at or beyond the curve's first positive pillar (the base CPI at
+    t = 0 is fixed).
     Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
     """
 
@@ -11184,12 +11223,6 @@ class ScenarioChangeManifest(TypedDict):
     """
     Concrete market-data targets changed by applied effects.
     """
-    portfolio_shape_changed: bool
-    """
-    Whether instruments were inserted, removed, or reordered.
-
-    Scenario operations do not change portfolio shape, so this stays `false`.
-    """
 
 class ShiftingInterestSpec(TypedDict):
     """
@@ -11673,9 +11706,12 @@ class AttributionMeta(TypedDict):
     metric, flat-yield and funding valuations. Internal risk-metric bump
     valuations are not counted separately.
     """
-    residual_pct: float
+    residual_pct: NotRequired[float | None]
     """
-    Residual as percentage of total P&L.
+    Residual as a percentage of total P&L (`25.0` = 25%). `None` when
+    total P&L is effectively zero under the rounding context, so the
+    share is undefined (the absolute residual still applies), or when the
+    residual could not be computed.
     """
     rounding: RoundingContext
     """
@@ -11691,11 +11727,13 @@ class AttributionMeta(TypedDict):
     """
     tolerance_abs: float
     """
-    Absolute tolerance for residual validation.
+    Absolute tolerance for residual validation, in the currency of
+    `total_pnl`; finite and non-negative.
     """
     tolerance_pct: float
     """
-    Percentage tolerance for residual validation.
+    Relative tolerance for residual validation in **percent** of
+    `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
     """
 
 class BorrowingBaseRulesDict(TypedDict):
@@ -14175,17 +14213,7 @@ class RevolvingCreditDict(TypedDict):
 
 class ScenarioSpecDict(TypedDict):
     """
-    A complete scenario specification with metadata and ordered operations.
-
-    # Fields
-    - `id`: Stable identifier used for persistence and reporting.
-    - `name`: Optional display name for UI or logs.
-    - `description`: Optional text describing the intent of the scenario.
-    - `operations`: Ordered list of [`OperationSpec`] values to execute.
-    - `priority`: Used by [`compose_scenarios`]
-      to determine merge ordering (lower numbers run first).
-    - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
-      levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
+    Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.
     """
 
     description: NotRequired[str | None]
@@ -14206,14 +14234,19 @@ class ScenarioSpecDict(TypedDict):
     """
     priority: NotRequired[int]
     """
-    Priority for composition (lower value = higher priority).
+    Composition order for [`compose_scenarios`]: lower values are
+    concatenated first (ties keep input order). It only orders operations;
+    it does not let one scenario override another.
     """
     resolution_mode: NotRequired[ResolutionMode]
     """
     Resolution mode for hierarchy-targeted operations.
 
     Only relevant when operations use hierarchy targeting.
-    Default: [`ResolutionMode::MostSpecificWins`].
+    Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
+    expansion at the deepest matched depth of a target survives, so two
+    operations that reach a curve at the same depth (e.g. two composed
+    scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
     """
 
 class ScheduleParamsDict(TypedDict):
@@ -21505,20 +21538,6 @@ class RealEstateFinancingRepo(TypedDict):
     spec: Repo
     type: Literal["repo"]
 
-class ScenarioEnvelope(TypedDict):
-    """
-    Versioned scenario specification with typed market, instrument, statement, and time-roll operations.
-    """
-
-    scenario: ScenarioSpec
-    """
-    Bare scenario specification used by in-process APIs.
-    """
-    schema: ScenarioSchema
-    """
-    Exact scenario contract marker.
-    """
-
 class XccySwapDict(TypedDict):
     """
     Cross-currency floating-for-floating swap.
@@ -24237,10 +24256,8 @@ __all__ = [
     "SabrParameters",
     "ScalarsAttribution",
     "ScenarioChangeManifest",
-    "ScenarioEnvelope",
     "ScenarioMarketTarget",
     "ScenarioPricingOverrides",
-    "ScenarioSchema",
     "ScenarioSpec",
     "ScenarioValidationReport",
     "ScheduleParams",
@@ -24309,6 +24326,7 @@ __all__ = [
     "TrsDividendSettlement",
     "TrsScheduleSpec",
     "UnaryOp",
+    "UnresolvedTargetKind",
     "UpfrontFee",
     "UtilizationProcess",
     "ValuationDiscounts",

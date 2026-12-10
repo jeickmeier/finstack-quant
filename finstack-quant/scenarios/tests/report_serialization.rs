@@ -33,11 +33,7 @@ fn test_roll_forward_report_roundtrip() {
         Money::new(1250.0, Currency::USD).expect("valid money fixture"),
     );
 
-    let mut instrument_carry = IndexMap::new();
-    instrument_carry.insert(
-        Currency::USD,
-        Money::new(500.0, Currency::USD).expect("valid money fixture"),
-    );
+    let instrument_carry = Money::new(500.0, Currency::USD).expect("valid money fixture");
 
     assert_roundtrip_value(&RollForwardReport {
         old_date: date!(2025 - 01 - 01),

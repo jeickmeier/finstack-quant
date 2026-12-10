@@ -148,6 +148,22 @@ pub trait OptionGreeksProvider: Send + Sync {
         request: &OptionGreeksRequest,
     ) -> finstack_quant_core::Result<OptionGreeks>;
 
+    /// Compute a native Greek using any model state retained by the base pricer.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - The current valuation's market, effective date and private pricing
+    ///   state. The default implementation requires only its market and date.
+    /// * `request` - Selected Greek and its resolved finite-difference widths, in the
+    ///   same units as [`Self::option_greeks`].
+    fn option_greeks_with_context(
+        &self,
+        context: &MetricContext,
+        request: &OptionGreeksRequest,
+    ) -> finstack_quant_core::Result<OptionGreeks> {
+        self.option_greeks(&context.curves, context.as_of, request)
+    }
+
     /// Price `kind` under a pricing model other than the instrument's native
     /// one.
     ///

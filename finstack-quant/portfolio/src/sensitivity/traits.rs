@@ -63,7 +63,7 @@ pub(crate) fn exact_factor_market_keys(
             }
         }
     }
-    Some(with_overnight_aliases(&keys, market))
+    Some(with_overnight_aliases(keys, market))
 }
 
 fn exact_curve_key(market: &MarketContext, curve_id: &CurveId) -> Option<MarketFactorKey> {
@@ -161,7 +161,18 @@ impl FactorRepricingPlan {
                     None => vec![true; positions.len()],
                     Some(keys) => position_dependencies
                         .iter()
-                        .map(|dependencies| {
+                        .zip(positions)
+                        .map(|(dependencies, (_, instrument, _))| {
+                            // Raw endpoints have no leg results to establish
+                            // that a composite made no internal FX conversion.
+                            if instrument.key()
+                                == finstack_quant_valuations::pricer::InstrumentType::Composite
+                                && keys
+                                    .iter()
+                                    .any(|key| matches!(key, MarketFactorKey::Fx { .. }))
+                            {
+                                return true;
+                            }
                             dependencies.as_ref().map_or(!keys.is_empty(), |resolved| {
                                 dependencies_intersect_factor(resolved, &keys)
                             })

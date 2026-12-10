@@ -298,8 +298,8 @@ test('applicationReportWarningCount counts every warning', () => {
   const twoWarnings = {
     ...report,
     warnings: [
-      { kind: 'equity_not_found', id: 'MISSING_A' },
-      { kind: 'equity_not_found', id: 'MISSING_B' },
+      { kind: 'unresolved_target', target_kind: 'equity', target: 'MISSING_A' },
+      { kind: 'unresolved_target', target_kind: 'equity', target: 'MISSING_B' },
     ],
   };
   assert.equal(scenarios.applicationReportWarningCount(JSON.stringify(twoWarnings)), 2);

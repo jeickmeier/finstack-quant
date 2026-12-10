@@ -52,10 +52,10 @@ struct AppliedScenarioState<'a> {
 fn selective_invalidation(
     portfolio: &Portfolio,
     changes: &ScenarioChangeManifest,
+    opening: &MarketContext,
     market: &MarketContext,
-) -> Result<Option<PositionInvalidation>> {
+) -> Option<PositionInvalidation> {
     if changes.as_of_changed
-        || changes.portfolio_shape_changed
         || changes.all_dirty
         || portfolio.dependency_index().indexed_position_count() != portfolio.positions.len()
         || changes
@@ -63,7 +63,7 @@ fn selective_invalidation(
             .iter()
             .any(|index| *index >= portfolio.positions.len())
     {
-        return Ok(None);
+        return None;
     }
 
     let mut changed_factors = Vec::with_capacity(changes.market_targets.len());
@@ -95,27 +95,28 @@ fn selective_invalidation(
             // targets have no exact normalized dependency key. Selective reuse
             // cannot conservatively express those changes, so reprice the full book.
             ScenarioMarketTarget::Fx { .. } | ScenarioMarketTarget::VolatilityIndex { .. } => {
-                return Ok(None);
+                return None;
             }
         };
         changed_factors.push(key);
     }
 
-    let mut reprice_indices = if changed_factors.is_empty() {
-        Vec::new()
-    } else {
+    let Ok(mut reprice_indices) =
         portfolio
             .dependency_index()
-            .affected_positions(&changed_factors, market)?
+            .affected_between(&changed_factors, opening, market)
+    else {
+        // Let canonical pricing report the first missing input in holding order.
+        return None;
     };
     reprice_indices.extend(changes.changed_instrument_indices.iter().copied());
 
     let invalidation = PositionInvalidation::new(reprice_indices, false);
-    Ok(Some(if changes.changed_instrument_indices.is_empty() {
+    Some(if changes.changed_instrument_indices.is_empty() {
         invalidation
     } else {
         invalidation.with_authoritative_portfolio_change()
-    }))
+    })
 }
 
 /// Apply a scenario to a portfolio.
@@ -628,8 +629,9 @@ pub fn scenario_pnl(
             let invalidation = selective_invalidation(
                 stressed_portfolio.as_ref(),
                 &report.changes,
+                market,
                 &stressed_market,
-            )?;
+            );
             let market_state = plan.register_market(Cow::Owned(stressed_market), as_of);
             let portfolio_state = match stressed_portfolio {
                 Cow::Borrowed(_) => shared_portfolio,
@@ -1194,7 +1196,7 @@ mod tests {
             risk_metrics_complete: true,
             risk_error: None,
             inapplicable_metrics: Vec::new(),
-            metric_bases: IndexMap::new(),
+            metric_bases: Default::default(),
             valuation_result: None,
         };
         let mut position_values = IndexMap::new();
@@ -1206,7 +1208,6 @@ mod tests {
             total_base_currency: value,
             by_entity: IndexMap::new(),
             degraded_positions: Vec::new(),
-            fallback_positions: Vec::new(),
             fx_collapse_policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
             provenance: None,
         }
@@ -1251,9 +1252,13 @@ mod tests {
         };
 
         assert!(
-            selective_invalidation(&portfolio, &changes, &MarketContext::new())
-                .expect("invalidation")
-                .is_none(),
+            selective_invalidation(
+                &portfolio,
+                &changes,
+                &MarketContext::new(),
+                &MarketContext::new()
+            )
+            .is_none(),
             "an FX quote can feed triangulated native-PV crosses, so the full book must reprice"
         );
     }

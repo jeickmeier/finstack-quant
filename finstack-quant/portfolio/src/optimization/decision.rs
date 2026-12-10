@@ -9,7 +9,7 @@ use crate::types::{AttributeValue, EntityId, PositionId};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::metrics::{MetricAggregation, MetricId};
+use finstack_quant_valuations::metrics::{MetricBasis, MetricId};
 use indexmap::IndexMap;
 
 /// Result of building the decision space: items, features, current weights, and total PV.
@@ -93,7 +93,7 @@ pub(crate) struct DecisionFeatures {
     /// per one instrument in its native currency.
     pub measures: IndexMap<String, f64>,
     /// Registry aggregation basis of each measure, by the same key.
-    pub measure_bases: IndexMap<String, MetricAggregation>,
+    pub measure_bases: IndexMap<String, MetricBasis>,
     /// Factor turning a native-currency money measure into its LP
     /// coefficient, so that `wᵢ · coefficient` is the position's base-currency
     /// amount per unit of the weighting denominator. `None` when the weight
@@ -153,9 +153,7 @@ fn is_missing_required_metrics(
         })
 }
 
-fn bases_to_strings(
-    bases: &IndexMap<MetricId, MetricAggregation>,
-) -> IndexMap<String, MetricAggregation> {
+fn bases_to_strings(bases: &IndexMap<MetricId, MetricBasis>) -> IndexMap<String, MetricBasis> {
     bases
         .iter()
         .map(|(id, basis)| (id.as_str().to_string(), *basis))

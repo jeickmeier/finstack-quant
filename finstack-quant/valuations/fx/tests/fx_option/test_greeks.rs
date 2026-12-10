@@ -403,3 +403,134 @@ fn test_expired_otm_call_greeks_zero() {
     assert_eq!(greeks.vega, 0.0, "Expired vega = 0");
     assert_eq!(greeks.theta, 0.0, "Expired theta = 0");
 }
+
+#[test]
+fn exercised_exchange_retains_signed_delivery_risk_without_volatility() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_fx::FxSpotBasis;
+    use finstack_quant_valuations_fx::fx_option::{FxOptionDelivery, FxOptionPosition};
+
+    let expiry = date!(2026 - 12 - 07);
+    let delivery = date!(2026 - 12 - 09);
+    let spot = 1.20;
+    let strike = 1.10;
+    for as_of in [expiry, date!(2026 - 12 - 08), delivery] {
+        // No surface is supplied. Exercise leaves only the signed currency exchange.
+        let market = |s, rd, rf| {
+            MarketContext::new()
+                .insert(build_flat_discount_curve(rd, as_of, DOMESTIC_ID))
+                .unwrap()
+                .insert(build_flat_discount_curve(rf, as_of, FOREIGN_ID))
+                .unwrap()
+                .insert_fx(create_fx_matrix(s))
+        };
+        let rd = 0.04;
+        let rf = 0.02;
+        let curves = market(spot, rd, rf);
+        let t = (delivery - as_of).whole_days() as f64 / 365.0;
+        for (mut option, option_sign) in [
+            (build_call_option(as_of, expiry, strike, 1_000_000.0), 1.0),
+            (build_put_option(as_of, expiry, strike, 1_000_000.0), -1.0),
+        ] {
+            for (position, side) in [
+                (FxOptionPosition::Long, 1.0),
+                (FxOptionPosition::Short, -1.0),
+            ] {
+                option.delivery = FxOptionDelivery::Physical {
+                    date: delivery,
+                    position,
+                    exercised: Some(true),
+                };
+                let size = 1_000_000.0 * side * option_sign;
+                for basis in [FxSpotBasis::Cash, FxSpotBasis::ValueDate { date: delivery }] {
+                    option.spot_basis = basis;
+                    let pv = |s, domestic, foreign| {
+                        option
+                            .value(&market(s, domestic, foreign), as_of)
+                            .unwrap()
+                            .amount()
+                    };
+                    let g = compute_greeks(&option, &curves, as_of);
+                    let pip = 1e-4;
+                    let delta = (pv(spot + pip, rd, rf) - pv(spot - pip, rd, rf)) / (2.0 * pip);
+                    assert_approx_eq(g.delta, delta, 1e-10, 1e-5, "active quote delta");
+                    assert_approx_eq(
+                        g.rho,
+                        (pv(spot, rd + pip, rf) - pv(spot, rd - pip, rf)) / 2.0,
+                        1e-7,
+                        1e-7,
+                        "domestic rho",
+                    );
+                    assert_approx_eq(
+                        g.foreign_rho,
+                        (pv(spot, rd, rf + pip) - pv(spot, rd, rf - pip)) / 2.0,
+                        1e-7,
+                        1e-7,
+                        "foreign rho",
+                    );
+                    assert_eq!((g.gamma, g.vega), (0.0, 0.0));
+                    let next = (as_of + time::Duration::DAY).min(delivery);
+                    let rolled = option.value(&curves, next).unwrap().amount();
+                    assert_approx_eq(
+                        g.theta,
+                        rolled - pv(spot, rd, rf),
+                        1e-7,
+                        1e-7,
+                        "theta to delivery",
+                    );
+                    let df_quote = (-rd * t).exp();
+                    let df_base = (-rf * t).exp();
+                    let forward = if basis == FxSpotBasis::Cash {
+                        spot * df_base / df_quote
+                    } else {
+                        spot
+                    };
+                    for premium in [BASE, QUOTE] {
+                        option.delta_convention.premium_currency = premium;
+                        let result = option
+                            .price_with_metrics(
+                                &curves,
+                                as_of,
+                                &[
+                                    MetricId::DeltaForward,
+                                    MetricId::DeltaPremiumAdjustedSpot,
+                                    MetricId::DeltaPremiumAdjustedForward,
+                                ],
+                                Default::default(),
+                            )
+                            .unwrap();
+                        let adjusted = if premium == BASE {
+                            size * strike / forward
+                        } else {
+                            size
+                        };
+                        let spot_hedge = if basis == FxSpotBasis::Cash {
+                            adjusted * df_base
+                        } else {
+                            adjusted
+                        };
+                        assert_eq!(result.metric(MetricId::DeltaForward), Some(size));
+                        assert_approx_eq(
+                            result
+                                .metric(MetricId::DeltaPremiumAdjustedForward)
+                                .unwrap(),
+                            adjusted,
+                            1e-10,
+                            1e-6,
+                            "forward hedge",
+                        );
+                        assert_approx_eq(
+                            result.metric(MetricId::DeltaPremiumAdjustedSpot).unwrap(),
+                            spot_hedge,
+                            1e-10,
+                            1e-6,
+                            "spot hedge",
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

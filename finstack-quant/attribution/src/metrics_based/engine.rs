@@ -153,7 +153,7 @@ pub fn attribute_pnl_metrics_based(
     // breach. Mirrors `apply_total_return_carry` on the reprice-based paths;
     // carry itself is NOT adjusted here because the metrics already carry the
     // cashflow component.
-    let realized_period_cash = collect_period_cash(
+    let projected_period_cash = collect_period_cash(
         instrument.as_ref(),
         market_t0,
         as_of_t0,
@@ -161,7 +161,7 @@ pub fn attribute_pnl_metrics_based(
         val_t1.value.currency(),
     )?
     .total;
-    attribution.total_pnl = attribution.total_pnl.checked_add(realized_period_cash)?;
+    attribution.total_pnl = attribution.total_pnl.checked_add(projected_period_cash)?;
 
     let inputs = MetricsContext::new(
         instrument, market_t0, market_t1, val_t0, val_t1, as_of_t0, as_of_t1,
@@ -185,7 +185,12 @@ pub fn attribute_pnl_metrics_based(
             .push(format!("Volatility attribution failed: {error}"));
         non_finite_detected = true;
     }
-    super::carry::apply(&inputs, &mut attribution, &mut non_finite_detected)?;
+    super::carry::apply(
+        &inputs,
+        &mut attribution,
+        projected_period_cash,
+        &mut non_finite_detected,
+    )?;
     super::rates::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::credit::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::fx::apply(&inputs, &mut attribution, &mut non_finite_detected);
@@ -197,6 +202,16 @@ pub fn attribute_pnl_metrics_based(
     if non_finite_detected {
         attribution.result_invalid = true;
     }
+
+    // After every factor: a coupon reset inside the window pays at its
+    // realized fixing, and the difference from the projection adds to rates.
+    crate::pnl_support::book_realized_period_cash(
+        &mut attribution,
+        instrument.as_ref(),
+        (market_t0, market_t1),
+        (as_of_t0, as_of_t1),
+        projected_period_cash,
+    )?;
 
     finalize_attribution(
         &mut attribution,
@@ -368,17 +383,18 @@ fn unreplayable_hazard_curves(
     instrument: &dyn Instrument,
     market: &MarketContext,
 ) -> Result<Vec<finstack_quant_core::types::CurveId>> {
-    Ok(instrument
-        .market_dependencies()?
-        .curves
-        .credit_curves
-        .into_iter()
-        .filter(|curve_id| {
-            market
-                .get_hazard(curve_id.as_str())
-                .is_ok_and(|hazard| hazard.hazard_calibration().is_none())
-        })
-        .collect())
+    Ok(
+        crate::pnl_support::attribution_dependencies(instrument, market)?
+            .curves
+            .credit_curves
+            .into_iter()
+            .filter(|curve_id| {
+                market
+                    .get_hazard(curve_id.as_str())
+                    .is_ok_and(|hazard| hazard.hazard_calibration().is_none())
+            })
+            .collect(),
+    )
 }
 
 pub(super) fn note_warning(

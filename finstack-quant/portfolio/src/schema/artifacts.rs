@@ -35,6 +35,8 @@ use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, In
 use finstack_quant_valuations::results::ValuationResult;
 use serde_json::Value;
 
+type MetricSeriesEntry = crate::metrics::MetricSeriesEntry<'static>;
+
 const INSTRUMENT_SCHEMA_URI: &str =
     "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json";
 
@@ -480,6 +482,14 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::portfolio_primitive_exposure_report),
+    finstack_quant_core::schema_artifact!(
+        MetricSeriesEntry,
+        "portfolio",
+        "metric_series_entry",
+        Output,
+        "One decoded portfolio risk coordinate with basis, coverage and per-entity totals."
+    )
+    .with_examples(super::examples::metric_series_entry),
     finstack_quant_core::schema_artifact!(
         PortfolioResult,
         "portfolio",

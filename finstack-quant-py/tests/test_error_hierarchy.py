@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import date
 import json
-from typing import Any
 
 import pytest
 
@@ -27,6 +26,7 @@ from finstack_quant.portfolio import (
     MissingContractVersionError,
     Portfolio,
     PortfolioError,
+    PortfolioMetrics,
     PortfolioResult,
     UnsupportedContractVersionError,
     aggregate_full_cashflows,
@@ -56,9 +56,8 @@ TOTAL_BASE_AMOUNT = 12_345.67
 AS_OF = "2025-01-15"
 
 
-def _result_json(metrics: dict[str, Any] | None = None) -> str:
+def _result_json() -> str:
     """Build a minimal canonical ``PortfolioResult`` envelope as JSON."""
-    aggregated = metrics if metrics is not None else {}
     return json.dumps({
         "schema_version": 1,
         "valuation": {
@@ -68,9 +67,10 @@ def _result_json(metrics: dict[str, Any] | None = None) -> str:
             "by_entity": {},
             "fx_collapse_policy": "cashflow_date",
         },
-        "metrics": {"aggregated": aggregated, "by_position": {}},
+        "metrics": {"aggregated": {}, "by_position": {}},
         "meta": {
             "numeric_mode": "f64",
+            "fx_policy_applied": "cashflow_date",
             "rounding": {
                 "mode": "bankers",
                 "ingest_scale_by_currency": {},
@@ -362,11 +362,23 @@ class TestResultAccessors:
         assert result.valuation.total_value == pytest.approx(TOTAL_BASE_AMOUNT)
 
     def test_metric_totals_through_metrics(self) -> None:
-        metrics = {"dv01": {"metric_id": "dv01", "total": 12.5, "by_entity": {}}}
-        result = PortfolioResult.from_json(_result_json(metrics))
-        assert result.metrics.get_total("dv01") == pytest.approx(12.5)
-        assert result.metrics.require_total("dv01") == pytest.approx(12.5)
-        assert result.metrics.get_total("absent") is None
+        metrics = {
+            "dv01": {
+                "metric_id": "dv01",
+                "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                "currency": "USD",
+                "total": 12.5,
+                "by_entity": {},
+            }
+        }
+        totals = PortfolioMetrics.from_json(json.dumps({"aggregated": metrics, "by_position": {}}))
+        assert totals.get_total("dv01") == pytest.approx(12.5)
+        assert totals.require_total("dv01") == pytest.approx(12.5)
+        assert totals.get_total("absent") is None
+        inconsistent = json.loads(_result_json())
+        inconsistent["metrics"]["aggregated"] = metrics
+        with pytest.raises(ValueError, match="metrics"):
+            PortfolioResult.from_json(json.dumps(inconsistent))
 
     def test_require_total_raises_key_error(self) -> None:
         result = PortfolioResult.from_json(_result_json())
@@ -375,6 +387,6 @@ class TestResultAccessors:
 
     def test_typed_components_round_trip(self) -> None:
         result = PortfolioResult.from_json(_result_json())
-        rebuilt = PortfolioResult(result.valuation, result.metrics)
+        rebuilt = PortfolioResult(result.valuation)
         assert rebuilt.valuation.total_value == pytest.approx(result.valuation.total_value)
         assert "rounding" in rebuilt.meta

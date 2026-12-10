@@ -785,7 +785,7 @@ impl LinkedReturn {
 }
 
 impl PortfolioMetrics {
-    /// Export the ordered bucket series with totals in portfolio base currency.
+    /// Export bucket totals with their reporting currency, basis, horizon and missing holdings.
     ///
     /// The `components` and `by_entity` text columns contain a JSON array of
     /// bucket labels and a JSON object of entity totals, respectively.
@@ -808,7 +808,17 @@ impl PortfolioMetrics {
             .map_err(|error| Error::Validation(error.to_string()))?;
         let by_entity = rows
             .iter()
-            .map(|row| serde_json::to_string(row.by_entity))
+            .map(|row| serde_json::to_string(&row.by_entity))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| Error::Validation(error.to_string()))?;
+        let bases = rows
+            .iter()
+            .map(|row| serde_json::to_string(&row.basis))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| Error::Validation(error.to_string()))?;
+        let missing = rows
+            .iter()
+            .map(|row| serde_json::to_string(&row.missing_positions))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| Error::Validation(error.to_string()))?;
         TableEnvelope::new(
@@ -816,6 +826,23 @@ impl PortfolioMetrics {
                 text_column("components", components),
                 TableColumn::nullable_finite_f64("total", rows.iter().map(|row| row.total)),
                 text_column("by_entity", by_entity),
+                text_column("basis", bases),
+                TableColumn::new(
+                    "currency",
+                    ColumnData::NullableString(
+                        rows.iter()
+                            .map(|row| row.currency.map(|c| c.to_string()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "theta_period_days",
+                    ColumnData::NullableFloat64(
+                        rows.iter().map(|row| row.theta_period_days).collect(),
+                    ),
+                ),
+                text_column("missing_positions", missing),
+                boolean_column("complete", rows.iter().map(|row| row.complete)),
             ],
             IndexMap::new(),
         )

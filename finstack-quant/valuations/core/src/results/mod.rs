@@ -59,4 +59,4 @@ pub use details::{
 };
 pub use field_units::MetricFieldUnit;
 pub use provenance::{SensitivityBumps, ValuationProvenance};
-pub use valuation_result::ValuationResult;
+pub use valuation_result::{MetricFailure, ValuationResult};

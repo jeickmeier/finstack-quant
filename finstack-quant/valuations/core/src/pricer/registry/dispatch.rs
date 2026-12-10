@@ -1,12 +1,14 @@
 //! Pricer trait, registry, and dispatch implementation.
 
-use crate::instruments::Instrument;
 use crate::instruments::lifecycle::ValidatedPricingLifecycle;
+use crate::instruments::{Instrument, PricingOptions};
+use crate::metrics::MetricId;
 use crate::pricer::enrichment::{EnrichmentRequest, enrich};
 use crate::pricer::{InstrumentType, ModelKey, PricerKey, PricingError, PricingErrorContext};
+use crate::results::ValuationResult;
 use finstack_quant_core::config::{FinstackConfig, results_meta};
 use finstack_quant_core::market_data::context::MarketContext;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// Downcast a boxed instrument to its concrete type, checking the
@@ -48,6 +50,12 @@ pub trait Pricer: Send + Sync {
     /// Get the (instrument, model) key this pricer handles
     fn key(&self) -> PricerKey;
 
+    /// Whether the canonical leg valuation supplies this pricer's headline.
+    /// An explicitly registered replacement owns its own model price.
+    fn prices_composite_legs(&self) -> bool {
+        false
+    }
+
     /// Resolve model-owned settings and cached analytics before metric evaluation.
     ///
     /// # Arguments
@@ -81,6 +89,30 @@ pub trait Pricer: Send + Sync {
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<crate::results::ValuationResult, PricingError>;
 
+    /// Price the canonical base and retain any reusable model inputs for risk.
+    ///
+    /// The registry calls this only for a nonempty menu. Implementations may
+    /// install a [`crate::metrics::MetricSeed`] from work already done by
+    /// pricing. Base valuation and validation must agree with [`Self::price_dyn`].
+    /// Defer risk-only work that can fail to the enrichment phase.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Validated instrument matching the registered model.
+    /// * `market` - Immutable inputs for both base pricing and subsequent risk.
+    /// * `as_of` - Effective date after the instrument's lifecycle adjustment.
+    /// * `metrics` - Requested identifiers, used to decide which base inputs to retain.
+    fn price_for_metrics_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        metrics: &[crate::metrics::MetricId],
+    ) -> std::result::Result<crate::results::ValuationResult, PricingError> {
+        let _ = metrics;
+        self.price_dyn(instrument, market, as_of)
+    }
+
     /// Price an instrument as an unrounded scalar when the pricer can provide one.
     ///
     /// The default implementation falls back to [`Self::price_dyn`] and extracts the
@@ -111,6 +143,134 @@ pub struct PricerRegistry {
     pricers: Arc<BTreeMap<PricerKey, Arc<dyn Pricer>>>,
     allow_overwrite: bool,
 }
+
+// Market, registry, configuration and history are immutable for this
+// request. Repeated definitions have identical contractual cash and scenario
+// controls. Date, selected model, menu and inherited settings are path-specific.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct LegKey {
+    id: String,
+    as_of: finstack_quant_core::dates::Date,
+    model: ModelKey,
+    metrics: Vec<MetricId>,
+    overrides: String,
+}
+
+#[derive(Default)]
+struct LegPrices {
+    repeated: Option<BTreeSet<String>>,
+    results: BTreeMap<LegKey, ValuationResult>,
+}
+
+struct PricingRequest<'a> {
+    options: PricingOptions,
+    prices: &'a mut LegPrices,
+}
+
+/// Scoped access to the selected child models of one validated composite.
+/// The shared prices cannot escape the originating valuation request.
+pub struct CompositePricing<'a> {
+    market: &'a MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    options: PricingOptions,
+    registry: &'a PricerRegistry,
+    prices: &'a mut LegPrices,
+}
+
+impl CompositePricing<'_> {
+    /// Immutable pricing market shared by all children in the tree.
+    pub fn market(&self) -> &MarketContext {
+        self.market
+    }
+
+    /// Effective date used to request child prices and translate currencies.
+    pub fn as_of(&self) -> finstack_quant_core::dates::Date {
+        self.as_of
+    }
+
+    /// Child pricing defaults, including the selected risk registry.
+    pub fn options(&self) -> &PricingOptions {
+        &self.options
+    }
+
+    /// Retain valuation results only for repeated definitions in the tree.
+    ///
+    /// # Arguments
+    ///
+    /// * `collect` - Collect repeated IDs once at the root. Tree validation has
+    ///   established that every occurrence has the same contract.
+    pub fn cache_repeated_legs(&mut self, collect: impl FnOnce() -> BTreeSet<String>) {
+        self.prices.repeated.get_or_insert_with(collect);
+    }
+
+    /// Price a child under its own model, retaining its adjusted unit result.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Validated leg with inherited pricing defaults applied.
+    /// * `owner` - Existing shared primitive for a live exposure. Borrowed
+    ///   nested composites need no additional allocation.
+    /// * `metrics` - Applicable subset of the composite's requested batch.
+    pub fn price_leg(
+        &mut self,
+        instrument: &dyn Instrument,
+        owner: Option<&Arc<dyn Instrument>>,
+        metrics: &[MetricId],
+    ) -> finstack_quant_core::Result<ValuationResult> {
+        let key = if self
+            .prices
+            .repeated
+            .as_ref()
+            .is_some_and(|ids| ids.contains(instrument.id()))
+        {
+            let overrides = instrument
+                .get_metric_pricing_overrides()
+                .filter(|overrides| !overrides.is_empty())
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(|error| finstack_quant_core::Error::Internal(error.to_string()))?
+                .unwrap_or_default();
+            let key = LegKey {
+                id: instrument.id().to_owned(),
+                as_of: self.as_of,
+                model: instrument.default_model(),
+                metrics: metrics.to_vec(),
+                overrides,
+            };
+            if let Some(result) = self.prices.results.get(&key) {
+                return Ok(result.clone());
+            }
+            Some(key)
+        } else {
+            None
+        };
+        let mut options = self.options.clone();
+        options.instrument_owner = owner.cloned();
+        let result = if instrument.key() == InstrumentType::Composite {
+            let model = instrument.default_model();
+            let lifecycle = ValidatedPricingLifecycle::validated_child(instrument);
+            let prepared = self.registry.prepare_enrichment(
+                &lifecycle,
+                model,
+                self.market,
+                self.as_of,
+                metrics,
+                PricingRequest {
+                    options,
+                    prices: self.prices,
+                },
+            )?;
+            enrich(prepared, metrics)?
+        } else {
+            instrument.price_with_metrics(self.market, self.as_of, metrics, options)?
+        };
+        if let Some(key) = key {
+            self.prices.results.insert(key, result.clone());
+        }
+        Ok(result)
+    }
+}
+
 /// Pricing path used consistently by base, bumped, theta, and scenario valuations.
 #[derive(Clone, Default)]
 pub enum PricingDispatch {
@@ -369,6 +529,9 @@ impl PricerRegistry {
     /// This is the single registry-level pricing entry point. Pass an empty
     /// `metrics` slice to obtain PV only; the model's own measures are always
     /// returned under `ValuationResult::measures` either way.
+    /// Enrichment is atomic. With [`crate::instruments::PricingOptions::retain_base_on_metric_failure`],
+    /// the admitted mark and model measures survive an isolated metric failure,
+    /// and [`crate::results::ValuationResult::metric_failure`] identifies the failed batch.
     ///
     /// Scenario price overrides attached to the instrument are always applied
     /// to the returned `value`, matching [`crate::instruments::Instrument::value`].
@@ -395,7 +558,7 @@ impl PricerRegistry {
     /// - No pricer is registered for this (instrument, model) combination
     /// - The pricing calculation fails
     /// - Required market data is missing
-    /// - Metric computation fails
+    /// - Metric computation fails under the default strict policy
     pub fn price_with_metrics(
         &self,
         instrument: &dyn Instrument,
@@ -420,7 +583,8 @@ impl PricerRegistry {
     /// * `options` - Optional config, registries and historical market data.
     ///
     /// # Errors
-    /// Returns an error for an unregistered model, missing market data, or failed pricing or metric calculation.
+    /// Errors during base pricing or validation always propagate. Isolated
+    /// metric failures follow the same policy as [`Self::price_with_metrics`].
     #[doc(hidden)]
     #[tracing::instrument(
         name = "price_with_metrics",
@@ -436,8 +600,17 @@ impl PricerRegistry {
         metrics: &[crate::metrics::MetricId],
         options: crate::instruments::PricingOptions,
     ) -> std::result::Result<crate::results::ValuationResult, PricingError> {
-        let prepared =
-            self.prepare_enrichment(&lifecycle, model, market, as_of, metrics.len(), options)?;
+        let prepared = self.prepare_enrichment(
+            &lifecycle,
+            model,
+            market,
+            as_of,
+            metrics,
+            PricingRequest {
+                options,
+                prices: &mut LegPrices::default(),
+            },
+        )?;
         enrich(prepared, metrics)
     }
 
@@ -469,16 +642,58 @@ impl PricerRegistry {
         metrics: &[String],
         options: crate::instruments::PricingOptions,
     ) -> Vec<finstack_quant_core::Result<Option<f64>>> {
-        let mut prepared = None;
-        metrics
+        let resolved: Vec<_> = metrics
             .iter()
-            .map(|name| {
-                let metric = match &options.metric_registry {
-                    Some(registry) => registry.resolve_metric_id(name)?,
-                    None => crate::metrics::MetricId::parse_strict(name)?,
-                };
+            .map(|name| match &options.metric_registry {
+                Some(registry) => registry.resolve_metric_id(name),
+                None => crate::metrics::MetricId::parse_strict(name),
+            })
+            .collect();
+        let menu: Vec<_> = resolved
+            .iter()
+            .filter_map(|id| id.as_ref().ok().cloned())
+            .collect();
+        // This API already returns one error per failed metric. It must never
+        // turn a retained base into a successful row with a missing value.
+        let mut options = options;
+        options.retain_base_on_metric_failure = false;
+        let mut prepared = None;
+        resolved
+            .into_iter()
+            .zip(metrics)
+            .map(|(metric, name)| {
+                let metric = metric?;
+                // A composite publishes one complete additive menu. Isolated
+                // queries must never inherit another metric's failed batch.
+                if lifecycle.instrument().key() == InstrumentType::Composite {
+                    let menu = std::slice::from_ref(&metric);
+                    let request = self.prepare_enrichment(
+                        &lifecycle,
+                        model,
+                        market,
+                        as_of,
+                        menu,
+                        PricingRequest {
+                            options: options.clone(),
+                            prices: &mut LegPrices::default(),
+                        },
+                    )?;
+                    return enrich(request, menu)
+                        .map(|r| r.get_metric(name))
+                        .map_err(Into::into);
+                }
                 let request = prepared.get_or_insert_with(|| {
-                    self.prepare_enrichment(&lifecycle, model, market, as_of, 1, options.clone())
+                    self.prepare_enrichment(
+                        &lifecycle,
+                        model,
+                        market,
+                        as_of,
+                        &menu,
+                        PricingRequest {
+                            options: options.clone(),
+                            prices: &mut LegPrices::default(),
+                        },
+                    )
                 });
                 enrich(request.clone()?, std::slice::from_ref(&metric))
                     .map(|result| result.get_metric(name))
@@ -493,18 +708,20 @@ impl PricerRegistry {
         model: ModelKey,
         market: &'a MarketContext,
         as_of: finstack_quant_core::dates::Date,
-        metric_count: usize,
-        options: crate::instruments::PricingOptions,
+        metrics: &[crate::metrics::MetricId],
+        request: PricingRequest<'_>,
     ) -> std::result::Result<EnrichmentRequest<'a>, PricingError> {
         let instrument = lifecycle.instrument();
         let crate::instruments::PricingOptions {
+            instrument_owner,
             config: cfg,
             market_history,
             metric_registry,
             recalibration_provider,
             explain,
+            retain_base_on_metric_failure,
             ..
-        } = options;
+        } = request.options;
         let requested_as_of = as_of;
 
         // --- Base PV through the registered pricer ---
@@ -513,22 +730,76 @@ impl PricerRegistry {
             instrument_type = %instrument.key(),
             model_key = %model,
             %as_of,
-            num_metrics = metric_count,
+            num_metrics = metrics.len(),
             "dispatching registered pricer"
         );
         let pricer = self.pricer(PricerKey::new(instrument.key(), model))?;
         let effective_as_of = lifecycle.effective_as_of(market, as_of);
         let err_ctx = PricingErrorContext::from_instrument(instrument).model(model);
-        let mut base_result = pricer
-            .price_dyn(instrument, market, effective_as_of)
-            .map_err(|error| error.with_fallback_context(err_ctx.clone()))?;
+        let model_price = || {
+            if metrics.is_empty() {
+                pricer.price_dyn(instrument, market, effective_as_of)
+            } else {
+                pricer.price_for_metrics_dyn(instrument, market, effective_as_of, metrics)
+            }
+            .map_err(|error| error.with_fallback_context(err_ctx.clone()))
+        };
+        let mut priced_dependencies = None;
+        let mut base_result = if instrument.key() == InstrumentType::Composite {
+            let mut pricing = CompositePricing {
+                market,
+                as_of: effective_as_of,
+                options: PricingOptions {
+                    config: cfg.clone(),
+                    market_history: market_history.clone(),
+                    registry: Some(Arc::new(self.clone())),
+                    metric_registry: metric_registry.clone(),
+                    recalibration_provider: recalibration_provider.clone(),
+                    retain_base_on_metric_failure,
+                    ..Default::default()
+                },
+                registry: self,
+                prices: request.prices,
+            };
+            let custom = if pricer.prices_composite_legs() {
+                None
+            } else {
+                Some(model_price()?)
+            };
+            match instrument
+                .composite_valuation(&mut pricing, metrics)
+                .map_err(|error| PricingError::from_core(error, err_ctx.clone()))?
+            {
+                Some((legs, dependencies)) => {
+                    priced_dependencies = Some(dependencies);
+                    if let Some(mut priced) = custom {
+                        attach_metric_measures(&mut priced, legs.measures)
+                            .map_err(|error| PricingError::from_core(error, err_ctx.clone()))?;
+                        priced.details = legs.details;
+                        priced.metric_failure = legs.metric_failure;
+                        priced
+                    } else {
+                        legs
+                    }
+                }
+                None => match custom {
+                    Some(priced) => priced,
+                    None => model_price()?,
+                },
+            }
+        } else {
+            model_price()?
+        };
         // The lifecycle owns date resolution. A model may populate a richer
         // result envelope, but it must not replace the canonical valuation
         // date used by downstream metrics and host-language callers.
         base_result.as_of = effective_as_of;
-        let deps = instrument
-            .market_dependencies()
-            .map_err(|error| PricingError::from_core(error, err_ctx.clone()))?;
+        let deps = match priced_dependencies {
+            Some(deps) => deps,
+            None => instrument
+                .market_dependencies()
+                .map_err(|error| PricingError::from_core(error, err_ctx.clone()))?,
+        };
         let default_cfg;
         let effective_cfg = match cfg.as_deref() {
             Some(c) => c,
@@ -554,7 +825,7 @@ impl PricerRegistry {
                 model,
                 requested_as_of,
                 effective_cfg,
-                metric_count > 0,
+                !metrics.is_empty(),
                 deps,
             )
             .map_err(|error| PricingError::from_core(error, err_ctx))?,
@@ -571,6 +842,7 @@ impl PricerRegistry {
 
         Ok(EnrichmentRequest {
             instrument,
+            instrument_owner,
             model,
             market,
             as_of: effective_as_of,
@@ -579,6 +851,7 @@ impl PricerRegistry {
             metric_registry,
             recalibration_provider,
             pricer_registry: Arc::new(self.clone()),
+            retain_base_on_metric_failure,
             base_result,
         })
     }

@@ -107,8 +107,6 @@
 mod adapters;
 /// Scenario execution engine and context.
 mod engine;
-/// Versioned persistence envelope for scenario specifications.
-mod envelope;
 /// Error types for scenario evaluation.
 mod error;
 /// Horizon total return analysis.
@@ -132,7 +130,6 @@ pub use engine::types::{
     ScenarioChangeManifest, ScenarioMarketTarget, ShockMagnitude, ShockNode, ShockUnit,
     instrument_envelopes,
 };
-pub use envelope::{ScenarioEnvelope, ScenarioSchema};
 pub use error::{Error, Result};
 pub use horizon::{
     HorizonAnalysis, HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return,
@@ -145,7 +142,7 @@ pub use templates::metadata::{AssetClass, TemplateMetadata, TemplateSeverity};
 pub use templates::registry::{
     build_from_template, build_template_component, list_builtin_template_metadata,
 };
-pub use warning::Warning;
+pub use warning::{UnresolvedTargetKind, Warning};
 
 /// Compiles the crate `README.md` Rust samples as doctests.
 ///

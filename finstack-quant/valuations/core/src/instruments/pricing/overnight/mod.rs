@@ -18,5 +18,5 @@ use projection::last_overnight_observation;
 pub use projection::{
     OvernightCouponProjection, OvernightCouponProjectionInput, OvernightObservationExposure,
     OvernightProjectionCurve, adjust_overnight_accrual_boundaries, interval_context,
-    project_overnight_coupon, resolve_overnight_fixing_calendar,
+    project_overnight_coupon, project_overnight_coupon_daily, resolve_overnight_fixing_calendar,
 };

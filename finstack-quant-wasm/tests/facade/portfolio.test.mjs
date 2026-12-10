@@ -83,6 +83,7 @@ const EXPORTED_KEYS = [
   'portfolioOptimizationResultIsFeasible',
   'portfolioOptimizationResultNewPositionTrades',
   'portfolioOptimizationResultToTradeList',
+  'portfolioResultNew',
   'portfolioValuationGetEntityValue',
   'portfolioValuationGetPositionValue',
   'primitiveExposures',

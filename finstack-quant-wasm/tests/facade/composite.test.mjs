@@ -63,6 +63,47 @@ const spec = {
   attributes: {},
 };
 
+test('composite valuation preserves signed share deltas and their bases through JSON', () => {
+  const state = {
+    ...market,
+    fx: {
+      config: { pivot_currency: null },
+      quotes: [['EUR', 'USD', 1.2]],
+      provider_quotes: [],
+      provider_pinned_quotes: [],
+      pinned_quotes: [],
+    },
+  };
+  const euro = equity('A', 100);
+  euro.spec.currency = 'EUR';
+  euro.spec.discount_curve_id = 'EUR';
+  const basket = {
+    ...spec,
+    id: '2A-B',
+    legs: [{ instrument_id: 'A', instrument: euro, score: 2 }, spec.legs[1]],
+  };
+  const { instrument } = facade.valuations.composite.initialize(basket, state, '2025-01-01');
+  const priced = facade.valuations.instruments.priceInstrument(
+    instrument,
+    state,
+    '2025-01-02',
+    'default',
+    ['delta']
+  );
+  assert.equal(Number(priced.value.amount), 150);
+  const shareBasis = { aggregation: 'factor_quantity', shock: 'none' };
+  const persisted = JSON.parse(facade.valuations.valuationResultToJson(priced));
+  for (const result of [priced, persisted]) {
+    assert.deepEqual(result.measures, { 'delta::A': 2, 'delta::B': -1 });
+    assert.deepEqual(result.details.data.metric_bases, {
+      'delta::A': shareBasis,
+      'delta::B': shareBasis,
+    });
+  }
+  delete persisted.details.data.metric_bases;
+  assert.throws(() => facade.valuations.valuationResultToJson(persisted), /metric_bases/);
+});
+
 test('composite facade initializes, decomposes, and reports flat history', () => {
   const initialized = facade.valuations.composite.initialize(spec, market, '2025-01-01');
   assert.equal(initialized.instrument.instrument.type, 'composite');

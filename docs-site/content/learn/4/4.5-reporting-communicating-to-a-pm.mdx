@@ -510,17 +510,20 @@ print(provenance.to_string(index=False))
 
 ### Session 2: choose the PM's six numbers
 
-Choose account NAV, linked TWR, linked Modified Dietz, sum of qualified USD-OIS bucketed DV01, qualified ACME-HZD CS01 and the full repricing rates-stress P&L. TWR and Modified Dietz answer different questions: the first removes the timing of external flows and the second keeps it. The bucket sum and qualified credit key are selected exposures, not a claim to summarize every currency, curve or option Greek. Keep the full risk inventory in the detailed pack. The bucket sum is a local sensitivity summary under the native tenor bump convention; it need not exactly equal a finite parallel-zero shock. `metric_series` lists each bucket of a metric with its total and entity subtotals, and `require_total` returns the total of one qualified key and raises `KeyError` when the key is absent.
+Choose account NAV, linked TWR, linked Modified Dietz, sum of qualified USD-OIS bucketed DV01, qualified ACME-HZD CS01 and the full repricing rates-stress P&L. TWR and Modified Dietz answer different questions: the first removes the timing of external flows and the second keeps it. The bucket sum and qualified credit key are selected exposures, not a claim to summarize every currency, curve or option Greek. Keep the full risk inventory in the detailed pack. The bucket sum is a local sensitivity summary under the native tenor bump convention; it need not exactly equal a finite parallel-zero shock. `metric_series` returns each bucket with its financial basis and coverage. Here we use complete groups only. `require_total` raises `KeyError` for an absent key and `ValueError` for ambiguous or incomplete totals.
 
 {/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="six-pm-kpis" role="build" */}
 ```python exec id=six-pm-kpis role=build
 import json
 
-usd_ois_buckets = [
-    total
-    for (curve, _tenor), total, _ in report_risk.metric_series("bucketed_dv01")
-    if curve == "USD-OIS"
+usd_ois = [
+    point
+    for point in report_risk.metric_series("bucketed_dv01")
+    if point["components"][0] == "USD-OIS"
 ]
+if not usd_ois or not all(point["complete"] for point in usd_ois):
+    raise ValueError("USD-OIS bucket coverage is incomplete or ambiguous")
+usd_ois_buckets = [point["total"] for point in usd_ois]
 
 # The source history has a withdrawal followed by a subscription, so `mwr_xirr` rejects it
 # (more than one sign change; lesson 3.1 shows the rejection). Report the flow-weighted

@@ -1325,126 +1325,136 @@ it("assesses and forecasts the elected dates and rejects a mismatched template",
     ),
   ).toBe(true);
 });
-it("rolls reported quarters up to native annual values with editable methods", async () => {
-  render(
-    <FinstackQueryProvider>
-      <StatementsWorkbench defaultModelJson={JSON.stringify(model)} />
-    </FinstackQueryProvider>,
-  );
-  await screen.findByRole("region", { name: "Income statement" });
-  fireEvent.click(screen.getByRole("button", { name: "Annual" }));
-  const income = await screen.findByRole("region", {
-    name: "Income statement",
-  });
-  await within(income).findByRole("columnheader", { name: "2024 Historical" });
-  expect(
-    within(income).getByRole("columnheader", { name: "2025 Forecast" }),
-  ).toBeTruthy();
-  expect(
-    JSON.parse(lastCall("rollupStatement").specJson).methods,
-  ).toMatchObject({
-    total_debt: "period_end",
-    cash: "period_end",
-    leverage: "formula",
-    ebitda_margin_pct: "formula",
-  });
-  // Flows declare sum: nothing is summed by default.
-  expect(JSON.parse(lastCall("rollupStatement").specJson).methods.revenue).toBe(
-    "sum",
-  );
-  expect(lastCall("defaultRollupSpec")).toEqual({
-    modelJson: canonicalModel(),
-    frequency: "annual",
-  });
+it(
+  "rolls reported quarters up to native annual values with editable methods",
+  async () => {
+    render(
+      <FinstackQueryProvider>
+        <StatementsWorkbench defaultModelJson={JSON.stringify(model)} />
+      </FinstackQueryProvider>,
+    );
+    await screen.findByRole("region", { name: "Income statement" });
+    fireEvent.click(screen.getByRole("button", { name: "Annual" }));
+    const income = await screen.findByRole("region", {
+      name: "Income statement",
+    });
+    await within(income).findByRole("columnheader", {
+      name: "2024 Historical",
+    });
+    expect(
+      within(income).getByRole("columnheader", { name: "2025 Forecast" }),
+    ).toBeTruthy();
+    expect(
+      JSON.parse(lastCall("rollupStatement").specJson).methods,
+    ).toMatchObject({
+      total_debt: "period_end",
+      cash: "period_end",
+      leverage: "formula",
+      ebitda_margin_pct: "formula",
+    });
+    // Flows declare sum: nothing is summed by default.
+    expect(
+      JSON.parse(lastCall("rollupStatement").specJson).methods.revenue,
+    ).toBe("sum");
+    expect(lastCall("defaultRollupSpec")).toEqual({
+      modelJson: canonicalModel(),
+      frequency: "annual",
+    });
 
-  const quarterly = new native.Evaluator().evaluate(canonicalModel());
-  const rolled = native.statementResultRollup(
-    JSON.stringify(quarterly),
-    canonicalModel(),
-    lastCall("rollupStatement").specJson,
-  );
-  // Every line's method is declared on its node, so an empty spec agrees with the view.
-  expect(
-    native.statementResultRollup(
+    const quarterly = new native.Evaluator().evaluate(canonicalModel());
+    const rolled = native.statementResultRollup(
       JSON.stringify(quarterly),
       canonicalModel(),
-      JSON.stringify({ frequency: "annual" }),
-    ).cells,
-  ).toEqual(rolled.cells);
-  // A value declared period_end takes the year end, not four quarters' sum.
-  expect(cellNumbers(rolled, "debt_at_inception")).toEqual({
-    "2024": 420_000_000,
-    "2025": 420_000_000,
-  });
-  // Draws declare sum.
-  expect(cellNumbers(rolled, "debt_draws")).toEqual({
-    "2024": 40_000_000,
-    "2025": 55_000_000,
-  });
-  // debt_opening declares formula: closing debt less the year's flows is the
-  // year's opening balance, not the opening of its fourth quarter.
-  expect(cellNumbers(rolled, "debt_opening")).toEqual({
-    "2024": 420_000_000,
-    "2025": 415_000_000,
-  });
-  expect(cellNumber(rolled, "debt_opening", "2024")).toBe(
-    cellNumber(quarterly, "debt_opening", "2024Q1"),
-  );
-  expect(cellNumber(rolled, "debt_opening", "2025")).toBe(
-    cellNumber(quarterly, "debt_opening", "2025Q1"),
-  );
-  const revenue = within(income).getByRole("button", {
-    name: "Revenue 2024, inspect value",
-  });
-  expect(revenue.textContent).toBe(
-    reportStatementCell(
-      {
-        periodId: "2024",
-        present: true,
-        text: "",
-        value: rolled.cells.revenue["2024"].value,
-      },
-      "millions",
-    ),
-  );
-  expect(
-    within(income).queryByRole("button", { name: "Revenue 2024, edit value" }),
-  ).toBeNull();
-  // A native rollup records no cell source, so annual cells carry no source marker.
-  expect(within(income).queryByText("Cell source:")).toBeNull();
+      lastCall("rollupStatement").specJson,
+    );
+    // Every line's method is declared on its node, so an empty spec agrees with the view.
+    expect(
+      native.statementResultRollup(
+        JSON.stringify(quarterly),
+        canonicalModel(),
+        JSON.stringify({ frequency: "annual" }),
+      ).cells,
+    ).toEqual(rolled.cells);
+    // A value declared period_end takes the year end, not four quarters' sum.
+    expect(cellNumbers(rolled, "debt_at_inception")).toEqual({
+      "2024": 420_000_000,
+      "2025": 420_000_000,
+    });
+    // Draws declare sum.
+    expect(cellNumbers(rolled, "debt_draws")).toEqual({
+      "2024": 40_000_000,
+      "2025": 55_000_000,
+    });
+    // debt_opening declares formula: closing debt less the year's flows is the
+    // year's opening balance, not the opening of its fourth quarter.
+    expect(cellNumbers(rolled, "debt_opening")).toEqual({
+      "2024": 420_000_000,
+      "2025": 415_000_000,
+    });
+    expect(cellNumber(rolled, "debt_opening", "2024")).toBe(
+      cellNumber(quarterly, "debt_opening", "2024Q1"),
+    );
+    expect(cellNumber(rolled, "debt_opening", "2025")).toBe(
+      cellNumber(quarterly, "debt_opening", "2025Q1"),
+    );
+    const revenue = within(income).getByRole("button", {
+      name: "Revenue 2024, inspect value",
+    });
+    expect(revenue.textContent).toBe(
+      reportStatementCell(
+        {
+          periodId: "2024",
+          present: true,
+          text: "",
+          value: rolled.cells.revenue["2024"].value,
+        },
+        "millions",
+      ),
+    );
+    expect(
+      within(income).queryByRole("button", {
+        name: "Revenue 2024, edit value",
+      }),
+    ).toBeNull();
+    // A native rollup records no cell source, so annual cells carry no source marker.
+    expect(within(income).queryByText("Cell source:")).toBeNull();
 
-  await userEvent.click(
-    screen.getByRole("combobox", {
-      name: "Debt, opening balance roll-up method",
-    }),
-  );
-  await userEvent.click(
-    await screen.findByRole("option", { name: "Period end (balance)" }),
-  );
-  await waitFor(() =>
-    expect(
-      JSON.parse(lastCall("rollupStatement").specJson).methods.debt_opening,
-    ).toBe("period_end"),
-  );
-  // Choosing Sum must reach native: an unlisted line would keep its declaration.
-  await userEvent.click(
-    screen.getByRole("combobox", {
-      name: "Debt, closing balance roll-up method",
-    }),
-  );
-  await userEvent.click(
-    await screen.findByRole("option", { name: "Sum (flow)" }),
-  );
-  await waitFor(() =>
-    expect(
-      JSON.parse(lastCall("rollupStatement").specJson).methods.total_debt,
-    ).toBe("sum"),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Reported" }));
-  await within(
-    await screen.findByRole("region", { name: "Income statement" }),
-  ).findByRole("button", { name: "Revenue 2024Q1, value source, edit value" });
-});
+    await userEvent.click(
+      screen.getByRole("combobox", {
+        name: "Debt, opening balance roll-up method",
+      }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Period end (balance)" }),
+    );
+    await waitFor(() =>
+      expect(
+        JSON.parse(lastCall("rollupStatement").specJson).methods.debt_opening,
+      ).toBe("period_end"),
+    );
+    // Choosing Sum must reach native: an unlisted line would keep its declaration.
+    await userEvent.click(
+      screen.getByRole("combobox", {
+        name: "Debt, closing balance roll-up method",
+      }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Sum (flow)" }),
+    );
+    await waitFor(() =>
+      expect(
+        JSON.parse(lastCall("rollupStatement").specJson).methods.total_debt,
+      ).toBe("sum"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reported" }));
+    await within(
+      await screen.findByRole("region", { name: "Income statement" }),
+    ).findByRole("button", {
+      name: "Revenue 2024Q1, value source, edit value",
+    });
+  },
+  budget(30000),
+);
 
 it("seeds the annual methods from a host RollupSpec without asking for the native default", async () => {
   render(

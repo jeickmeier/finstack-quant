@@ -1133,6 +1133,15 @@ fn test_cds_dv01_keeps_unreplayable_hazard_curve_frozen() {
         .unwrap();
     let dv01 = *result.measures.get("dv01").unwrap();
 
+    assert_eq!(
+        cds.family()
+            .metrics()
+            .metric_basis_in_market(&MetricId::Dv01, &cds, &market)
+            .unwrap()
+            .shock,
+        finstack_quant_valuations::metrics::ShockBasis::DirectRate,
+    );
+
     let bumped_pv = |bump_bp: f64| {
         let mut bumped_market = market.clone();
         bumped_market
@@ -1175,6 +1184,15 @@ fn test_cds_dv01_uses_discount_quote_bump_when_calibration_exists() {
         )
         .unwrap();
     let dv01 = *result.measures.get("dv01").unwrap();
+
+    assert_eq!(
+        cds.family()
+            .metrics()
+            .metric_basis_in_market(&MetricId::Dv01, &cds, &market)
+            .unwrap()
+            .shock,
+        finstack_quant_valuations::metrics::ShockBasis::RateQuote,
+    );
 
     let bumped_pv = |bump_bp: f64| {
         let base_discount = market.get_discount(discount_id.as_str()).unwrap();

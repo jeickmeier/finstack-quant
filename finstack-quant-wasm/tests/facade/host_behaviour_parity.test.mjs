@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { core, models, portfolio } from '../../index.js';
+import init, { core, models, portfolio, valuations } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -128,7 +128,15 @@ test('optimization status and constraint diagnostics use Rust policies', () => {
 
 test('portfolioMetricsRequireTotal fails with not_found for a metric that was not aggregated', () => {
   const metrics = {
-    aggregated: { dv01: { metric_id: 'dv01', total: 12.5, by_entity: {} } },
+    aggregated: {
+      dv01: {
+        metric_id: 'dv01',
+        basis: { aggregation: 'native_money', shock: 'direct_rate' },
+        currency: 'USD',
+        total: 12.5,
+        by_entity: {},
+      },
+    },
     by_position: {},
   };
   assert.equal(portfolio.portfolioMetricsRequireTotal(metrics, 'dv01'), 12.5);
@@ -138,4 +146,72 @@ test('portfolioMetricsRequireTotal fails with not_found for a metric that was no
     'not_found',
     /metric 'cs01'/
   );
+});
+
+test('portfolio aggregation keeps factor quantities and records a withheld risk batch', () => {
+  const instrument = valuations.instruments.Equity.example();
+  const position = new portfolio.Position('holding', instrument.toJson(), 0.01);
+  const book = portfolio.Portfolio.builder('book', 'EUR', '2025-01-15').position(position).build();
+  const market = new core.MarketContext();
+  const fx = new core.FxMatrix(null);
+  try {
+    market.insertPrice('AAPL-SPOT', 100, 'USD');
+    fx.setQuotes([['USD', 'EUR', 0.92]]);
+    market.insertFx(fx);
+    const priced = portfolio.valuePortfolio(book, market, true, ['delta']);
+    const row = priced.position_values.holding;
+    assert.equal(row.fx_rate, 0.92);
+    assert.deepEqual(row.metric_bases['delta::AAPL'], {
+      aggregation: 'factor_quantity',
+      shock: 'none',
+    });
+    const totals = portfolio.aggregateMetrics(priced);
+    assert.equal(portfolio.portfolioMetricsRequireTotal(totals, 'delta::AAPL'), 1);
+    assert.equal(totals.aggregated['delta::AAPL'].currency, null);
+    assert.equal(totals.subtotals, undefined);
+
+    market.insertPrice('AAPL-FWD_T', 1, 'USD');
+    const menu = ['delta', 'equity_forward_price'];
+    throwsKind(() => portfolio.valuePortfolio(book, market, true, menu), 'validation', /unitless/);
+    const degraded = portfolio.valuePortfolio(book, market, false, menu);
+    assert.deepEqual(degraded.total_base_currency, priced.total_base_currency);
+    assert.deepEqual(degraded.degraded_positions, ['holding']);
+    const failed = degraded.position_values.holding.valuation_result;
+    assert.equal(failed.measures.delta, undefined);
+    const incomplete = portfolio.aggregateMetrics(degraded);
+    assert.deepEqual(incomplete.by_position.holding.metric_failure, failed.metric_failure);
+    for (const key of menu) {
+      throwsKind(
+        () => portfolio.portfolioMetricsRequireTotal(incomplete, key),
+        'validation',
+        /unavailable/
+      );
+    }
+    assert.equal(failed.metric_failure.cause, 'validation');
+    assert.equal(failed.metric_failure.metric_id, 'equity_forward_price');
+    assert.deepEqual(failed.metric_failure.withheld_metrics, ['delta']);
+  } finally {
+    for (const handle of [fx, market, book, position, instrument]) handle.free();
+  }
+});
+
+test('partial and ambiguous groups cannot supply key-only totals', () => {
+  const group = (shock, total) => ({
+    metric_id: 'dv01',
+    basis: { aggregation: 'native_money', shock },
+    currency: 'USD',
+    total,
+    by_entity: { desk: total },
+  });
+  const curve = group('callable_oas', 346.027595);
+  const workout = group('workout_yield', -432.662567);
+  for (const [groups, reason] of [
+    [[curve, workout], /ambiguous/],
+    [[{ ...curve, missing_positions: ['P2'] }], /incomplete/],
+  ]) {
+    const metrics = { aggregated: {}, by_position: {}, subtotals: { dv01: groups } };
+    assert.equal(portfolio.portfolioMetricsGetTotal(metrics, 'dv01'), undefined);
+    assert.equal(portfolio.portfolioMetricsGetMetric(metrics, 'dv01'), undefined);
+    throwsKind(() => portfolio.portfolioMetricsRequireTotal(metrics, 'dv01'), 'validation', reason);
+  }
 });

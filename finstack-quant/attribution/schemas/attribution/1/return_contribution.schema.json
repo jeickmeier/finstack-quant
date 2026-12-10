@@ -1,0 +1,189 @@
+{
+  "$defs": {
+    "ReturnContributionFactor": {
+      "additionalProperties": false,
+      "description": "Factor exposure input row.",
+      "properties": {
+        "exposure": {
+          "description": "Portfolio exposure to the factor.",
+          "format": "double",
+          "type": "number"
+        },
+        "factor": {
+          "description": "Factor identifier.",
+          "type": "string"
+        },
+        "factor_return": {
+          "description": "Factor return over the attribution period.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "factor",
+        "exposure",
+        "factor_return"
+      ],
+      "type": "object"
+    },
+    "ReturnContributionPosition": {
+      "additionalProperties": false,
+      "description": "Position input row for return contribution attribution.",
+      "properties": {
+        "benchmark_return": {
+          "description": "Optional benchmark return for Brinson-Fachler output.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "benchmark_weight": {
+          "description": "Optional benchmark weight for Brinson-Fachler output.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "groups": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Arbitrary grouping labels.",
+          "type": "object"
+        },
+        "id": {
+          "description": "Stable instrument identifier.",
+          "type": "string"
+        },
+        "market_value": {
+          "description": "Position market value. Mutually exclusive with `weight`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "return": {
+          "description": "Period arithmetic return.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Position weight. Mutually exclusive with `market_value`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "return"
+      ],
+      "type": "object"
+    },
+    "ReturnContributionWeighting": {
+      "description": "Input weighting mode for market-value positions.",
+      "oneOf": [
+        {
+          "const": "net_market_value",
+          "description": "Normalize by signed net market value: `w_i = MV_i / Σ MV_j`.",
+          "type": "string"
+        },
+        {
+          "const": "gross",
+          "description": "Normalize by gross absolute market value: `w_i = MV_i / Σ |MV_j|`.\n\nThe numerator keeps its sign — a short position gets a negative\nweight — only the denominator is absolute.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/attribution/1/return_contribution.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Single-period return contribution: positions with weights or market values, groups, factors and an optional benchmark",
+  "examples": [
+    {
+      "factors": [
+        {
+          "exposure": 0.9,
+          "factor": "equity_beta",
+          "factor_return": 0.01
+        }
+      ],
+      "positions": [
+        {
+          "benchmark_return": null,
+          "benchmark_weight": null,
+          "groups": {
+            "sector": "tech"
+          },
+          "id": "AAPL",
+          "market_value": 6000.0,
+          "return": 0.012,
+          "weight": null
+        },
+        {
+          "benchmark_return": null,
+          "benchmark_weight": null,
+          "groups": {
+            "sector": "energy"
+          },
+          "id": "XOM",
+          "market_value": 3000.0,
+          "return": -0.004,
+          "weight": null
+        },
+        {
+          "benchmark_return": null,
+          "benchmark_weight": null,
+          "groups": {
+            "sector": "cash"
+          },
+          "id": "CASH",
+          "market_value": 1000.0,
+          "return": 0.0003,
+          "weight": null
+        }
+      ],
+      "weighting": "gross"
+    }
+  ],
+  "properties": {
+    "factors": {
+      "default": [],
+      "description": "Optional factor exposure rows.",
+      "items": {
+        "$ref": "#/$defs/ReturnContributionFactor"
+      },
+      "type": "array"
+    },
+    "positions": {
+      "description": "Position rows to attribute.",
+      "items": {
+        "$ref": "#/$defs/ReturnContributionPosition"
+      },
+      "type": "array"
+    },
+    "weighting": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReturnContributionWeighting"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Weighting mode for positions that carry market values; `None` is\ngross weighting. Positions that carry explicit weights take no\nweighting mode: supplying one with them is an error, since it would\nhave no effect."
+    }
+  },
+  "required": [
+    "positions"
+  ],
+  "title": "Finstack Quant Return Contribution Specification",
+  "type": "object"
+}

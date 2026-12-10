@@ -21,6 +21,30 @@ pub fn base_date() -> Date {
     date!(2024 - 01 - 01)
 }
 
+/// Simulate an isolated metric failure after a test instrument has admitted PV.
+pub(crate) fn failed_metric_batch(
+    mut result: finstack_quant_valuations::results::ValuationResult,
+    metrics: &[finstack_quant_valuations::metrics::MetricId],
+    options: &finstack_quant_valuations::instruments::PricingOptions,
+    message: String,
+) -> Result<
+    finstack_quant_valuations::results::ValuationResult,
+    finstack_quant_valuations::pricer::PricingError,
+> {
+    if !options.retain_base_on_metric_failure {
+        return Err(finstack_quant_core::Error::Validation(message).into());
+    }
+    result.metric_failure = Some(Box::new(
+        finstack_quant_valuations::results::MetricFailure {
+            metric_id: Some(metrics[0].clone()),
+            withheld_metrics: metrics[1..].to_vec(),
+            cause: finstack_quant_core::ErrorKind::Validation,
+            message,
+        },
+    ));
+    Ok(result)
+}
+
 // Discount Curves
 
 /// Build a flat USD discount curve (DF=1.0 at all tenors).

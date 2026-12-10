@@ -1236,3 +1236,70 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
             .is_err()
     );
 }
+
+/// m7: under `MostSpecificWins`, operations reaching a curve at the same
+/// deepest depth all survive. Two composed scenarios each shocking
+/// `Rates/USD` by +25bp stack to +50bp: the 1Y continuous zero of USD-OIS
+/// moves from -ln(0.96) by exactly 0.0050.
+#[test]
+fn most_specific_wins_ties_at_equal_depth_stack() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::hierarchy::{
+        HierarchyTarget, MarketDataHierarchy, ResolutionMode,
+    };
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_scenarios::{
+        CurveKind, ExecutionContext, ScenarioEngine, compose_scenarios,
+    };
+    use time::macros::date;
+
+    let base = date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(base)
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.82)])
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .unwrap();
+    let mut market = MarketContext::new().insert(curve).expect("insert curve");
+    market.set_hierarchy(
+        MarketDataHierarchy::builder()
+            .add_node("Rates/USD")
+            .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+            .build()
+            .unwrap(),
+    );
+    let rates_usd = |id: &str| ScenarioSpec {
+        id: id.into(),
+        operations: vec![OperationSpec::HierarchyCurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            target: HierarchyTarget {
+                path: vec!["Rates".into(), "USD".into()],
+                tag_filter: None,
+            },
+            bp: 25.0,
+            discount_curve_id: None,
+        }],
+        resolution_mode: ResolutionMode::MostSpecificWins,
+        ..Default::default()
+    };
+    let composed = compose_scenarios(vec![rates_usd("a"), rates_usd("b")]).expect("compose");
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        rate_bindings: None,
+        calendar: None,
+        as_of: base,
+    };
+    let report = ScenarioEngine::new().apply(&composed, &mut ctx).unwrap();
+    assert_eq!(report.operations_applied, 2);
+    let zero = market
+        .get_discount("USD-OIS")
+        .unwrap()
+        .zero_rate(1.0, Compounding::Continuous)
+        .unwrap();
+    assert!((zero - (-(0.96_f64).ln() + 0.0050)).abs() < 1e-12, "{zero}");
+}

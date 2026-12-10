@@ -1,15 +1,14 @@
 //! WASM bindings for portfolio metric aggregation.
 
-use crate::utils::input::{from_js_json, js_string, json_text};
+use crate::utils::input::{from_js_json, js_string};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
 /// Aggregate portfolio metrics from a valuation.
 ///
-/// Metrics are aggregated in the valuation's base currency. Each out-of-base
-/// position's metrics convert with the spot rate its valuation stamped
-/// (`fx_rate` on the position value), the factor that converted its PV, so
-/// no market is needed.
+/// Money uses the FX stamped by pricing. Named quantities retain their
+/// factor units. Only complete, unambiguous measures enter `aggregated`.
+/// See `subtotals` for separate bases or incomplete coverage.
 /// @param valuationJson - `PortfolioValuation` object or JSON, for example the result of `valuePortfolio`.
 ///
 /// # Errors
@@ -41,13 +40,13 @@ pub fn aggregate_metrics(
 /// components.
 /// @param metricsJson - `PortfolioMetrics` from `aggregateMetrics` (object or JSON).
 /// @param base - Canonical base metric identifier (e.g. `"bucketed_dv01"`).
-/// @returns `{ components, total, by_entity }` entries in aggregation order.
+/// @returns Decoded coordinates, basis, currency, theta period, completeness flag, missing holdings and amounts for each aggregate or subtotal, in Rust order.
 ///
 /// # Errors
 ///
 /// Throws with kind `validation` if the metrics input is malformed or `base`
 /// is not a canonically encoded metric key.
-#[wasm_bindgen(js_name = portfolioMetricsSeries, unchecked_return_type = "PortfolioMetricSeriesEntry[]")]
+#[wasm_bindgen(js_name = portfolioMetricsSeries, unchecked_return_type = "MetricSeriesEntry[]")]
 pub fn portfolio_metrics_series(
     #[wasm_bindgen(
         js_name = "metricsJson",
@@ -57,7 +56,7 @@ pub fn portfolio_metrics_series(
     #[wasm_bindgen(unchecked_param_type = "string")] base: JsValue,
 ) -> Result<JsValue, JsValue> {
     let metrics: finstack_quant_portfolio::metrics::PortfolioMetrics =
-        serde_json::from_str(&json_text(&metrics_json, "metricsJson")?).map_err(to_js_err)?;
+        from_js_json(&metrics_json, "metricsJson")?;
     let base: finstack_quant_valuations::metrics::MetricId =
         js_string(&base, "base")?.parse().map_err(to_js_err)?;
     to_js_value(&metrics.metric_series(&base))

@@ -3,6 +3,7 @@
 use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::portfolio::metrics::PyPortfolioMetrics;
 use crate::bindings::portfolio::valuation::PyPortfolioValuation;
+use crate::errors::portfolio_to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
@@ -49,14 +50,14 @@ serde_repr!(PyPortfolioResult, "PortfolioResult");
 impl PyPortfolioResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._results", "PortfolioResult.__init__")]
     #[new]
-    #[pyo3(signature = (valuation, metrics, config=None, timestamp=None))]
-    #[pyo3(text_signature = "(valuation, metrics, config=None, timestamp=None)")]
+    #[pyo3(signature = (valuation, config=None, timestamp=None))]
+    #[pyo3(text_signature = "(valuation, config=None, timestamp=None)")]
     fn new(
+        py: Python<'_>,
         valuation: &PyPortfolioValuation,
-        metrics: &PyPortfolioMetrics,
         config: Option<PyRef<'_, crate::bindings::core::config::PyFinstackConfig>>,
         timestamp: Option<time::OffsetDateTime>,
-    ) -> Self {
+    ) -> PyResult<Self> {
         let default_config;
         let config = match &config {
             Some(cfg) => &cfg.inner,
@@ -65,12 +66,12 @@ impl PyPortfolioResult {
                 &default_config
             }
         };
-        Self::from_inner(finstack_quant_portfolio::PortfolioResult::new(
-            valuation.inner.clone(),
-            metrics.inner.clone(),
-            config,
-            timestamp,
-        ))
+        let valuation = &valuation.inner;
+        py.detach(|| {
+            finstack_quant_portfolio::PortfolioResult::new(valuation.clone(), config, timestamp)
+        })
+        .map(Self::from_inner)
+        .map_err(portfolio_to_py)
     }
 }
 

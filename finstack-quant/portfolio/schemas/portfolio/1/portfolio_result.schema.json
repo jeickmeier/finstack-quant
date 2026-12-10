@@ -1,8 +1,12 @@
 {
   "$defs": {
     "AggregatedMetric": {
-      "description": "Aggregated metric across the portfolio.\n\nContains portfolio-wide totals as well as breakdowns by entity.\n\n# Additive versus non-additive metrics\n\nSumming currency-denominated rate and credit sensitivities across\npositions is standard desk practice: `dv01`, `cs01`, `pv01` and their\nbucketed series all measure a change per basis point of the *same* kind of\nrisk factor, and their sum is a portfolio-level number a risk manager can\nhedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and\n`index_delta` are likewise currency-denominated and linear in size.\n\nUnqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)\nare not additive because their risk factors may differ across positions.\nPortfolio totals require factor-qualified keys such as\n`delta::<underlying>` whose producer declares an aggregation basis\n([`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases)):\na `factor_quantity` key such as an equity's `delta::AAPL` (a share count)\nis summed without FX conversion, a money key such as\n`bucketed_vega::<surface>::<expiry>::<strike>` is FX-converted, and an\nundeclared factor-qualified key is listed on\n[`PortfolioMetrics::unaggregated_metrics`] instead of being summed.\nInstrument-specific measures such as yield and duration remain in\n[`PortfolioMetrics::by_position`] and are listed on\n[`PortfolioMetrics::unaggregated_metrics`].",
+      "description": "One ordered sum of compatible contributions to a named metric.\nNative money is translated at valuation FX. Named factor quantities\nretain their original units. Incompatible risk experiments and horizons\nare reported separately in [`PortfolioMetrics::subtotals`].",
       "properties": {
+        "basis": {
+          "$ref": "#/$defs/MetricBasis",
+          "description": "Owner-declared unit family and economic shock for this group."
+        },
         "by_entity": {
           "additionalProperties": {
             "format": "double",
@@ -11,18 +15,46 @@
           "description": "Aggregated values by entity",
           "type": "object"
         },
+        "currency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Currency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Reporting currency for money measures. Factor quantities have no currency."
+        },
         "metric_id": {
           "description": "Metric identifier",
           "type": "string"
         },
+        "missing_positions": {
+          "default": [],
+          "description": "Applicable holdings without qualified contributions. Empty for a complete group.",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "type": "array"
+        },
+        "theta_period_days": {
+          "description": "Realized calendar-day horizon for a theta total.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "total": {
-          "description": "Total value across all positions (for summable metrics)",
+          "description": "Signed sum for this basis and horizon, subject to the stated coverage.",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
         "metric_id",
+        "basis",
         "total",
         "by_entity"
       ],
@@ -848,6 +880,26 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "ErrorKind": {
+      "description": "Coarse classification of an [`Error`] for host-language exception mapping.\n\nLanguage bindings map this three-way split onto their native exception\ntypes (Python `KeyError` / `ValueError` / `RuntimeError`; JS error\n`kind` of `\"not_found\"` / `\"validation\"` / `\"computation\"`), so the\npartition is defined once here, by variant, never by message text.",
+      "oneOf": [
+        {
+          "const": "not_found",
+          "description": "A lookup by identifier failed (curve, calendar, FX pair, generic id).",
+          "type": "string"
+        },
+        {
+          "const": "validation",
+          "description": "The inputs were rejected before or during computation.",
+          "type": "string"
+        },
+        {
+          "const": "computation",
+          "description": "The computation itself failed operationally (solver non-convergence,\ncalibration, internal invariant, dependency cycle, allocation limit).",
+          "type": "string"
+        }
+      ]
+    },
     "FxConversionPolicy": {
       "description": "Provider-selection purpose of a point-date FX query (record\nCORE-CONVENTIONS-013 #1/#2).\n\nThe policy tells a provider which source purpose the rate serves; it does\nnot calculate dates or choose spot versus forward. There is no default:\nevery query names its policy. Period averages are not point queries; an\nowner that needs one computes the oriented aggregate itself.",
       "oneOf": [
@@ -868,7 +920,7 @@
       "type": "string"
     },
     "MetricAggregation": {
-      "description": "Linear measure basis declared by the instrument's metric owner.\n\nSerializes as `native_money`, `theta_period_money` or `factor_quantity`.",
+      "description": "Linear measure basis declared by the instrument's metric owner.",
       "oneOf": [
         {
           "const": "native_money",
@@ -884,8 +936,70 @@
           "const": "factor_quantity",
           "description": "Quantity of the underlying identified by the qualified metric key.",
           "type": "string"
+        },
+        {
+          "const": "position_only",
+          "description": "Scales with the position, but lacks a common factor or summable unit.",
+          "type": "string"
         }
       ]
+    },
+    "MetricBasis": {
+      "additionalProperties": false,
+      "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/MetricAggregation",
+          "description": "How signed holding size and reporting FX apply to this output."
+        },
+        "shock": {
+          "$ref": "#/$defs/ShockBasis",
+          "description": "Financial experiment that must agree before amounts can be combined."
+        }
+      },
+      "required": [
+        "aggregation",
+        "shock"
+      ],
+      "type": "object"
+    },
+    "MetricFailure": {
+      "additionalProperties": false,
+      "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::measures`].",
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/ErrorKind",
+          "description": "Typed error category, including the cause of a failed dependency."
+        },
+        "message": {
+          "description": "Diagnostic from the selected pricer and the failing calculation.",
+          "type": "string"
+        },
+        "metric_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetricId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Calculator or dependency that failed, absent for a batch-wide failure."
+        },
+        "withheld_metrics": {
+          "description": "Other requested keys withheld atomically, in original request order.",
+          "items": {
+            "$ref": "#/$defs/MetricId"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "withheld_metrics",
+        "cause",
+        "message"
+      ],
+      "type": "object"
     },
     "MetricId": {
       "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage.",
@@ -911,7 +1025,7 @@
       "type": "object"
     },
     "PortfolioMetrics": {
-      "description": "Complete portfolio metrics results.\n\nHolds both aggregated metrics and per-position values returned\nby `aggregate_metrics`.\n\n# Completeness of the aggregated totals\n\nA total in [`aggregated`](Self::aggregated) is not necessarily a sum over\nevery position in the portfolio. Four fields make each omission visible,\nand consumers that report totals should surface all four:\n\n- [`degraded_positions`](Self::degraded_positions) — positions that fell\n  back to a PV-only valuation, so they carry **no** risk measures and\n  contribute zero to every total.\n- [`inapplicable_positions`](Self::inapplicable_positions) — per metric,\n  positions whose instrument type has no calculator for it. Usually the\n  instrument has no such exposure, but not always (a basket of bonds has\n  rate risk and no `dv01` calculator), so the list is disclosed rather\n  than assumed harmless.\n- [`skipped_metrics`](Self::skipped_metrics) — individual non-finite\n  values excluded from a total.\n- [`unaggregated_metrics`](Self::unaggregated_metrics) — metrics that\n  exist per position but are not portfolio-summable, so they have no\n  total at all.\n\n[`aggregated_metrics_to_table`](crate::dataframe::aggregated_metrics_to_table)\ncarries the per-metric counts as columns.",
+      "description": "Complete portfolio metrics results.\n\nHolds both aggregated metrics and per-position values returned\nby `aggregate_metrics`.\n\nOnly complete, unambiguous totals are exposed through the key-only\naccessors. Inspect [`Self::subtotals`] for separate shock bases, theta\nhorizons and incomplete groups. A position with no applicable measure\ndoes not contribute a zero or prevent a complete total.",
       "properties": {
         "aggregated": {
           "additionalProperties": {
@@ -924,11 +1038,11 @@
           "additionalProperties": {
             "$ref": "#/$defs/PositionMetrics"
           },
-          "description": "Metrics by position (all metrics), with explicit native currency context.\n\nSize-linear measures (sensitivities and the unqualified Greeks\n`delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the\nposition's signed quantity scale. Ratios and levels (`ytm`,\n`duration`, prices) stay per unit.",
+          "description": "Metrics by position with signed sizing and native currency context.\n\nSize-linear measures (sensitivities and the unqualified Greeks\n`delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the\nposition's signed quantity scale. Ratios and levels (`ytm`,\n`duration`, prices) stay per unit.",
           "type": "object"
         },
         "degraded_positions": {
-          "description": "Positions that carried no risk measures at all because their valuation\nfell back to PV-only.\n\nMirrored from\n[`PortfolioValuation::degraded_positions`](crate::valuation::PortfolioValuation::degraded_positions)\n(positions with `risk_metrics_complete == false`). Such positions\ncontribute zero to every total without producing a\n[`SkippedMetric`] entry — that field only records non-finite values —\nso this list is the only signal that the aggregate is partial.",
+          "description": "Positions with an admitted PV but a failed risk batch. Affected\nsums are labeled with the actual missing positions in [`Self::subtotals`].",
           "items": {
             "$ref": "#/$defs/Id"
           },
@@ -951,8 +1065,18 @@
           },
           "type": "array"
         },
+        "subtotals": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/AggregatedMetric"
+            },
+            "type": "array"
+          },
+          "description": "Distinct financial bases or incomplete sums grouped by the original key.\nA key appears here or in [`Self::aggregated`], never both. A group\nrequires at least one successful contribution, including an actual zero.",
+          "type": "object"
+        },
         "unaggregated_metrics": {
-          "description": "Metric identifiers present in [`by_position`](Self::by_position) that\nwere not aggregated into a portfolio total because they are not\nsummable across positions (for example `ytm`, `duration`, or any\nmetric outside the additive allowlist).\n\nSorted and de-duplicated. The per-position values remain available in\n`by_position` in their native currency.",
+          "description": "Metric identifiers present in [`by_position`](Self::by_position) that\nwere not aggregated into a portfolio total because they are not\nsummable across positions (for example `ytm`, `duration`, or any\nmeasure lacking a compatible owner declaration).\n\nSorted and de-duplicated. The per-position values remain available in\n`by_position` in their native currency.",
           "items": {
             "type": "string"
           },
@@ -980,14 +1104,7 @@
           "type": "object"
         },
         "degraded_positions": {
-          "description": "Positions whose valuation fell back to PV-only because requested risk\nmetrics could not be computed.",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "type": "array"
-        },
-        "fallback_positions": {
-          "description": "Positions whose PV did not come from the canonical pricer: pricing\nfailed and `Instrument::value` supplied the PV (best-effort runs only).\n\nA superset of [`degraded_positions`](Self::degraded_positions): it also\nlists PV-only runs, where nothing risk-related is missing but the\nposition switched pricing paths, so\n[`total_base_currency`](Self::total_base_currency) mixes models. Each\nposition's [`PositionValue::risk_error`] records the canonical failure.",
+          "description": "Positions with an admitted PV but an incomplete risk batch.",
           "items": {
             "$ref": "#/$defs/Id"
           },
@@ -1025,6 +1142,24 @@
           "$ref": "#/$defs/Currency",
           "description": "Native currency for this position's valuation and non-summable metrics."
         },
+        "metric_bases": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MetricBasis"
+          },
+          "description": "Producer metadata keyed by the complete factor coordinate.",
+          "type": "object"
+        },
+        "metric_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetricFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Failed calculator or dependency and the requested keys withheld with it.\nPresent even if this position published no measures."
+        },
         "metrics": {
           "additionalProperties": {
             "format": "double",
@@ -1032,6 +1167,13 @@
           },
           "description": "Metric values for the position: size-linear measures position-sized,\nratios and levels per unit.",
           "type": "object"
+        },
+        "unrepresentable_metrics": {
+          "description": "Measures whose signed native value is outside binary64 range.\nTheir converted value may still be representable in a monetary total.",
+          "items": {
+            "$ref": "#/$defs/MetricId"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -1071,9 +1213,9 @@
         },
         "metric_bases": {
           "additionalProperties": {
-            "$ref": "#/$defs/MetricAggregation"
+            "$ref": "#/$defs/MetricBasis"
           },
-          "description": "Aggregation basis the metric registry declares for each of this\nposition's measures, keyed by the measure's full identifier.\n\n`native_money` and `theta_period_money` measures are amounts in the\nnative currency and are FX-converted before summation;\n`factor_quantity` measures (for example `delta::AAPL` on an equity, a\nshare count) are quantities of the named factor and are summed\nunconverted. A measure absent here has no declared basis: a\nfactor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left\nout of portfolio totals, because neither its units nor its factor are\nknown, and any other additive measure is treated as a native-currency\namount.",
+          "description": "Owner-declared scaling, units and shock basis for each emitted measure.\nMonetary contributions use the valuation's frozen FX rate, while factor\nquantities retain their units. Undeclared values stay per holding.",
           "type": "object"
         },
         "metric_scale": {
@@ -1086,14 +1228,14 @@
           "description": "Position identifier"
         },
         "risk_error": {
-          "description": "Original metrics failure message when the valuation fell back to PV-only.",
+          "description": "Original failure message for an incomplete risk batch.",
           "type": [
             "string",
             "null"
           ]
         },
         "risk_metrics_complete": {
-          "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed to compute and the position fell back to\nPV-only.",
+          "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed and the canonical PV was retained.",
           "type": "boolean"
         },
         "valuation_result": {
@@ -1266,6 +1408,71 @@
       "minimum": 1,
       "type": "integer"
     },
+    "ShockBasis": {
+      "description": "Financial experiment underlying a sensitivity in its published unit.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "The metric key and unit already identify the experiment.",
+          "type": "string"
+        },
+        {
+          "const": "direct_rate",
+          "description": "One basis point on all selected curves, with no rate quote replay.",
+          "type": "string"
+        },
+        {
+          "const": "discount_rate",
+          "description": "One basis point on discount curves with projection rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "forward_rate",
+          "description": "One basis point on projection curves with discount rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "per_curve_rate",
+          "description": "Each selected curve moves by one basis point in a separate reprice.",
+          "type": "string"
+        },
+        {
+          "const": "rate_quote",
+          "description": "One basis point on input rate quotes, with a rebuilt curve.",
+          "type": "string"
+        },
+        {
+          "const": "workout_yield",
+          "description": "One basis point on the yield to the selected workout.",
+          "type": "string"
+        },
+        {
+          "const": "callable_oas",
+          "description": "One basis point on rates with the bond's option-adjusted spread fixed.",
+          "type": "string"
+        },
+        {
+          "const": "par_spread",
+          "description": "One basis point on par CDS quotes with hazard recalibration.",
+          "type": "string"
+        },
+        {
+          "const": "z_spread",
+          "description": "One basis point on the bond's discount spread.",
+          "type": "string"
+        },
+        {
+          "const": "option_adjusted_spread",
+          "description": "One basis point on the option-adjusted spread itself.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_rate",
+          "description": "One basis point on the hazard intensity.",
+          "type": "string"
+        }
+      ]
+    },
     "SkippedMetric": {
       "description": "A metric value that was excluded from portfolio aggregation because it was\nnon-finite (NaN or ±Inf).",
       "properties": {
@@ -1278,9 +1485,8 @@
           "description": "Position that produced the non-finite value."
         },
         "value": {
-          "description": "The non-finite value that was encountered.",
-          "format": "double",
-          "type": "number"
+          "description": "Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.",
+          "type": "string"
         }
       },
       "required": [
@@ -1309,7 +1515,7 @@
   "examples": [
     {
       "meta": {
-        "fx_policy_applied": null,
+        "fx_policy_applied": "cashflow_date",
         "numeric_mode": "f64",
         "rounding": {
           "ingest_scale_by_currency": {},
@@ -1324,16 +1530,29 @@
       "metrics": {
         "aggregated": {
           "dv01": {
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
             "by_entity": {
               "ACME_CORP": -8.5
             },
+            "currency": "USD",
             "metric_id": "dv01",
+            "missing_positions": [],
+            "theta_period_days": null,
             "total": -8.5
           }
         },
         "by_position": {
           "POS_001": {
             "currency": "USD",
+            "metric_bases": {
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
+            },
             "metrics": {
               "dv01": -8.5
             }
@@ -1353,9 +1572,40 @@
         "position_values": {
           "POS_001": {
             "entity_id": "ACME_CORP",
+            "metric_bases": {
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
+            },
             "metric_scale": 1.0,
             "position_id": "POS_001",
             "risk_metrics_complete": true,
+            "valuation_result": {
+              "as_of": "2024-01-01",
+              "instrument_id": "DEP_1M",
+              "measures": {
+                "dv01": -8.5
+              },
+              "meta": {
+                "fx_policy_applied": null,
+                "numeric_mode": "f64",
+                "rounding": {
+                  "ingest_scale_by_currency": {},
+                  "output_scale_by_currency": {},
+                  "tolerances": {
+                    "generic_epsilon": 1e-10
+                  },
+                  "version": 1
+                },
+                "version": "0.11.0"
+              },
+              "schema_version": 1,
+              "value": {
+                "amount": "1000125.5",
+                "currency": "USD"
+              }
+            },
             "value_base": {
               "amount": "1000125.5",
               "currency": "USD"

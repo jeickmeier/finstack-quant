@@ -2610,6 +2610,16 @@ EquityPriceSeriesPolicy: TypeAlias = Literal["adjusted", "raw"]
 Corporate-action treatment of historical equity price observations.
 """
 
+ErrorKind: TypeAlias = Literal["not_found", "validation", "computation"]
+"""
+Coarse classification of an [`Error`] for host-language exception mapping.
+
+Language bindings map this three-way split onto their native exception
+types (Python `KeyError` / `ValueError` / `RuntimeError`; JS error
+`kind` of `"not_found"` / `"validation"` / `"computation"`), so the
+partition is defined once here, by variant, never by message text.
+"""
+
 ExerciseStyle: TypeAlias = Literal["european", "american", "bermudan"]
 """
 Exercise schedule convention for option models.
@@ -3957,6 +3967,11 @@ class Metadata(TypedDict):
     """
     Trustee identifier (for ABS).
     """
+
+MetricAggregation: TypeAlias = Literal["native_money", "theta_period_money", "factor_quantity", "position_only"]
+"""
+Linear measure basis declared by the instrument's metric owner.
+"""
 
 class MetricCoordinate(TypedDict):
     """
@@ -6455,6 +6470,24 @@ class ShiftingInterestStep(TypedDict):
     """
     Senior share of principal (decimal, `1.0` = 100% lockout) from this step.
     """
+
+ShockBasis: TypeAlias = Literal[
+    "none",
+    "direct_rate",
+    "discount_rate",
+    "forward_rate",
+    "per_curve_rate",
+    "rate_quote",
+    "workout_yield",
+    "callable_oas",
+    "par_spread",
+    "z_spread",
+    "option_adjusted_spread",
+    "hazard_rate",
+]
+"""
+Financial experiment underlying a sensitivity in its published unit.
+"""
 
 ShortRateTreeModel: TypeAlias = Literal["hull_white", "black_derman_toy", "black_karasinski"]
 """
@@ -10969,6 +11002,46 @@ class MertonMcResultDict(TypedDict):
     unexpected_loss: float
     """
     Unexpected loss (standard deviation of path PVs / notional).
+    """
+
+class MetricBasis(TypedDict):
+    """
+    Unit and shock declaration for one emitted metric key. The key carries
+    the factor coordinates, and theta's companion supplies its horizon.
+    """
+
+    aggregation: MetricAggregation
+    """
+    How signed holding size and reporting FX apply to this output.
+    """
+    shock: ShockBasis
+    """
+    Financial experiment that must agree before amounts can be combined.
+    """
+
+class MetricFailure(TypedDict):
+    """
+    An isolated risk calculation failed after the canonical model admitted PV.
+
+    The failed batch publishes none of its measures. Values already supplied
+    by the base pricer remain in [`ValuationResult::measures`].
+    """
+
+    cause: ErrorKind
+    """
+    Typed error category, including the cause of a failed dependency.
+    """
+    message: str
+    """
+    Diagnostic from the selected pricer and the failing calculation.
+    """
+    metric_id: NotRequired[MetricId | None]
+    """
+    Calculator or dependency that failed, absent for a batch-wide failure.
+    """
+    withheld_metrics: list[MetricId]
+    """
+    Other requested keys withheld atomically, in original request order.
     """
 
 class MetricMetadata(TypedDict):
@@ -23995,6 +24068,11 @@ class CompositeValuationDetails(TypedDict):
     """
     Native and reporting-currency results for every top-level leg.
     """
+    metric_bases: dict[str, MetricBasis]
+    """
+    Sizing, units and shock convention of each additive output. Preserve
+    the bases chosen by the contributing legs when exporting a valuation.
+    """
     reporting_currency: Currency
     """
     Currency of all reported values and additive risk measures.
@@ -24965,6 +25043,11 @@ class ValuationResultDict(TypedDict):
     - FX policy for cross-currency calculations
     - Calculation timing information
     """
+    metric_failure: NotRequired[MetricFailure | None]
+    """
+    Failure of a requested risk batch when best effort retained the admitted
+    base valuation. Absent for successful batches and PV-only requests.
+    """
     provenance: NotRequired[ValuationProvenance | None]
     """
     How the result was produced: model, requested date, declared market
@@ -25671,6 +25754,7 @@ __all__ = [
     "EquityTotalReturnFuture",
     "EquityTotalReturnSwap",
     "EquityUnderlyingParams",
+    "ErrorKind",
     "ExcessSpreadSpec",
     "ExerciseStyle",
     "ExplanationTrace",
@@ -25793,7 +25877,10 @@ __all__ = [
     "MertonMcResult",
     "MertonModel",
     "Metadata",
+    "MetricAggregation",
+    "MetricBasis",
     "MetricCoordinate",
+    "MetricFailure",
     "MetricFieldUnit",
     "MetricId",
     "MetricMetadata",
@@ -25938,6 +26025,7 @@ __all__ = [
     "ShiftMode",
     "ShiftingInterestSpec",
     "ShiftingInterestStep",
+    "ShockBasis",
     "ShortRateTreeModel",
     "SifmaSettlementClass",
     "SimmCreditClassification",

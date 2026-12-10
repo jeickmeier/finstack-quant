@@ -118,6 +118,10 @@ def test_to_arrow_matches_positions_columns() -> None:
         "fx_triangulated",
         "risk_metrics_complete",
         "risk_error",
+        "risk_error_kind",
+        "failed_metric",
+        "withheld_metrics",
+        "inapplicable_metrics",
     ]
     assert at.num_rows == len(valuation)
 

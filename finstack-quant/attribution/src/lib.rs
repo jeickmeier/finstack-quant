@@ -169,9 +169,10 @@ pub use factors::{MarketRestoreFlags, MarketSnapshot};
 pub use metrics_based::engine::attribute_pnl_metrics_based;
 pub use model_params::ModelParamsSnapshot;
 pub use return_contribution::{
-    BenchmarkRelativeContribution, FactorContribution, GroupContribution, InstrumentContribution,
-    ReturnContributionFactor, ReturnContributionPosition, ReturnContributionResult,
-    ReturnContributionSpec, ReturnContributionWeighting, attribute_return_contribution,
+    BenchmarkRelativeContribution, FactorReturnContribution, GroupContribution,
+    InstrumentContribution, ReturnContributionFactor, ReturnContributionPosition,
+    ReturnContributionResult, ReturnContributionSpec, ReturnContributionWeighting,
+    attribute_return_contribution,
 };
 pub use spec::{
     AttributionEnvelope, AttributionInputs, AttributionOptions, AttributionResult,

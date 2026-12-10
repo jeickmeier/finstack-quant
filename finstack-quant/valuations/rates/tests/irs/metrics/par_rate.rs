@@ -90,6 +90,105 @@ fn create_standard_swap(
 }
 
 #[test]
+fn leg_metrics_use_the_released_fixing_through_the_final_payment_lag() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_core::market_data::traits::Discounting;
+    let reset = date!(2025 - 01 - 02);
+    let end = date!(2025 - 04 - 02);
+    let payment = date!(2025 - 04 - 04);
+    let mut swap = create_standard_swap(reset, end, dec!(0.04));
+    swap.fixed_leg.payment_lag_days = 2;
+    swap.float_leg.payment_lag_days = 2;
+    let observations = ScalarTimeSeries::new(
+        "FIXING:USD_LIBOR_3M",
+        vec![(reset, 0.065)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .unwrap();
+    let before = build_flat_curves(0.05, reset).insert_series(observations);
+    let after = before
+        .clone()
+        .with_published_fixings(reset, vec!["USD_LIBOR_3M".into()])
+        .unwrap();
+    let metrics = [
+        MetricId::ParRate,
+        MetricId::Annuity,
+        MetricId::PvFixed,
+        MetricId::PvFloat,
+    ];
+    let projected = swap
+        .price_with_metrics(&before, reset, &metrics, Default::default())
+        .unwrap();
+    let projected_rate = (0.05_f64 * 0.25).exp_m1() / 0.25;
+    assert!((projected.measures[&MetricId::ParRate] - projected_rate).abs() < 1e-12);
+    let disc = after.get_discount("USD_OIS").unwrap();
+    for as_of in [reset, date!(2025 - 04 - 03)] {
+        let result = swap
+            .price_with_metrics(&after, as_of, &metrics, Default::default())
+            .unwrap();
+        let annuity = (90.0 / 360.0) * disc.df_between_dates(as_of, payment).unwrap();
+        let fixed = 1_000_000.0 * 0.04 * annuity;
+        let floating = 1_000_000.0 * 0.065 * annuity;
+        assert!((result.measures[&MetricId::Annuity] - annuity).abs() < 1e-12);
+        assert!((result.measures[&MetricId::ParRate] - 0.065).abs() < 1e-12);
+        assert!((result.measures[&MetricId::PvFixed] - fixed).abs() < 1e-7);
+        assert!((result.measures[&MetricId::PvFloat] - floating).abs() < 1e-7);
+        assert!((result.value.amount() - (fixed - floating)).abs() < 1e-7);
+    }
+    let settled = swap
+        .price_with_metrics(&after, payment, &metrics[1..], Default::default())
+        .unwrap();
+    assert_eq!(settled.value.amount(), 0.0);
+    for id in &metrics[1..] {
+        assert_eq!(settled.measures[id], 0.0);
+    }
+}
+
+#[test]
+fn par_rate_uses_the_selected_floating_leg_calculator_in_either_order() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+    use finstack_quant_valuations_core::pricer::InstrumentType;
+    use std::sync::Arc;
+
+    struct FixedFloatPv;
+    impl MetricCalculator for FixedFloatPv {
+        fn calculate(&self, _: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+            Ok(125_000.0)
+        }
+    }
+    let as_of = date!(2024 - 01 - 01);
+    let swap = create_standard_swap(as_of, date!(2029 - 01 - 01), dec!(0));
+    let market = build_flat_curves(0.05, as_of);
+    let mut registry = swap.family().metrics().clone();
+    registry.replace_metric(
+        MetricId::PvFloat,
+        Arc::new(FixedFloatPv),
+        &[InstrumentType::Irs],
+    );
+    let options = PricingOptions::default().with_metric_registry(Arc::new(registry));
+    for menu in [
+        [MetricId::ParRate, MetricId::PvFloat, MetricId::Annuity],
+        [MetricId::PvFloat, MetricId::Annuity, MetricId::ParRate],
+    ] {
+        let result = swap
+            .price_with_metrics(&market, as_of, &menu, options.clone())
+            .expect("zero fixed coupon has a positive unit annuity");
+        let annuity = result.measures[&MetricId::Annuity];
+        assert!(annuity > 4.0);
+        assert_eq!(result.measures[&MetricId::PvFloat], 125_000.0);
+        assert_eq!(
+            result.measures[&MetricId::ParRate],
+            125_000.0 / (swap.notional.amount() * annuity)
+        );
+    }
+}
+
+#[test]
 fn test_par_rate_flat_curve() {
     // In flat 5% environment, par rate should be ~5%
     let as_of = date!(2024 - 01 - 01);

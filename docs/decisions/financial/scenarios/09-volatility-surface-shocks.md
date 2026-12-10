@@ -91,6 +91,18 @@ axes exactly. The live scenario still prechecks other same-ID source
 kinds, previews a separate candidate, and performs the fixed-strike
 comparison for unshifted Black strike surfaces.
 
+Current behaviour (scenarios audit 2026-12-06 M7, owner decision D2): the
+calendar check lives in core as `VolSurface::calendar_violations()`, a
+fixed-grid heuristic comparing `σ²·t` at adjacent stored expiries of each
+strike column of an unshifted strike surface (Black or normal); tenor-axis
+and shifted Black surfaces have no fixed-strike calendar condition and are
+not checked. After every surface shock the scenario adapter maps each violation on
+the shocked surface to one `VolSurfaceCalendarArbitrage` warning and still
+applies the shock. Exactly -100% is accepted and sets the selected vols to
+zero (which falls in total variance after any positive earlier expiry and is
+reported as such); below -100% is rejected at validation. Downstream Black
+pricers at σ = 0 price at intrinsic forward value.
+
 ## Limitations and alternatives
 
 The calendar diagnostic is a fixed-grid squared-quote-time check. It does not inspect butterfly convexity, density, forward/strike normalization, moneyness movement, displaced-Black shift changes, or cross-model arbitrage. A `VolSurface` can carry normal, lognormal or shifted quote conventions; the same diagnostic code does not establish a universal no-arbitrage theorem for all of them. No interpolation repair, recalibration of SVI/SABR, or dynamic smile response occurs.

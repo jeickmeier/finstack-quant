@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use crate::instruments::Instrument;
 use crate::instruments::pricing_overrides::MetricPricingOverrides;
-use crate::metrics::MetricId;
+use crate::metrics::{MetricBasis, MetricId};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::InstrumentId;
@@ -111,6 +112,60 @@ pub struct PrimitiveAggregate {
     pub net_measures: IndexMap<MetricId, f64>,
     /// Sum of absolute path risk by metric.
     pub gross_measures: IndexMap<MetricId, f64>,
+}
+
+impl PrimitiveAggregate {
+    /// Net a single primitive's path quantities, values and compatible additive risks.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument_id` - Validated identity shared by the grouped paths.
+    /// * `instrument_type` - Canonical instrument type tag for that identity.
+    /// * `reporting_currency` - Currency of all values and monetary sensitivities.
+    /// * `paths` - Ordered signed quantities, converted values and measures for the
+    ///   group. The caller must establish compatible units, shocks and horizons.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on currency mismatch, non-finite exposure or unrepresentable totals.
+    pub fn from_paths<'a>(
+        instrument_id: InstrumentId,
+        instrument_type: String,
+        reporting_currency: Currency,
+        paths: impl Iterator<Item = (f64, Money, &'a IndexMap<MetricId, f64>)>,
+    ) -> Result<Self> {
+        let mut net = NeumaierAccumulator::new();
+        let mut gross = NeumaierAccumulator::new();
+        let mut values = Vec::with_capacity(paths.size_hint().0);
+        let mut sums = IndexMap::<&MetricId, (NeumaierAccumulator, NeumaierAccumulator)>::new();
+        for (quantity, value, measures) in paths {
+            net.add(quantity)?;
+            gross.add(quantity.abs())?;
+            values.push(value);
+            for (id, value) in measures {
+                let (net, gross) = sums.entry(id).or_default();
+                net.add(*value)?;
+                gross.add(value.abs())?;
+            }
+        }
+        let mut net_measures = IndexMap::with_capacity(sums.len());
+        let mut gross_measures = IndexMap::with_capacity(sums.len());
+        for (id, (net, gross)) in sums {
+            net_measures.insert(id.clone(), net.get_total()?);
+            gross_measures.insert(id.clone(), gross.get_total()?);
+        }
+        let zero = Money::from((0_i64, reporting_currency));
+        Ok(Self {
+            instrument_id,
+            instrument_type,
+            net_quantity: net.get_total()?,
+            gross_quantity: gross.get_total()?,
+            net_value: zero.checked_sum_exact(values.iter().copied())?,
+            gross_value: zero.checked_sum_exact(values.into_iter().map(Money::abs))?,
+            net_measures,
+            gross_measures,
+        })
+    }
 }
 
 /// Complete primitive decomposition with path, net, and gross views.
@@ -216,6 +271,9 @@ pub struct CompositeValuationDetails {
     pub weighting_inputs: IndexMap<String, f64>,
     /// Native and reporting-currency results for every top-level leg.
     pub leg_results: Vec<CompositeLegValuation>,
+    /// Sizing, units and shock convention of each additive output. Preserve
+    /// the bases chosen by the contributing legs when exporting a valuation.
+    pub metric_bases: IndexMap<MetricId, MetricBasis>,
     /// Recursive path-level and net/gross primitive exposures.
     pub exposures: CompositeExposureReport,
 }

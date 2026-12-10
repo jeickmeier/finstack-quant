@@ -201,6 +201,7 @@
       ]
     },
     "AttributionMeta": {
+      "additionalProperties": false,
       "description": "Attribution metadata.\n\nRecords methodology, dates, repricing count, and residual statistics.",
       "properties": {
         "execution_policy": {
@@ -247,9 +248,12 @@
           "type": "integer"
         },
         "residual_pct": {
-          "description": "Residual as percentage of total P&L.",
+          "description": "Residual as a percentage of total P&L (`25.0` = 25%). `None` when\ntotal P&L is effectively zero under the rounding context, so the\nshare is undefined (the absolute residual still applies), or when the\nresidual could not be computed.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "rounding": {
           "$ref": "#/$defs/RoundingContext",
@@ -264,12 +268,12 @@
           "description": "End date (T₁)."
         },
         "tolerance_abs": {
-          "description": "Absolute tolerance for residual validation.",
+          "description": "Absolute tolerance for residual validation, in the currency of\n`total_pnl`; finite and non-negative.",
           "format": "double",
           "type": "number"
         },
         "tolerance_pct": {
-          "description": "Percentage tolerance for residual validation.",
+          "description": "Relative tolerance for residual validation in **percent** of\n`|total_pnl|` (`0.1` means 0.1%); finite and non-negative.",
           "format": "double",
           "type": "number"
         }
@@ -282,7 +286,6 @@
         "num_repricings",
         "tolerance_abs",
         "tolerance_pct",
-        "residual_pct",
         "rounding",
         "notes"
       ],
@@ -319,7 +322,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities at T₀ via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Optionally includes second-order\ngamma/convexity terms.",
+          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward, credit and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends). Optionally includes second-order\ngamma/convexity terms.",
           "properties": {
             "taylor": {
               "$ref": "#/$defs/TaylorAttributionConfig"
@@ -1998,7 +2001,7 @@
       "type": "object"
     },
     "MetricAggregation": {
-      "description": "Linear measure basis declared by the instrument's metric owner.\n\nSerializes as `native_money`, `theta_period_money` or `factor_quantity`.",
+      "description": "Linear measure basis declared by the instrument's metric owner.",
       "oneOf": [
         {
           "const": "native_money",
@@ -2014,8 +2017,32 @@
           "const": "factor_quantity",
           "description": "Quantity of the underlying identified by the qualified metric key.",
           "type": "string"
+        },
+        {
+          "const": "position_only",
+          "description": "Scales with the position, but lacks a common factor or summable unit.",
+          "type": "string"
         }
       ]
+    },
+    "MetricBasis": {
+      "additionalProperties": false,
+      "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/MetricAggregation",
+          "description": "How signed holding size and reporting FX apply to this output."
+        },
+        "shock": {
+          "$ref": "#/$defs/ShockBasis",
+          "description": "Financial experiment that must agree before amounts can be combined."
+        }
+      },
+      "required": [
+        "aggregation",
+        "shock"
+      ],
+      "type": "object"
     },
     "MetricId": {
       "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage.",
@@ -2124,6 +2151,7 @@
       ]
     },
     "PnlAttribution": {
+      "additionalProperties": false,
       "description": "Complete P&L attribution result for a single instrument.\n\nDecomposes total P&L into constituent factors with optional detailed\nbreakdowns by curve, tenor, FX pair, etc.\n\n# Examples\n\n```no_run\nuse finstack_quant_attribution::{\n    attribute_pnl, AttributionMethod, AttributionRequest, ExecutionPolicy,\n};\nuse finstack_quant_valuations::instruments::Instrument;\nuse finstack_quant_valuations::instruments::rates::deposit::Deposit;\nuse finstack_quant_core::config::FinstackConfig;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::context::MarketContext;\nuse finstack_quant_core::money::Money;\nuse std::sync::Arc;\nuse time::macros::date;\n\n# fn main() -> Result<(), Box<dyn std::error::Error>> {\nlet as_of_t0 = date!(2025-01-15);\nlet as_of_t1 = date!(2025-01-16);\nlet market_t0 = MarketContext::new();\nlet market_t1 = MarketContext::new();\nlet config = FinstackConfig::default();\n\nlet instrument = Arc::new(\n    Deposit::builder()\n        .id(\"DEP-1D\".into())\n        .notional(Money::from((1_000_000_i64, Currency::USD)))\n        .start_date(as_of_t0)\n        .maturity(as_of_t1)\n        .day_count(finstack_quant_core::dates::DayCount::Act360)\n        .discount_curve_id(\"USD-OIS\".into())\n        .build()\n        .expect(\"deposit builder should succeed\"),\n) as Arc<dyn Instrument>;\n\nlet request = AttributionRequest {\n    execution_policy: ExecutionPolicy::Parallel,\n    ..AttributionRequest::new(\n        &instrument,\n        &market_t0,\n        &market_t1,\n        as_of_t0,\n        as_of_t1,\n        &config,\n    )\n};\nlet attribution = attribute_pnl(&AttributionMethod::Parallel, &request)?;\n\nprintln!(\"Total P&L: {}\", attribution.total_pnl);\nprintln!(\"Carry: {} ({:.1}%)\",\n    attribution.carry,\n    attribution.carry.amount() / attribution.total_pnl.amount() * 100.0\n);\n# Ok(())\n# }\n```",
       "properties": {
         "carry": {
@@ -2505,14 +2533,7 @@
           "type": "object"
         },
         "degraded_positions": {
-          "description": "Positions whose valuation fell back to PV-only because requested risk\nmetrics could not be computed.",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "type": "array"
-        },
-        "fallback_positions": {
-          "description": "Positions whose PV did not come from the canonical pricer: pricing\nfailed and `Instrument::value` supplied the PV (best-effort runs only).\n\nA superset of [`degraded_positions`](Self::degraded_positions): it also\nlists PV-only runs, where nothing risk-related is missing but the\nposition switched pricing paths, so\n[`total_base_currency`](Self::total_base_currency) mixes models. Each\nposition's [`PositionValue::risk_error`] records the canonical failure.",
+          "description": "Positions with an admitted PV but an incomplete risk batch.",
           "items": {
             "$ref": "#/$defs/Id"
           },
@@ -2574,9 +2595,9 @@
         },
         "metric_bases": {
           "additionalProperties": {
-            "$ref": "#/$defs/MetricAggregation"
+            "$ref": "#/$defs/MetricBasis"
           },
-          "description": "Aggregation basis the metric registry declares for each of this\nposition's measures, keyed by the measure's full identifier.\n\n`native_money` and `theta_period_money` measures are amounts in the\nnative currency and are FX-converted before summation;\n`factor_quantity` measures (for example `delta::AAPL` on an equity, a\nshare count) are quantities of the named factor and are summed\nunconverted. A measure absent here has no declared basis: a\nfactor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left\nout of portfolio totals, because neither its units nor its factor are\nknown, and any other additive measure is treated as a native-currency\namount.",
+          "description": "Owner-declared scaling, units and shock basis for each emitted measure.\nMonetary contributions use the valuation's frozen FX rate, while factor\nquantities retain their units. Undeclared values stay per holding.",
           "type": "object"
         },
         "metric_scale": {
@@ -2589,14 +2610,14 @@
           "description": "Position identifier"
         },
         "risk_error": {
-          "description": "Original metrics failure message when the valuation fell back to PV-only.",
+          "description": "Original failure message for an incomplete risk batch.",
           "type": [
             "string",
             "null"
           ]
         },
         "risk_metrics_complete": {
-          "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed to compute and the position fell back to\nPV-only.",
+          "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed and the canonical PV was retained.",
           "type": "boolean"
         },
         "valuation_result": {
@@ -2739,7 +2760,7 @@
           "type": "array"
         },
         "instrument_carry": {
-          "description": "Per-instrument carry accrual (if instruments provided), grouped by currency.",
+          "description": "Carry of each instrument over the roll, as `(instrument id, amount)`\nin input order, when instruments were supplied.\n\nOne amount per instrument, in that instrument's PV currency:\n`PV(new_date) - PV(old_date) + period cash`, the valuations theta over\nthe same window. Cash paid in another currency is converted at its\npayment-date FX rate. An instrument whose last payment falls inside\nthe roll is valued at that date. The roll records crossed coupon\nfixings with existing observations taking priority, where theta keeps\nthe opening projection; that is the one input in which the two differ.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -2748,10 +2769,7 @@
                 "type": "string"
               },
               {
-                "additionalProperties": {
-                  "$ref": "#/$defs/Money"
-                },
-                "type": "object"
+                "$ref": "#/$defs/Money"
               }
             ],
             "type": "array"
@@ -2770,7 +2788,7 @@
           "additionalProperties": {
             "$ref": "#/$defs/Money"
           },
-          "description": "Total P&L from carry, grouped by currency.",
+          "description": "Sum of `instrument_carry` per PV currency, with no cross-currency\nconversion.",
           "type": "object"
         }
       },
@@ -2932,17 +2950,12 @@
             "$ref": "#/$defs/ScenarioMarketTarget"
           },
           "type": "array"
-        },
-        "portfolio_shape_changed": {
-          "description": "Whether instruments were inserted, removed, or reordered.\n\nScenario operations do not change portfolio shape, so this stays `false`.",
-          "type": "boolean"
         }
       },
       "required": [
         "market_targets",
         "changed_instrument_indices",
         "as_of_changed",
-        "portfolio_shape_changed",
         "all_dirty"
       ],
       "type": "object"
@@ -3141,7 +3154,7 @@
       "type": "object"
     },
     "SensitivityStep": {
-      "description": "The working behind one factor of a sensitivity-based (Taylor or\nmetrics-based) attribution.\n\nRows are stored on [`crate::PnlAttribution::sensitivity_steps`] in the\norder the method computed them. A row's contribution to its factor bucket\nis `explained_pnl + gamma_pnl`. Exactly one of four shapes applies:\n\n- **Scalar** (`sensitivity` and `market_move` present, `buckets` empty):\n  `explained_pnl = sensitivity × market_move`.\n- **Key-rate** (`buckets` non-empty): `explained_pnl = Σ bucket\n  sensitivity × bucket market_move`.\n- **Second-order only** (`market_move` present, no `sensitivity`, no\n  `buckets`): `explained_pnl` is zero and `gamma_pnl` is the second-order\n  term the metrics-based method computed from the T₀ convexity / gamma\n  metric of the supplied valuation and this `market_move`.\n- **Repriced** (`repriced_pv` present): the factor was isolated by a full\n  reprice instead of a sensitivity. For the Taylor `Theta` row\n  `repriced_pv` is the value at the T₁ date on the T₀ market and\n  `explained_pnl = (repriced_pv − pv_t0) + period cash receipts`. For every\n  other repriced row `repriced_pv` is the T₁ value with that factor\n  restored to its T₀ state and `explained_pnl = pv_t1 − repriced_pv`.\n\nWhen a sensitivity or move is not finite the working is omitted (the row\nkeeps only `factor`, `explained_pnl` and `gamma_pnl`), a note records it\nand the attribution is flagged invalid.\n\nAfter a target-currency translation every amount on a row is converted at\nT₁ FX, so these identities still hold with one substitution: in the\n`Theta` identity `pv_t0 + fx_translation_pnl` stands in for `pv_t0`\n(which is converted at T₀ FX).\n\n# Factor labels\n\n| Method | Labels | Bucket |\n|---|---|---|\n| Taylor | `Rates:{curve}`, `Forward:{curve}` | `rates_curves_pnl` |\n| Taylor | `Credit:{curve}` | `credit_curves_pnl` |\n| Taylor | `Vol:{surface}`, `Vol:scalars` | `vol_pnl` |\n| Taylor | `Fx`, `Inflation`, `Correlations`, `MarketScalars`, `ModelParameters` | the bucket of the same name |\n| Taylor | `Theta` | `carry` |\n| Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |\n| Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |\n| Metrics-based | `Vol`, `Volga` | `vol_pnl` |\n| Metrics-based | `Fx` | `fx_pnl` |\n| Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |\n| Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |\n| Metrics-based | `ModelParameters` | `model_params_pnl` |\n\nA label without a curve id (`Rates`, `Credit`) is the aggregate fallback:\none parallel sensitivity times the average move across the instrument's\ncurves.",
+      "description": "The working behind one factor of a sensitivity-based (Taylor or\nmetrics-based) attribution.\n\nRows are stored on [`crate::PnlAttribution::sensitivity_steps`] in the\norder the method computed them. A row's contribution to its factor bucket\nis `explained_pnl + gamma_pnl`. Exactly one of four shapes applies:\n\n- **Scalar** (`sensitivity` and `market_move` present, `buckets` empty):\n  `explained_pnl = sensitivity × market_move`.\n- **Key-rate** (`buckets` non-empty): `explained_pnl = Σ bucket\n  sensitivity × bucket market_move`.\n- **Second-order only** (`market_move` present, no `sensitivity`, no\n  `buckets`): `explained_pnl` is zero and `gamma_pnl` is the second-order\n  term the metrics-based method computed from the T₀ convexity / gamma\n  metric of the supplied valuation and this `market_move`.\n- **Repriced** (`repriced_pv` present): the factor was isolated by a full\n  reprice instead of a sensitivity. For the Taylor `Theta` row\n  `repriced_pv` is the value at the T₁ date on the T₀ market and\n  `explained_pnl = (repriced_pv − pv_t0) + period cash receipts`. For every\n  other repriced row `repriced_pv` is the T₁ value with that factor\n  restored to its T₀ state and `explained_pnl = pv_t1 − repriced_pv`.\n\nWhen a sensitivity or move is not finite the working is omitted (the row\nkeeps only `factor`, `explained_pnl` and `gamma_pnl`), a note records it\nand the attribution is flagged invalid.\n\nAfter a target-currency translation every amount on a row is converted at\nT₁ FX, so these identities still hold with one substitution: in the\n`Theta` identity `pv_t0 + fx_translation_pnl` stands in for `pv_t0`\n(which is converted at T₀ FX).\n\n# Factor labels\n\n| Method | Labels | Bucket |\n|---|---|---|\n| Taylor | `Rates:{curve}`, `Forward:{curve}` | `rates_curves_pnl` |\n| Taylor | `Credit:{curve}` | `credit_curves_pnl` |\n| Taylor | `Vol:{surface}`, `Vol:scalars` | `vol_pnl` |\n| Taylor | `Fx`, `Inflation`, `Correlations`, `MarketScalars`, `ModelParameters` | the bucket of the same name |\n| Taylor | `Theta` | `carry` |\n| Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |\n| Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |\n| Metrics-based | `Vol`, `Volga` | `vol_pnl` |\n| Metrics-based | `Fx`, `FxGamma` | `fx_pnl` |\n| Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |\n| Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |\n| Metrics-based | `ModelParameters` | `model_params_pnl` |\n\nA label without a curve id (`Rates`, `Credit`) is the aggregate fallback:\none parallel sensitivity times the average move across the instrument's\ncurves.",
       "properties": {
         "buckets": {
           "description": "Per-tenor sensitivities and moves for key-rate factors; empty\notherwise.",
@@ -3216,6 +3229,71 @@
         "explained_pnl"
       ],
       "type": "object"
+    },
+    "ShockBasis": {
+      "description": "Financial experiment underlying a sensitivity in its published unit.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "The metric key and unit already identify the experiment.",
+          "type": "string"
+        },
+        {
+          "const": "direct_rate",
+          "description": "One basis point on all selected curves, with no rate quote replay.",
+          "type": "string"
+        },
+        {
+          "const": "discount_rate",
+          "description": "One basis point on discount curves with projection rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "forward_rate",
+          "description": "One basis point on projection curves with discount rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "per_curve_rate",
+          "description": "Each selected curve moves by one basis point in a separate reprice.",
+          "type": "string"
+        },
+        {
+          "const": "rate_quote",
+          "description": "One basis point on input rate quotes, with a rebuilt curve.",
+          "type": "string"
+        },
+        {
+          "const": "workout_yield",
+          "description": "One basis point on the yield to the selected workout.",
+          "type": "string"
+        },
+        {
+          "const": "callable_oas",
+          "description": "One basis point on rates with the bond's option-adjusted spread fixed.",
+          "type": "string"
+        },
+        {
+          "const": "par_spread",
+          "description": "One basis point on par CDS quotes with hazard recalibration.",
+          "type": "string"
+        },
+        {
+          "const": "z_spread",
+          "description": "One basis point on the bond's discount spread.",
+          "type": "string"
+        },
+        {
+          "const": "option_adjusted_spread",
+          "description": "One basis point on the option-adjusted spread itself.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_rate",
+          "description": "One basis point on the hazard intensity.",
+          "type": "string"
+        }
+      ]
     },
     "ShockMagnitude": {
       "description": "Size and shape of one applied shock.\n\nSizes are the shock as requested on the (hierarchy-expanded) operation, in\nthat operation's own quote space, with the resolved location where the\nengine produced one. Delivery adjustments that change how the request\nreaches the market object — interpolation splits across neighbouring\nknots, solve-to-par recalibration, first-order hazard shifts, clamping —\nare reported in [`ApplicationReport::warnings`], not here.",
@@ -3504,6 +3582,26 @@
       },
       "type": "object"
     },
+    "UnresolvedTargetKind": {
+      "description": "Kind of target named by a [`Warning::UnresolvedTarget`].",
+      "oneOf": [
+        {
+          "const": "equity",
+          "description": "An equity price id absent from the market.",
+          "type": "string"
+        },
+        {
+          "const": "instrument_types",
+          "description": "An instrument-type filter; the target lists the types, comma separated.",
+          "type": "string"
+        },
+        {
+          "const": "instrument_attrs",
+          "description": "An instrument-attribute filter; the target lists `key=value` pairs.",
+          "type": "string"
+        }
+      ]
+    },
     "VolAttribution": {
       "description": "Detailed attribution for implied volatility changes.\n\nProvides per-surface breakdown.",
       "properties": {
@@ -3552,25 +3650,30 @@
           "type": "object"
         },
         {
-          "description": "Equity identifier was missing from the market context; no bump applied.",
+          "description": "A shock named a target that resolved to nothing, so it was not applied\nand is not counted in `operations_applied`: an equity id absent from\nthe market, or an instrument filter that matched no instrument.\nUnknown curves, surfaces, statement nodes and rate-binding curves are\nerrors instead.",
           "properties": {
-            "id": {
-              "description": "Equity price identifier.",
+            "kind": {
+              "const": "unresolved_target",
               "type": "string"
             },
-            "kind": {
-              "const": "equity_not_found",
+            "target": {
+              "description": "The unresolved identifier or filter, as written in the operation.",
               "type": "string"
+            },
+            "target_kind": {
+              "$ref": "#/$defs/UnresolvedTargetKind",
+              "description": "What kind of target failed to resolve."
             }
           },
           "required": [
             "kind",
-            "id"
+            "target_kind",
+            "target"
           ],
           "type": "object"
         },
         {
-          "description": "Rate binding produced no statement update because the target node has\nno explicit forecast values.",
+          "description": "Rate binding produced no statement update because the target node has\nno forecast period to assign: no explicit forecast value and no\nforecast spec. The binding is not counted as applied.",
           "properties": {
             "curve_id": {
               "description": "Curve identifier from which the rate would have been extracted.",
@@ -3621,29 +3724,6 @@
           "type": "object"
         },
         {
-          "description": "Statement node had no forecast values to modify.",
-          "properties": {
-            "kind": {
-              "const": "statement_node_no_values",
-              "type": "string"
-            },
-            "node_id": {
-              "description": "Statement node identifier.",
-              "type": "string"
-            },
-            "op": {
-              "description": "Operation that was attempted (e.g. `\"forecast_percent\"`).",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "node_id",
-            "op"
-          ],
-          "type": "object"
-        },
-        {
           "description": "Statement operation failed.",
           "properties": {
             "kind": {
@@ -3672,42 +3752,6 @@
           "type": "object"
         },
         {
-          "description": "Model evaluator emitted a warning during re-evaluation.",
-          "properties": {
-            "detail": {
-              "description": "Free-text detail from the evaluator (already includes context).",
-              "type": "string"
-            },
-            "kind": {
-              "const": "model_evaluation",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "detail"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "Model re-evaluation failed.",
-          "properties": {
-            "kind": {
-              "const": "model_reevaluation_failed",
-              "type": "string"
-            },
-            "reason": {
-              "description": "Underlying error message.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "reason"
-          ],
-          "type": "object"
-        },
-        {
           "description": "FX shock left a non-pivot direct quote inconsistent with the pivot-\ntriangulated cross.",
           "properties": {
             "detail": {
@@ -3726,18 +3770,18 @@
           "type": "object"
         },
         {
-          "description": "Instrument shock fell back to attribute metadata because no pricing\noverride was exposed by the instrument's pricer.",
+          "description": "A matched instrument's pricer cannot honour the shock, so it was left\nunchanged: not counted in `operations_applied` and not listed in\n`changed_instrument_indices`. A price shock needs scenario pricing\noverrides; a spread shock also needs the pricer to read the scenario\nspread (today only bonds with no options, no credit curve and no\nprice-pinning quote do).",
           "properties": {
             "inst_type": {
               "$ref": "#/$defs/InstrumentType",
-              "description": "Canonical instrument type that could not apply the shock directly."
+              "description": "Canonical type of the instrument that could not take the shock."
             },
-            "kind": {
-              "const": "instrument_shock_fallback",
+            "instrument_id": {
+              "description": "Identifier of the instrument left unchanged.",
               "type": "string"
             },
-            "label": {
-              "description": "Instrument label (id / name / unidentified).",
+            "kind": {
+              "const": "instrument_shock_not_applied",
               "type": "string"
             },
             "shock_kind": {
@@ -3749,25 +3793,7 @@
             "kind",
             "shock_kind",
             "inst_type",
-            "label"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "Instrument shock found no instruments matching the filter.",
-          "properties": {
-            "filter_desc": {
-              "description": "Free-text description of the filter (e.g. `IndexMap` debug form).",
-              "type": "string"
-            },
-            "kind": {
-              "const": "instrument_shock_no_match",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "filter_desc"
+            "instrument_id"
           ],
           "type": "object"
         },
@@ -3850,6 +3876,54 @@
             "kind",
             "curve_id",
             "detail"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A shocked strike volatility surface has calendar arbitrage on its\nstored grid: in one strike column, total variance `σ²·t` falls from an\nexpiry to the next. The shock still applies. The check is a\nfixed-strike heuristic (see `VolSurface::calendar_violations`), run\nonly on unshifted strike surfaces; one warning per adjacent pair.",
+          "properties": {
+            "earlier_expiry": {
+              "description": "Earlier expiry, in years.",
+              "format": "double",
+              "type": "number"
+            },
+            "earlier_total_variance": {
+              "description": "Total variance at the earlier expiry.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "vol_surface_calendar_arbitrage",
+              "type": "string"
+            },
+            "later_expiry": {
+              "description": "Later expiry, in years.",
+              "format": "double",
+              "type": "number"
+            },
+            "later_total_variance": {
+              "description": "Total variance at the later expiry, below the earlier one.",
+              "format": "double",
+              "type": "number"
+            },
+            "secondary_value": {
+              "description": "Strike of the column.",
+              "format": "double",
+              "type": "number"
+            },
+            "vol_surface_id": {
+              "description": "Volatility-surface identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "vol_surface_id",
+            "secondary_value",
+            "earlier_expiry",
+            "later_expiry",
+            "earlier_total_variance",
+            "later_total_variance"
           ],
           "type": "object"
         },
@@ -4013,8 +4087,7 @@
             "all_dirty": false,
             "as_of_changed": false,
             "changed_instrument_indices": [],
-            "market_targets": [],
-            "portfolio_shape_changed": false
+            "market_targets": []
           },
           "expanded_operations": 0,
           "meta": {

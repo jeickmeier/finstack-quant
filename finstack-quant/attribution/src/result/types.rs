@@ -59,8 +59,10 @@ pub enum AttributionMethod {
 
     /// Sensitivity-based Taylor expansion (first/second order).
     ///
-    /// Computes sensitivities at T₀ via bump-and-reprice, then multiplies by
-    /// observed market moves to decompose P&L. Optionally includes second-order
+    /// Computes sensitivities via bump-and-reprice, then multiplies by
+    /// observed market moves to decompose P&L. Rate, forward, credit and vol
+    /// sensitivities are measured at the horizon (the opening market rolled to
+    /// T₁, where theta ends). Optionally includes second-order
     /// gamma/convexity terms.
     Taylor(TaylorAttributionConfig),
 }
@@ -202,6 +204,7 @@ pub struct PnlBucketShare {
 /// Records methodology, dates, repricing count, and residual statistics.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct AttributionMeta {
     /// Attribution method used.
     pub method: AttributionMethod,
@@ -228,14 +231,19 @@ pub struct AttributionMeta {
     /// valuations are not counted separately.
     pub num_repricings: usize,
 
-    /// Absolute tolerance for residual validation.
+    /// Absolute tolerance for residual validation, in the currency of
+    /// `total_pnl`; finite and non-negative.
     pub tolerance_abs: f64,
 
-    /// Percentage tolerance for residual validation.
+    /// Relative tolerance for residual validation in **percent** of
+    /// `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
     pub tolerance_pct: f64,
 
-    /// Residual as percentage of total P&L.
-    pub residual_pct: f64,
+    /// Residual as a percentage of total P&L (`25.0` = 25%). `None` when
+    /// total P&L is effectively zero under the rounding context, so the
+    /// share is undefined (the absolute residual still applies), or when the
+    /// residual could not be computed.
+    pub residual_pct: Option<f64>,
 
     /// Rounding context used for calculations.
     pub rounding: RoundingContext,
@@ -269,10 +277,12 @@ impl AttributionMethod {
     /// Returns the risk metrics required for this attribution method.
     ///
     /// For `MetricsBased`, returns first-order sensitivities (Theta, aggregate
-    /// and bucketed DV01/CS01, Vega, Delta, FX01, Inflation01, Dividend01) plus
-    /// second-order terms
-    /// (Gamma, Convexity, IrConvexity, Volga, Vanna, CsGamma, InflationConvexity)
-    /// needed by the metrics-based attribution algorithm.
+    /// and bucketed DV01/CS01, Hazard01, Vega, Delta, FX01, Inflation01) plus
+    /// second-order terms (Gamma, Convexity, IrConvexity, Volga, CsGamma,
+    /// InflationConvexity, cross gammas) needed by the metrics-based
+    /// attribution algorithm. Every listed metric is consumed: `Hazard01`
+    /// attributes credit on curves without a par-spread recipe (when no CS01 is
+    /// available).
     ///
     /// All other methods return an empty vec (they reprice directly rather than
     /// using pre-computed metrics).
@@ -294,13 +304,12 @@ impl AttributionMethod {
                 MetricId::Delta,
                 MetricId::Fx01,
                 MetricId::Inflation01,
-                MetricId::Dividend01,
+                MetricId::Hazard01,
                 // Second-order metrics
                 MetricId::Gamma,
                 MetricId::Convexity,
                 MetricId::IrConvexity,
                 MetricId::Volga,
-                MetricId::Vanna,
                 MetricId::CrossGammaRatesCredit,
                 MetricId::CrossGammaRatesVol,
                 MetricId::CrossGammaSpotVol,

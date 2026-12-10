@@ -23,9 +23,13 @@ pub struct PeriodCash {
 /// Collect period economic cash while separating income from principal receipts.
 ///
 /// Uses the full `cashflow_schedule()` so that each flow's [`CFKind`] is
-/// available for filtering. A flow enters the sum when its **payment date**
-/// falls in the receipt interval defined by the instrument valuation boundary and
-/// the period-cash policy below includes it. Amounts are signed: positive is cash
+/// available for filtering. A flow enters the sum when its **entitlement date**
+/// ([`Instrument::cash_entitlement_date`]: the payment date, or a bond
+/// coupon's ex-date) falls in the receipt interval defined by the instrument
+/// valuation boundary and the period-cash policy below includes it. So a
+/// coupon that goes ex inside the window counts there, even when it is paid
+/// after the window closes, and not again in the window that holds its
+/// payment. Amounts are signed: positive is cash
 /// to the long holder, negative is cash paid by the long holder.
 ///
 /// # Period-cash policy
@@ -53,8 +57,8 @@ pub struct PeriodCash {
 ///   purchase / funding cash, not in PV and not buy-and-hold period
 ///   income
 ///
-/// A payment on the opening date enters period cash if still due at that
-/// valuation. A payment on the closing date enters period cash if already
+/// A flow entitled on the opening date enters period cash if still due at that
+/// valuation. A flow entitled on the closing date enters period cash if already
 /// settled at that valuation. [`Instrument::includes_cashflows_on`] resolves
 /// these endpoints independently.
 ///
@@ -89,7 +93,7 @@ pub fn collect_period_cash(
         curves,
         receipt_dates(instrument, start_date, end_date)?,
         base_currency,
-        instrument.notional_draw_date(),
+        instrument,
     )
 }
 
@@ -100,14 +104,15 @@ pub(crate) fn collect_period_cash_cached(
     base_currency: Currency,
 ) -> Result<PeriodCash> {
     let curves = std::sync::Arc::clone(&context.curves);
-    let skip_issue_draw_on = context.instrument.notional_draw_date();
-    let dates = receipt_dates(context.instrument.as_ref(), start_date, end_date)?;
+    let instrument = std::sync::Arc::clone(&context.instrument);
+    let dates = receipt_dates(instrument.as_ref(), start_date, end_date)?;
     let flows = context.tagged_cashflows_cached()?;
-    collect_cashflows_from_flows(flows, &curves, dates, base_currency, skip_issue_draw_on)
+    collect_cashflows_from_flows(flows, &curves, dates, base_currency, instrument.as_ref())
 }
 
-/// Eligible economic payments by date, with the same filtering and FX basis
-/// as period-cash aggregation. Used to accumulate intermediate cash at yield.
+/// Eligible economic payments by payment date, with the same filtering and FX
+/// basis as period-cash aggregation. Used to accumulate intermediate cash at
+/// yield. A coupon that went ex inside the window can be paid after `end_date`.
 pub(crate) fn period_cash_by_date_cached(
     context: &mut crate::metrics::MetricContext,
     end_date: Date,
@@ -115,13 +120,14 @@ pub(crate) fn period_cash_by_date_cached(
     let curves = std::sync::Arc::clone(&context.curves);
     let start_date = context.as_of;
     let currency = context.base_value.currency();
-    let skip = context.instrument.notional_draw_date();
-    let dates = receipt_dates(context.instrument.as_ref(), start_date, end_date)?;
+    let instrument = std::sync::Arc::clone(&context.instrument);
+    let dates = receipt_dates(instrument.as_ref(), start_date, end_date)?;
     context
         .tagged_cashflows_cached()?
         .iter()
         .map(|flow| {
-            collect_cashflows_from_flows(std::slice::from_ref(flow), &curves, dates, currency, skip)
+            let one = std::slice::from_ref(flow);
+            collect_cashflows_from_flows(one, &curves, dates, currency, instrument.as_ref())
                 .map(|cash| (flow.get_date(), cash.total.amount()))
         })
         .filter(|result| !matches!(result, Ok((_, amount)) if *amount == 0.0))
@@ -187,15 +193,18 @@ fn collect_cashflows_from_flows(
     curves: &finstack_quant_core::market_data::context::MarketContext,
     dates: (Bound<Date>, Bound<Date>),
     base_currency: Currency,
-    skip_issue_draw_on: Option<Date>,
+    instrument: &dyn Instrument,
 ) -> Result<PeriodCash> {
     let zero = finstack_quant_core::money::Money::from((0_i64, base_currency));
     let mut cash = PeriodCash {
         total: zero,
         income: zero,
     };
+    let skip_issue_draw_on = instrument.notional_draw_date();
     for cf in flows {
-        if dates.contains(&cf.get_date()) && is_period_economic_cash(cf.get_kind()) {
+        if is_period_economic_cash(cf.get_kind())
+            && dates.contains(&instrument.cash_entitlement_date(cf)?)
+        {
             if cf.get_kind() == CFKind::Notional
                 && cf.get_amount().amount() < 0.0
                 && skip_issue_draw_on == Some(cf.get_date())
@@ -227,6 +236,70 @@ mod tests {
     use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
     use time::Month;
     use time::macros::date;
+
+    /// Period-cash hooks only: an optional opening draw skipped as in a bond,
+    /// and coupons entitled `ex_days` before payment.
+    #[derive(Clone, Default)]
+    struct Hooks {
+        draw: Option<Date>,
+        ex_days: i64,
+        attributes: finstack_quant_core::types::Attributes,
+    }
+
+    crate::impl_empty_cashflow_provider!(
+        Hooks,
+        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+    );
+
+    impl Instrument for Hooks {
+        fn includes_valuation_date_cashflows(&self) -> bool {
+            false
+        }
+        fn id(&self) -> &str {
+            "hooks"
+        }
+        fn key(&self) -> crate::pricer::InstrumentType {
+            crate::pricer::InstrumentType::Bond
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+        fn attributes(&self) -> &finstack_quant_core::types::Attributes {
+            &self.attributes
+        }
+        fn attributes_mut(&mut self) -> &mut finstack_quant_core::types::Attributes {
+            &mut self.attributes
+        }
+        fn market_dependencies(&self) -> Result<crate::instruments::MarketDependencies> {
+            Ok(crate::instruments::MarketDependencies::new())
+        }
+        fn base_value(
+            &self,
+            _: &finstack_quant_core::market_data::context::MarketContext,
+            _: Date,
+        ) -> Result<Money> {
+            Money::new(0.0, Currency::USD)
+        }
+        fn clone_box(&self) -> Box<dyn Instrument> {
+            Box::new(self.clone())
+        }
+        fn notional_draw_date(&self) -> Option<Date> {
+            self.draw
+        }
+        fn cash_entitlement_date(
+            &self,
+            flow: &finstack_quant_core::cashflow::CashFlow,
+        ) -> Result<Date> {
+            Ok(if flow.get_kind().is_coupon() {
+                flow.get_date() - time::Duration::days(self.ex_days)
+            } else {
+                flow.get_date()
+            })
+        }
+    }
 
     fn test_flow(day: u8, amount: f64, kind: CFKind) -> finstack_quant_core::cashflow::CashFlow {
         test_flow_in(
@@ -288,7 +361,7 @@ mod tests {
                 Excluded(date!(2025 - 01 - 10)),
             ),
             Currency::USD,
-            None,
+            &Hooks::default(),
         )
         .unwrap();
         assert!((sum.total.amount() - 60.0).abs() < 1e-9);
@@ -302,7 +375,7 @@ mod tests {
                     Excluded(date!(2025 - 01 - 10))
                 ),
                 Currency::USD,
-                None
+                &Hooks::default()
             )
             .is_err()
         );
@@ -326,7 +399,7 @@ mod tests {
             &finstack_quant_core::market_data::context::MarketContext::new(),
             (Included(start), Excluded(end)),
             Currency::USD,
-            None,
+            &Hooks::default(),
         )
         .expect("collect");
         assert_eq!(sum.income.amount(), 25_000.0);
@@ -350,7 +423,10 @@ mod tests {
             &finstack_quant_core::market_data::context::MarketContext::new(),
             (Included(start), Excluded(end)),
             Currency::USD,
-            Some(issue),
+            &Hooks {
+                draw: Some(issue),
+                ..Hooks::default()
+            },
         )
         .expect("collect");
         assert!(
@@ -372,12 +448,55 @@ mod tests {
             &finstack_quant_core::market_data::context::MarketContext::new(),
             (Included(start), Excluded(end)),
             Currency::USD,
-            None,
+            &Hooks::default(),
         )
         .expect("collect");
         assert!(
             (sum.total.amount() - 10.0).abs() < 1e-12,
             "only the payment-date flow in [start, end) is income, got {sum:?}"
+        );
+    }
+
+    #[test]
+    fn ex_coupon_counts_in_the_window_that_holds_its_entitlement_date() {
+        // Coupon paid on the 10th, ex 3 days earlier (the 7th); principal
+        // paid on the 10th stays on its payment date.
+        let flows = [
+            test_flow(10, 2.0, CFKind::Fixed),
+            test_flow(10, 100.0, CFKind::Amortization),
+        ];
+        let gilt = Hooks {
+            ex_days: 3,
+            ..Hooks::default()
+        };
+        let window = |start: u8, end: u8| {
+            let day = |d| Date::from_calendar_date(2025, Month::January, d).expect("day");
+            collect_cashflows_from_flows(
+                &flows,
+                &finstack_quant_core::market_data::context::MarketContext::new(),
+                (Excluded(day(start)), Included(day(end))),
+                Currency::USD,
+                &gilt,
+            )
+            .expect("collect")
+            .total
+            .amount()
+        };
+        assert_eq!(
+            window(1, 7),
+            2.0,
+            "window ending on the ex-date holds the coupon"
+        );
+        assert_eq!(window(7, 9), 0.0, "window opening on the ex-date does not");
+        assert_eq!(
+            window(7, 10),
+            100.0,
+            "payment window holds only the principal"
+        );
+        assert_eq!(
+            window(1, 10),
+            102.0,
+            "a window spanning both counts each once"
         );
     }
 }

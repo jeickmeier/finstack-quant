@@ -633,29 +633,31 @@ mod replay_tests {
                 self.metric_calls.fetch_add(1, Ordering::SeqCst);
             }
             self.check_snapshot(as_of)?;
-            if self.fail_metrics && !metrics.is_empty() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "configured replay metric failure on {as_of}"
-                ))
-                .into());
-            }
             let config = options.config.as_deref().ok_or_else(|| {
                 finstack_quant_core::Error::Validation(
                     "replay test expected the executor request config".to_string(),
                 )
             })?;
+            let result = ValuationResult::stamped_with_meta(
+                self.id(),
+                as_of,
+                Self::value_for_date(as_of),
+                finstack_quant_core::config::results_meta(config),
+            );
+            if self.fail_metrics && !metrics.is_empty() {
+                return crate::common::failed_metric_batch(
+                    result,
+                    metrics,
+                    &options,
+                    format!("configured replay metric failure on {as_of}"),
+                );
+            }
             let measures: IndexMap<MetricId, f64> = metrics
                 .iter()
                 .cloned()
                 .map(|metric| (metric, 0.0))
                 .collect();
-            Ok(ValuationResult::stamped_with_meta(
-                self.id(),
-                as_of,
-                Self::value_for_date(as_of),
-                finstack_quant_core::config::results_meta(config),
-            )
-            .with_measures(measures))
+            Ok(result.with_measures(measures))
         }
     }
 
@@ -880,7 +882,7 @@ mod replay_tests {
                 .to_string()
                 .contains("configured replay metric failure on 2024-01-01")
         );
-        assert_eq!(base_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(base_calls.load(Ordering::SeqCst), 0);
         assert_eq!(pv_only_calls.load(Ordering::SeqCst), 0);
         assert_eq!(
             metric_calls.load(Ordering::SeqCst),

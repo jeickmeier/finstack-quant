@@ -2,120 +2,25 @@
 import type * as valuations from '../valuations/index.js';
 
 /**
- * Strategy allocation scheme.
+ * Linear measure basis declared by the instrument's metric owner.
  */
-export type AllocationScheme = "equal" | "fixed" | "inverse_volatility" | "risk_budget";
+export type MetricAggregation = "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
 /**
- * What one applied shock was applied to.
+ * Financial experiment underlying a sensitivity in its published unit.
  */
-export type AppliedShockTarget =
-  | {
-      scope: "market";
-      /**
-       * Concrete market-data target that was shocked.
-       */
-      target: ScenarioMarketTarget;
-    }
-  | {
-      /**
-       * Zero-based inventory indices of the instruments the shock changed,
-       * ascending.
-       */
-      indices: number[];
-      scope: "instruments";
-    };
-/**
- * A concrete market-data target changed while applying a scenario.
- *
- * Targets are recorded from hierarchy-expanded operations together with the
- * effects that were actually accepted by the engine. Consequently, every
- * identifier is a resolved market identifier rather than an unresolved
- * hierarchy path or a best-effort reconstruction of the original spec.
- */
-export type ScenarioMarketTarget =
-  | {
-      /**
-       * Concrete identifier changed in that collection.
-       */
-      curve_id: Id;
-      /**
-       * Curve family used to select the market-data collection.
-       */
-      curve_kind: CurveKind;
-      kind: "curve";
-    }
-  | {
-      /**
-       * Concrete volatility-index curve identifier.
-       */
-      curve_id: Id;
-      kind: "volatility_index";
-    }
-  | {
-      kind: "base_correlation";
-      /**
-       * Concrete base-correlation surface identifier.
-       */
-      surface_id: Id;
-    }
-  | {
-      kind: "vol_surface";
-      /**
-       * Concrete volatility-surface identifier.
-       */
-      vol_surface_id: Id;
-    }
-  | {
-      kind: "equity_price";
-      /**
-       * Concrete `MarketContext::get_price` scalar identifier.
-       */
-      spot_id: Id;
-    }
-  | {
-      /**
-       * Base currency strengthened or weakened by the operation.
-       */
-      base: Currency;
-      kind: "fx";
-      /**
-       * Quote currency used for the shocked rate.
-       */
-      quote: Currency;
-    };
-/**
- * A phantom-typed identifier that prevents mixing different kinds of IDs.
- *
- * This type wraps a string identifier with a phantom type parameter to ensure
- * type safety at compile time. Different `Id<T>` types with different `T`
- * cannot be compared or mixed accidentally, preventing entire classes of bugs.
- *
- * # Type Parameters
- *
- * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
- *
- * # Invariants
- *
- * - Storage uses `Arc<str>` for efficient cloning
- * - The phantom marker has zero size and runtime cost
- * - Two `Id<T>` values are equal if their string values are equal
- * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
- *
- * # Thread Safety
- *
- * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
- * safely share and clone IDs with minimal synchronization overhead.
- */
-export type Id = string;
-/**
- * Identifies which family of curve an operation targets.
- *
- * These variants map to the market data collections exposed by
- * `finstack_quant_core::market_data::context::MarketContext`.
- * They also determine which quoting and interpolation conventions apply when
- * downstream helpers extract rates or apply node shocks.
- */
-export type CurveKind = "discount" | "forward" | "par_cds" | "inflation" | "commodity";
+export type ShockBasis =
+  | "none"
+  | "direct_rate"
+  | "discount_rate"
+  | "forward_rate"
+  | "per_curve_rate"
+  | "rate_quote"
+  | "workout_yield"
+  | "callable_oas"
+  | "par_spread"
+  | "z_spread"
+  | "option_adjusted_spread"
+  | "hazard_rate";
 /**
  * ISO 4217 currency enumeration
  */
@@ -282,6 +187,121 @@ export type Currency =
   | "ZWG"
   | "ZWL";
 /**
+ * A phantom-typed identifier that prevents mixing different kinds of IDs.
+ *
+ * This type wraps a string identifier with a phantom type parameter to ensure
+ * type safety at compile time. Different `Id<T>` types with different `T`
+ * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+ *
+ * # Type Parameters
+ *
+ * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+ *
+ * # Invariants
+ *
+ * - Storage uses `Arc<str>` for efficient cloning
+ * - The phantom marker has zero size and runtime cost
+ * - Two `Id<T>` values are equal if their string values are equal
+ * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+ *
+ * # Thread Safety
+ *
+ * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+ * safely share and clone IDs with minimal synchronization overhead.
+ */
+export type Id = string;
+/**
+ * Strategy allocation scheme.
+ */
+export type AllocationScheme = "equal" | "fixed" | "inverse_volatility" | "risk_budget";
+/**
+ * What one applied shock was applied to.
+ */
+export type AppliedShockTarget =
+  | {
+      scope: "market";
+      /**
+       * Concrete market-data target that was shocked.
+       */
+      target: ScenarioMarketTarget;
+    }
+  | {
+      /**
+       * Zero-based inventory indices of the instruments the shock changed,
+       * ascending.
+       */
+      indices: number[];
+      scope: "instruments";
+    };
+/**
+ * A concrete market-data target changed while applying a scenario.
+ *
+ * Targets are recorded from hierarchy-expanded operations together with the
+ * effects that were actually accepted by the engine. Consequently, every
+ * identifier is a resolved market identifier rather than an unresolved
+ * hierarchy path or a best-effort reconstruction of the original spec.
+ */
+export type ScenarioMarketTarget =
+  | {
+      /**
+       * Concrete identifier changed in that collection.
+       */
+      curve_id: Id;
+      /**
+       * Curve family used to select the market-data collection.
+       */
+      curve_kind: CurveKind;
+      kind: "curve";
+    }
+  | {
+      /**
+       * Concrete volatility-index curve identifier.
+       */
+      curve_id: Id;
+      kind: "volatility_index";
+    }
+  | {
+      kind: "base_correlation";
+      /**
+       * Concrete base-correlation surface identifier.
+       */
+      surface_id: Id;
+    }
+  | {
+      kind: "vol_surface";
+      /**
+       * Concrete volatility-surface identifier.
+       */
+      vol_surface_id: Id;
+    }
+  | {
+      kind: "equity_price";
+      /**
+       * Concrete `MarketContext::get_price` scalar identifier.
+       */
+      spot_id: Id;
+    }
+  | {
+      /**
+       * Base currency strengthened or weakened by the operation.
+       */
+      base: Currency;
+      kind: "fx";
+      /**
+       * Quote currency used for the shocked rate.
+       */
+      quote: Currency;
+    };
+/**
+ * Identifies which family of curve an operation targets.
+ *
+ * These variants map to the market data collections exposed by
+ * `finstack_quant_core::market_data::context::MarketContext`.
+ * They also determine which quoting and interpolation conventions apply when
+ * downstream helpers extract rates or apply node shocks.
+ */
+export type CurveKind = "discount" | "forward" | "par_cds" | "inflation" | "commodity";
+/**
  * Size and shape of one applied shock.
  *
  * Sizes are the shock as requested on the (hierarchy-expanded) operation, in
@@ -425,11 +445,15 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
+      kind: "unresolved_target";
       /**
-       * Equity price identifier.
+       * The unresolved identifier or filter, as written in the operation.
        */
-      id: string;
-      kind: "equity_not_found";
+      target: string;
+      /**
+       * What kind of target failed to resolve.
+       */
+      target_kind: UnresolvedTargetKind;
       [k: string]: unknown;
     }
   | {
@@ -461,18 +485,6 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
-      kind: "statement_node_no_values";
-      /**
-       * Statement node identifier.
-       */
-      node_id: string;
-      /**
-       * Operation that was attempted (e.g. `"forecast_percent"`).
-       */
-      op: string;
-      [k: string]: unknown;
-    }
-  | {
       kind: "statement_op_failed";
       /**
        * Statement node identifier.
@@ -490,22 +502,6 @@ export type Warning =
     }
   | {
       /**
-       * Free-text detail from the evaluator (already includes context).
-       */
-      detail: string;
-      kind: "model_evaluation";
-      [k: string]: unknown;
-    }
-  | {
-      kind: "model_reevaluation_failed";
-      /**
-       * Underlying error message.
-       */
-      reason: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
        * Free-text detail naming the inconsistent pair and computed values.
        */
       detail: string;
@@ -514,26 +510,18 @@ export type Warning =
     }
   | {
       /**
-       * Canonical instrument type that could not apply the shock directly.
+       * Canonical type of the instrument that could not take the shock.
        */
       inst_type: InstrumentType;
-      kind: "instrument_shock_fallback";
       /**
-       * Instrument label (id / name / unidentified).
+       * Identifier of the instrument left unchanged.
        */
-      label: string;
+      instrument_id: string;
+      kind: "instrument_shock_not_applied";
       /**
        * Whether the shock is a price (`"price"`) or spread (`"spread"`).
        */
       shock_kind: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Free-text description of the filter (e.g. `IndexMap` debug form).
-       */
-      filter_desc: string;
-      kind: "instrument_shock_no_match";
       [k: string]: unknown;
     }
   | {
@@ -577,6 +565,34 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
+      /**
+       * Earlier expiry, in years.
+       */
+      earlier_expiry: number;
+      /**
+       * Total variance at the earlier expiry.
+       */
+      earlier_total_variance: number;
+      kind: "vol_surface_calendar_arbitrage";
+      /**
+       * Later expiry, in years.
+       */
+      later_expiry: number;
+      /**
+       * Total variance at the later expiry, below the earlier one.
+       */
+      later_total_variance: number;
+      /**
+       * Strike of the column.
+       */
+      secondary_value: number;
+      /**
+       * Volatility-surface identifier.
+       */
+      vol_surface_id: string;
+      [k: string]: unknown;
+    }
+  | {
       kind: "vol_surface_bucket_empty_selection";
       /**
        * Volatility-surface identifier.
@@ -596,6 +612,10 @@ export type Warning =
       reason: string;
       [k: string]: unknown;
     };
+/**
+ * Kind of target named by a [`Warning::UnresolvedTarget`].
+ */
+export type UnresolvedTargetKind = "equity" | "instrument_types" | "instrument_attrs";
 /**
  * Strongly-typed instrument classification for pricer dispatch.
  *
@@ -1155,6 +1175,15 @@ export type Dividend =
   | {
       proportional: number;
     };
+/**
+ * Coarse classification of an [`Error`] for host-language exception mapping.
+ *
+ * Language bindings map this three-way split onto their native exception
+ * types (Python `KeyError` / `ValueError` / `RuntimeError`; JS error
+ * `kind` of `"not_found"` / `"validation"` / `"computation"`), so the
+ * partition is defined once here, by variant, never by message text.
+ */
+export type ErrorKind = "not_found" | "validation" | "computation";
 /**
  * Mapping from an admitted simulation state component to an exact market target.
  */
@@ -1778,12 +1807,6 @@ export type NonPercentagePositionUnitWire =
     };
 export type NonPercentagePositionUnitName = "units" | "face_value";
 /**
- * Linear measure basis declared by the instrument's metric owner.
- *
- * Serializes as `native_money`, `theta_period_money` or `factor_quantity`.
- */
-export type MetricAggregation = "native_money" | "theta_period_money" | "factor_quantity";
-/**
  * How to handle missing metrics for a position.
  */
 export type MissingMetricPolicy = "zero" | "exclude" | "strict";
@@ -1909,8 +1932,9 @@ export type WeightingScheme = "value_weight" | "notional_weight" | "unit_scaling
  * - A metric an instrument type *does* support but fails to compute is
  *   governed by
  *   [`PortfolioValuationOptions::strict_risk`](PortfolioValuationOptions::strict_risk),
- *   which is unchanged: the valuation aborts, or the position degrades to
- *   PV-only and is listed on [`PortfolioValuation::degraded_positions`].
+ *   which determines whether the valuation aborts or retains the admitted
+ *   mark and model measures. [`PortfolioValuation::degraded_positions`]
+ *   lists positions whose enrichment batch was withheld.
  *
  * Single-instrument pricing keeps the opposite contract: it rejects any
  * requested metric its instrument type has no calculator for, because there
@@ -2014,34 +2038,16 @@ export type UnmodelledReason =
     };
 
 /**
- * Aggregated metric across the portfolio.
- *
- * Contains portfolio-wide totals as well as breakdowns by entity.
- *
- * # Additive versus non-additive metrics
- *
- * Summing currency-denominated rate and credit sensitivities across
- * positions is standard desk practice: `dv01`, `cs01`, `pv01` and their
- * bucketed series all measure a change per basis point of the *same* kind of
- * risk factor, and their sum is a portfolio-level number a risk manager can
- * hedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and
- * `index_delta` are likewise currency-denominated and linear in size.
- *
- * Unqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)
- * are not additive because their risk factors may differ across positions.
- * Portfolio totals require factor-qualified keys such as
- * `delta::<underlying>` whose producer declares an aggregation basis
- * ([`PositionValue::metric_bases`](crate::valuation::PositionValue::metric_bases)):
- * a `factor_quantity` key such as an equity's `delta::AAPL` (a share count)
- * is summed without FX conversion, a money key such as
- * `bucketed_vega::<surface>::<expiry>::<strike>` is FX-converted, and an
- * undeclared factor-qualified key is listed on
- * [`PortfolioMetrics::unaggregated_metrics`] instead of being summed.
- * Instrument-specific measures such as yield and duration remain in
- * [`PortfolioMetrics::by_position`] and are listed on
- * [`PortfolioMetrics::unaggregated_metrics`].
+ * One ordered sum of compatible contributions to a named metric.
+ * Native money is translated at valuation FX. Named factor quantities
+ * retain their original units. Incompatible risk experiments and horizons
+ * are reported separately in [`PortfolioMetrics::subtotals`].
  */
 export interface AggregatedMetric {
+  /**
+   * Owner-declared unit family and economic shock for this group.
+   */
+  basis: MetricBasis;
   /**
    * Aggregated values by entity
    */
@@ -2049,14 +2055,40 @@ export interface AggregatedMetric {
     [k: string]: number;
   };
   /**
+   * Reporting currency for money measures. Factor quantities have no currency.
+   */
+  currency?: Currency | null;
+  /**
    * Metric identifier
    */
   metric_id: string;
   /**
-   * Total value across all positions (for summable metrics)
+   * Applicable holdings without qualified contributions. Empty for a complete group.
+   */
+  missing_positions?: Id[];
+  /**
+   * Realized calendar-day horizon for a theta total.
+   */
+  theta_period_days?: number | null;
+  /**
+   * Signed sum for this basis and horizon, subject to the stated coverage.
    */
   total: number;
   [k: string]: unknown;
+}
+/**
+ * Unit and shock declaration for one emitted metric key. The key carries
+ * the factor coordinates, and theta's companion supplies its horizon.
+ */
+export interface MetricBasis {
+  /**
+   * How signed holding size and reporting FX apply to this output.
+   */
+  aggregation: MetricAggregation;
+  /**
+   * Financial experiment that must agree before amounts can be combined.
+   */
+  shock: ShockBasis;
 }
 /**
  * Portfolio-level allocation diagnostics.
@@ -2213,12 +2245,6 @@ export interface ScenarioChangeManifest {
    * Concrete market-data targets changed by applied effects.
    */
   market_targets: ScenarioMarketTarget[];
-  /**
-   * Whether instruments were inserted, removed, or reordered.
-   *
-   * Scenario operations do not change portfolio shape, so this stays `false`.
-   */
-  portfolio_shape_changed: boolean;
 }
 /**
  * Metadata bundle that accompanies valuation outputs.
@@ -2327,14 +2353,18 @@ export interface RollForwardReport {
    */
   failed_instruments: [string, string][];
   /**
-   * Per-instrument carry accrual (if instruments provided), grouped by currency.
+   * Carry of each instrument over the roll, as `(instrument id, amount)`
+   * in input order, when instruments were supplied.
+   *
+   * One amount per instrument, in that instrument's PV currency:
+   * `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+   * the same window. Cash paid in another currency is converted at its
+   * payment-date FX rate. An instrument whose last payment falls inside
+   * the roll is valued at that date. The roll records crossed coupon
+   * fixings with existing observations taking priority, where theta keeps
+   * the opening projection; that is the one input in which the two differ.
    */
-  instrument_carry: [
-    string,
-    {
-      [k: string]: Money;
-    }
-  ][];
+  instrument_carry: [string, Money][];
   /**
    * New as-of date after roll.
    */
@@ -2344,7 +2374,8 @@ export interface RollForwardReport {
    */
   old_date: DateWire;
   /**
-   * Total P&L from carry, grouped by currency.
+   * Sum of `instrument_carry` per PV currency, with no cross-currency
+   * conversion.
    */
   total_carry: {
     [k: string]: Money;
@@ -2449,9 +2480,12 @@ export interface AttributionMeta {
    */
   num_repricings: number;
   /**
-   * Residual as percentage of total P&L.
+   * Residual as a percentage of total P&L (`25.0` = 25%). `None` when
+   * total P&L is effectively zero under the rounding context, so the
+   * share is undefined (the absolute residual still applies), or when the
+   * residual could not be computed.
    */
-  residual_pct: number;
+  residual_pct?: number | null;
   /**
    * Rounding context used for calculations.
    */
@@ -2465,14 +2499,15 @@ export interface AttributionMeta {
    */
   t1: DateWire;
   /**
-   * Absolute tolerance for residual validation.
+   * Absolute tolerance for residual validation, in the currency of
+   * `total_pnl`; finite and non-negative.
    */
   tolerance_abs: number;
   /**
-   * Percentage tolerance for residual validation.
+   * Relative tolerance for residual validation in **percent** of
+   * `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
    */
   tolerance_pct: number;
-  [k: string]: unknown;
 }
 /**
  * Metadata describing the policy applied by the provider.
@@ -5401,6 +5436,71 @@ export interface MaterializerInfo {
   producer_version: string;
 }
 /**
+ * An isolated risk calculation failed after the canonical model admitted PV.
+ *
+ * The failed batch publishes none of its measures. Values already supplied
+ * by the base pricer remain in [`ValuationResult::measures`].
+ */
+export interface MetricFailure {
+  /**
+   * Typed error category, including the cause of a failed dependency.
+   */
+  cause: ErrorKind;
+  /**
+   * Diagnostic from the selected pricer and the failing calculation.
+   */
+  message: string;
+  /**
+   * Calculator or dependency that failed, absent for a batch-wide failure.
+   */
+  metric_id?: MetricId | null;
+  /**
+   * Other requested keys withheld atomically, in original request order.
+   */
+  withheld_metrics: MetricId[];
+}
+/**
+ * One decoded portfolio risk coordinate with basis, coverage and per-entity totals.
+ */
+export interface MetricSeriesEntry {
+  /**
+   * Owner-declared financial basis of the contributions.
+   */
+  basis: MetricBasis;
+  /**
+   * Per-entity sums on the same financial basis, in holding order.
+   */
+  by_entity: {
+    [k: string]: number;
+  };
+  /**
+   * True when the full metric key has one complete, unambiguous total.
+   */
+  complete: boolean;
+  /**
+   * Decoded key components after the base metric, e.g. `["USD-OIS", "10y"]`
+   * for `bucketed_dv01::USD-OIS::10y`.
+   */
+  components: string[];
+  /**
+   * Reporting currency for monetary values, absent for factor quantities.
+   */
+  currency?: Currency | null;
+  /**
+   * Holdings whose missing contributions prevent complete coverage.
+   */
+  missing_positions: Id[];
+  /**
+   * Calendar-day horizon for theta, absent for non-period measures.
+   */
+  theta_period_days?: number | null;
+  /**
+   * Signed portfolio sum on this series point's reported basis.
+   */
+  total: number;
+  [k: string]: unknown;
+}
+/**
  * Detailed attribution for model-specific parameters.
  *
  * Extensible structure for instrument-specific model parameters
@@ -5781,7 +5881,6 @@ export interface PnlAttribution {
    * payloads written before this field existed.
    */
   waterfall_steps?: WaterfallStep[];
-  [k: string]: unknown;
 }
 /**
  * Detailed attribution for interest rate curves.
@@ -5888,7 +5987,7 @@ export interface ScalarsAttribution {
  * | Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |
  * | Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |
  * | Metrics-based | `Vol`, `Volga` | `vol_pnl` |
- * | Metrics-based | `Fx` | `fx_pnl` |
+ * | Metrics-based | `Fx`, `FxGamma` | `fx_pnl` |
  * | Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |
  * | Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |
  * | Metrics-based | `ModelParameters` | `model_params_pnl` |
@@ -6437,28 +6536,10 @@ export interface PortfolioMaterializationEnvelope {
  * Holds both aggregated metrics and per-position values returned
  * by `aggregate_metrics`.
  *
- * # Completeness of the aggregated totals
- *
- * A total in [`aggregated`](Self::aggregated) is not necessarily a sum over
- * every position in the portfolio. Four fields make each omission visible,
- * and consumers that report totals should surface all four:
- *
- * - [`degraded_positions`](Self::degraded_positions) — positions that fell
- *   back to a PV-only valuation, so they carry **no** risk measures and
- *   contribute zero to every total.
- * - [`inapplicable_positions`](Self::inapplicable_positions) — per metric,
- *   positions whose instrument type has no calculator for it. Usually the
- *   instrument has no such exposure, but not always (a basket of bonds has
- *   rate risk and no `dv01` calculator), so the list is disclosed rather
- *   than assumed harmless.
- * - [`skipped_metrics`](Self::skipped_metrics) — individual non-finite
- *   values excluded from a total.
- * - [`unaggregated_metrics`](Self::unaggregated_metrics) — metrics that
- *   exist per position but are not portfolio-summable, so they have no
- *   total at all.
- *
- * [`aggregated_metrics_to_table`](crate::dataframe::aggregated_metrics_to_table)
- * carries the per-metric counts as columns.
+ * Only complete, unambiguous totals are exposed through the key-only
+ * accessors. Inspect [`Self::subtotals`] for separate shock bases, theta
+ * horizons and incomplete groups. A position with no applicable measure
+ * does not contribute a zero or prevent a complete total.
  */
 export interface PortfolioMetrics {
   /**
@@ -6468,7 +6549,7 @@ export interface PortfolioMetrics {
     [k: string]: AggregatedMetric;
   };
   /**
-   * Metrics by position (all metrics), with explicit native currency context.
+   * Metrics by position with signed sizing and native currency context.
    *
    * Size-linear measures (sensitivities and the unqualified Greeks
    * `delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the
@@ -6479,15 +6560,8 @@ export interface PortfolioMetrics {
     [k: string]: PositionMetrics;
   };
   /**
-   * Positions that carried no risk measures at all because their valuation
-   * fell back to PV-only.
-   *
-   * Mirrored from
-   * [`PortfolioValuation::degraded_positions`](crate::valuation::PortfolioValuation::degraded_positions)
-   * (positions with `risk_metrics_complete == false`). Such positions
-   * contribute zero to every total without producing a
-   * [`SkippedMetric`] entry — that field only records non-finite values —
-   * so this list is the only signal that the aggregate is partial.
+   * Positions with an admitted PV but a failed risk batch. Affected
+   * sums are labeled with the actual missing positions in [`Self::subtotals`].
    */
   degraded_positions?: Id[];
   /**
@@ -6513,10 +6587,18 @@ export interface PortfolioMetrics {
    */
   skipped_metrics?: SkippedMetric[];
   /**
+   * Distinct financial bases or incomplete sums grouped by the original key.
+   * A key appears here or in [`Self::aggregated`], never both. A group
+   * requires at least one successful contribution, including an actual zero.
+   */
+  subtotals?: {
+    [k: string]: AggregatedMetric[];
+  };
+  /**
    * Metric identifiers present in [`by_position`](Self::by_position) that
    * were not aggregated into a portfolio total because they are not
    * summable across positions (for example `ytm`, `duration`, or any
-   * metric outside the additive allowlist).
+   * measure lacking a compatible owner declaration).
    *
    * Sorted and de-duplicated. The per-position values remain available in
    * `by_position` in their native currency.
@@ -6533,12 +6615,28 @@ export interface PositionMetrics {
    */
   currency: Currency;
   /**
+   * Producer metadata keyed by the complete factor coordinate.
+   */
+  metric_bases?: {
+    [k: string]: MetricBasis;
+  };
+  /**
+   * Failed calculator or dependency and the requested keys withheld with it.
+   * Present even if this position published no measures.
+   */
+  metric_failure?: MetricFailure | null;
+  /**
    * Metric values for the position: size-linear measures position-sized,
    * ratios and levels per unit.
    */
   metrics: {
     [k: string]: number;
   };
+  /**
+   * Measures whose signed native value is outside binary64 range.
+   * Their converted value may still be representable in a monetary total.
+   */
+  unrepresentable_metrics?: MetricId[];
   [k: string]: unknown;
 }
 /**
@@ -6555,9 +6653,9 @@ export interface SkippedMetric {
    */
   position_id: Id;
   /**
-   * The non-finite value that was encountered.
+   * Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.
    */
-  value: number;
+  value: string;
   [k: string]: unknown;
 }
 /**
@@ -6943,7 +7041,7 @@ export interface PortfolioPrimitiveExposureReport {
    */
   aggregates: PortfolioPrimitiveAggregate[];
   /**
-   * Portfolio reporting currency used for every value and risk amount.
+   * Reporting currency for PV and monetary risk. Quantities retain their factor units.
    */
   base_currency: Currency;
   /**
@@ -6964,7 +7062,7 @@ export interface PortfolioPrimitivePath {
    */
   instrument_type: string;
   /**
-   * Additive primitive risk measures in portfolio base currency.
+   * Additive measures, with money in base currency and quantities in factor units.
    */
   measures: {
     [k: string]: number;
@@ -7025,21 +7123,9 @@ export interface PortfolioValuation {
     [k: string]: Money;
   };
   /**
-   * Positions whose valuation fell back to PV-only because requested risk
-   * metrics could not be computed.
+   * Positions with an admitted PV but an incomplete risk batch.
    */
   degraded_positions?: Id[];
-  /**
-   * Positions whose PV did not come from the canonical pricer: pricing
-   * failed and `Instrument::value` supplied the PV (best-effort runs only).
-   *
-   * A superset of [`degraded_positions`](Self::degraded_positions): it also
-   * lists PV-only runs, where nothing risk-related is missing but the
-   * position switched pricing paths, so
-   * [`total_base_currency`](Self::total_base_currency) mixes models. Each
-   * position's [`PositionValue::risk_error`] records the canonical failure.
-   */
-  fallback_positions?: Id[];
   /**
    * FX policy applied when collapsing position values to the base currency.
    *
@@ -7108,21 +7194,12 @@ export interface PositionValue {
    */
   inapplicable_metrics?: MetricId[];
   /**
-   * Aggregation basis the metric registry declares for each of this
-   * position's measures, keyed by the measure's full identifier.
-   *
-   * `native_money` and `theta_period_money` measures are amounts in the
-   * native currency and are FX-converted before summation;
-   * `factor_quantity` measures (for example `delta::AAPL` on an equity, a
-   * share count) are quantities of the named factor and are summed
-   * unconverted. A measure absent here has no declared basis: a
-   * factor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left
-   * out of portfolio totals, because neither its units nor its factor are
-   * known, and any other additive measure is treated as a native-currency
-   * amount.
+   * Owner-declared scaling, units and shock basis for each emitted measure.
+   * Monetary contributions use the valuation's frozen FX rate, while factor
+   * quantities retain their units. Undeclared values stay per holding.
    */
   metric_bases?: {
-    [k: string]: MetricAggregation;
+    [k: string]: MetricBasis;
   };
   /**
    * Linear scaling factor to apply to summable risk measures.
@@ -7138,7 +7215,7 @@ export interface PositionValue {
    */
   position_id: Id;
   /**
-   * Original metrics failure message when the valuation fell back to PV-only.
+   * Original failure message for an incomplete risk batch.
    */
   risk_error?: string | null;
   /**
@@ -7149,8 +7226,7 @@ export interface PositionValue {
    * position's instrument type supports, so structural narrowing does not
    * clear this flag; the narrowed-away entries are listed on
    * [`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a
-   * supported metric failed to compute and the position fell back to
-   * PV-only.
+   * supported metric failed and the canonical PV was retained.
    */
   risk_metrics_complete: boolean;
   /**
@@ -7173,7 +7249,7 @@ export interface PositionValue {
  * The default is a risk run: [`strict_risk`](Self::strict_risk) is `true`
  * and [`metrics`](Self::metrics) is [`RequestedMetrics::Standard`]. A
  * failed requested risk metric aborts the valuation. Set `strict_risk` to
- * `false` only when a PV-preserving best-effort fallback is intentional.
+ * `false` to retain admitted base results after isolated metric failures.
  */
 export interface PortfolioValuationOptions {
   /**
@@ -7184,9 +7260,11 @@ export interface PortfolioValuationOptions {
    * When `true` (default), any failure to compute the risk metrics
    * requested of a position causes the entire portfolio valuation to fail.
    *
-   * When `false`, the engine falls back to PV-only valuation for that
-   * position if metrics fail, preserving aggregate PV but leaving those
-   * risk metrics missing (see [`PortfolioValuation::degraded_positions`]).
+   * When `false`, an isolated metric failure retains the admitted base PV
+   * and model details and withholds the failed enrichment batch. Inspect
+   * [`ValuationResult::metric_failure`] on the affected positions listed in
+   * [`PortfolioValuation::degraded_positions`]. Either policy aborts on
+   * failures in base pricing, required details, sizing or FX conversion.
    *
    * This governs computation failures only. A metric the position's
    * instrument type has no calculator for is never requested of it in the

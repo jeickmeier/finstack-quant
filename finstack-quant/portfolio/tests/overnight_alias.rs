@@ -220,6 +220,46 @@ fn scenario_on_the_discount_source_reprices_the_projection_alias() {
     );
 }
 
+#[test]
+fn removing_a_projection_source_or_replacing_its_alias_matches_fresh_pricing() {
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_portfolio::dependencies::MarketFactorKey;
+    use finstack_quant_portfolio::valuation::{
+        PortfolioValuationOptions, RequestedMetrics, revalue_affected, value_portfolio,
+    };
+    use finstack_quant_valuations::instruments::RatesCurveKind;
+    let book = portfolio();
+    let cfg = FinstackConfig::default();
+    let opts = PortfolioValuationOptions {
+        metrics: RequestedMetrics::Only(vec![]),
+        strict_risk: true,
+    };
+    let opening = market();
+    let prior = value_portfolio(&book, &opening, &cfg, &opts).expect("opening");
+    let removed = MarketContext::new()
+        .insert(DiscountCurve::flat("XCCY", base_date(), 0.03, DayCount::Act365F).expect("XCCY"))
+        .expect("standalone discount");
+    let replacement = removed
+        .clone()
+        .insert(ForwardCurve::flat("PROJ", base_date(), 0.07, DayCount::Act365F).expect("forward"))
+        .expect("standalone forward");
+    let source = MarketFactorKey::curve("OIS".into(), RatesCurveKind::Discount);
+    let fresh = value_portfolio(&book, &replacement, &cfg, &opts).expect("standalone");
+    assert_ne!(fresh.total_base_currency, prior.total_base_currency);
+    for keys in [vec![source], vec![]] {
+        let selective =
+            revalue_affected(&book, &replacement, &cfg, &opts, &prior, &keys).expect("selective");
+        assert_eq!(selective.total_base_currency, fresh.total_base_currency);
+        let restored =
+            revalue_affected(&book, &opening, &cfg, &opts, &selective, &keys).expect("relinked");
+        assert_eq!(restored.total_base_currency, prior.total_base_currency);
+        let actual = revalue_affected(&book, &removed, &cfg, &opts, &prior, &keys)
+            .expect_err("missing alias");
+        let expected = value_portfolio(&book, &removed, &cfg, &opts).expect_err("missing alias");
+        assert_eq!(actual.to_string(), expected.to_string());
+    }
+}
+
 /// A projection registered under the source's own id: the position projects
 /// off `OIS` (a forward dependency) and discounts on `XCCY`. Bumping `OIS`
 /// moves its projection, so the routed sensitivity matches full revaluation.

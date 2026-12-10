@@ -137,15 +137,7 @@ impl RecalibrationProvider for CachedRecalibrationProvider {
                 replay_spread_on_target_market(&self.hazard, request, hazard.as_ref(), None, None)
             }
             HazardRecalibrationAction::DependencyMarketReplay => {
-                replay_hazard_on_dependency_market(
-                    hazard.as_ref(),
-                    request.source_market.as_ref(),
-                    request.target_market.as_ref(),
-                    discount_id,
-                    doc_clause,
-                    convention,
-                )
-                .map(Arc::new)
+                replay_hazard_on_dependency_market(&self.hazard, request, &hazard)
             }
             HazardRecalibrationAction::RecoveryRateReplay { recovery_rate } => {
                 if !recovery_rate.is_finite() || !(0.0..1.0).contains(recovery_rate) {

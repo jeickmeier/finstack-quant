@@ -275,8 +275,8 @@ fn exact(number: f64, field: &str) -> Result<BigRational> {
 }
 
 fn decimal(number: rust_decimal::Decimal) -> BigRational {
-    BigRational::from_integer(number.mantissa().into())
-        / BigRational::from_integer(10.into()).pow(number.scale() as i32)
+    // Decimal's maximum scale is 28, so the denominator fits in u128.
+    BigRational::new(number.mantissa().into(), 10_u128.pow(number.scale()).into())
 }
 
 fn project(number: &BigRational) -> Result<f64> {
@@ -328,13 +328,13 @@ struct SideAgg {
 }
 
 impl SideAgg {
-    fn add(&mut self, weight: &BigRational, values: &[BigRational; 5]) -> Result<()> {
+    fn add(&mut self, weight: &BigRational, contributions: &[BigRational; 5]) -> Result<()> {
         self.weight += weight;
         self.gross += weight.abs();
         self.has_exposure |= !weight.is_zero();
         checked_size(&self.weight)?;
-        for (total, value) in self.components.iter_mut().zip(values) {
-            *total += weight * value;
+        for (total, value) in self.components.iter_mut().zip(contributions) {
+            *total += value;
             checked_size(total)?;
         }
         Ok(())
@@ -366,7 +366,7 @@ fn aggregate_side(
     sectors: &mut IndexMap<&str, (SideAgg, SideAgg)>,
     portfolio: bool,
 ) -> Result<SideAgg> {
-    let mut ids = HashSet::new();
+    let mut ids = HashSet::with_capacity(snapshots.len());
     let mut total = SideAgg::default();
     for position in snapshots {
         if position.id.trim().is_empty() || !ids.insert(position.id.as_str()) {
@@ -392,10 +392,11 @@ fn aggregate_side(
         let spread = leg_effect(position.spread.as_ref(), "Z-spread")?;
         let ret = exact(position.total_return, "total return")?;
         let residual = &ret - &carry - &treasury - &spread;
-        let values = [carry, treasury, spread, residual, ret];
         let weight = decimal(position.weight.0);
-        total.add(&weight, &values)?;
-        (if portfolio { long } else { short }).add(&weight, &values)?;
+        // Both sums use the same exact weighted contribution, in input order.
+        let contributions = [carry, treasury, spread, residual, ret].map(|value| value * &weight);
+        total.add(&weight, &contributions)?;
+        (if portfolio { long } else { short }).add(&weight, &contributions)?;
     }
     if !total.weight.is_one() {
         return Err(Error::invalid_input(

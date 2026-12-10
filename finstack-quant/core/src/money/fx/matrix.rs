@@ -742,6 +742,15 @@ impl FxMatrix {
         Ok(())
     }
 
+    /// Return the current matrix and provider quote revisions for reuse checks.
+    ///
+    /// Compare only within the same matrix allocation. An unversioned provider
+    /// returns `None`, which cannot establish that an earlier rate is still valid.
+    pub fn get_quote_revision(&self) -> Option<(u64, u64)> {
+        self.observation_revision()
+            .map(|revision| (revision.matrix, revision.provider))
+    }
+
     fn observation_revision(&self) -> Option<ObservationRevision> {
         let (matrix, provider) = self.state_revision();
         provider.map(|provider| ObservationRevision { matrix, provider })

@@ -40,7 +40,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -108,7 +107,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -168,7 +166,10 @@
             "metric_scale": 1,
             "risk_metrics_complete": true,
             "metric_bases": {
-              "dv01": "native_money"
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             },
             "valuation_result": {
               "schema_version": 1,
@@ -232,7 +233,10 @@
             "metric_scale": 1,
             "risk_metrics_complete": true,
             "metric_bases": {
-              "dv01": "native_money"
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             },
             "valuation_result": {
               "schema_version": 1,
@@ -309,7 +313,6 @@
           ],
           "changed_instrument_indices": [],
           "as_of_changed": false,
-          "portfolio_shape_changed": false,
           "all_dirty": false
         },
         "applied_shocks": [
@@ -380,7 +383,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -448,7 +450,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [

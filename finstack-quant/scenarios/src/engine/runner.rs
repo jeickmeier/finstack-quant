@@ -25,8 +25,8 @@ use std::sync::Arc;
 
 /// Apply one rate binding, recording a warning instead of a hard error.
 ///
-/// Returns `true` when the binding update succeeded (including the no-forecast
-/// case) and `false` when it failed.
+/// Returns `true` when the binding assigned at least one forecast value, and
+/// `false` when it had no forecast period to assign or failed.
 pub(super) fn apply_rate_binding(
     binding: &RateBindingSpec,
     model: &mut FinancialModelSpec,
@@ -35,14 +35,14 @@ pub(super) fn apply_rate_binding(
     warnings: &mut Vec<Warning>,
 ) -> bool {
     match crate::adapters::statements::update_rate_from_binding(binding, model, market, calendar) {
-        Ok(true) => true,
-        Ok(false) => {
+        Ok(0) => {
             warnings.push(Warning::RateBindingNoForecastValues {
                 node_id: binding.node_id.as_str().to_string(),
                 curve_id: binding.curve_id.as_str().to_string(),
             });
-            true
+            false
         }
+        Ok(_) => true,
         Err(e) => {
             warnings.push(Warning::RateBindingFailed {
                 node_id: binding.node_id.as_str().to_string(),
@@ -90,28 +90,87 @@ pub(super) fn statement_model<'m>(
 }
 
 pub(super) fn record_forecast_result(
-    result: Result<bool>,
+    result: Result<usize>,
     node_id: &NodeId,
     op: &str,
     applied: &mut usize,
-    applied_stmt_ops: &mut usize,
     warnings: &mut Vec<Warning>,
 ) {
     match result {
-        Ok(true) => {
-            *applied += 1;
-            *applied_stmt_ops += 1;
-        }
-        Ok(false) => warnings.push(Warning::StatementNodeNoValues {
-            node_id: node_id.as_str().to_string(),
-            op: op.to_string(),
-        }),
+        Ok(0) => {}
+        Ok(_) => *applied += 1,
         Err(e) => warnings.push(Warning::StatementOpFailed {
             node_id: node_id.as_str().to_string(),
             op: op.to_string(),
             reason: e.to_string(),
         }),
     }
+}
+
+/// Fail before any mutation when a statement operation or rate binding has no
+/// model, names a model node or curve that does not exist, or a forecast shock
+/// has nothing to change.
+///
+/// Statement and rate-binding operations run after the market is committed,
+/// so these lookups are checked up front: a forecast shock or binding on a
+/// missing node is [`Error::NodeNotFound`](crate::error::Error::NodeNotFound),
+/// and a binding to a curve in neither the discount nor the forward
+/// collection is [`Error::MarketDataNotFound`](crate::error::Error::MarketDataNotFound).
+/// A forecast shock on a node with no explicit forecast value and no forecast
+/// spec is a validation error. Scenario operations never add curves or remove
+/// forecast periods, so the opening market and model decide.
+fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Result<()> {
+    let standing = ctx
+        .rate_bindings
+        .iter()
+        .flat_map(|bindings| bindings.values());
+    let operation_bindings = spec.operations.iter().filter_map(|op| match op {
+        OperationSpec::RateBinding { binding } => Some(binding),
+        _ => None,
+    });
+    let nodes = spec.operations.iter().filter_map(|op| match op {
+        OperationSpec::StmtForecastPercent { node_id, .. }
+        | OperationSpec::StmtForecastAssign { node_id, .. } => Some(node_id),
+        _ => None,
+    });
+    let bindings: Vec<&RateBindingSpec> = standing.chain(operation_bindings).collect();
+    let has_statement_ops = spec.operations.iter().any(|op| {
+        matches!(
+            op,
+            OperationSpec::StmtForecastPercent { .. } | OperationSpec::StmtForecastAssign { .. }
+        )
+    });
+    if ctx.model.is_none() && (has_statement_ops || !bindings.is_empty()) {
+        return Err(crate::error::Error::missing_statement_model(
+            "statement operation or rate binding",
+        ));
+    }
+    if let Some(model) = ctx.model.as_deref() {
+        for node_id in nodes {
+            if !crate::adapters::statements::has_forecast_targets(model, node_id.as_str())? {
+                return Err(crate::error::Error::Validation(format!(
+                    "Statement node '{node_id}' has no forecast period to shock: it holds no \
+                     explicit forecast value and has no forecast spec"
+                )));
+            }
+        }
+        for binding in &bindings {
+            if model.get_node(binding.node_id.as_str()).is_none() {
+                return Err(crate::error::Error::NodeNotFound {
+                    node_id: binding.node_id.as_str().to_string(),
+                });
+            }
+        }
+    }
+    for binding in bindings {
+        let curve_id = binding.curve_id.as_str();
+        if ctx.market.get_discount(curve_id).is_err() && ctx.market.get_forward(curve_id).is_err() {
+            return Err(crate::error::Error::MarketDataNotFound {
+                id: curve_id.to_string(),
+            });
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn par_cds_ids(op: &OperationSpec) -> Option<(&CurveId, Option<&CurveId>)> {
@@ -305,12 +364,17 @@ impl ScenarioEngine {
     ///
     /// Operations are applied in this order:
     /// 0. Time roll-forward, if present
-    /// 1. Market data (FX, equities, vol surfaces, curves, base correlation) —
-    ///    adjacent [`MarketBump`] effects are batched. Collection-specific and
-    ///    quote-replay effects flush preceding bumps before application.
-    /// 2. Rate bindings update (if configured)
-    /// 3. Statement forecast adjustments
-    /// 4. Statement re-evaluation
+    /// 1. Market data (FX, equities, vol surfaces, curves, base correlation,
+    ///    instrument shocks), in operation order. Pending [`MarketBump`]s are
+    ///    flushed before every operation, so each operation sees the market
+    ///    left by the previous one; only the bumps one operation emits are
+    ///    applied together.
+    /// 2. Standing rate bindings on `ctx.rate_bindings`, if any
+    /// 3. Statement operations in operation order: forecast adjustments and
+    ///    `RateBinding` operations (which also register the binding)
+    ///
+    /// The engine does not evaluate the statement model; callers that want
+    /// results evaluate the returned model.
     ///
     /// If a [`crate::spec::OperationSpec::TimeRollForward`] sets
     /// `apply_shocks = false`, the engine returns immediately after phase 0 and
@@ -337,7 +401,15 @@ impl ScenarioEngine {
     /// after spec validation and before any mutation. Returns validation
     /// errors for an invalid spec, unsupported operation data, hierarchy
     /// expansion failures, missing or wrong-kind active market objects, or
-    /// hierarchy-targeted operations without an attached hierarchy.
+    /// hierarchy-targeted operations without an attached hierarchy. A
+    /// statement operation or rate binding without a model, or a forecast
+    /// shock on a node with no explicit forecast value and no forecast spec,
+    /// is a validation error before any mutation. A statement operation or
+    /// rate binding naming a missing model node returns
+    /// `NodeNotFound`, and a rate binding to a missing curve returns
+    /// `MarketDataNotFound`, both before any mutation. An equity id or
+    /// instrument filter that resolves to nothing is not an error: it is
+    /// reported as a `UnresolvedTarget` warning and not counted.
     ///
     /// # Arguments
     ///
@@ -353,6 +425,7 @@ impl ScenarioEngine {
         if spec.mutates_instruments() && ctx.instruments.is_none() {
             return Err(crate::error::Error::validation(MISSING_INSTRUMENTS));
         }
+        check_statement_targets(spec, ctx)?;
 
         let mut applied = 0;
         let mut warnings: Vec<Warning> = Vec::new();
@@ -516,7 +589,6 @@ impl ScenarioEngine {
         *ctx.market = candidate_market;
         ctx.as_of = committed_as_of;
 
-        let has_rate_bindings = ctx.rate_bindings.is_some();
         let deferred_stmts: Vec<StatementOp<'_>> = expanded_ops
             .iter()
             .filter_map(StatementOp::from_operation)
@@ -539,7 +611,6 @@ impl ScenarioEngine {
             }
         }
 
-        let mut applied_stmt_ops = 0usize;
         {
             let _span = tracing::info_span!("phase_3_statements").entered();
             for statement_op in deferred_stmts {
@@ -557,7 +628,6 @@ impl ScenarioEngine {
                             &mut warnings,
                         ) {
                             applied += 1;
-                            applied_stmt_ops += 1;
                         }
                     }
                     StatementOp::ForecastPercent { node_id, pct } => {
@@ -567,11 +637,12 @@ impl ScenarioEngine {
                                 model,
                                 node_id.as_str(),
                                 pct,
+                                ctx.market,
+                                ctx.as_of,
                             ),
                             node_id,
                             "forecast_percent",
                             &mut applied,
-                            &mut applied_stmt_ops,
                             &mut warnings,
                         );
                     }
@@ -586,22 +657,10 @@ impl ScenarioEngine {
                             node_id,
                             "forecast_assign",
                             &mut applied,
-                            &mut applied_stmt_ops,
                             &mut warnings,
                         );
                     }
                 }
-            }
-        }
-
-        if applied_stmt_ops > 0 || has_rate_bindings {
-            let _span = tracing::info_span!("phase_4_reevaluate").entered();
-            let model = statement_model(&mut ctx.model, "statement re-evaluation")?;
-            match crate::adapters::statements::reevaluate_model(model) {
-                Ok(eval_warnings) => warnings.extend(eval_warnings),
-                Err(e) => warnings.push(Warning::ModelReevaluationFailed {
-                    reason: e.to_string(),
-                }),
             }
         }
 

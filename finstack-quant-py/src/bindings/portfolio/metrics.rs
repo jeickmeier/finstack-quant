@@ -9,10 +9,7 @@ use crate::errors::core_to_py;
 use crate::errors::portfolio_to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
-use pyo3::types::PyDict;
 use pyo3::types::PyModule;
-
-type PyMetricSeriesEntry = (Vec<String>, f64, Py<PyDict>);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics")]
 #[pyclass(
@@ -65,6 +62,7 @@ serde_getters!(
     ) | s
         | {
             aggregated = &s.inner.aggregated;
+            subtotals = &s.inner.subtotals;
             by_position = &s.inner.by_position;
             skipped_metrics = &s.inner.skipped_metrics;
         }
@@ -110,19 +108,9 @@ impl PyPortfolioMetrics {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.metric_series")]
     #[pyo3(text_signature = "($self, base)")]
-    fn metric_series(&self, py: Python<'_>, base: &str) -> PyResult<Vec<PyMetricSeriesEntry>> {
+    fn metric_series<'py>(&self, py: Python<'py>, base: &str) -> PyResult<Bound<'py, PyAny>> {
         let base = base.parse().map_err(core_to_py)?;
-        self.inner
-            .metric_series(&base)
-            .into_iter()
-            .map(|entry| {
-                let by_entity = PyDict::new(py);
-                for (entity, value) in entry.by_entity {
-                    by_entity.set_item(entity.to_string(), value)?;
-                }
-                Ok((entry.components, entry.total, by_entity.unbind()))
-            })
-            .collect()
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.metric_series(&base))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.bucketed_table")]

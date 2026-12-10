@@ -31,7 +31,7 @@ pub(crate) fn register_commodity_future_metrics(
         instrument: finstack_quant_valuations_core::pricer::InstrumentType::CommodityFuture,
         metrics: [
             (FuturesPrice, FuturesPrice),
-            (Delta, Delta),
+            (Delta, Delta, PositionOnly),
         ]
     }
     Ok(())

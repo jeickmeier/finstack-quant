@@ -9,6 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const WEIGHT_TOLERANCE: f64 = 1e-9;
 
+/// Group key that collects the contribution of positions missing a group
+/// dimension; reserved, so a supplied key cannot merge with it.
+const MISSING_GROUP_KEY: &str = "unknown";
+
 /// Fraction of gross market value below which a signed net-MV weighting
 /// denominator is considered near-flat: the resulting weights are highly
 /// leveraged (|weight| ≫ 1) and a diagnostic warning is emitted.
@@ -20,9 +24,9 @@ const NET_MV_LEVERAGE_WARN_FRACTION: f64 = 0.01;
 const EXPLICIT_WEIGHT_SUM_WARN_TOLERANCE: f64 = 1e-6;
 
 /// Input weighting mode for market-value positions.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-#[derive(Default)]
 pub enum ReturnContributionWeighting {
     /// Normalize by signed net market value: `w_i = MV_i / Σ MV_j`.
     NetMarketValue,
@@ -36,22 +40,25 @@ pub enum ReturnContributionWeighting {
 
 /// JSON specification for single-period return contribution attribution.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ReturnContributionSpec {
-    /// As-of date or timestamp label for the attribution run.
-    pub as_of: String,
     /// Position rows to attribute.
     pub positions: Vec<ReturnContributionPosition>,
     /// Optional factor exposure rows.
     #[serde(default)]
     pub factors: Vec<ReturnContributionFactor>,
-    /// Weighting mode used when positions carry market values.
-    #[serde(default)]
-    pub weighting: ReturnContributionWeighting,
+    /// Weighting mode for positions that carry market values; `None` is
+    /// gross weighting. Positions that carry explicit weights take no
+    /// weighting mode: supplying one with them is an error, since it would
+    /// have no effect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weighting: Option<ReturnContributionWeighting>,
 }
 
 /// Position input row for return contribution attribution.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ReturnContributionPosition {
     /// Stable instrument identifier.
@@ -74,6 +81,7 @@ pub struct ReturnContributionPosition {
 
 /// Factor exposure input row.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ReturnContributionFactor {
     /// Factor identifier.
@@ -86,6 +94,7 @@ pub struct ReturnContributionFactor {
 
 /// Return-contribution attribution result.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ReturnContributionResult {
     /// Total portfolio return, equal to summed instrument contribution.
     pub portfolio_return: f64,
@@ -94,7 +103,7 @@ pub struct ReturnContributionResult {
     /// Contributions by arbitrary group dimension.
     pub group_contribution: BTreeMap<String, Vec<GroupContribution>>,
     /// Factor contribution rows.
-    pub factor_contribution: Vec<FactorContribution>,
+    pub factor_contribution: Vec<FactorReturnContribution>,
     /// Idiosyncratic residual when factor rows are supplied:
     /// `portfolio_return − Σ factor contributions`. `None` (and omitted from
     /// JSON — additive schema) when the spec carries no factors.
@@ -151,6 +160,7 @@ impl ReturnContributionResult {
 
 /// Per-instrument contribution output row.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct InstrumentContribution {
     /// Stable instrument identifier.
     pub id: String,
@@ -168,6 +178,7 @@ pub struct InstrumentContribution {
 
 /// Group-level contribution row.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GroupContribution {
     /// Group bucket key.
     pub key: String,
@@ -177,7 +188,8 @@ pub struct GroupContribution {
 
 /// Factor contribution output row.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct FactorContribution {
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct FactorReturnContribution {
     /// Factor identifier.
     pub factor: String,
     /// Portfolio exposure to the factor.
@@ -190,6 +202,7 @@ pub struct FactorContribution {
 
 /// Benchmark-relative return attribution.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct BenchmarkRelativeContribution {
     /// Benchmark total return.
     pub benchmark_return: f64,
@@ -329,10 +342,11 @@ impl ReturnContributionSpec {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] if `as_of` or any position/factor ID is
-    /// empty, `positions` is empty, any numeric input is non-finite, positions
-    /// mix `market_value` and `weight` inputs, or benchmark fields are
-    /// partially populated.
+    /// Returns [`Error::Validation`] if any position/factor ID is empty or a
+    /// position ID repeats, `positions` is empty, any numeric input is
+    /// non-finite, positions mix `market_value` and `weight` inputs, a group
+    /// key is the reserved `"unknown"` (the bucket of positions missing that
+    /// dimension), or benchmark fields are partially populated.
     pub fn validate(&self) -> Result<()> {
         self.validate_shape()?;
         self.validate_benchmark_mode()?;
@@ -340,26 +354,39 @@ impl ReturnContributionSpec {
     }
 
     fn validate_shape(&self) -> Result<()> {
-        if self.as_of.trim().is_empty() {
-            return Err(Error::Validation(
-                "return contribution as_of must not be empty".to_string(),
-            ));
-        }
         if self.positions.is_empty() {
             return Err(Error::Validation(
                 "return contribution requires at least one position".to_string(),
             ));
         }
 
+        let mut seen = std::collections::HashSet::with_capacity(self.positions.len());
         for position in &self.positions {
             if position.id.trim().is_empty() {
                 return Err(Error::Validation(
                     "return contribution position id must not be empty".to_string(),
                 ));
             }
+            if !seen.insert(position.id.as_str()) {
+                return Err(Error::Validation(format!(
+                    "return contribution position id '{}' appears more than once",
+                    position.id
+                )));
+            }
             if !position.period_return.is_finite() {
                 return Err(Error::Validation(format!(
                     "return contribution position '{}' return must be finite",
+                    position.id
+                )));
+            }
+            if let Some((dimension, _)) = position
+                .groups
+                .iter()
+                .find(|(_, key)| key.as_str() == MISSING_GROUP_KEY)
+            {
+                return Err(Error::Validation(format!(
+                    "return contribution position '{}' group '{dimension}' uses the reserved \
+                     key '{MISSING_GROUP_KEY}', which collects positions missing that group",
                     position.id
                 )));
             }
@@ -442,6 +469,12 @@ impl ReturnContributionSpec {
             .iter()
             .all(|position| position.weight.is_some())
         {
+            if let Some(weighting) = self.weighting {
+                return Err(Error::Validation(format!(
+                    "weighting {weighting:?} applies to market values; positions with \
+                     explicit weights take no weighting mode"
+                )));
+            }
             let weights = explicit_weights(&self.positions)?;
             // Audit fix: without a benchmark nothing else checks Σw, so a
             // fat-fingered weight column would pass silently. Benchmark mode
@@ -466,7 +499,11 @@ impl ReturnContributionSpec {
             }
             weights
         } else {
-            market_value_weights(&self.positions, self.weighting, warnings)?
+            market_value_weights(
+                &self.positions,
+                self.weighting.unwrap_or_default(),
+                warnings,
+            )?
         };
 
         self.positions
@@ -552,7 +589,20 @@ fn market_value_weights(
                     .to_string(),
             ));
         }
-        return Ok(vec![0.0; positions.len()]);
+        return Err(Error::Validation(
+            "return contribution market values are all zero, so market-value weights are \
+             undefined"
+                .to_string(),
+        ));
+    }
+    // Decision D6: a return on negative net capital has no unambiguous sign
+    // (a gain divided by a negative denominator reports as a loss), so a
+    // net-short book is rejected rather than reported with flipped signs.
+    if matches!(weighting, ReturnContributionWeighting::NetMarketValue) && denominator < 0.0 {
+        return Err(Error::Validation(format!(
+            "return contribution net market value is negative ({denominator}); net-MV weights \
+             would flip the sign of every contribution. Use gross weighting for net-short books"
+        )));
     }
 
     // Audit fix: a small-but-nonzero net on a long/short book divides every
@@ -663,7 +713,7 @@ fn group_contributions(
                 buckets
                     .entry(group_name.clone())
                     .or_default()
-                    .entry("unknown".to_string())
+                    .entry(MISSING_GROUP_KEY.to_string())
                     .or_default(),
                 missing,
                 "ungrouped contribution",
@@ -685,7 +735,9 @@ fn group_contributions(
         .collect()
 }
 
-fn factor_contributions(factors: &[ReturnContributionFactor]) -> Result<Vec<FactorContribution>> {
+fn factor_contributions(
+    factors: &[ReturnContributionFactor],
+) -> Result<Vec<FactorReturnContribution>> {
     let mut rows = factors
         .iter()
         .map(|factor| {
@@ -693,7 +745,7 @@ fn factor_contributions(factors: &[ReturnContributionFactor]) -> Result<Vec<Fact
                 factor.exposure * factor.factor_return,
                 "factor contribution",
             )?;
-            Ok(FactorContribution {
+            Ok(FactorReturnContribution {
                 factor: factor.factor.clone(),
                 exposure: factor.exposure,
                 factor_return: factor.factor_return,
@@ -739,7 +791,7 @@ fn benchmark_relative(
                 .groups
                 .get(name)
                 .cloned()
-                .unwrap_or_else(|| "unknown".to_string()),
+                .unwrap_or_else(|| MISSING_GROUP_KEY.to_string()),
             None => "all".to_string(),
         };
         let group = groups.entry(key).or_default();

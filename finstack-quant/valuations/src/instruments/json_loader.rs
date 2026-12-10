@@ -610,6 +610,13 @@ pub(crate) fn instrument_type_mismatch(expected: &str, actual: &str) -> finstack
 }
 
 impl InstrumentJson {
+    // Both definitions would carry the same schema marker in an envelope.
+    // Comparing the tagged payloads avoids cloning either subtree.
+    pub(crate) fn same_definition(&self, other: &Self) -> Result<bool> {
+        use finstack_quant_core::canonical::content_hash;
+        Ok(content_hash(self)? == content_hash(other)?)
+    }
+
     /// Validate this payload without cloning or consuming its concrete instrument.
     ///
     /// Runs the same domain validation that [`Self::into_boxed`] and the

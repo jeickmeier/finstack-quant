@@ -19,6 +19,7 @@ use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_fx::fx_forward::FxForward;
+use finstack_quant_valuations_fx::fx_option::{FxOption, FxOptionDelivery, FxOptionPosition};
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 use finstack_quant_valuations_fx::fx_swap::FxSwap;
 use finstack_quant_valuations_fx::ndf::Ndf;
@@ -253,6 +254,52 @@ fn bench_fx_option_pv(c: &mut Criterion) {
 
 fn bench_fx_option_greeks(c: &mut Criterion) {
     let mut group = c.benchmark_group("fx_option_greeks");
+    group.bench_function("exercised_pending_delivery", |b| {
+        let market = create_market();
+        let as_of = base_date();
+        let delivery = as_of + time::Duration::DAY;
+        let mut option = FxOption::example().expect("EUR/USD call");
+        option.expiry = as_of - time::Duration::DAY;
+        option.strike = 1.05;
+        option.delivery = FxOptionDelivery::Physical {
+            date: delivery,
+            position: FxOptionPosition::Long,
+            exercised: Some(true),
+        };
+        let greeks = [
+            MetricId::Delta,
+            MetricId::Gamma,
+            MetricId::Vega,
+            MetricId::Theta,
+            MetricId::Rho,
+            MetricId::ForeignRho,
+        ];
+        support::bench(
+            b,
+            || {
+                option
+                    .price_with_metrics(
+                        black_box(&market),
+                        black_box(as_of),
+                        black_box(&greeks),
+                        PricingOptions::default(),
+                    )
+                    .expect("exercised exchange Greeks")
+            },
+            |result| {
+                // The base curve interpolates linearly from 1 to 0.95 in ten years.
+                let expected = 1_000_000.0 * (1.0 - 0.05 / (10.0 * 365.0));
+                let delta = result.metric(MetricId::Delta).unwrap();
+                assert!((delta - expected).abs() < 1e-7);
+                assert_eq!(result.metric(MetricId::Gamma), Some(0.0));
+                assert_eq!(result.metric(MetricId::Vega), Some(0.0));
+                for metric in [MetricId::Theta, MetricId::Rho, MetricId::ForeignRho] {
+                    let value = result.metric(metric).unwrap();
+                    assert!(value.is_finite() && value != 0.0);
+                }
+            },
+        );
+    });
     group.bench_function("6M_delta_gamma_vega_theta_rho", |b| {
         let market = create_market();
         let as_of = base_date();

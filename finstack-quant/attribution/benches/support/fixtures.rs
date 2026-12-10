@@ -309,7 +309,6 @@ pub fn return_contribution_spec(n: usize, brinson: bool) -> ReturnContributionSp
         })
         .collect();
     ReturnContributionSpec {
-        as_of: "2025-01-16".to_owned(),
         positions,
         factors: vec![
             ReturnContributionFactor {
@@ -328,7 +327,7 @@ pub fn return_contribution_spec(n: usize, brinson: bool) -> ReturnContributionSp
                 factor_return: 0.012,
             },
         ],
-        weighting: ReturnContributionWeighting::Gross,
+        weighting: Some(ReturnContributionWeighting::Gross),
     }
 }
 

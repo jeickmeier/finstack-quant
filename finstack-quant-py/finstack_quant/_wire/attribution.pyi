@@ -11,6 +11,7 @@ from finstack_quant.attribution import AttributionEnvelope as _host_AttributionE
 from finstack_quant.attribution import AttributionInputs as _host_AttributionInputs
 from finstack_quant.attribution import AttributionResultEnvelope as _host_AttributionResultEnvelope
 from finstack_quant.attribution import PnlAttribution as _host_PnlAttribution
+from finstack_quant.attribution import ReturnContributionResult as _host_ReturnContributionResult
 from finstack_quant.cashflows.builder import AmortizationSpec as _host_AmortizationSpec
 from finstack_quant.cashflows.builder import CashFlowMeta as _host_CashFlowMeta
 from finstack_quant.cashflows.builder import CashFlowSchedule as _host_CashFlowSchedule
@@ -920,6 +921,44 @@ class BasketExpenseNone(TypedDict):
     """
 
     type: Literal["none"]
+
+class BenchmarkRelativeContribution(TypedDict):
+    """
+    Benchmark-relative return attribution.
+    """
+
+    active_return: float
+    """
+    Portfolio return minus benchmark return.
+    """
+    allocation_effect: float
+    """
+    Brinson-Fachler allocation effect.
+    """
+    benchmark_return: float
+    """
+    Benchmark total return.
+    """
+    group_dimension: NotRequired[str | None]
+    """
+    Group dimension the Brinson decomposition collapsed to.
+
+    Multi-dimensional inputs pick one dimension (`sector` when present,
+    else the first dimension name alphabetically); `None` when positions
+    carry no groups at all (a single `all` bucket).
+    """
+    interaction_effect: float
+    """
+    Brinson-Fachler interaction effect.
+    """
+    residual: float
+    """
+    Difference between active return and reconstructed Brinson effects.
+    """
+    selection_effect: float
+    """
+    Brinson-Fachler selection effect.
+    """
 
 BermudanType: TypeAlias = Literal["co_terminal", "non_co_terminal"]
 """
@@ -2807,6 +2846,28 @@ class FactorHistories(TypedDict):
     Each vector must have `dates.len()` entries.
     """
 
+class FactorReturnContribution(TypedDict):
+    """
+    Factor contribution output row.
+    """
+
+    contribution: float
+    """
+    Exposure times factor return.
+    """
+    exposure: float
+    """
+    Portfolio exposure to the factor.
+    """
+    factor: str
+    """
+    Factor identifier.
+    """
+    factor_return: float
+    """
+    Factor return over the attribution period.
+    """
+
 class FactorTypeCustom(TypedDict):
     """
     User-defined factor bucket.
@@ -3441,6 +3502,20 @@ class GenericFactorSpec(TypedDict):
     Caller's time-series identifier, used to look up the input data.
     """
 
+class GroupContribution(TypedDict):
+    """
+    Group-level contribution row.
+    """
+
+    contribution: float
+    """
+    Sum of instrument contributions in the bucket.
+    """
+    key: str
+    """
+    Group bucket key.
+    """
+
 class HazardCalibrationInput(TypedDict):
     """
     One atomic quote binding retained for hazard calibration replay.
@@ -3692,6 +3767,17 @@ InflationVolatilityExpiry: TypeAlias = Literal["reference_date", "publication_da
 """
 Expiry convention of the annualized inflation-option volatility surface.
 """
+
+InstrumentContribution = TypedDict(
+    "InstrumentContribution",
+    {
+        "active_contribution": NotRequired[float | None],
+        "contribution": float,
+        "id": str,
+        "return": float,
+        "weight": float,
+    },
+)
 
 class HullWhite1f(TypedDict):
     hw1f_mean_reversion: float
@@ -6343,6 +6429,80 @@ class ResolvedCompositeLeg(TypedDict):
     Signed quantity held from the state's effective date until the next rebalance.
     """
 
+class ReturnContributionFactor(TypedDict):
+    """
+    Factor exposure input row.
+    """
+
+    exposure: float
+    """
+    Portfolio exposure to the factor.
+    """
+    factor: str
+    """
+    Factor identifier.
+    """
+    factor_return: float
+    """
+    Factor return over the attribution period.
+    """
+
+ReturnContributionPosition = TypedDict(
+    "ReturnContributionPosition",
+    {
+        "benchmark_return": NotRequired[float | None],
+        "benchmark_weight": NotRequired[float | None],
+        "groups": NotRequired[dict[str, str]],
+        "id": str,
+        "market_value": NotRequired[float | None],
+        "return": float,
+        "weight": NotRequired[float | None],
+    },
+)
+
+class ReturnContributionResultDict(TypedDict):
+    """
+    Return contribution by instrument, group and factor, with the benchmark-relative Brinson split when a benchmark is supplied
+    """
+
+    benchmark_relative: NotRequired[BenchmarkRelativeContribution | None]
+    """
+    Benchmark-relative attribution, when benchmark fields are supplied.
+    """
+    factor_contribution: list[FactorReturnContribution]
+    """
+    Factor contribution rows.
+    """
+    group_contribution: dict[str, list[GroupContribution]]
+    """
+    Contributions by arbitrary group dimension.
+    """
+    instrument_contribution: list[InstrumentContribution]
+    """
+    Per-instrument contribution rows.
+    """
+    portfolio_return: float
+    """
+    Total portfolio return, equal to summed instrument contribution.
+    """
+    specific_return: NotRequired[float | None]
+    """
+    Idiosyncratic residual when factor rows are supplied:
+    `portfolio_return − Σ factor contributions`. `None` (and omitted from
+    JSON — additive schema) when the spec carries no factors.
+    """
+    warnings: NotRequired[list[str]]
+    """
+    Diagnostic warnings (e.g. leveraged weights from a near-flat net-MV
+    book, explicit weights not summing to 1, or Brinson degenerate-group
+    return substitutions). Omitted from JSON when empty (additive schema).
+    """
+
+ReturnContributionWeighting: TypeAlias = Literal["net_market_value", "gross"]
+"""
+Input weighting mode for market-value positions.
+"""
+
 class ReturnFloorKindMoic(TypedDict):
     """
     Minimum money-on-money multiple (e.g. `1.25` = 1.25× invested capital).
@@ -6689,7 +6849,7 @@ class SensitivityStep(TypedDict):
     | Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |
     | Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |
     | Metrics-based | `Vol`, `Volga` | `vol_pnl` |
-    | Metrics-based | `Fx` | `fx_pnl` |
+    | Metrics-based | `Fx`, `FxGamma` | `fx_pnl` |
     | Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |
     | Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |
     | Metrics-based | `ModelParameters` | `model_params_pnl` |
@@ -8450,8 +8610,10 @@ class AttributionMethodTaylor(TypedDict):
     """
     Sensitivity-based Taylor expansion (first/second order).
 
-    Computes sensitivities at T₀ via bump-and-reprice, then multiplies by
-    observed market moves to decompose P&L. Optionally includes second-order
+    Computes sensitivities via bump-and-reprice, then multiplies by
+    observed market moves to decompose P&L. Rate, forward, credit and vol
+    sensitivities are measured at the horizon (the opening market rolled to
+    T₁, where theta ends). Optionally includes second-order
     gamma/convexity terms.
     """
 
@@ -11905,6 +12067,27 @@ class RepoMarginSpec(TypedDict):
     GMRA Paragraph 8 governs substitution rights.
     """
 
+class ReturnContributionSpec(TypedDict):
+    """
+    Single-period return contribution: positions with weights or market values, groups, factors and an optional benchmark
+    """
+
+    factors: NotRequired[list[ReturnContributionFactor]]
+    """
+    Optional factor exposure rows.
+    """
+    positions: list[ReturnContributionPosition]
+    """
+    Position rows to attribute.
+    """
+    weighting: NotRequired[ReturnContributionWeighting | None]
+    """
+    Weighting mode for positions that carry market values; `None` is
+    gross weighting. Positions that carry explicit weights take no
+    weighting mode: supplying one with them is an error, since it would
+    have no effect.
+    """
+
 class ReturnFloorSpec(TypedDict):
     """
     Guaranteed minimum-return call protection on a bond or loan.
@@ -12445,9 +12628,12 @@ class AttributionMeta(TypedDict):
     metric, flat-yield and funding valuations. Internal risk-metric bump
     valuations are not counted separately.
     """
-    residual_pct: float
+    residual_pct: NotRequired[float | None]
     """
-    Residual as percentage of total P&L.
+    Residual as a percentage of total P&L (`25.0` = 25%). `None` when
+    total P&L is effectively zero under the rounding context, so the
+    share is undefined (the absolute residual still applies), or when the
+    residual could not be computed.
     """
     rounding: RoundingContext
     """
@@ -12463,11 +12649,13 @@ class AttributionMeta(TypedDict):
     """
     tolerance_abs: float
     """
-    Absolute tolerance for residual validation.
+    Absolute tolerance for residual validation, in the currency of
+    `total_pnl`; finite and non-negative.
     """
     tolerance_pct: float
     """
-    Percentage tolerance for residual validation.
+    Relative tolerance for residual validation in **percent** of
+    `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
     """
 
 class BorrowingBaseRulesDict(TypedDict):
@@ -23252,14 +23440,17 @@ class AttributionInputsDict(TypedDict):
     """
     rounding_scale: NotRequired[int | None]
     """
-    Rounding scale override (number of decimal places)
+    Rounding scale override (number of decimal places) for the pricing
+    currency and, when set, `target_currency`.
     """
     strict_validation: NotRequired[bool | None]
     """
-    Strict validation mode. When omitted, official spec/execution reports
-    default to `true` so factor pricing errors fail closed instead of
-    being zeroed into residual. Set to `false` only for diagnostic runs
-    that must complete with a soft-failed factor.
+    Strict validation mode, for every method. When omitted, official
+    spec/execution reports default to `true`: an attribution flagged
+    invalid (a factor that could not be priced or measured) is returned as
+    an error instead of a result whose residual absorbed the failure. Set
+    to `false` only for diagnostic runs that must complete with a
+    soft-failed factor.
     """
     target_currency: NotRequired[Currency | None]
     """
@@ -23347,14 +23538,17 @@ class AttributionOptions(TypedDict):
     """
     rounding_scale: NotRequired[int | None]
     """
-    Rounding scale override (number of decimal places)
+    Rounding scale override (number of decimal places) for the pricing
+    currency and, when set, `target_currency`.
     """
     strict_validation: NotRequired[bool | None]
     """
-    Strict validation mode. When omitted, official spec/execution reports
-    default to `true` so factor pricing errors fail closed instead of
-    being zeroed into residual. Set to `false` only for diagnostic runs
-    that must complete with a soft-failed factor.
+    Strict validation mode, for every method. When omitted, official
+    spec/execution reports default to `true`: an attribution flagged
+    invalid (a factor that could not be priced or measured) is returned as
+    an error instead of a result whose residual absorbed the failure. Set
+    to `false` only for diagnostic runs that must complete with a
+    soft-failed factor.
     """
     target_currency: NotRequired[Currency | None]
     """
@@ -23457,14 +23651,17 @@ class AttributionSpec(TypedDict):
     """
     rounding_scale: NotRequired[int | None]
     """
-    Rounding scale override (number of decimal places)
+    Rounding scale override (number of decimal places) for the pricing
+    currency and, when set, `target_currency`.
     """
     strict_validation: NotRequired[bool | None]
     """
-    Strict validation mode. When omitted, official spec/execution reports
-    default to `true` so factor pricing errors fail closed instead of
-    being zeroed into residual. Set to `false` only for diagnostic runs
-    that must complete with a soft-failed factor.
+    Strict validation mode, for every method. When omitted, official
+    spec/execution reports default to `true`: an attribution flagged
+    invalid (a factor that could not be priced or measured) is returned as
+    an error instead of a result whose residual absorbed the failure. Set
+    to `false` only for diagnostic runs that must complete with a
+    soft-failed factor.
     """
     target_currency: NotRequired[Currency | None]
     """
@@ -25389,6 +25586,8 @@ RepLine: TypeAlias = _host_RepLine | RepLineDict
 
 Repo: TypeAlias = _host_Repo | RepoDict
 
+ReturnContributionResult: TypeAlias = _host_ReturnContributionResult | ReturnContributionResultDict
+
 RevolvingCredit: TypeAlias = _host_RevolvingCredit | RevolvingCreditDict
 
 SabrParameterData: TypeAlias = _host_SabrParameterData | SabrParameterDataDict
@@ -25491,6 +25690,7 @@ __all__ = [
     "BasketConstituent",
     "BasketExpense",
     "BasketPricingConfig",
+    "BenchmarkRelativeContribution",
     "BermudanCallProvision",
     "BermudanSchedule",
     "BermudanSwaption",
@@ -25680,6 +25880,7 @@ __all__ = [
     "FactorHistories",
     "FactorModelConfig",
     "FactorNode",
+    "FactorReturnContribution",
     "FactorType",
     "FeeStep",
     "FeeTier",
@@ -25735,6 +25936,7 @@ __all__ = [
     "FxTouchOption",
     "FxVarianceSwap",
     "GenericFactorSpec",
+    "GroupContribution",
     "HazardCalibrationInput",
     "HazardCalibrationRecipe",
     "HazardConditionSource",
@@ -25761,6 +25963,7 @@ __all__ = [
     "InflationSwap",
     "InflationVolatilityExpiry",
     "InstrumentCollateral",
+    "InstrumentContribution",
     "InstrumentExerciseOverride",
     "InstrumentJson",
     "InstrumentPricingOverrides",
@@ -25923,6 +26126,11 @@ __all__ = [
     "ResettingSide",
     "ResolvedCompositeLeg",
     "ResultsMeta",
+    "ReturnContributionFactor",
+    "ReturnContributionPosition",
+    "ReturnContributionResult",
+    "ReturnContributionSpec",
+    "ReturnContributionWeighting",
     "ReturnFloorKind",
     "ReturnFloorSpec",
     "RevolverTermOutSpec",

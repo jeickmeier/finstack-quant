@@ -36,6 +36,12 @@ use finstack_quant_cashflows::builder::{
 };
 use finstack_quant_valuations_core::instruments::PayReceive;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static FIXED_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static FLOAT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Coupon spec for one floating leg with the requested schedule calendar and accrual adjustment.
 pub(crate) fn float_leg_coupon_spec(
     leg: &FloatLegSpec,
@@ -254,7 +260,7 @@ pub(crate) fn projected_compounded_float_leg_schedule(
             continue;
         }
         let projection =
-            finstack_quant_valuations_core::instruments::pricing::overnight::project_overnight_coupon(
+            finstack_quant_valuations_core::instruments::pricing::overnight::project_overnight_coupon_daily(
                 finstack_quant_valuations_core::instruments::pricing::overnight::OvernightCouponProjectionInput {
                     published_today,
                     curve: projection_curve,
@@ -272,9 +278,7 @@ pub(crate) fn projected_compounded_float_leg_schedule(
                     compounding: &float.compounding,
                     fixing_calendar: cal,
                     compounded_spread: 0.0,
-                    // Preserve the daily-product rounding used by exported cashflows.
-                    // Valuation omits only the separate projected-fixing metadata below.
-                    need_observation_exposures: true,
+                    need_observation_exposures: include_projected_fixings,
                 },
             )?;
         if include_projected_fixings {
@@ -341,6 +345,8 @@ pub(crate) fn projected_compounded_float_leg_schedule(
 pub(crate) fn fixed_leg_schedule(irs: &InterestRateSwap) -> Result<CashFlowSchedule> {
     use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 
+    #[cfg(test)]
+    FIXED_BUILDS.set(FIXED_BUILDS.get() + 1);
     let fixed = irs.resolved_fixed_leg()?;
     let periods = build_periods(fixed.schedule_params(irs.adjust_fixed_accrual_dates))?;
     let period_count = periods.len();
@@ -408,6 +414,8 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
     as_of: Option<Date>,
     include_projected_fixings: bool,
 ) -> Result<CashFlowSchedule> {
+    #[cfg(test)]
+    FLOAT_BUILDS.set(FLOAT_BUILDS.get() + 1);
     let float = irs.resolved_float_leg()?;
     if let Some(market) = curves {
         market.validate_projection_index(&float.forward_curve_id, &float.index_id)?;
@@ -597,6 +605,36 @@ mod tests {
             "{}",
             coupon.get_amount()
         );
+    }
+
+    #[test]
+    fn future_ois_pv_uses_the_exact_daily_product_of_the_exported_coupon() {
+        let as_of = date!(2023 - 12 - 20);
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0375, DayCount::Act365F).unwrap())
+            .unwrap();
+        let mut swap = InterestRateSwap::example().unwrap();
+        swap.float_leg.forward_curve_id = swap.fixed_leg.discount_curve_id.clone();
+        swap.float_leg.index_id = "USD-OIS".into();
+        swap.float_leg.reset_lag_days = 0;
+        swap.float_leg.payment_lag_days = 2;
+        for compounding in [
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
+            FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
+            FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
+        ] {
+            swap.float_leg.compounding = compounding;
+            let schedule = |export| {
+                float_leg_schedule_with_curves_as_of(&swap, Some(&market), Some(as_of), export)
+                    .expect("project overnight coupons")
+            };
+            let pv_only = schedule(false);
+            let full = schedule(true);
+            assert!(full.get_meta().projected_fixings.len() > 1000);
+            assert!(pv_only.get_meta().projected_fixings.is_empty());
+            assert_eq!(pv_only.get_flows(), full.get_flows(), "{compounding:?}");
+        }
     }
 
     #[test]

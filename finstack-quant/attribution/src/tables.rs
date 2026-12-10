@@ -40,6 +40,7 @@ fn detail_table(rows: &[LongDetailRow]) -> Result<TableEnvelope> {
             text(rows, "sub", |row| row.sub),
             text(rows, "key_a", |row| &row.key_a),
             optional_text(rows, "key_b", |row| row.key_b.as_deref()),
+            text(rows, "level", |row| row.level),
             amount(rows, "amount", |row| row.amount),
             text(rows, "currency", |row| &row.currency),
         ],
@@ -240,7 +241,7 @@ mod tests {
             date!(2025 - 01 - 02),
             AttributionMethod::Parallel,
         );
-        result.meta.residual_pct = f64::NAN;
+        result.meta.residual_pct = Some(f64::NAN);
 
         let table = result.to_table().expect("wide table");
         assert_eq!(table.row_count, 1);

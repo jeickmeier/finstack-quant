@@ -375,7 +375,7 @@
     {
       "name": "market-scenario-builder",
       "type": "registry:component",
-      "docs": "Composes schema-form over the generated scenario_spec contract (started from defaultJson, else the Rust schema example), with IdCombobox on the operation curve_id, discount_curve_id, vol_surface_id, surface_id and ids fields: free text with the supplied market ids as suggestions, never filtered by kind. When templates is supplied, a picker lists scenarios.listBuiltinTemplateMetadata (useListBuiltinTemplateMetadata) with the selected template's returned description, severity, event date, asset classes and tags; Load template replaces the document with scenarios.buildFromTemplate or, for a chosen component, buildTemplateComponent, and Compose with scenario merges the current scenario and the template through scenarios.composeScenarios (Rust's priority order, id and hazard-bump-mode rule). Template ids are placeholders the user maps to market ids. Add parallel shift and Add roll append a curve_parallel_bp or time_roll_forward OperationSpec to the working spec as entered; a blank size is NaN and a blank roll mode is omitted, so Rust rejects or defaults them when it validates the spec. Validation is native (connect validate to useScenarioSpecValidator); onSpecChange receives the canonical spec, or null while an edit is pending or rejected, and the canonical spec is shown as JSON. Every failure is the native error. Accepts defaultJson, validate, onSpecChange, curveIds, templates, templatesError, buildFromTemplate, buildTemplateComponent, composeScenarios, disabled and density props.",
+      "docs": "Composes schema-form over the generated scenario contract (started from defaultJson, else the Rust schema example), with IdCombobox on the operation curve_id, discount_curve_id, vol_surface_id, surface_id and ids fields: free text with the supplied market ids as suggestions, never filtered by kind. When templates is supplied, a picker lists scenarios.listBuiltinTemplateMetadata (useListBuiltinTemplateMetadata) with the selected template's returned description, severity, event date, asset classes and tags; Load template replaces the document with scenarios.buildFromTemplate or, for a chosen component, buildTemplateComponent, and Compose with scenario merges the current scenario and the template through scenarios.composeScenarios (Rust's priority order, id and hazard-bump-mode rule). Template ids are placeholders the user maps to market ids. Add parallel shift and Add roll append a curve_parallel_bp or time_roll_forward OperationSpec to the working spec as entered; a blank size is NaN and a blank roll mode is omitted, so Rust rejects or defaults them when it validates the spec. Validation is native (connect validate to useScenarioSpecValidator); onSpecChange receives the canonical spec, or null while an edit is pending or rejected, and the canonical spec is shown as JSON. Every failure is the native error. Accepts defaultJson, validate, onSpecChange, curveIds, templates, templatesError, buildFromTemplate, buildTemplateComponent, composeScenarios, disabled and density props.",
       "worker": "none"
     },
     {
@@ -1569,7 +1569,7 @@
       "type": "registry:lib"
     },
     {
-      "name": "contract-scenario-spec",
+      "name": "contract-scenario",
       "type": "registry:lib"
     },
     {
@@ -1760,19 +1760,19 @@
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/application/cases.json",
-      "sha256": "c19c7dc23ff43820132335e325149fcc5905442be9d5f99746882cf2d7163ee5"
+      "sha256": "632812ed130147f875cbfd6979adf8c91f01be3698e9ec0880bf7e3b37a92ae7"
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/horizon/cases.json",
-      "sha256": "4ca3ca2f6c1e6d6dce3310e97af2217dc3530091f988ee73f76c1b92a00fb55a"
+      "sha256": "8e33f81192fbfbcc1c1375b8d37bc441cb419950d897868a50db4fa3d13398b2"
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/templates/cases.json",
-      "sha256": "f0550b88c205a4bdc65925c44bb19d35a42b7b2b9dd2727f0c271fd2f4371568"
+      "sha256": "a0733b0291fb509b408a4014cfe25979ca0374e45c08095fe92bde577de62703"
     },
     {
       "path": "finstack-quant-ui/tests/attribution/cases.json",
-      "sha256": "badae06baf9000a8eaa08017b4e157531d9aa415f03b018ca6d0dda7932888c7"
+      "sha256": "31e7ece9de9619eac78785a493af96de717de1f1a01ceb56cd247a76f0ffe8f7"
     },
     {
       "path": "finstack-quant-ui/tests/analytics/explicit.json",
@@ -1824,11 +1824,11 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/gallery.json",
-      "sha256": "7ddef6bb1f128025c10b6d867942a21d2ccee35a4868a76c52b0a7d05ab2b10e"
+      "sha256": "619d08cbd743b30c3c749b283f5fee07ebc1f34b5e813bd32d335636c8e1837b"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/scenario-pnl.json",
-      "sha256": "4c8004bd1c2cc0cb796e8916a233add17e4e5d440eba90e560e44729a8b99933"
+      "sha256": "5625c1d8075bb67b5c8098f8bf733b74b78114f471275d40296a2b9f867f5de8"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
@@ -1836,15 +1836,15 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "1febbaacce37815d77ea70e7a4edf67a573cdfac57d56749f95bfdc465e7defc"
+      "sha256": "bebef3f95de290cfdbd924fcd274fd1dfd804112627b3054638beaf1edb581ad"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/exposures/cases.json",
-      "sha256": "c058f245e16a455c88fef553cf2c499f006abbff10926b662e5e042fae07d6d7"
+      "sha256": "156c4270f6168d8ff8bce264273c32c2e84f11eac1d139fc5a8a8b687d9fa6e3"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/attribution/cases.json",
-      "sha256": "039dd8617bd372d15841f56dfb1bec4f345d80bd9f89ed4d71a73d30e8df6d09"
+      "sha256": "22eb7490d979d75dab7301f580667a51f602359c56847aa80e19bcbaa90d84be"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/returns/cases.json",
@@ -1852,11 +1852,11 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/brinson/cases.json",
-      "sha256": "58e1ac17782f6f36db25ca1178dd534f40d7880a52ffac85ab9bf66fee4666dd"
+      "sha256": "4777d5e6f5a500aeba9c6e58927b5eb359abf2bc77aa96f33d915519b38c3288"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/details/cases.json",
-      "sha256": "18d2c45577066723a33d8cb2551103f8469eef1b4d047d1b5ca6dede72faae2c"
+      "sha256": "4bc92f43c46a494ce5c693203921a0a34b0aaf5658c457145e9052f75cf81ca2"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",

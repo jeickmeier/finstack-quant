@@ -23,8 +23,10 @@
 //! `restore_market` is **clone-and-overwrite**: the result starts as a full
 //! clone of `current_market`, then each FLAGGED family is dropped and
 //! replaced from the snapshot. Families the snapshot does not model — credit
-//! indices, collateral CSA mappings, hierarchy — always survive the restore
-//! unchanged.
+//! indices (re-bound to the restored hazard curves), collateral CSA mappings,
+//! hierarchy — always survive the restore unchanged. Market-held calibrated
+//! models restore with their economic family: cap/floor Hull–White models
+//! with `VOL`, Student-t tranche fits with `CORRELATION`.
 //!
 //! Every curve is owned by exactly one flag family. Attribution execution uses
 //! the instrument's declared dependencies to assign scalar volatility to
@@ -66,7 +68,9 @@
 //! - [`crate::waterfall`] - Waterfall attribution using this module
 
 use crate::AttributionFactor;
-use finstack_quant_core::market_data::context::{CurveStorage, MarketContext, RateFixingSnapshot};
+use finstack_quant_core::market_data::context::{
+    CapFloorHullWhiteModel, CurveStorage, MarketContext, RateFixingSnapshot, StudentTFit,
+};
 use finstack_quant_core::market_data::dividends::DividendSchedule;
 use finstack_quant_core::market_data::scalars::InflationIndex;
 use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
@@ -261,6 +265,13 @@ pub struct MarketSnapshot {
     pub vol_cubes: FxHashMap<CurveId, Arc<VolCube>>,
     /// FX delta-quoted volatility surfaces (populated when the `VOL` flag is set).
     pub fx_delta_vol_surfaces: FxHashMap<CurveId, Arc<FxDeltaVolSurface>>,
+    /// Market-held cap/floor Hull–White calibrations (populated when the `VOL`
+    /// flag is set): their volatility is a volatility input.
+    pub cap_floor_hw1f_models: Vec<CapFloorHullWhiteModel>,
+    /// Market-held Student-t tranche fits (populated when the `CORRELATION`
+    /// flag is set): their degrees of freedom and correlation are dependence
+    /// inputs.
+    pub student_t_fits: Vec<StudentTFit>,
     /// Declared volatility IDs that do not also identify their underlying spot.
     /// Retained even when absent from the snapshot to preserve removal semantics.
     pub volatility_scalar_ids: Vec<CurveId>,
@@ -294,13 +305,14 @@ impl MarketSnapshot {
             || (selected(MarketRestoreFlags::INFLATION)
                 && (!self.inflation_curves.is_empty() || !self.inflation_indices.is_empty()))
             || (selected(MarketRestoreFlags::CORRELATION)
-                && !self.base_correlation_curves.is_empty())
+                && (!self.base_correlation_curves.is_empty() || !self.student_t_fits.is_empty()))
             || (selected(MarketRestoreFlags::FX) && self.fx.is_some())
             || (selected(MarketRestoreFlags::VOL)
                 && (!self.surfaces.is_empty()
                     || !self.vol_cubes.is_empty()
                     || !self.fx_delta_vol_surfaces.is_empty()
                     || !self.vol_index_curves.is_empty()
+                    || !self.cap_floor_hw1f_models.is_empty()
                     || !self.volatility_scalars.is_empty()))
             || (selected(MarketRestoreFlags::SCALARS)
                 && (!self.prices.is_empty()
@@ -484,6 +496,12 @@ impl MarketSnapshot {
                 .map(|(k, v)| (k.clone(), Arc::clone(v)))
                 .collect();
         }
+        if flags.contains(MarketRestoreFlags::VOL) {
+            snapshot.cap_floor_hw1f_models = market.cap_floor_hw1f_models().cloned().collect();
+        }
+        if flags.contains(MarketRestoreFlags::CORRELATION) {
+            snapshot.student_t_fits = market.student_t_fits().cloned().collect();
+        }
 
         snapshot
     }
@@ -549,7 +567,9 @@ impl MarketSnapshot {
     ///
     /// * `current_market` - Market whose unflagged economic factors are preserved.
     /// * `snapshot` - Replacement factor values and declared input roles. A
-    ///   missing value removes that input when its family is flagged.
+    ///   missing value removes that input when its family is flagged, except
+    ///   a curve a credit index still references, which keeps its current
+    ///   state.
     /// * `restore_flags` - Economic families to replace from `snapshot`.
     /// # Errors
     ///
@@ -635,10 +655,16 @@ impl MarketSnapshot {
             .values()
             .map(|link| link.projection_curve_id.clone())
             .collect();
+        // A member the opening snapshot lacks is removed, restoring the
+        // opening state exactly, unless a credit index still references it:
+        // that member exists only at T₁ and keeps its closing state rather
+        // than failing the restore with a dangling index reference.
+        let index_member = |id: &CurveId| current_market.is_credit_index_curve(id);
         new_market.retain_curves_mut(|id, curve| match curve {
             CurveStorage::Discount(_) => {
                 !restore_flags.contains(MarketRestoreFlags::DISCOUNT)
                     || snapshot.discount_curves.contains_key(id)
+                    || index_member(id)
             }
             CurveStorage::Forward(_) if alias_ids.contains(id) => true,
             CurveStorage::Forward(_) => {
@@ -652,6 +678,7 @@ impl MarketSnapshot {
             CurveStorage::Hazard(_) => {
                 !restore_flags.contains(MarketRestoreFlags::HAZARD)
                     || snapshot.hazard_curves.contains_key(id)
+                    || index_member(id)
             }
             CurveStorage::Inflation(_) => {
                 !restore_flags.contains(MarketRestoreFlags::INFLATION)
@@ -660,6 +687,7 @@ impl MarketSnapshot {
             CurveStorage::BaseCorrelation(_) => {
                 !restore_flags.contains(MarketRestoreFlags::CORRELATION)
                     || snapshot.base_correlation_curves.contains_key(id)
+                    || index_member(id)
             }
             CurveStorage::Price(curve) if curve.kind() == PriceCurveKind::VolIndex => {
                 !restore_flags.contains(MarketRestoreFlags::VOL)
@@ -699,6 +727,16 @@ impl MarketSnapshot {
                     .iter()
                     .map(|(k, v)| (k.clone(), Arc::clone(v))),
             )?;
+            new_market.clear_cap_floor_hw1f_models_mut();
+            for model in &snapshot.cap_floor_hw1f_models {
+                new_market.insert_cap_floor_hw1f_mut(model.clone())?;
+            }
+        }
+        if restore_flags.contains(MarketRestoreFlags::CORRELATION) {
+            new_market.clear_student_t_fits_mut();
+            for fit in &snapshot.student_t_fits {
+                new_market.insert_student_t_fit_mut(fit.clone())?;
+            }
         }
 
         // --- Scalar stores: replace only the flagged economic families.

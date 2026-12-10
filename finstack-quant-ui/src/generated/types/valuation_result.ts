@@ -291,6 +291,15 @@ export type Date1 = string;
  */
 export type DD59860C6D29E319A5B5C = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
 /**
+ * Strongly-typed metric identifier.
+ *
+ * Provides compile-time validation, autocomplete support, and safe refactoring
+ * when metric names change. Covers bond, IRS, deposit, and risk metrics.
+ *
+ * See unit tests and `examples/` for usage.
+ */
+export type D_2985Aa96D0B8Ba7C699B = string;
+/**
  * Opaque string identifier.
  */
 export type Id3 = string;
@@ -857,6 +866,11 @@ export interface ValuationResultWire {
   };
   meta: DBbbaabd9311C14F65E9B;
   /**
+   * Failure of a requested risk batch when best effort retained the admitted
+   * base valuation. Absent for successful batches and PV-only requests.
+   */
+  metric_failure?: DA23C61D175910F732D20 | null;
+  /**
    * How the result was produced: model, requested date, declared market
    * dependencies, scenario adjustment and sensitivity bump sizes.
    *
@@ -878,6 +892,13 @@ export interface D_11C88C8641Cb7Ae81898 {
    * Native and reporting-currency results for every top-level leg.
    */
   leg_results: D_9Dbe9A40Fccc63C10676[];
+  /**
+   * Sizing, units and shock convention of each additive output. Preserve
+   * the bases chosen by the contributing legs when exporting a valuation.
+   */
+  metric_bases: {
+    [k: string]: DF671D74Fdb3E074Eeccc;
+  };
   reporting_currency: Currency3;
   /**
    * Frozen top-level quantities used for this valuation.
@@ -1907,6 +1928,11 @@ export interface ValuationResultWire1 {
   };
   meta: DBbbaabd9311C14F65E9B;
   /**
+   * Failure of a requested risk batch when best effort retained the admitted
+   * base valuation. Absent for successful batches and PV-only requests.
+   */
+  metric_failure?: DA23C61D175910F732D20 | null;
+  /**
    * How the result was produced: model, requested date, declared market
    * dependencies, scenario adjustment and sensitivity bump sizes.
    *
@@ -2022,6 +2048,30 @@ export interface D_719F3377340F012E0Eb2 {
    * Used for general numerical comparisons where higher tolerance is acceptable.
    */
   generic_epsilon?: number;
+}
+/**
+ * An isolated risk calculation failed after the canonical model admitted PV.
+ *
+ * The failed batch publishes none of its measures. Values already supplied
+ * by the base pricer remain in [`ValuationResult::measures`].
+ */
+export interface DA23C61D175910F732D20 {
+  /**
+   * Typed error category, including the cause of a failed dependency.
+   */
+  cause: "not_found" | "validation" | "computation";
+  /**
+   * Diagnostic from the selected pricer and the failing calculation.
+   */
+  message: string;
+  /**
+   * Calculator or dependency that failed, absent for a batch-wide failure.
+   */
+  metric_id?: D_2985Aa96D0B8Ba7C699B | null;
+  /**
+   * Other requested keys withheld atomically, in original request order.
+   */
+  withheld_metrics: D_2985Aa96D0B8Ba7C699B[];
 }
 /**
  * How a valuation result was produced.
@@ -2402,6 +2452,32 @@ export interface Money5 {
     | "ZMW"
     | "ZWG"
     | "ZWL";
+}
+/**
+ * Unit and shock declaration for one emitted metric key. The key carries
+ * the factor coordinates, and theta's companion supplies its horizon.
+ */
+export interface DF671D74Fdb3E074Eeccc {
+  /**
+   * How signed holding size and reporting FX apply to this output.
+   */
+  aggregation: "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
+  /**
+   * Financial experiment that must agree before amounts can be combined.
+   */
+  shock:
+    | "none"
+    | "direct_rate"
+    | "discount_rate"
+    | "forward_rate"
+    | "per_curve_rate"
+    | "rate_quote"
+    | "workout_yield"
+    | "callable_oas"
+    | "par_spread"
+    | "z_spread"
+    | "option_adjusted_spread"
+    | "hazard_rate";
 }
 /**
  * Immutable resolved quantity for one top-level composite leg.

@@ -24,7 +24,6 @@ fn application_report() -> Value {
             "market_targets": [],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": true
         },
         "warnings": []
@@ -428,26 +427,46 @@ pub(super) fn weight_allocation_result() -> Result<Vec<Value>> {
 // Valuation, cashflows, margin and scenarios of the example portfolio
 // ---------------------------------------------------------------------------
 
-pub(super) fn portfolio_result() -> Result<Vec<Value>> {
-    let meta = serde_json::to_value(finstack_quant_core::config::results_meta(
-        &finstack_quant_core::config::FinstackConfig::default(),
-    ))
-    .map_err(|error| {
-        finstack_quant_core::Error::Internal(format!("serialize example meta: {error}"))
-    })?;
-    example_from_json::<crate::PortfolioResult>(json!({
-        "schema_version": 1,
-        "valuation": valuation(),
-        "metrics": {
-            "aggregated": {
-                "dv01": {"metric_id": "dv01", "total": -8.5, "by_entity": {"ACME_CORP": -8.5}}
-            },
-            "by_position": {
-                "POS_001": {"currency": "USD", "metrics": {"dv01": -8.5}}
-            }
-        },
-        "meta": meta
+pub(super) fn metric_series_entry() -> Result<Vec<Value>> {
+    example_from_json::<crate::metrics::MetricSeriesEntry<'static>>(json!({
+        "components": ["USD-OIS", "1y"],
+        "complete": true,
+        "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
+        "total": -8.5,
+        "by_entity": {"ACME_CORP": -8.5}
     }))
+}
+
+pub(super) fn portfolio_result() -> Result<Vec<Value>> {
+    use finstack_quant_valuations::metrics::{
+        MetricAggregation, MetricBasis, MetricId, ShockBasis,
+    };
+    use finstack_quant_valuations::results::ValuationResult;
+    use std::sync::Arc;
+
+    let mut source: crate::valuation::PortfolioValuation = serde_json::from_value(valuation())
+        .map_err(|e| finstack_quant_core::Error::Internal(format!("example valuation: {e}")))?;
+    let deposit = source.position_values.get_mut("POS_001").ok_or_else(|| {
+        finstack_quant_core::Error::Internal("example deposit position is missing".into())
+    })?;
+    deposit.metric_bases = Arc::new(
+        [(
+            MetricId::Dv01,
+            MetricBasis::new(MetricAggregation::NativeMoney, ShockBasis::DirectRate),
+        )]
+        .into(),
+    );
+    deposit.valuation_result = Some(Arc::new(
+        ValuationResult::stamped("DEP_1M", source.as_of, deposit.value_native)
+            .with_measures([(MetricId::Dv01, -8.5)].into()),
+    ));
+    let report = crate::PortfolioResult::new(source, &Default::default(), None).map_err(|e| {
+        finstack_quant_core::Error::Internal(format!("example portfolio result: {e}"))
+    })?;
+    example(&report)
 }
 
 /// The one-deposit example portfolio, as the document `Portfolio::to_spec` writes.

@@ -17,14 +17,12 @@ fn attribute_return_contribution_json(spec_json: &str) -> finstack_quant_core::R
 #[test]
 fn return_contribution_spec_validate_checks_invariants_without_running_attribution() {
     let valid: ReturnContributionSpec = serde_json::from_value(json!({
-        "as_of": "2026-09-29",
         "positions": [{"id": "A", "weight": 1.0, "return": 0.02}],
     }))
     .expect("valid spec shape");
     valid.validate().expect("valid spec passes validation");
 
     let mixed_benchmark: ReturnContributionSpec = serde_json::from_value(json!({
-        "as_of": "2026-09-29",
         "positions": [
             {"id": "A", "weight": 0.5, "return": 0.01, "benchmark_weight": 0.5, "benchmark_return": 0.01},
             {"id": "B", "weight": 0.5, "return": 0.02}
@@ -58,8 +56,7 @@ fn return_contribution_rejects_derived_numeric_overflow() {
             {"id": "D", "weight": 1.0, "return": -1e308, "groups": {"sector": "negative"}}
         ]}),
     ];
-    for mut spec in cases {
-        spec["as_of"] = json!("2026-09-29");
+    for spec in cases {
         let spec_json = spec.to_string();
         let error = attribute_return_contribution_json(&spec_json)
             .expect_err("derived non-finite quantities must be rejected");
@@ -71,7 +68,6 @@ fn return_contribution_rejects_derived_numeric_overflow() {
 #[test]
 fn return_contribution_large_finite_results_roundtrip() {
     let spec = json!({
-        "as_of": "2026-09-29",
         "positions": [{"id": "A", "weight": 1e100, "return": 1e-100}],
         "factors": [{"factor": "F", "exposure": 1e100, "factor_return": 1e-100}],
     });
@@ -89,7 +85,6 @@ fn return_contribution_large_finite_results_roundtrip() {
 #[test]
 fn return_contribution_groups_factors_and_brinson_reconcile() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "weighting": "gross",
         "positions": [
             {
@@ -182,7 +177,6 @@ fn return_contribution_groups_factors_and_brinson_reconcile() {
 #[test]
 fn return_contribution_gross_weighting_keeps_short_sign() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "positions": [
             {"id": "LONG", "market_value": 100.0, "return": 0.05},
             {"id": "SHORT", "market_value": -100.0, "return": 0.05}
@@ -221,8 +215,6 @@ fn return_contribution_gross_weighting_keeps_short_sign() {
 #[test]
 fn return_contribution_rejects_mixed_benchmark_fields() {
     let spec = json!({
-        "as_of": "2026-01-02",
-        "weighting": "gross",
         "positions": [
             {"id": "A", "weight": 0.5, "return": 0.01, "benchmark_weight": 0.5, "benchmark_return": 0.01},
             {"id": "B", "weight": 0.5, "return": 0.02}
@@ -237,16 +229,17 @@ fn return_contribution_rejects_mixed_benchmark_fields() {
 #[test]
 fn return_contribution_rejects_zero_portfolio_weight_for_benchmark_relative() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "weighting": "gross",
         "positions": [
             {"id": "A", "market_value": 0.0, "return": 0.01, "benchmark_weight": 1.0, "benchmark_return": 0.01}
         ]
     });
 
+    // An all-zero book has no market-value weights at all, so it is rejected
+    // before benchmark-relative weights are considered.
     let err = attribute_return_contribution_json(&spec.to_string())
         .expect_err("benchmark-relative attribution requires normalized portfolio weights");
-    assert!(err.to_string().contains("portfolio weights"));
+    assert!(err.to_string().contains("all zero"), "{err}");
 }
 
 /// Audit fix: `net_market_value` weighting on a near-flat long/short book
@@ -256,7 +249,6 @@ fn return_contribution_rejects_zero_portfolio_weight_for_benchmark_relative() {
 #[test]
 fn return_contribution_warns_on_near_zero_net_market_value() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "weighting": "net_market_value",
         "positions": [
             {"id": "LONG", "market_value": 1000.0, "return": 0.01},
@@ -283,7 +275,6 @@ fn return_contribution_warns_on_near_zero_net_market_value() {
 #[test]
 fn return_contribution_warns_on_explicit_weights_not_summing_to_one() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "positions": [
             {"id": "A", "weight": 0.5, "return": 0.01},
             {"id": "B", "weight": 0.3, "return": 0.02}
@@ -306,7 +297,6 @@ fn return_contribution_warns_on_explicit_weights_not_summing_to_one() {
 #[test]
 fn return_contribution_no_warning_for_unit_sum_explicit_weights() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "positions": [
             {"id": "A", "weight": 0.5, "return": 0.01},
             {"id": "B", "weight": 0.5, "return": 0.02}
@@ -328,7 +318,6 @@ fn return_contribution_no_warning_for_unit_sum_explicit_weights() {
 #[test]
 fn return_contribution_reports_specific_return_with_factors() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "positions": [
             {"id": "A", "weight": 1.0, "return": 0.015}
         ],
@@ -352,7 +341,6 @@ fn return_contribution_reports_specific_return_with_factors() {
 #[test]
 fn return_contribution_omits_specific_return_without_factors() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "positions": [
             {"id": "A", "weight": 1.0, "return": 0.015}
         ]
@@ -384,7 +372,6 @@ fn return_contribution_omits_specific_return_without_factors() {
 #[test]
 fn return_contribution_brinson_degenerate_groups_use_standard_conventions() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "positions": [
             {
                 "id": "TECH",
@@ -452,7 +439,6 @@ fn return_contribution_brinson_degenerate_groups_use_standard_conventions() {
 #[test]
 fn return_contribution_rejects_exactly_flat_net_market_value_book() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "weighting": "net_market_value",
         "positions": [
             {"id": "LONG", "market_value": 100.0, "return": 0.05},
@@ -478,7 +464,6 @@ fn return_contribution_rejects_exactly_flat_net_market_value_book() {
 #[test]
 fn return_contribution_no_warning_for_ordinary_net_book() {
     let spec = json!({
-        "as_of": "2026-01-02",
         "weighting": "net_market_value",
         "positions": [
             {"id": "A", "market_value": 6000.0, "return": 0.01},
@@ -508,7 +493,7 @@ fn brinson_rejects_offsetting_group_with_nonzero_contribution() {
             positions[0]["benchmark_return"] = json!(0.1);
         }
         positions.as_array_mut().unwrap().push(json!({"id": "ANCHOR", "weight": if side == "portfolio" { 1.0 } else { 0.0 }, "return": 0.0, "groups": {"sector": "cash"}, "benchmark_weight": if side == "benchmark" { 1.0 } else { 0.0 }, "benchmark_return": 0.0}));
-        let spec = json!({"as_of": "2026-01-02", "positions": positions});
+        let spec = json!({"positions": positions});
         let error = attribute_return_contribution_json(&spec.to_string()).unwrap_err();
         assert!(
             error
@@ -587,4 +572,99 @@ fn return_contribution_group_table_preserves_order_and_nulls() {
         empty.columns[2].data,
         TableColumnData::NullableFloat64(vec![])
     );
+}
+
+/// Audit 2026-12-06 Q8 (decision D6) and return-contribution validation gaps.
+#[test]
+fn return_contribution_rejects_ill_defined_books() {
+    let run = |spec: Value| {
+        let spec: ReturnContributionSpec = serde_json::from_value(spec).expect("spec shape");
+        attribute_return_contribution(&spec)
+    };
+    // Long 40 at +10% and short −100 at −5% earn +9, but the net market value
+    // is −60: net-MV weights would report −15%.
+    let net_short = run(json!({
+        "weighting": "net_market_value",
+        "positions": [
+            {"id": "LONG", "market_value": 40.0, "return": 0.10},
+            {"id": "SHORT", "market_value": -100.0, "return": -0.05}
+        ]
+    }));
+    let error = net_short.expect_err("a net-short book has no net-MV weights");
+    assert!(error.to_string().contains("negative"), "{error}");
+
+    // The same book under gross weighting is fine: 40·0.10/140 + (−100)(−0.05)/140.
+    let gross = run(json!({
+        "positions": [
+            {"id": "LONG", "market_value": 40.0, "return": 0.10},
+            {"id": "SHORT", "market_value": -100.0, "return": -0.05}
+        ]
+    }))
+    .expect("gross weighting");
+    assert!((gross.portfolio_return - 9.0 / 140.0).abs() < 1e-12);
+
+    let duplicate = run(json!({
+        "positions": [
+            {"id": "A", "weight": 0.5, "return": 0.01},
+            {"id": "A", "weight": 0.5, "return": 0.02}
+        ]
+    }));
+    assert!(
+        duplicate
+            .expect_err("duplicate ids")
+            .to_string()
+            .contains("more than once")
+    );
+
+    let all_zero = run(json!({
+        "positions": [
+            {"id": "A", "market_value": 0.0, "return": 0.01},
+            {"id": "B", "market_value": 0.0, "return": 0.02}
+        ]
+    }));
+    assert!(
+        all_zero
+            .expect_err("all-zero book")
+            .to_string()
+            .contains("all zero")
+    );
+}
+
+/// A weighting mode normalizes market values. With explicit weights it would
+/// have no effect, so naming one is an error rather than silently ignored;
+/// omitting it is accepted.
+#[test]
+fn return_contribution_rejects_a_weighting_mode_with_explicit_weights() {
+    let weighted = |weighting: Option<&str>| {
+        let mut spec = json!({
+            "positions": [
+                {"id": "A", "weight": 0.6, "return": 0.01},
+                {"id": "B", "weight": 0.4, "return": 0.02}
+            ]
+        });
+        if let Some(weighting) = weighting {
+            spec["weighting"] = json!(weighting);
+        }
+        attribute_return_contribution_json(&spec.to_string())
+    };
+    weighted(None).expect("explicit weights take no weighting mode");
+    for mode in ["gross", "net_market_value"] {
+        let error = weighted(Some(mode)).expect_err("a weighting mode with explicit weights");
+        assert!(error.to_string().contains("explicit weights"), "{error}");
+    }
+}
+
+/// `"unknown"` names the bucket of positions missing a group dimension. A
+/// supplied key of that name would silently merge with it, so it is rejected.
+#[test]
+fn return_contribution_reserves_the_unknown_group_key() {
+    let spec = json!({
+        "positions": [
+            {"id": "A", "weight": 0.5, "return": 0.01, "groups": {"sector": "unknown"}},
+            {"id": "B", "weight": 0.5, "return": 0.02}
+        ]
+    });
+    let error =
+        attribute_return_contribution_json(&spec.to_string()).expect_err("the reserved group key");
+    assert!(error.to_string().contains("reserved"), "{error}");
 }

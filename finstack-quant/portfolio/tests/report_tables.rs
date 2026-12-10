@@ -1611,6 +1611,13 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
             MetricId::custom(key),
             AggregatedMetric {
                 metric_id: key.to_owned(),
+                basis: finstack_quant_valuations::metrics::MetricBasis::new(
+                    finstack_quant_valuations::metrics::MetricAggregation::NativeMoney,
+                    finstack_quant_valuations::metrics::ShockBasis::DirectRate,
+                ),
+                currency: Some(Currency::USD),
+                theta_period_days: None,
+                missing_positions: vec![],
                 total,
                 by_entity: by_entity
                     .into_iter()
@@ -1627,7 +1634,20 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
     let table = metrics
         .bucketed_table(&MetricId::BucketedDv01)
         .expect("bucketed table");
-    assert_shape(&table, &["components", "total", "by_entity"], 2);
+    assert_shape(
+        &table,
+        &[
+            "components",
+            "total",
+            "by_entity",
+            "basis",
+            "currency",
+            "theta_period_days",
+            "missing_positions",
+            "complete",
+        ],
+        2,
+    );
     let components: Vec<serde_json::Value> = text(&table, "components")
         .iter()
         .map(|c| serde_json::from_str(c).expect("json"))
@@ -1649,7 +1669,20 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
     let none = metrics
         .bucketed_table(&MetricId::custom("bucketed_vega"))
         .expect("unmatched base");
-    assert_shape(&none, &["components", "total", "by_entity"], 0);
+    assert_shape(
+        &none,
+        &[
+            "components",
+            "total",
+            "by_entity",
+            "basis",
+            "currency",
+            "theta_period_days",
+            "missing_positions",
+            "complete",
+        ],
+        0,
+    );
 }
 
 fn netting_set(

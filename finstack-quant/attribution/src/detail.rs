@@ -678,7 +678,7 @@ pub struct SensitivityBucket {
 /// | Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |
 /// | Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |
 /// | Metrics-based | `Vol`, `Volga` | `vol_pnl` |
-/// | Metrics-based | `Fx` | `fx_pnl` |
+/// | Metrics-based | `Fx`, `FxGamma` | `fx_pnl` |
 /// | Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |
 /// | Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |
 /// | Metrics-based | `ModelParameters` | `model_params_pnl` |

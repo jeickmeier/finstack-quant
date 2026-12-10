@@ -98,7 +98,7 @@ class ApplicationReport(_FactoryOnly):
         -------
         list[dict[str, Any]]
             Structured warnings in emission order. Each dict carries a
-            ``kind`` discriminator (``"equity_not_found"``,
+            ``kind`` discriminator (``"unresolved_target"``,
             ``"discount_curve_heuristic"``,
             ...) plus variant-specific fields. Empty when the scenario applied
             cleanly.
@@ -152,8 +152,8 @@ class ApplicationReport(_FactoryOnly):
         -------
         dict[str, Any]
             Invalidation record with ``market_targets``,
-            ``changed_instrument_indices``, ``as_of_changed``,
-            ``portfolio_shape_changed``, and ``all_dirty`` keys, used
+            ``changed_instrument_indices``, ``as_of_changed`` and
+            ``all_dirty`` keys, used
             downstream for precise cache invalidation.
 
         Notes
@@ -336,13 +336,15 @@ class ApplicationReport(_FactoryOnly):
 
     def to_carry_table(self) -> ArrowTable:
         """
-        Export per-instrument carry from the time roll as an :class:`~finstack_quant.core.table.ArrowTable`, one row per instrument and currency.
+        Export per-instrument carry from the time roll as an :class:`~finstack_quant.core.table.ArrowTable`, one row per instrument.
 
         Returns
         -------
         ArrowTable
-            Columns ``instrument_id``, ``amount`` (carry P&L as a float) and
-            ``currency`` (ISO-4217 code). Empty when the scenario had no
+            Columns ``instrument_id``, ``amount`` (carry P&L as a float, in
+            the instrument's PV currency, with any cash paid in another
+            currency converted at its payment-date FX rate) and ``currency``
+            (ISO-4217 code of that PV currency). Empty when the scenario had no
             ``time_roll_forward`` or no instruments were supplied.
 
         Raises
@@ -708,8 +710,8 @@ def apply_scenario(
         Typed instruments (``Bond``, ``CreditDefaultSwap``, ...) or canonical
         instrument-envelope dicts. Required when the scenario contains
         instrument-scoped operations; also used for carry under
-        ``time_roll_forward``. Shocked copies are returned as canonical envelope JSON strings in
-        ``ApplicationResult.instruments``.
+        ``time_roll_forward``. Shocked copies are returned as canonical
+        instrument-envelope dicts in ``ApplicationResult.instruments``.
     config : FinstackConfig | None, default None
         Library configuration (rounding policy stamped into ``report.meta``);
         ``None`` uses the library default.
@@ -731,12 +733,17 @@ def apply_scenario(
     TypeError
         If ``scenario`` is not a ``ScenarioSpec``.
     ValueError
-        If an input fails to parse or validate, or the scenario contains
-        instrument-scoped operations and ``instruments`` is ``None`` (the Rust
-        engine rejects it after validating the scenario).
+        If an input fails to parse or validate (including an identifier with
+        leading or trailing whitespace), the scenario contains
+        instrument-scoped operations and ``instruments`` is ``None``, a
+        statement operation or rate binding has no model, or a forecast shock
+        targets a node with no explicit forecast value and no forecast spec.
+        These are raised before the market is changed.
     KeyError
-        If the scenario references market data, statement nodes, tenors or
-        instruments that do not exist.
+        If the scenario references curves, surfaces, statement nodes,
+        rate-binding curves, tenors or instruments that do not exist. An
+        equity id or instrument filter that resolves to nothing is not an
+        error: it is an ``unresolved_target`` warning and is not counted.
     RuntimeError
         If the engine fails internally.
 

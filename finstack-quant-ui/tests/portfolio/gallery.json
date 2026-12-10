@@ -144,7 +144,70 @@
           "metric_scale": 1,
           "risk_metrics_complete": true,
           "metric_bases": {
-            "theta": "theta_period_money"
+            "dv01": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "theta": {
+              "aggregation": "theta_period_money",
+              "shock": "none"
+            },
+            "cs01": {
+              "aggregation": "native_money",
+              "shock": "z_spread"
+            },
+            "bucketed_dv01::USD-TREASURY::10y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::15y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::1y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::20y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::2y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::30y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::3m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::3y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::5y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::6m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::7y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "cs01::US912828XG33": {
+              "aggregation": "native_money",
+              "shock": "z_spread"
+            }
           },
           "valuation_result": {
             "schema_version": 1,
@@ -225,7 +288,106 @@
           "risk_metrics_complete": true,
           "inapplicable_metrics": ["cs01"],
           "metric_bases": {
-            "theta": "theta_period_money"
+            "dv01": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "theta": {
+              "aggregation": "theta_period_money",
+              "shock": "none"
+            },
+            "bucketed_dv01::USD-OIS::10y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::15y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::1y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::20y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::2y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::30y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::3m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::3y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::5y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::6m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::7y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::10y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::15y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::1y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::20y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::2y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::30y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::3m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::3y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::5y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::6m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::7y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            }
           },
           "valuation_result": {
             "schema_version": 1,
@@ -321,6 +483,13 @@
       "aggregated": {
         "dv01": {
           "metric_id": "dv01",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 3765.784979408956,
           "by_entity": {
             "CREDIT": -926.849834896042,
@@ -329,6 +498,13 @@
         },
         "bucketed_dv01": {
           "metric_id": "bucketed_dv01",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 3765.7848070940236,
           "by_entity": {
             "CREDIT": -926.8498233540449,
@@ -337,6 +513,13 @@
         },
         "theta": {
           "metric_id": "theta",
+          "basis": {
+            "aggregation": "theta_period_money",
+            "shock": "none"
+          },
+          "currency": "USD",
+          "theta_period_days": 1,
+          "missing_positions": [],
           "total": 92.71410150500014,
           "by_entity": {
             "CREDIT": 91.96743388101459,
@@ -345,6 +528,13 @@
         },
         "cs01": {
           "metric_id": "cs01",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "z_spread"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -908.5606900539715,
           "by_entity": {
             "CREDIT": -908.5606900539715
@@ -352,6 +542,13 @@
         },
         "bucketed_dv01::USD-TREASURY::10y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::10y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -786.97045022354,
           "by_entity": {
             "CREDIT": -786.97045022354
@@ -359,6 +556,13 @@
         },
         "bucketed_dv01::USD-TREASURY::15y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::15y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -9.564487969852053,
           "by_entity": {
             "CREDIT": -9.564487969852053
@@ -366,6 +570,13 @@
         },
         "bucketed_dv01::USD-TREASURY::1y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::1y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -3.58103819785174,
           "by_entity": {
             "CREDIT": -3.58103819785174
@@ -373,6 +584,13 @@
         },
         "bucketed_dv01::USD-TREASURY::20y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::20y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "CREDIT": 0
@@ -380,6 +598,13 @@
         },
         "bucketed_dv01::USD-TREASURY::2y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::2y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -7.983243822818622,
           "by_entity": {
             "CREDIT": -7.983243822818622
@@ -387,6 +612,13 @@
         },
         "bucketed_dv01::USD-TREASURY::30y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::30y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "CREDIT": 0
@@ -394,6 +626,13 @@
         },
         "bucketed_dv01::USD-TREASURY::3m": {
           "metric_id": "bucketed_dv01::USD-TREASURY::3m",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "CREDIT": 0
@@ -401,6 +640,13 @@
         },
         "bucketed_dv01::USD-TREASURY::3y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::3y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -19.09735236968845,
           "by_entity": {
             "CREDIT": -19.09735236968845
@@ -408,6 +654,13 @@
         },
         "bucketed_dv01::USD-TREASURY::5y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::5y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -36.43549219018314,
           "by_entity": {
             "CREDIT": -36.43549219018314
@@ -415,6 +668,13 @@
         },
         "bucketed_dv01::USD-TREASURY::6m": {
           "metric_id": "bucketed_dv01::USD-TREASURY::6m",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -1.0353061084169894,
           "by_entity": {
             "CREDIT": -1.0353061084169894
@@ -422,6 +682,13 @@
         },
         "bucketed_dv01::USD-TREASURY::7y": {
           "metric_id": "bucketed_dv01::USD-TREASURY::7y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -62.18245247169398,
           "by_entity": {
             "CREDIT": -62.18245247169398
@@ -429,6 +696,13 @@
         },
         "cs01::US912828XG33": {
           "metric_id": "cs01::US912828XG33",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "z_spread"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -908.5606900539715,
           "by_entity": {
             "CREDIT": -908.5606900539715
@@ -436,6 +710,13 @@
         },
         "bucketed_dv01::USD-OIS::10y": {
           "metric_id": "bucketed_dv01::USD-OIS::10y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -443,6 +724,13 @@
         },
         "bucketed_dv01::USD-OIS::15y": {
           "metric_id": "bucketed_dv01::USD-OIS::15y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -450,6 +738,13 @@
         },
         "bucketed_dv01::USD-OIS::1y": {
           "metric_id": "bucketed_dv01::USD-OIS::1y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0.011884785373695195,
           "by_entity": {
             "RATES": 0.011884785373695195
@@ -457,6 +752,13 @@
         },
         "bucketed_dv01::USD-OIS::20y": {
           "metric_id": "bucketed_dv01::USD-OIS::20y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -464,6 +766,13 @@
         },
         "bucketed_dv01::USD-OIS::2y": {
           "metric_id": "bucketed_dv01::USD-OIS::2y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0.02908076415769756,
           "by_entity": {
             "RATES": 0.02908076415769756
@@ -471,6 +780,13 @@
         },
         "bucketed_dv01::USD-OIS::30y": {
           "metric_id": "bucketed_dv01::USD-OIS::30y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -478,6 +794,13 @@
         },
         "bucketed_dv01::USD-OIS::3m": {
           "metric_id": "bucketed_dv01::USD-OIS::3m",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -2.4665219095768407,
           "by_entity": {
             "RATES": -2.4665219095768407
@@ -485,6 +808,13 @@
         },
         "bucketed_dv01::USD-OIS::3y": {
           "metric_id": "bucketed_dv01::USD-OIS::3y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -0.07650681608356535,
           "by_entity": {
             "RATES": -0.07650681608356535
@@ -492,6 +822,13 @@
         },
         "bucketed_dv01::USD-OIS::5y": {
           "metric_id": "bucketed_dv01::USD-OIS::5y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 21.369538261089474,
           "by_entity": {
             "RATES": 21.369538261089474
@@ -499,6 +836,13 @@
         },
         "bucketed_dv01::USD-OIS::6m": {
           "metric_id": "bucketed_dv01::USD-OIS::6m",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 1.249486719025299,
           "by_entity": {
             "RATES": 1.249486719025299
@@ -506,6 +850,13 @@
         },
         "bucketed_dv01::USD-OIS::7y": {
           "metric_id": "bucketed_dv01::USD-OIS::7y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0.41025575157254934,
           "by_entity": {
             "RATES": 0.41025575157254934
@@ -513,6 +864,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::10y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::10y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -520,6 +878,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::15y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::15y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -527,6 +892,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::1y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::1y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 25.560969347134233,
           "by_entity": {
             "RATES": 25.560969347134233
@@ -534,6 +906,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::20y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::20y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -541,6 +920,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::2y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::2y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 69.61118438548874,
           "by_entity": {
             "RATES": 69.61118438548874
@@ -548,6 +934,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::30y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::30y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -555,6 +948,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::3m": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::3m",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -11.835066031781025,
           "by_entity": {
             "RATES": -11.835066031781025
@@ -562,6 +962,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::3y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::3y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 111.51645179034676,
           "by_entity": {
             "RATES": 111.51645179034676
@@ -569,6 +976,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::5y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::5y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 4428.903045841842,
           "by_entity": {
             "RATES": 4428.903045841842
@@ -576,6 +990,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::6m": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::6m",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 6.566448904690333,
           "by_entity": {
             "RATES": 6.566448904690333
@@ -583,6 +1004,13 @@
         },
         "bucketed_dv01::USD-SOFR-3M::7y": {
           "metric_id": "bucketed_dv01::USD-SOFR-3M::7y",
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 41.78437865478918,
           "by_entity": {
             "RATES": 41.78437865478918
@@ -610,6 +1038,72 @@
             "bucketed_dv01::USD-TREASURY::7y": -62.18245247169398,
             "cs01::US912828XG33": -908.5606900539715,
             "theta_period_days": 1
+          },
+          "metric_bases": {
+            "dv01": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "theta": {
+              "aggregation": "theta_period_money",
+              "shock": "none"
+            },
+            "cs01": {
+              "aggregation": "native_money",
+              "shock": "z_spread"
+            },
+            "bucketed_dv01::USD-TREASURY::10y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::15y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::1y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::20y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::2y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::30y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::3m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::3y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::5y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::6m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-TREASURY::7y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "cs01::US912828XG33": {
+              "aggregation": "native_money",
+              "shock": "z_spread"
+            }
           }
         },
         "IRS-1": {
@@ -641,6 +1135,108 @@
             "bucketed_dv01::USD-SOFR-3M::6m": 6.566448904690333,
             "bucketed_dv01::USD-SOFR-3M::7y": 41.78437865478918,
             "theta_period_days": 1
+          },
+          "metric_bases": {
+            "dv01": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "theta": {
+              "aggregation": "theta_period_money",
+              "shock": "none"
+            },
+            "bucketed_dv01::USD-OIS::10y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::15y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::1y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::20y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::2y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::30y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::3m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::3y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::5y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::6m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-OIS::7y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::10y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::15y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::1y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::20y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::2y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::30y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::3m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::3y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::5y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::6m": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "bucketed_dv01::USD-SOFR-3M::7y": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            }
           }
         }
       },
@@ -655,6 +1251,14 @@
     "entries": [
       {
         "components": ["USD-TREASURY", "10y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -786.97045022354,
         "by_entity": {
           "CREDIT": -786.97045022354
@@ -662,6 +1266,14 @@
       },
       {
         "components": ["USD-TREASURY", "15y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -9.564487969852053,
         "by_entity": {
           "CREDIT": -9.564487969852053
@@ -669,6 +1281,14 @@
       },
       {
         "components": ["USD-TREASURY", "1y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -3.58103819785174,
         "by_entity": {
           "CREDIT": -3.58103819785174
@@ -676,6 +1296,14 @@
       },
       {
         "components": ["USD-TREASURY", "20y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "CREDIT": 0
@@ -683,6 +1311,14 @@
       },
       {
         "components": ["USD-TREASURY", "2y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -7.983243822818622,
         "by_entity": {
           "CREDIT": -7.983243822818622
@@ -690,6 +1326,14 @@
       },
       {
         "components": ["USD-TREASURY", "30y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "CREDIT": 0
@@ -697,6 +1341,14 @@
       },
       {
         "components": ["USD-TREASURY", "3m"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "CREDIT": 0
@@ -704,6 +1356,14 @@
       },
       {
         "components": ["USD-TREASURY", "3y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -19.09735236968845,
         "by_entity": {
           "CREDIT": -19.09735236968845
@@ -711,6 +1371,14 @@
       },
       {
         "components": ["USD-TREASURY", "5y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -36.43549219018314,
         "by_entity": {
           "CREDIT": -36.43549219018314
@@ -718,6 +1386,14 @@
       },
       {
         "components": ["USD-TREASURY", "6m"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -1.0353061084169894,
         "by_entity": {
           "CREDIT": -1.0353061084169894
@@ -725,6 +1401,14 @@
       },
       {
         "components": ["USD-TREASURY", "7y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -62.18245247169398,
         "by_entity": {
           "CREDIT": -62.18245247169398
@@ -732,6 +1416,14 @@
       },
       {
         "components": ["USD-OIS", "10y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "RATES": 0
@@ -739,6 +1431,14 @@
       },
       {
         "components": ["USD-OIS", "15y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "RATES": 0
@@ -746,6 +1446,14 @@
       },
       {
         "components": ["USD-OIS", "1y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0.011884785373695195,
         "by_entity": {
           "RATES": 0.011884785373695195
@@ -753,6 +1461,14 @@
       },
       {
         "components": ["USD-OIS", "20y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "RATES": 0
@@ -760,6 +1476,14 @@
       },
       {
         "components": ["USD-OIS", "2y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0.02908076415769756,
         "by_entity": {
           "RATES": 0.02908076415769756
@@ -767,6 +1491,14 @@
       },
       {
         "components": ["USD-OIS", "30y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "RATES": 0
@@ -774,6 +1506,14 @@
       },
       {
         "components": ["USD-OIS", "3m"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -2.4665219095768407,
         "by_entity": {
           "RATES": -2.4665219095768407
@@ -781,6 +1521,14 @@
       },
       {
         "components": ["USD-OIS", "3y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -0.07650681608356535,
         "by_entity": {
           "RATES": -0.07650681608356535
@@ -788,6 +1536,14 @@
       },
       {
         "components": ["USD-OIS", "5y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 21.369538261089474,
         "by_entity": {
           "RATES": 21.369538261089474
@@ -795,6 +1551,14 @@
       },
       {
         "components": ["USD-OIS", "6m"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 1.249486719025299,
         "by_entity": {
           "RATES": 1.249486719025299
@@ -802,6 +1566,14 @@
       },
       {
         "components": ["USD-OIS", "7y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0.41025575157254934,
         "by_entity": {
           "RATES": 0.41025575157254934
@@ -809,6 +1581,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "10y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "RATES": 0
@@ -816,6 +1596,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "15y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "RATES": 0
@@ -823,6 +1611,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "1y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 25.560969347134233,
         "by_entity": {
           "RATES": 25.560969347134233
@@ -830,6 +1626,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "20y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "RATES": 0
@@ -837,6 +1641,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "2y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 69.61118438548874,
         "by_entity": {
           "RATES": 69.61118438548874
@@ -844,6 +1656,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "30y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 0,
         "by_entity": {
           "RATES": 0
@@ -851,6 +1671,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "3m"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": -11.835066031781025,
         "by_entity": {
           "RATES": -11.835066031781025
@@ -858,6 +1686,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "3y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 111.51645179034676,
         "by_entity": {
           "RATES": 111.51645179034676
@@ -865,6 +1701,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "5y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 4428.903045841842,
         "by_entity": {
           "RATES": 4428.903045841842
@@ -872,6 +1716,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "6m"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 6.566448904690333,
         "by_entity": {
           "RATES": 6.566448904690333
@@ -879,6 +1731,14 @@
       },
       {
         "components": ["USD-SOFR-3M", "7y"],
+        "complete": true,
+        "basis": {
+          "aggregation": "native_money",
+          "shock": "direct_rate"
+        },
+        "currency": "USD",
+        "theta_period_days": null,
+        "missing_positions": [],
         "total": 41.78437865478918,
         "by_entity": {
           "RATES": 41.78437865478918

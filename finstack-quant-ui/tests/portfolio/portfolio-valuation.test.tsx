@@ -243,7 +243,9 @@ it("summarizes the total, the stamped FX policy and entities in registration ord
     "CREDIT",
   ]);
   expect(within(rows[1]!).getByTitle("8947.12416337314")).toBeTruthy();
-  expect(screen.getByText("No position fell back to PV only.")).toBeTruthy();
+  expect(
+    screen.getByText("No position had a failed risk calculation."),
+  ).toBeTruthy();
 });
 it("lists degraded positions with their native risk error", () => {
   const valuation = structuredClone(galleryReport.valuation);
@@ -305,7 +307,7 @@ it("shows a position without a valuation result and the empty, loading and error
 it("charts the series per curve in Rust order and lists aggregated, position and note values as returned", async () => {
   const metrics = structuredClone(galleryReport.metrics);
   metrics.skipped_metrics = [
-    { position_id: "IRS-1", metric_id: "theta", value: Number.NaN },
+    { position_id: "IRS-1", metric_id: "theta", value: "NaN" },
   ];
   render(
     <PortfolioMetrics
@@ -334,6 +336,7 @@ it("charts the series per curve in Rust order and lists aggregated, position and
   )!;
   expect([...dv01.cells].map((cell) => cell.textContent)).toEqual([
     "dv01",
+    "USD · direct rate",
     String(metrics.aggregated.dv01!.total),
     String(metrics.aggregated.dv01!.by_entity.CREDIT),
     String(metrics.aggregated.dv01!.by_entity.RATES),
@@ -350,6 +353,30 @@ it("charts the series per curve in Rust order and lists aggregated, position and
   expect(
     within(byPosition).getByText("bucketed_dv01::USD-SOFR-3M::5y"),
   ).toBeTruthy();
+});
+it("keeps partial risk out of charts and labels missing contributions", () => {
+  const metrics = structuredClone(galleryReport.metrics);
+  const first = gallerySeries.entries[0]!;
+  const id = [gallerySeries.base, ...first.components].join("::");
+  metrics.subtotals = {
+    [id]: [{ ...metrics.aggregated[id]!, missing_positions: ["IRS-1"] }],
+  };
+  delete metrics.aggregated[id];
+  metrics.inapplicable_positions = { delta: ["BOND-1"] };
+  render(
+    <PortfolioMetrics
+      report={{ ...galleryReport, metrics }}
+      series={{
+        base: gallerySeries.base,
+        entries: [{ ...first, complete: false, missing_positions: ["IRS-1"] }],
+      }}
+    />,
+  );
+  expect(screen.queryByRole("img")).toBeNull();
+  const groups = screen.getByRole("region", { name: "Risk subtotals" });
+  expect(within(groups).getByText("Missing IRS-1")).toBeTruthy();
+  expect(within(groups).getByText(id)).toBeTruthy();
+  expect(screen.getByText("delta · BOND-1")).toBeTruthy();
 });
 function Connected({ request }: { request: PortfolioValuationRequest }) {
   const report = useValuePortfolio(request);

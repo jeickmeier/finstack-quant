@@ -990,6 +990,23 @@ impl TermLoan {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
+    fn credit_spread_basis(
+        &self,
+        id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> finstack_quant_valuations_core::metrics::ShockBasis {
+        use finstack_quant_valuations_core::metrics::ShockBasis;
+        let tree = self.default_model() == finstack_quant_valuations_core::pricer::ModelKey::Tree;
+        if tree && self.credit_curve_id.is_some() {
+            ShockBasis::ParSpread
+        } else if tree
+            && id.base_str() == finstack_quant_valuations_core::metrics::MetricId::Cs01.as_str()
+        {
+            ShockBasis::OptionAdjustedSpread
+        } else {
+            ShockBasis::ZSpread
+        }
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }

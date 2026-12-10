@@ -19,6 +19,12 @@ use std::sync::Arc;
 /// to supply a metric configuration or the history required by historical VaR.
 #[derive(Clone, Default)]
 pub struct PricingOptions {
+    /// Existing owner of the instrument borrowed by this request. Native risk
+    /// contexts can retain this Arc instead of copying the concrete instrument.
+    /// An owner for a different instrument is ignored, including when an
+    /// override delegates pricing to a transformed instrument.
+    #[doc(hidden)]
+    pub instrument_owner: Option<Arc<dyn crate::instruments::Instrument>>,
     /// Optional configuration for metric computation (bump sizes, tolerances, etc.)
     pub config: Option<Arc<FinstackConfig>>,
     /// Optional market history for Historical VaR / Expected Shortfall metrics
@@ -40,6 +46,12 @@ pub struct PricingOptions {
     /// Whether to attach a step trace to the result's `explanation` field.
     /// Disabled by default.
     pub explain: ExplainOpts,
+    /// Retain the canonical base result when its requested metric batch fails.
+    ///
+    /// Defaults to strict enrichment. When enabled, inspect
+    /// [`crate::results::ValuationResult::metric_failure`] before consuming
+    /// risk. Pricing, validation and required detail failures still abort.
+    pub retain_base_on_metric_failure: bool,
 }
 
 impl PricingOptions {

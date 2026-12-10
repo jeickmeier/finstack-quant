@@ -455,6 +455,16 @@ impl CashflowSpec {
         }
     }
 
+    /// Coupon payment mode of the underlying leg, including amortizing bonds.
+    pub(crate) fn coupon_type(&self) -> finstack_quant_cashflows::builder::CouponType {
+        match self {
+            Self::Fixed(spec) => spec.coupon_type,
+            Self::Floating(spec) => spec.coupon_type,
+            Self::StepUp(spec) => spec.coupon_type,
+            Self::Amortizing { base, .. } => base.coupon_type(),
+        }
+    }
+
     /// Convert the coupon leg to pay entirely in cash.
     ///
     /// Sets `coupon_type` to [`CouponType::Cash`] on the fixed, floating or

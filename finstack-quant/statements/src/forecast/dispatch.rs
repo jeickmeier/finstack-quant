@@ -23,7 +23,9 @@ pub(crate) fn apply_forecast_for_node(
     node_id: &str,
 ) -> Result<ForecastSeries> {
     let mut results = apply_forecast_unbounded(parameters, base_value, forecast_periods, node_id)?;
-    apply_bounds(parameters, &mut results);
+    for value in results.values_mut() {
+        *value = apply_bounds(*value, parameters.bounds());
+    }
     Ok(results)
 }
 
@@ -116,8 +118,7 @@ pub(crate) fn apply_forecast(
     }
 }
 
-/// Clamp generated forecast values to the optional `min` / `max` bounds of
-/// `parameters`.
+/// Clamp one published forecast value to its optional minimum and maximum.
 ///
 /// Bounds are a cross-cutting feature accepted by every forecast method:
 /// ratios that must stay in a band (payout, capital ratios), levels that
@@ -133,27 +134,20 @@ pub(crate) fn apply_forecast(
 ///
 /// # Arguments
 ///
-/// * `parameters` - Forecast parameters; reads the optional `min` and `max`
+/// * `value` - Raw forecast level in the node's units.
+/// * `bounds` - Optional `min` and `max`
 ///   bounds, each a finite number in the node's own units
 ///   with `min <= max`, as validated with the model
-/// * `results` - Generated per-period values, clamped in place
-pub(crate) fn apply_bounds(parameters: &ForecastSpec, results: &mut ForecastSeries) {
-    let (min, max) = parameters.bounds();
-    if min.is_none() && max.is_none() {
-        return;
+pub(crate) fn apply_bounds(mut value: f64, bounds: (Option<f64>, Option<f64>)) -> f64 {
+    if !value.is_finite() {
+        return value;
     }
-
-    for value in results.values_mut() {
-        // Missing/non-finite observations retain their evaluator diagnostics;
-        // f64::min/max would silently turn NaN into the finite bound.
-        if !value.is_finite() {
-            continue;
-        }
-        if let Some(lo) = min {
-            *value = value.max(lo);
-        }
-        if let Some(hi) = max {
-            *value = value.min(hi);
-        }
+    let (min, max) = bounds;
+    if let Some(lo) = min {
+        value = value.max(lo);
     }
+    if let Some(hi) = max {
+        value = value.min(hi);
+    }
+    value
 }

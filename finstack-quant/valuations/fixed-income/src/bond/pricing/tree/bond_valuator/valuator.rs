@@ -133,7 +133,15 @@ impl BondValuator {
         time_steps: Vec<f64>,
     ) -> Result<Self> {
         let grid_day_count = market.get_discount(&bond.discount_curve_id)?.day_count();
-        Self::new_with_time_steps_and_day_count(bond, market, as_of, time_steps, grid_day_count)
+        let schedule = bond.full_cashflow_schedule(market, as_of)?;
+        Self::new_with_time_steps_and_day_count(
+            bond,
+            market,
+            as_of,
+            time_steps,
+            grid_day_count,
+            &schedule,
+        )
     }
 
     /// Get the total holder-view cashflow amount at this time step.

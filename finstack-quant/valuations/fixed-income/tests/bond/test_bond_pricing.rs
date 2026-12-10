@@ -317,3 +317,42 @@ fn test_bond_multiple_metrics_determinism() {
         }
     }
 }
+
+/// A fixed bond valued the day before issue. Holder-view bond PV values
+/// coupons and redemption only; the purchase price paid at issue is not in
+/// it, so the opening-draw exclusion keeps the one-day theta across issue a
+/// small roll rather than a notional-sized jump.
+#[test]
+fn pre_issue_theta_across_issue_date_excludes_the_purchase_draw() {
+    use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
+    use finstack_quant_core::math::interp::ExtrapolationPolicy;
+    use finstack_quant_core::types::Rate;
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
+    let mut bond = Bond::fixed(
+        "PRE-ISSUE",
+        Money::new(1_000.0, Currency::USD).expect("money"),
+        Rate::from_decimal(0.05).expect("rate"),
+        Date::from_calendar_date(2025, Month::January, 3).unwrap(),
+        Date::from_calendar_date(2030, Month::January, 3).unwrap(),
+        StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .expect("bond");
+    bond.metric_pricing_overrides.theta_period = Some(Tenor::parse("1D").expect("1D"));
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (10.0, 0.6)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("curve");
+    let market = MarketContext::new().insert(curve).expect("market");
+    let result = bond
+        .price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
+        .expect("pre-issue theta");
+    let (pv, theta) = (result.value.amount(), result.measures["theta"]);
+    assert!(pv > 800.0, "pre-issue bond PV {pv} must exclude the draw");
+    assert!(theta.abs() < 1.0, "one-day theta across issue {theta}");
+}

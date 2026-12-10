@@ -113,6 +113,21 @@ export type TraceEntry =
  */
 export type RoundingMode = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
 /**
+ * Strongly-typed metric identifier.
+ *
+ * Provides compile-time validation, autocomplete support, and safe refactoring
+ * when metric names change. Covers bond, IRS, deposit, and risk metrics.
+ *
+ * See unit tests and `examples/` for usage.
+ *
+ * This interface was referenced by `ValuationResult1`'s JSON-Schema
+ * via the `definition` "MetricId".
+ *
+ * This interface was referenced by `ValuationResult`'s JSON-Schema
+ * via the `definition` "MetricId".
+ */
+export type MetricId = string;
+/**
  * A phantom-typed identifier that prevents mixing different kinds of IDs.
  *
  * This type wraps a string identifier with a phantom type parameter to ensure
@@ -340,6 +355,31 @@ export type DateWire = string;
  */
 export type DecimalWire = string;
 /**
+ * Coarse classification of an [`Error`] for host-language exception mapping.
+ *
+ * Language bindings map this three-way split onto their native exception
+ * types (Python `KeyError` / `ValueError` / `RuntimeError`; JS error
+ * `kind` of `"not_found"` / `"validation"` / `"computation"`), so the
+ * partition is defined once here, by variant, never by message text.
+ *
+ * This interface was referenced by `ValuationResult1`'s JSON-Schema
+ * via the `definition` "ErrorKind".
+ *
+ * This interface was referenced by `ValuationResult`'s JSON-Schema
+ * via the `definition` "ErrorKind".
+ */
+export type ErrorKind = "not_found" | "validation" | "computation";
+/**
+ * Linear measure basis declared by the instrument's metric owner.
+ *
+ * This interface was referenced by `ValuationResult1`'s JSON-Schema
+ * via the `definition` "MetricAggregation".
+ *
+ * This interface was referenced by `ValuationResult`'s JSON-Schema
+ * via the `definition` "MetricAggregation".
+ */
+export type MetricAggregation = "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
+/**
  * Pricing model selection for the pricer registry.
  *
  * Determines which mathematical model is used to price an instrument.
@@ -436,6 +476,28 @@ export type PositiveF64Wire = number;
  */
 export type SchemaVersion = number;
 /**
+ * Financial experiment underlying a sensitivity in its published unit.
+ *
+ * This interface was referenced by `ValuationResult1`'s JSON-Schema
+ * via the `definition` "ShockBasis".
+ *
+ * This interface was referenced by `ValuationResult`'s JSON-Schema
+ * via the `definition` "ShockBasis".
+ */
+export type ShockBasis =
+  | "none"
+  | "direct_rate"
+  | "discount_rate"
+  | "forward_rate"
+  | "per_curve_rate"
+  | "rate_quote"
+  | "workout_yield"
+  | "callable_oas"
+  | "par_spread"
+  | "z_spread"
+  | "option_adjusted_spread"
+  | "hazard_rate";
+/**
  * Tranche seniority levels
  *
  * This interface was referenced by `ValuationResult1`'s JSON-Schema
@@ -496,6 +558,11 @@ export interface ValuationResult {
   };
   meta: ResultsMeta;
   /**
+   * Failure of a requested risk batch when best effort retained the admitted
+   * base valuation. Absent for successful batches and PV-only requests.
+   */
+  metric_failure?: MetricFailure | null;
+  /**
    * How the result was produced: model, requested date, declared market
    * dependencies, scenario adjustment and sensitivity bump sizes.
    *
@@ -520,6 +587,13 @@ export interface CompositeValuationDetails {
    * Native and reporting-currency results for every top-level leg.
    */
   leg_results: CompositeLegValuation[];
+  /**
+   * Sizing, units and shock convention of each additive output. Preserve
+   * the bases chosen by the contributing legs when exporting a valuation.
+   */
+  metric_bases: {
+    [k: string]: MetricBasis;
+  };
   /**
    * Currency of all reported values and additive risk measures.
    */
@@ -1907,6 +1981,11 @@ export interface ValuationResult1 {
   };
   meta: ResultsMeta;
   /**
+   * Failure of a requested risk batch when best effort retained the admitted
+   * base valuation. Absent for successful batches and PV-only requests.
+   */
+  metric_failure?: MetricFailure | null;
+  /**
    * How the result was produced: model, requested date, declared market
    * dependencies, scenario adjustment and sensitivity bump sizes.
    *
@@ -2028,6 +2107,36 @@ export interface ToleranceConfig {
    * Used for general numerical comparisons where higher tolerance is acceptable.
    */
   generic_epsilon?: number;
+}
+/**
+ * An isolated risk calculation failed after the canonical model admitted PV.
+ *
+ * The failed batch publishes none of its measures. Values already supplied
+ * by the base pricer remain in [`ValuationResult::measures`].
+ *
+ * This interface was referenced by `ValuationResult1`'s JSON-Schema
+ * via the `definition` "MetricFailure".
+ *
+ * This interface was referenced by `ValuationResult`'s JSON-Schema
+ * via the `definition` "MetricFailure".
+ */
+export interface MetricFailure {
+  /**
+   * Typed error category, including the cause of a failed dependency.
+   */
+  cause: "not_found" | "validation" | "computation";
+  /**
+   * Diagnostic from the selected pricer and the failing calculation.
+   */
+  message: string;
+  /**
+   * Calculator or dependency that failed, absent for a batch-wide failure.
+   */
+  metric_id?: MetricId | null;
+  /**
+   * Other requested keys withheld atomically, in original request order.
+   */
+  withheld_metrics: MetricId[];
 }
 /**
  * How a valuation result was produced.
@@ -3098,6 +3207,38 @@ export interface MarketDependencies1 {
    * Typed volatility dependencies in deterministic insertion order.
    */
   volatility_dependencies: VolatilityDependency[];
+}
+/**
+ * Unit and shock declaration for one emitted metric key. The key carries
+ * the factor coordinates, and theta's companion supplies its horizon.
+ *
+ * This interface was referenced by `ValuationResult1`'s JSON-Schema
+ * via the `definition` "MetricBasis".
+ *
+ * This interface was referenced by `ValuationResult`'s JSON-Schema
+ * via the `definition` "MetricBasis".
+ */
+export interface MetricBasis {
+  /**
+   * How signed holding size and reporting FX apply to this output.
+   */
+  aggregation: "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
+  /**
+   * Financial experiment that must agree before amounts can be combined.
+   */
+  shock:
+    | "none"
+    | "direct_rate"
+    | "discount_rate"
+    | "forward_rate"
+    | "per_curve_rate"
+    | "rate_quote"
+    | "workout_yield"
+    | "callable_oas"
+    | "par_spread"
+    | "z_spread"
+    | "option_adjusted_spread"
+    | "hazard_rate";
 }
 /**
  * Currency-tagged monetary amount with safe arithmetic.

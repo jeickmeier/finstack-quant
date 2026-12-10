@@ -87,22 +87,24 @@ impl MetricCalculator for YtmCalculator {
             context.discount_curve_id = Some(discount_curve_id);
             context.day_count = Some(day_count);
         }
-        let flows = context.require_cashflows()?;
-
-        // Time origin is the quote_date (settlement date) to match market convention
-        let bond: &Bond = context.instrument_as()?;
+        let mut spec = crate::bond::pricing::ytm_solver::YtmPricingSpec {
+            day_count,
+            notional,
+            coupon_rate: coupon,
+            compounding: self.compounding,
+            frequency,
+        };
+        if matches!(self.compounding, YieldCompounding::Street) {
+            let timing = super::super::register::maturity_timing(context, quote_ctx.quote_date)?;
+            spec.compounding = timing.compounding;
+            return crate::bond::pricing::ytm_solver::solve_ytm_timed(&timing.timed, dirty, spec);
+        }
         crate::bond::pricing::ytm_solver::solve_bond_ytm(
-            bond,
-            flows,
+            context.instrument_as()?,
+            context.require_cashflows()?,
             quote_ctx.quote_date,
             dirty,
-            crate::bond::pricing::ytm_solver::YtmPricingSpec {
-                day_count,
-                notional,
-                coupon_rate: coupon,
-                compounding: self.compounding,
-                frequency,
-            },
+            spec,
         )
     }
 }

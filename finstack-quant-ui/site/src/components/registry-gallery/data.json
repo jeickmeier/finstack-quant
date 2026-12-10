@@ -48251,7 +48251,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -48617,7 +48616,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": true,
-            "portfolio_shape_changed": false,
             "all_dirty": true
           },
           "applied_shocks": [
@@ -48659,10 +48657,8 @@
               [
                 "US912828XG33",
                 {
-                  "USD": {
-                    "amount": "4613.7452641315",
-                    "currency": "USD"
-                  }
+                  "amount": "4613.7452641315",
+                  "currency": "USD"
                 }
               ]
             ],
@@ -48995,13 +48991,13 @@
             "market_targets": [],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "warnings": [
             {
-              "kind": "equity_not_found",
-              "id": "ACME"
+              "kind": "unresolved_target",
+              "target_kind": "equity",
+              "target": "ACME"
             }
           ],
           "meta": {
@@ -49429,12 +49425,12 @@
                 }
               },
               "pull_to_par": {
-                "amount": "3715.510902290236",
+                "amount": "3715.510902290469",
                 "currency": "USD"
               },
               "roll_down": {
                 "total": {
-                  "amount": "-1627.651714910875",
+                  "amount": "-1627.651714911108",
                   "currency": "USD"
                 }
               }
@@ -49493,7 +49489,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": true,
-              "portfolio_shape_changed": false,
               "all_dirty": true
             },
             "applied_shocks": [
@@ -49811,7 +49806,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": false,
-              "portfolio_shape_changed": false,
               "all_dirty": false
             },
             "applied_shocks": [
@@ -50008,7 +50002,7 @@
               "currency": "USD"
             },
             "rates_curves_pnl": {
-              "amount": "-3818.581617157771",
+              "amount": "-3737.7657389646693",
               "currency": "USD"
             },
             "credit_curves_pnl": {
@@ -50048,7 +50042,7 @@
               "currency": "USD"
             },
             "residual": {
-              "amount": "87.834920219366",
+              "amount": "7.0190420262643",
               "currency": "USD"
             },
             "carry_detail": {
@@ -50058,13 +50052,17 @@
               },
               "coupon_income": {
                 "total": {
-                  "amount": "0",
+                  "amount": "10566.298342541439",
                   "currency": "USD"
                 }
               },
+              "pull_to_par": {
+                "amount": "3715.510902290469",
+                "currency": "USD"
+              },
               "roll_down": {
                 "total": {
-                  "amount": "12654.157529920805",
+                  "amount": "-1627.651714911103",
                   "currency": "USD"
                 }
               }
@@ -50086,34 +50084,34 @@
                   {
                     "tenor_years": 0.25,
                     "sensitivity": {
-                      "amount": "-0.05703946592984721",
+                      "amount": "-0.562654742738232",
                       "currency": "USD"
                     },
-                    "market_move": 40.137022962277655
+                    "market_move": 49.99999999999824
                   },
                   {
                     "tenor_years": 0.5,
                     "sensitivity": {
-                      "amount": "-1.126289745559916",
+                      "amount": "-36.21706642390927",
                       "currency": "USD"
                     },
-                    "market_move": 37.67123696157303
+                    "market_move": 50.0000000000006
                   },
                   {
                     "tenor_years": 1,
                     "sensitivity": {
-                      "amount": "-96.7085813235608",
+                      "amount": "-37.97559361264575",
                       "currency": "USD"
                     },
-                    "market_move": 38.90411217898342
+                    "market_move": 49.99999999999963
                   },
                   {
                     "tenor_years": 2,
                     "sensitivity": {
-                      "amount": "-0.2653748002485372",
+                      "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 43.34246664976893
+                    "market_move": 49.99999999999949
                   },
                   {
                     "tenor_years": 3,
@@ -50121,7 +50119,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 45.438357012340255
+                    "market_move": 49.99999999999997
                   },
                   {
                     "tenor_years": 5,
@@ -50129,7 +50127,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 48.29863048245675
+                    "market_move": 50.000000000000185
                   },
                   {
                     "tenor_years": 7,
@@ -50137,7 +50135,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 48.990215643583
+                    "market_move": 49.99999999999997
                   },
                   {
                     "tenor_years": 10,
@@ -50145,7 +50143,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 49.45753449793061
+                    "market_move": 50.00000000000004
                   },
                   {
                     "tenor_years": 15,
@@ -50153,7 +50151,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 49.63835633195371
+                    "market_move": 50.00000000000004
                   },
                   {
                     "tenor_years": 20,
@@ -50161,7 +50159,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 49.815068623895314
+                    "market_move": 50.00000000000004
                   },
                   {
                     "tenor_years": 30,
@@ -50169,11 +50167,11 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 49.95890419493096
+                    "market_move": 49.99999999999997
                   }
                 ],
                 "explained_pnl": {
-                  "amount": "-3818.581617157771",
+                  "amount": "-3737.7657389646693",
                   "currency": "USD"
                 }
               },
@@ -50201,10 +50199,10 @@
               "t0": "2025-01-01",
               "t1": "2025-04-01",
               "instrument_id": "US912828XG33",
-              "num_repricings": 26,
+              "num_repricings": 31,
               "tolerance_abs": 10,
               "tolerance_pct": 5,
-              "residual_pct": 0.9843200303488622,
+              "residual_pct": 0.07865873439695012,
               "rounding": {
                 "ingest_scale_by_currency": {},
                 "output_scale_by_currency": {},
@@ -50217,8 +50215,8 @@
               "notes": [
                 "Taylor bucketed credit sensitivities failed: Model failure: Metric 'bucketed_cs01' calculation failed: Calibration error: quote-space bucketed CS01 requires a lossless calibration recipe for hazard curve 'HZ' (a curve produced by the calibration pipeline, not one built directly from hazard rates) [instrument=US912828XG33, type=bond, model=rates_credit]",
                 "Taylor credit factor 'HZ' failed: Validation error: credit risk unavailable after bucket validation failed",
-                "Taylor attribution: 0.98% residual (2 factors, 26 repricings)",
-                "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                "Taylor attribution: 0.08% residual (2 factors, 31 repricings)",
+                "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
               ]
             },
             "result_invalid": true
@@ -50246,7 +50244,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": true,
-              "portfolio_shape_changed": false,
               "all_dirty": true
             },
             "applied_shocks": [
@@ -50295,7 +50292,7 @@
             "currency": "USD",
             "factor_contributions": {
               "carry": 0.01275502978865086,
-              "rates_curves": -0.0038490213324811327,
+              "rates_curves": -0.0037675612328015103,
               "credit_curves": 0,
               "inflation_curves": 0,
               "correlations": 0,
@@ -50306,7 +50303,7 @@
             }
           }
         },
-        "explain": "Horizon Total Return: 0.8995%\nAnnualized: 3.6982%\nHorizon: 90 days\nInitial Value: USD 992091.57\nTerminal Value: USD 1001014.98\nTotal P&L: USD 8923.41\n  Carry: USD 12654.16\n  Rates: USD -3818.58\n  Credit: USD 0.00\n  Residual: USD 87.83\n",
+        "explain": "Horizon Total Return: 0.8995%\nAnnualized: 3.6982%\nHorizon: 90 days\nInitial Value: USD 992091.57\nTerminal Value: USD 1001014.98\nTotal P&L: USD 8923.41\n  Carry: USD 12654.16\n  Rates: USD -3737.77\n  Credit: USD 0.00\n  Residual: USD 7.02\n",
         "attributionBuckets": [
           {
             "field": "carry",
@@ -50319,10 +50316,10 @@
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-3818.581617157771",
+              "amount": "-3737.7657389646693",
               "currency": "USD"
             },
-            "pct_of_total": -42.79284780931147
+            "pct_of_total": -41.88718651335956
           },
           {
             "field": "credit_curves_pnl",
@@ -50399,10 +50396,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "87.834920219366",
+              "amount": "7.0190420262643",
               "currency": "USD"
             },
-            "pct_of_total": 0.9843200303488622
+            "pct_of_total": 0.07865873439695012
           }
         ]
       },
@@ -50449,7 +50446,7 @@
               "currency": "USD"
             },
             "rates_curves_pnl": {
-              "amount": "-3808.069011754394",
+              "amount": "-4890.498606727288",
               "currency": "USD"
             },
             "credit_curves_pnl": {
@@ -50489,7 +50486,7 @@
               "currency": "USD"
             },
             "residual": {
-              "amount": "77.322314815989",
+              "amount": "1159.751909788883",
               "currency": "USD"
             },
             "carry_detail": {
@@ -50524,7 +50521,7 @@
                       "amount": "-0.05703946592984721",
                       "currency": "USD"
                     },
-                    "market_move": 40.137022962277605
+                    "market_move": 49.99999999999825
                   },
                   {
                     "tenor_years": 0.5,
@@ -50532,7 +50529,7 @@
                       "amount": "-1.126289745559916",
                       "currency": "USD"
                     },
-                    "market_move": 37.67123696157305
+                    "market_move": 50.00000000000059
                   },
                   {
                     "tenor_years": 1,
@@ -50540,7 +50537,7 @@
                       "amount": "-96.7085813235608",
                       "currency": "USD"
                     },
-                    "market_move": 38.90411217898342
+                    "market_move": 49.99999999999964
                   },
                   {
                     "tenor_years": 2,
@@ -50548,7 +50545,7 @@
                       "amount": "-0.2653748002485372",
                       "currency": "USD"
                     },
-                    "market_move": 43.3424666497689
+                    "market_move": 49.999999999999496
                   },
                   {
                     "tenor_years": 3,
@@ -50556,7 +50553,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 45.43835701234022
+                    "market_move": 49.999999999999986
                   },
                   {
                     "tenor_years": 5,
@@ -50564,7 +50561,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 48.298630482456744
+                    "market_move": 50.00000000000014
                   },
                   {
                     "tenor_years": 7,
@@ -50572,7 +50569,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 48.99021564358306
+                    "market_move": 50.00000000000002
                   },
                   {
                     "tenor_years": 10,
@@ -50580,7 +50577,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 49.457534497930666
+                    "market_move": 50.00000000000003
                   },
                   {
                     "tenor_years": 15,
@@ -50588,7 +50585,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 49.63835633195371
+                    "market_move": 50.000000000000064
                   },
                   {
                     "tenor_years": 20,
@@ -50596,7 +50593,7 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 49.8150686238953
+                    "market_move": 50.00000000000003
                   },
                   {
                     "tenor_years": 30,
@@ -50604,24 +50601,24 @@
                       "amount": "0",
                       "currency": "USD"
                     },
-                    "market_move": 49.95890419493101
+                    "market_move": 49.999999999999964
                   }
                 ],
                 "explained_pnl": {
-                  "amount": "-3818.581617157771",
+                  "amount": "-4907.864266764919",
                   "currency": "USD"
                 }
               },
               {
                 "factor": "RatesConvexity",
                 "move_unit": "basis_point",
-                "market_move": 38.90268159020226,
+                "market_move": 49.99999999999964,
                 "explained_pnl": {
                   "amount": "0",
                   "currency": "USD"
                 },
                 "gamma_pnl": {
-                  "amount": "10.512605403376487",
+                  "amount": "17.36566003763194",
                   "currency": "USD"
                 }
               }
@@ -50634,7 +50631,7 @@
               "num_repricings": 2,
               "tolerance_abs": 10,
               "tolerance_pct": 1,
-              "residual_pct": 0.8665107576375725,
+              "residual_pct": 12.996733328720545,
               "rounding": {
                 "ingest_scale_by_currency": {},
                 "output_scale_by_currency": {},
@@ -50674,7 +50671,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": true,
-              "portfolio_shape_changed": false,
               "all_dirty": true
             },
             "applied_shocks": [
@@ -50723,7 +50719,7 @@
             "currency": "USD",
             "factor_contributions": {
               "carry": 0.01275502978865086,
-              "rates_curves": -0.0038384249261412123,
+              "rates_curves": -0.0049294830780056255,
               "credit_curves": 0,
               "inflation_curves": 0,
               "correlations": 0,
@@ -50734,7 +50730,7 @@
             }
           }
         },
-        "explain": "Horizon Total Return: 0.8995%\nAnnualized: 3.6982%\nHorizon: 90 days\nInitial Value: USD 992091.57\nTerminal Value: USD 1001014.98\nTotal P&L: USD 8923.41\n  Carry: USD 12654.16\n  Rates: USD -3808.07\n  Credit: USD 0.00\n  Residual: USD 77.32\n",
+        "explain": "Horizon Total Return: 0.8995%\nAnnualized: 3.6982%\nHorizon: 90 days\nInitial Value: USD 992091.57\nTerminal Value: USD 1001014.98\nTotal P&L: USD 8923.41\n  Carry: USD 12654.16\n  Rates: USD -4890.50\n  Credit: USD 0.00\n  Residual: USD 1159.75\n",
         "attributionBuckets": [
           {
             "field": "carry",
@@ -50747,10 +50743,10 @@
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-3808.069011754394",
+              "amount": "-4890.498606727288",
               "currency": "USD"
             },
-            "pct_of_total": -42.67503853660018
+            "pct_of_total": -54.805261107683144
           },
           {
             "field": "credit_curves_pnl",
@@ -50827,10 +50823,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "77.322314815989",
+              "amount": "1159.751909788883",
               "currency": "USD"
             },
-            "pct_of_total": 0.8665107576375725
+            "pct_of_total": 12.996733328720545
           }
         ]
       }
@@ -51091,7 +51087,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -51113,12 +51108,14 @@
           ],
           "warnings": [
             {
-              "kind": "equity_not_found",
-              "id": "SPX"
+              "kind": "unresolved_target",
+              "target_kind": "equity",
+              "target": "SPX"
             },
             {
-              "kind": "equity_not_found",
-              "id": "NDX"
+              "kind": "unresolved_target",
+              "target_kind": "equity",
+              "target": "NDX"
             }
           ],
           "meta": {
@@ -51151,7 +51148,7 @@
       },
       {
         "path": "finstack-quant-ui/tests/scenarios/application/cases.json",
-        "sha256": "c19c7dc23ff43820132335e325149fcc5905442be9d5f99746882cf2d7163ee5"
+        "sha256": "632812ed130147f875cbfd6979adf8c91f01be3698e9ec0880bf7e3b37a92ae7"
       }
     ],
     "cases": [
@@ -51176,11 +51173,11 @@
             "currency": "USD"
           },
           "carry": {
-            "amount": "0.1010547785893",
+            "amount": "0.1010547785887",
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "0",
+            "amount": "0.0000000000004",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -51220,12 +51217,12 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "0",
+            "amount": "0.0000000000002",
             "currency": "USD"
           },
           "carry_detail": {
             "total": {
-              "amount": "0.1010547785893",
+              "amount": "0.1010547785887",
               "currency": "USD"
             },
             "coupon_income": {
@@ -51236,7 +51233,7 @@
             },
             "roll_down": {
               "total": {
-                "amount": "-0.035931522780563",
+                "amount": "-0.035931522781163",
                 "currency": "USD"
               }
             }
@@ -51258,7 +51255,7 @@
             "num_repricings": 16,
             "tolerance_abs": 1,
             "tolerance_pct": 0.1,
-            "residual_pct": 0,
+            "residual_pct": -3.310011718741883e-13,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -51280,18 +51277,18 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "0.1010547785893",
+              "amount": "0.1010547785887",
               "currency": "USD"
             },
-            "pct_of_total": -0.16724625068272464
+            "pct_of_total": -0.16724625068173163
           },
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "0",
+              "amount": "0.0000000000004",
               "currency": "USD"
             },
-            "pct_of_total": 0
+            "pct_of_total": -6.620023437483766e-13
           },
           {
             "field": "credit_curves_pnl",
@@ -51368,10 +51365,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "0",
+              "amount": "0.0000000000002",
               "currency": "USD"
             },
-            "pct_of_total": 0
+            "pct_of_total": -3.310011718741883e-13
           }
         ]
       },
@@ -51408,11 +51405,11 @@
             "currency": "USD"
           },
           "carry": {
-            "amount": "0.1010547785893",
+            "amount": "0.1010547785887",
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "0",
+            "amount": "0.0000000000006",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -51457,7 +51454,7 @@
           },
           "carry_detail": {
             "total": {
-              "amount": "0.1010547785893",
+              "amount": "0.1010547785887",
               "currency": "USD"
             },
             "coupon_income": {
@@ -51468,7 +51465,7 @@
             },
             "roll_down": {
               "total": {
-                "amount": "-0.035931522780563",
+                "amount": "-0.035931522781163",
                 "currency": "USD"
               }
             }
@@ -51491,11 +51488,11 @@
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "1045.7803553164356",
+                "amount": "1045.780355316435",
                 "currency": "USD"
               },
               "step_pnl": {
-                "amount": "0.1010547785893",
+                "amount": "0.1010547785887",
                 "currency": "USD"
               }
             },
@@ -51503,7 +51500,7 @@
               "step_index": 1,
               "factor": "rates_curves",
               "pv_before": {
-                "amount": "1045.7803553164356",
+                "amount": "1045.780355316435",
                 "currency": "USD"
               },
               "pv_after": {
@@ -51511,7 +51508,7 @@
                 "currency": "USD"
               },
               "step_pnl": {
-                "amount": "0",
+                "amount": "0.0000000000006",
                 "currency": "USD"
               }
             },
@@ -51677,18 +51674,18 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "0.1010547785893",
+              "amount": "0.1010547785887",
               "currency": "USD"
             },
-            "pct_of_total": -0.16724625068272464
+            "pct_of_total": -0.16724625068173163
           },
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "0",
+              "amount": "0.0000000000006",
               "currency": "USD"
             },
-            "pct_of_total": 0
+            "pct_of_total": -9.930035156225647e-13
           },
           {
             "field": "credit_curves_pnl",
@@ -51797,11 +51794,11 @@
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "0",
+            "amount": "-0.0000000000001975542008123145",
             "currency": "USD"
           },
           "credit_curves_pnl": {
-            "amount": "-63.50600204352759",
+            "amount": "-63.506036302025976",
             "currency": "USD"
           },
           "inflation_curves_pnl": {
@@ -51837,7 +51834,7 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "2.98220046088268532",
+            "amount": "2.982234719381268874200812314",
             "currency": "USD"
           },
           "carry_detail": {
@@ -51872,7 +51869,7 @@
                     "amount": "-0.000019671973745971627",
                     "currency": "USD"
                   },
-                  "market_move": 0
+                  "market_move": 4.4743240021662254e-12
                 },
                 {
                   "tenor_years": 0.5,
@@ -51912,7 +51909,7 @@
                     "amount": "-0.3827175130039677",
                     "currency": "USD"
                   },
-                  "market_move": 0
+                  "market_move": 5.159580508299491e-13
                 },
                 {
                   "tenor_years": 7,
@@ -51944,7 +51941,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 0
+                  "market_move": -1.0114791228979564e-13
                 },
                 {
                   "tenor_years": 30,
@@ -51952,11 +51949,11 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 0
+                  "market_move": 4.551180009076856e-14
                 }
               ],
               "explained_pnl": {
-                "amount": "0",
+                "amount": "-0.0000000000001975542008123145",
                 "currency": "USD"
               }
             },
@@ -51970,7 +51967,7 @@
                     "amount": "-0.0009960376460185216",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.00266534143503
                 },
                 {
                   "tenor_years": 3.0083333333333333,
@@ -51978,7 +51975,7 @@
                     "amount": "-0.004392992701582443",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.0007544051089
                 },
                 {
                   "tenor_years": 5.038888888888889,
@@ -51986,7 +51983,7 @@
                     "amount": "-0.40836395687017557",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.0000691004098
                 },
                 {
                   "tenor_years": 7.066666666666666,
@@ -51994,7 +51991,7 @@
                     "amount": "-0.009620359739074047",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.00000743268166
                 },
                 {
                   "tenor_years": 10.11111111111111,
@@ -52002,11 +51999,11 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.00017816189882
                 }
               ],
               "explained_pnl": {
-                "amount": "-63.50600204352759",
+                "amount": "-63.506036302025976",
                 "currency": "USD"
               }
             },
@@ -52058,7 +52055,7 @@
             "num_repricings": 2,
             "tolerance_abs": 10,
             "tolerance_pct": 1,
-            "residual_pct": -4.935559236579566,
+            "residual_pct": -4.935615934595455,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -52090,18 +52087,18 @@
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "0",
+              "amount": "-0.0000000000001975542008123145",
               "currency": "USD"
             },
-            "pct_of_total": 0
+            "pct_of_total": 3.269533598877241e-13
           },
           {
             "field": "credit_curves_pnl",
             "amount": {
-              "amount": "-63.50600204352759",
+              "amount": "-63.506036302025976",
               "currency": "USD"
             },
-            "pct_of_total": 105.10280548726114
+            "pct_of_total": 105.10286218527669
           },
           {
             "field": "inflation_curves_pnl",
@@ -52170,10 +52167,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "2.98220046088268532",
+              "amount": "2.982234719381268874200812314",
               "currency": "USD"
             },
-            "pct_of_total": -4.935559236579566
+            "pct_of_total": -4.935615934595455
           }
         ]
       },
@@ -52200,15 +52197,15 @@
             "currency": "USD"
           },
           "carry": {
-            "amount": "0.1010547785892868",
+            "amount": "0.10105477858860468",
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "0",
+            "amount": "-0.0000000000001861973897917607",
             "currency": "USD"
           },
           "credit_curves_pnl": {
-            "amount": "-63.50600204352759",
+            "amount": "-63.47818806936882",
             "currency": "USD"
           },
           "inflation_curves_pnl": {
@@ -52244,23 +52241,23 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "2.9822004608820032",
+            "amount": "2.954386486724101517389791761",
             "currency": "USD"
           },
           "carry_detail": {
             "total": {
-              "amount": "0.1010547785892868",
+              "amount": "0.10105477858860468",
               "currency": "USD"
             },
             "coupon_income": {
               "total": {
-                "amount": "0",
+                "amount": "0.136986301369863",
                 "currency": "USD"
               }
             },
             "roll_down": {
               "total": {
-                "amount": "0.1010547785892868",
+                "amount": "-0.03593152278125832",
                 "currency": "USD"
               }
             }
@@ -52282,15 +52279,15 @@
                 {
                   "tenor_years": 0.25,
                   "sensitivity": {
-                    "amount": "-0.000019671973745971627",
+                    "amount": "-0.00003267006411533657",
                     "currency": "USD"
                   },
-                  "market_move": 0
+                  "market_move": 4.475586568020162e-12
                 },
                 {
                   "tenor_years": 0.5,
                   "sensitivity": {
-                    "amount": "-0.001182710769512596",
+                    "amount": "-0.0011763684466359337",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -52298,7 +52295,7 @@
                 {
                   "tenor_years": 1,
                   "sensitivity": {
-                    "amount": "-0.004156861842716353",
+                    "amount": "-0.0041564704629308835",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -52306,7 +52303,7 @@
                 {
                   "tenor_years": 2,
                   "sensitivity": {
-                    "amount": "-0.009111887961466891",
+                    "amount": "-0.009093735190504049",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -52314,7 +52311,7 @@
                 {
                   "tenor_years": 3,
                   "sensitivity": {
-                    "amount": "-0.021383658043532705",
+                    "amount": "-0.021396617233335746",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -52322,15 +52319,15 @@
                 {
                   "tenor_years": 5,
                   "sensitivity": {
-                    "amount": "-0.3827175130039677",
+                    "amount": "-0.3830399951102663",
                     "currency": "USD"
                   },
-                  "market_move": 0
+                  "market_move": 4.85722573273506e-13
                 },
                 {
                   "tenor_years": 7,
                   "sensitivity": {
-                    "amount": "-0.0005072185567769338",
+                    "amount": "0",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -52357,7 +52354,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 0
+                  "market_move": -1.3877787807814457e-13
                 },
                 {
                   "tenor_years": 30,
@@ -52365,11 +52362,11 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 0
+                  "market_move": 6.938893903907228e-14
                 }
               ],
               "explained_pnl": {
-                "amount": "0",
+                "amount": "-0.0000000000001861973897917607",
                 "currency": "USD"
               }
             },
@@ -52378,48 +52375,48 @@
               "move_unit": "basis_point",
               "buckets": [
                 {
-                  "tenor_years": 0.9805555555555555,
+                  "tenor_years": 0.9777777777777777,
                   "sensitivity": {
-                    "amount": "-0.0009960376460185216",
+                    "amount": "-0.0009943406890897677",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.00266534143503
                 },
                 {
-                  "tenor_years": 3.0083333333333333,
+                  "tenor_years": 3.0055555555555555,
                   "sensitivity": {
-                    "amount": "-0.004392992701582443",
+                    "amount": "-0.004386475149431135",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.0007544051089
                 },
                 {
-                  "tenor_years": 5.038888888888889,
+                  "tenor_years": 5.036111111111111,
                   "sensitivity": {
-                    "amount": "-0.40836395687017557",
+                    "amount": "-0.4081891490960743",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.0000691004098
                 },
                 {
-                  "tenor_years": 7.066666666666666,
+                  "tenor_years": 7.063888888888889,
                   "sensitivity": {
-                    "amount": "-0.009620359739074047",
+                    "amount": "-0.009617727281465704",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.00000743268166
                 },
                 {
-                  "tenor_years": 10.11111111111111,
+                  "tenor_years": 10.108333333333333,
                   "sensitivity": {
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 150
+                  "market_move": 150.00017816189882
                 }
               ],
               "explained_pnl": {
-                "amount": "-63.50600204352759",
+                "amount": "-63.47818806936882",
                 "currency": "USD"
               }
             },
@@ -52459,11 +52456,11 @@
             {
               "factor": "Theta",
               "repriced_pv": {
-                "amount": "1045.7803553164356",
+                "amount": "1045.780355316435",
                 "currency": "USD"
               },
               "explained_pnl": {
-                "amount": "0.1010547785892868",
+                "amount": "0.10105477858860468",
                 "currency": "USD"
               }
             }
@@ -52480,10 +52477,10 @@
             "t0": "2025-01-01",
             "t1": "2025-01-02",
             "instrument_id": "CONV-CREDIT-ATTR",
-            "num_repricings": 29,
+            "num_repricings": 33,
             "tolerance_abs": 10,
             "tolerance_pct": 5,
-            "residual_pct": -4.935559236578437,
+            "residual_pct": -4.889526946374718,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -52494,38 +52491,39 @@
             },
             "execution_policy": "serial",
             "notes": [
-              "Taylor attribution: -4.94% residual (6 factors, 29 repricings)",
-              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "Taylor attribution: -4.89% residual (6 factors, 33 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
             ]
           },
           "result_invalid": false
         },
-        "explain": "Total P&L: USD -60.42\n  ├─ Carry: USD 0.10 (-0.2%)\n  │   ├─ Coupon Income: USD 0.00\n  │   ├─ Roll-Down: USD 0.10\n  ├─ Credit Curves: USD -63.51 (105.1%)\n  └─ Residual: USD 2.98 (-4.9%)",
+        "explain": "Total P&L: USD -60.42\n  ├─ Carry: USD 0.10 (-0.2%)\n  │   ├─ Coupon Income: USD 0.14\n  │   ├─ Roll-Down: USD -0.04\n  ├─ Credit Curves: USD -63.48 (105.1%)\n  └─ Residual: USD 2.95 (-4.9%)",
         "residualWithinTolerance": true,
         "buckets": [
           {
             "field": "carry",
             "amount": {
-              "amount": "0.1010547785892868",
+              "amount": "0.10105477858860468",
               "currency": "USD"
             },
-            "pct_of_total": -0.1672462506827028
+            "pct_of_total": -0.1672462506815739
           },
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "0",
+              "amount": "-0.0000000000001861973897917607",
               "currency": "USD"
             },
-            "pct_of_total": 0
+            "pct_of_total": 3.08157771104939e-13
           },
           {
             "field": "credit_curves_pnl",
             "amount": {
-              "amount": "-63.50600204352759",
+              "amount": "-63.47818806936882",
               "currency": "USD"
             },
-            "pct_of_total": 105.10280548726114
+            "pct_of_total": 105.05677319705597
           },
           {
             "field": "inflation_curves_pnl",
@@ -52594,10 +52592,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "2.9822004608820032",
+              "amount": "2.954386486724101517389791761",
               "currency": "USD"
             },
-            "pct_of_total": -4.935559236578437
+            "pct_of_total": -4.889526946374718
           }
         ]
       }
@@ -53646,12 +53644,12 @@
               }
             },
             "pull_to_par": {
-              "amount": "1330.7305270672917",
+              "amount": "1330.7305270669422",
               "currency": "USD"
             },
             "roll_down": {
               "total": {
-                "amount": "-591.294655200985",
+                "amount": "-591.2946552006355",
                 "currency": "USD"
               }
             }
@@ -71548,7 +71546,70 @@
             "metric_scale": 1,
             "risk_metrics_complete": true,
             "metric_bases": {
-              "theta": "theta_period_money"
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "cs01": {
+                "aggregation": "native_money",
+                "shock": "z_spread"
+              },
+              "bucketed_dv01::USD-TREASURY::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "cs01::US912828XG33": {
+                "aggregation": "native_money",
+                "shock": "z_spread"
+              }
             },
             "valuation_result": {
               "schema_version": 1,
@@ -71629,7 +71690,106 @@
             "risk_metrics_complete": true,
             "inapplicable_metrics": ["cs01"],
             "metric_bases": {
-              "theta": "theta_period_money"
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "bucketed_dv01::USD-OIS::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             },
             "valuation_result": {
               "schema_version": 1,
@@ -71725,6 +71885,13 @@
         "aggregated": {
           "dv01": {
             "metric_id": "dv01",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 3765.784979408956,
             "by_entity": {
               "CREDIT": -926.849834896042,
@@ -71733,6 +71900,13 @@
           },
           "bucketed_dv01": {
             "metric_id": "bucketed_dv01",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 3765.7848070940236,
             "by_entity": {
               "CREDIT": -926.8498233540449,
@@ -71741,6 +71915,13 @@
           },
           "theta": {
             "metric_id": "theta",
+            "basis": {
+              "aggregation": "theta_period_money",
+              "shock": "none"
+            },
+            "currency": "USD",
+            "theta_period_days": 1,
+            "missing_positions": [],
             "total": 92.71410150500014,
             "by_entity": {
               "CREDIT": 91.96743388101459,
@@ -71749,6 +71930,13 @@
           },
           "cs01": {
             "metric_id": "cs01",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "z_spread"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -908.5606900539715,
             "by_entity": {
               "CREDIT": -908.5606900539715
@@ -71756,6 +71944,13 @@
           },
           "bucketed_dv01::USD-TREASURY::10y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::10y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -786.97045022354,
             "by_entity": {
               "CREDIT": -786.97045022354
@@ -71763,6 +71958,13 @@
           },
           "bucketed_dv01::USD-TREASURY::15y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::15y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -9.564487969852053,
             "by_entity": {
               "CREDIT": -9.564487969852053
@@ -71770,6 +71972,13 @@
           },
           "bucketed_dv01::USD-TREASURY::1y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::1y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -3.58103819785174,
             "by_entity": {
               "CREDIT": -3.58103819785174
@@ -71777,6 +71986,13 @@
           },
           "bucketed_dv01::USD-TREASURY::20y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::20y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "CREDIT": 0
@@ -71784,6 +72000,13 @@
           },
           "bucketed_dv01::USD-TREASURY::2y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::2y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -7.983243822818622,
             "by_entity": {
               "CREDIT": -7.983243822818622
@@ -71791,6 +72014,13 @@
           },
           "bucketed_dv01::USD-TREASURY::30y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::30y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "CREDIT": 0
@@ -71798,6 +72028,13 @@
           },
           "bucketed_dv01::USD-TREASURY::3m": {
             "metric_id": "bucketed_dv01::USD-TREASURY::3m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "CREDIT": 0
@@ -71805,6 +72042,13 @@
           },
           "bucketed_dv01::USD-TREASURY::3y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::3y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -19.09735236968845,
             "by_entity": {
               "CREDIT": -19.09735236968845
@@ -71812,6 +72056,13 @@
           },
           "bucketed_dv01::USD-TREASURY::5y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::5y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -36.43549219018314,
             "by_entity": {
               "CREDIT": -36.43549219018314
@@ -71819,6 +72070,13 @@
           },
           "bucketed_dv01::USD-TREASURY::6m": {
             "metric_id": "bucketed_dv01::USD-TREASURY::6m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -1.0353061084169894,
             "by_entity": {
               "CREDIT": -1.0353061084169894
@@ -71826,6 +72084,13 @@
           },
           "bucketed_dv01::USD-TREASURY::7y": {
             "metric_id": "bucketed_dv01::USD-TREASURY::7y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -62.18245247169398,
             "by_entity": {
               "CREDIT": -62.18245247169398
@@ -71833,6 +72098,13 @@
           },
           "cs01::US912828XG33": {
             "metric_id": "cs01::US912828XG33",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "z_spread"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -908.5606900539715,
             "by_entity": {
               "CREDIT": -908.5606900539715
@@ -71840,6 +72112,13 @@
           },
           "bucketed_dv01::USD-OIS::10y": {
             "metric_id": "bucketed_dv01::USD-OIS::10y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -71847,6 +72126,13 @@
           },
           "bucketed_dv01::USD-OIS::15y": {
             "metric_id": "bucketed_dv01::USD-OIS::15y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -71854,6 +72140,13 @@
           },
           "bucketed_dv01::USD-OIS::1y": {
             "metric_id": "bucketed_dv01::USD-OIS::1y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0.011884785373695195,
             "by_entity": {
               "RATES": 0.011884785373695195
@@ -71861,6 +72154,13 @@
           },
           "bucketed_dv01::USD-OIS::20y": {
             "metric_id": "bucketed_dv01::USD-OIS::20y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -71868,6 +72168,13 @@
           },
           "bucketed_dv01::USD-OIS::2y": {
             "metric_id": "bucketed_dv01::USD-OIS::2y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0.02908076415769756,
             "by_entity": {
               "RATES": 0.02908076415769756
@@ -71875,6 +72182,13 @@
           },
           "bucketed_dv01::USD-OIS::30y": {
             "metric_id": "bucketed_dv01::USD-OIS::30y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -71882,6 +72196,13 @@
           },
           "bucketed_dv01::USD-OIS::3m": {
             "metric_id": "bucketed_dv01::USD-OIS::3m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -2.4665219095768407,
             "by_entity": {
               "RATES": -2.4665219095768407
@@ -71889,6 +72210,13 @@
           },
           "bucketed_dv01::USD-OIS::3y": {
             "metric_id": "bucketed_dv01::USD-OIS::3y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -0.07650681608356535,
             "by_entity": {
               "RATES": -0.07650681608356535
@@ -71896,6 +72224,13 @@
           },
           "bucketed_dv01::USD-OIS::5y": {
             "metric_id": "bucketed_dv01::USD-OIS::5y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 21.369538261089474,
             "by_entity": {
               "RATES": 21.369538261089474
@@ -71903,6 +72238,13 @@
           },
           "bucketed_dv01::USD-OIS::6m": {
             "metric_id": "bucketed_dv01::USD-OIS::6m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 1.249486719025299,
             "by_entity": {
               "RATES": 1.249486719025299
@@ -71910,6 +72252,13 @@
           },
           "bucketed_dv01::USD-OIS::7y": {
             "metric_id": "bucketed_dv01::USD-OIS::7y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0.41025575157254934,
             "by_entity": {
               "RATES": 0.41025575157254934
@@ -71917,6 +72266,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::10y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::10y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -71924,6 +72280,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::15y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::15y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -71931,6 +72294,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::1y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::1y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 25.560969347134233,
             "by_entity": {
               "RATES": 25.560969347134233
@@ -71938,6 +72308,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::20y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::20y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -71945,6 +72322,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::2y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::2y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 69.61118438548874,
             "by_entity": {
               "RATES": 69.61118438548874
@@ -71952,6 +72336,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::30y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::30y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -71959,6 +72350,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::3m": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::3m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -11.835066031781025,
             "by_entity": {
               "RATES": -11.835066031781025
@@ -71966,6 +72364,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::3y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::3y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 111.51645179034676,
             "by_entity": {
               "RATES": 111.51645179034676
@@ -71973,6 +72378,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::5y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::5y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 4428.903045841842,
             "by_entity": {
               "RATES": 4428.903045841842
@@ -71980,6 +72392,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::6m": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::6m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 6.566448904690333,
             "by_entity": {
               "RATES": 6.566448904690333
@@ -71987,6 +72406,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::7y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::7y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 41.78437865478918,
             "by_entity": {
               "RATES": 41.78437865478918
@@ -72014,6 +72440,72 @@
               "bucketed_dv01::USD-TREASURY::7y": -62.18245247169398,
               "cs01::US912828XG33": -908.5606900539715,
               "theta_period_days": 1
+            },
+            "metric_bases": {
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "cs01": {
+                "aggregation": "native_money",
+                "shock": "z_spread"
+              },
+              "bucketed_dv01::USD-TREASURY::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-TREASURY::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "cs01::US912828XG33": {
+                "aggregation": "native_money",
+                "shock": "z_spread"
+              }
             }
           },
           "IRS-1": {
@@ -72045,6 +72537,108 @@
               "bucketed_dv01::USD-SOFR-3M::6m": 6.566448904690333,
               "bucketed_dv01::USD-SOFR-3M::7y": 41.78437865478918,
               "theta_period_days": 1
+            },
+            "metric_bases": {
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "bucketed_dv01::USD-OIS::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             }
           }
         },
@@ -72059,6 +72653,14 @@
       "entries": [
         {
           "components": ["USD-TREASURY", "10y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -786.97045022354,
           "by_entity": {
             "CREDIT": -786.97045022354
@@ -72066,6 +72668,14 @@
         },
         {
           "components": ["USD-TREASURY", "15y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -9.564487969852053,
           "by_entity": {
             "CREDIT": -9.564487969852053
@@ -72073,6 +72683,14 @@
         },
         {
           "components": ["USD-TREASURY", "1y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -3.58103819785174,
           "by_entity": {
             "CREDIT": -3.58103819785174
@@ -72080,6 +72698,14 @@
         },
         {
           "components": ["USD-TREASURY", "20y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "CREDIT": 0
@@ -72087,6 +72713,14 @@
         },
         {
           "components": ["USD-TREASURY", "2y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -7.983243822818622,
           "by_entity": {
             "CREDIT": -7.983243822818622
@@ -72094,6 +72728,14 @@
         },
         {
           "components": ["USD-TREASURY", "30y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "CREDIT": 0
@@ -72101,6 +72743,14 @@
         },
         {
           "components": ["USD-TREASURY", "3m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "CREDIT": 0
@@ -72108,6 +72758,14 @@
         },
         {
           "components": ["USD-TREASURY", "3y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -19.09735236968845,
           "by_entity": {
             "CREDIT": -19.09735236968845
@@ -72115,6 +72773,14 @@
         },
         {
           "components": ["USD-TREASURY", "5y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -36.43549219018314,
           "by_entity": {
             "CREDIT": -36.43549219018314
@@ -72122,6 +72788,14 @@
         },
         {
           "components": ["USD-TREASURY", "6m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -1.0353061084169894,
           "by_entity": {
             "CREDIT": -1.0353061084169894
@@ -72129,6 +72803,14 @@
         },
         {
           "components": ["USD-TREASURY", "7y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -62.18245247169398,
           "by_entity": {
             "CREDIT": -62.18245247169398
@@ -72136,6 +72818,14 @@
         },
         {
           "components": ["USD-OIS", "10y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -72143,6 +72833,14 @@
         },
         {
           "components": ["USD-OIS", "15y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -72150,6 +72848,14 @@
         },
         {
           "components": ["USD-OIS", "1y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0.011884785373695195,
           "by_entity": {
             "RATES": 0.011884785373695195
@@ -72157,6 +72863,14 @@
         },
         {
           "components": ["USD-OIS", "20y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -72164,6 +72878,14 @@
         },
         {
           "components": ["USD-OIS", "2y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0.02908076415769756,
           "by_entity": {
             "RATES": 0.02908076415769756
@@ -72171,6 +72893,14 @@
         },
         {
           "components": ["USD-OIS", "30y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -72178,6 +72908,14 @@
         },
         {
           "components": ["USD-OIS", "3m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -2.4665219095768407,
           "by_entity": {
             "RATES": -2.4665219095768407
@@ -72185,6 +72923,14 @@
         },
         {
           "components": ["USD-OIS", "3y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -0.07650681608356535,
           "by_entity": {
             "RATES": -0.07650681608356535
@@ -72192,6 +72938,14 @@
         },
         {
           "components": ["USD-OIS", "5y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 21.369538261089474,
           "by_entity": {
             "RATES": 21.369538261089474
@@ -72199,6 +72953,14 @@
         },
         {
           "components": ["USD-OIS", "6m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 1.249486719025299,
           "by_entity": {
             "RATES": 1.249486719025299
@@ -72206,6 +72968,14 @@
         },
         {
           "components": ["USD-OIS", "7y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0.41025575157254934,
           "by_entity": {
             "RATES": 0.41025575157254934
@@ -72213,6 +72983,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "10y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -72220,6 +72998,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "15y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -72227,6 +73013,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "1y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 25.560969347134233,
           "by_entity": {
             "RATES": 25.560969347134233
@@ -72234,6 +73028,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "20y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -72241,6 +73043,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "2y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 69.61118438548874,
           "by_entity": {
             "RATES": 69.61118438548874
@@ -72248,6 +73058,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "30y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -72255,6 +73073,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "3m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -11.835066031781025,
           "by_entity": {
             "RATES": -11.835066031781025
@@ -72262,6 +73088,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "3y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 111.51645179034676,
           "by_entity": {
             "RATES": 111.51645179034676
@@ -72269,6 +73103,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "5y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 4428.903045841842,
           "by_entity": {
             "RATES": 4428.903045841842
@@ -72276,6 +73118,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "6m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 6.566448904690333,
           "by_entity": {
             "RATES": 6.566448904690333
@@ -72283,6 +73133,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "7y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 41.78437865478918,
           "by_entity": {
             "RATES": 41.78437865478918
@@ -72988,7 +73846,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": false,
-              "portfolio_shape_changed": false,
               "all_dirty": false
             },
             "applied_shocks": [
@@ -73056,7 +73913,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": false,
-              "portfolio_shape_changed": false,
               "all_dirty": false
             },
             "applied_shocks": [
@@ -73116,7 +73972,10 @@
               "metric_scale": 1,
               "risk_metrics_complete": true,
               "metric_bases": {
-                "dv01": "native_money"
+                "dv01": {
+                  "aggregation": "native_money",
+                  "shock": "direct_rate"
+                }
               },
               "valuation_result": {
                 "schema_version": 1,
@@ -73180,7 +74039,10 @@
               "metric_scale": 1,
               "risk_metrics_complete": true,
               "metric_bases": {
-                "dv01": "native_money"
+                "dv01": {
+                  "aggregation": "native_money",
+                  "shock": "direct_rate"
+                }
               },
               "valuation_result": {
                 "schema_version": 1,
@@ -73257,7 +74119,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -73328,7 +74189,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": false,
-              "portfolio_shape_changed": false,
               "all_dirty": false
             },
             "applied_shocks": [
@@ -73396,7 +74256,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": false,
-              "portfolio_shape_changed": false,
               "all_dirty": false
             },
             "applied_shocks": [
@@ -73874,7 +74733,7 @@
       },
       {
         "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",
-        "sha256": "36dd13ac00ce5839aeaad7371677f40dd1fac6420432c5343799a9525a80102a"
+        "sha256": "36ce6262fc2c5d93c75cb2c939e99b5c45cb6549dbe59e1eef66d0eb7fa9ab11"
       }
     ],
     "specJson": "{\"id\":\"MARGIN-BOOK\",\"name\":\"Margined rates book\",\"base_currency\":\"USD\",\"as_of\":\"2023-12-28\",\"entities\":{\"RATES\":{\"id\":\"RATES\",\"name\":\"Rates\"}},\"positions\":[{\"position_id\":\"IRS-A\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-A\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-A\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"USD-REGULATORY-CSA\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":1,\"unit\":\"units\"},{\"position_id\":\"IRS-B\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-B\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-B\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"CSA-B\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":2,\"unit\":\"units\"},{\"position_id\":\"DEP-1\",\"entity_id\":\"RATES\",\"instrument_id\":\"DEP-USD-6M\",\"instrument_spec\":{\"spec\":{\"attributes\":{},\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"fixed_rate\":\"0.045\",\"id\":\"DEP-USD-6M\",\"maturity\":\"2024-07-01\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"start_date\":\"2024-01-03\"},\"type\":\"deposit\"},\"quantity\":1,\"unit\":\"units\"}]}",
@@ -73907,7 +74766,106 @@
             "metric_scale": 1,
             "risk_metrics_complete": true,
             "metric_bases": {
-              "theta": "theta_period_money"
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "bucketed_dv01::USD-OIS::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             },
             "valuation_result": {
               "schema_version": 1,
@@ -73996,7 +74954,106 @@
             "metric_scale": 2,
             "risk_metrics_complete": true,
             "metric_bases": {
-              "theta": "theta_period_money"
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "bucketed_dv01::USD-OIS::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             },
             "valuation_result": {
               "schema_version": 1,
@@ -74085,20 +75142,62 @@
             "metric_scale": 1,
             "risk_metrics_complete": true,
             "metric_bases": {
-              "dv01": "native_money",
-              "bucketed_dv01": "native_money",
-              "theta": "theta_period_money",
-              "bucketed_dv01::USD-OIS::10y": "native_money",
-              "bucketed_dv01::USD-OIS::15y": "native_money",
-              "bucketed_dv01::USD-OIS::1y": "native_money",
-              "bucketed_dv01::USD-OIS::20y": "native_money",
-              "bucketed_dv01::USD-OIS::2y": "native_money",
-              "bucketed_dv01::USD-OIS::30y": "native_money",
-              "bucketed_dv01::USD-OIS::3m": "native_money",
-              "bucketed_dv01::USD-OIS::3y": "native_money",
-              "bucketed_dv01::USD-OIS::5y": "native_money",
-              "bucketed_dv01::USD-OIS::6m": "native_money",
-              "bucketed_dv01::USD-OIS::7y": "native_money"
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "bucketed_dv01::USD-OIS::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             },
             "valuation_result": {
               "schema_version": 1,
@@ -74179,6 +75278,13 @@
         "aggregated": {
           "dv01": {
             "metric_id": "dv01",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 14072.938448258043,
             "by_entity": {
               "RATES": 14072.938448258043
@@ -74186,6 +75292,13 @@
           },
           "bucketed_dv01": {
             "metric_id": "bucketed_dv01",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 14072.937896687386,
             "by_entity": {
               "RATES": 14072.937896687386
@@ -74193,6 +75306,13 @@
           },
           "theta": {
             "metric_id": "theta",
+            "basis": {
+              "aggregation": "theta_period_money",
+              "shock": "none"
+            },
+            "currency": "USD",
+            "theta_period_days": 1,
+            "missing_positions": [],
             "total": 2.3005248774280744,
             "by_entity": {
               "RATES": 2.3005248774280744
@@ -74200,6 +75320,13 @@
           },
           "bucketed_dv01::USD-OIS::10y": {
             "metric_id": "bucketed_dv01::USD-OIS::10y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -74207,6 +75334,13 @@
           },
           "bucketed_dv01::USD-OIS::15y": {
             "metric_id": "bucketed_dv01::USD-OIS::15y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -74214,6 +75348,13 @@
           },
           "bucketed_dv01::USD-OIS::1y": {
             "metric_id": "bucketed_dv01::USD-OIS::1y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -0.06273488088936574,
             "by_entity": {
               "RATES": -0.06273488088936574
@@ -74221,6 +75362,13 @@
           },
           "bucketed_dv01::USD-OIS::20y": {
             "metric_id": "bucketed_dv01::USD-OIS::20y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -74228,6 +75376,13 @@
           },
           "bucketed_dv01::USD-OIS::2y": {
             "metric_id": "bucketed_dv01::USD-OIS::2y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0.08724229247309268,
             "by_entity": {
               "RATES": 0.08724229247309268
@@ -74235,6 +75390,13 @@
           },
           "bucketed_dv01::USD-OIS::30y": {
             "metric_id": "bucketed_dv01::USD-OIS::30y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -74242,6 +75404,13 @@
           },
           "bucketed_dv01::USD-OIS::3m": {
             "metric_id": "bucketed_dv01::USD-OIS::3m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -7.235264453222044,
             "by_entity": {
               "RATES": -7.235264453222044
@@ -74249,6 +75418,13 @@
           },
           "bucketed_dv01::USD-OIS::3y": {
             "metric_id": "bucketed_dv01::USD-OIS::3y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -0.22952044825069606,
             "by_entity": {
               "RATES": -0.22952044825069606
@@ -74256,6 +75432,13 @@
           },
           "bucketed_dv01::USD-OIS::5y": {
             "metric_id": "bucketed_dv01::USD-OIS::5y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 64.10861478326842,
             "by_entity": {
               "RATES": 64.10861478326842
@@ -74263,6 +75446,13 @@
           },
           "bucketed_dv01::USD-OIS::6m": {
             "metric_id": "bucketed_dv01::USD-OIS::6m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -1.2834465382404687,
             "by_entity": {
               "RATES": -1.2834465382404687
@@ -74270,6 +75460,13 @@
           },
           "bucketed_dv01::USD-OIS::7y": {
             "metric_id": "bucketed_dv01::USD-OIS::7y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 1.230767254717648,
             "by_entity": {
               "RATES": 1.230767254717648
@@ -74277,6 +75474,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::10y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::10y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -74284,6 +75488,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::15y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::15y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -74291,6 +75502,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::1y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::1y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 76.6829080414027,
             "by_entity": {
               "RATES": 76.6829080414027
@@ -74298,6 +75516,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::20y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::20y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -74305,6 +75530,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::2y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::2y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 208.83355315646622,
             "by_entity": {
               "RATES": 208.83355315646622
@@ -74312,6 +75544,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::30y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::30y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 0,
             "by_entity": {
               "RATES": 0
@@ -74319,6 +75558,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::3m": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::3m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": -35.505198095343076,
             "by_entity": {
               "RATES": -35.505198095343076
@@ -74326,6 +75572,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::3y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::3y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 334.5493553710403,
             "by_entity": {
               "RATES": 334.5493553710403
@@ -74333,6 +75586,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::5y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::5y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 13286.709137525526,
             "by_entity": {
               "RATES": 13286.709137525526
@@ -74340,6 +75600,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::6m": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::6m",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 19.699346714070998,
             "by_entity": {
               "RATES": 19.699346714070998
@@ -74347,6 +75614,13 @@
           },
           "bucketed_dv01::USD-SOFR-3M::7y": {
             "metric_id": "bucketed_dv01::USD-SOFR-3M::7y",
+            "basis": {
+              "aggregation": "native_money",
+              "shock": "direct_rate"
+            },
+            "currency": "USD",
+            "theta_period_days": null,
+            "missing_positions": [],
             "total": 125.35313596436754,
             "by_entity": {
               "RATES": 125.35313596436754
@@ -74383,6 +75657,108 @@
               "bucketed_dv01::USD-SOFR-3M::6m": 6.566448904690333,
               "bucketed_dv01::USD-SOFR-3M::7y": 41.78437865478918,
               "theta_period_days": 1
+            },
+            "metric_bases": {
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "bucketed_dv01::USD-OIS::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             }
           },
           "IRS-B": {
@@ -74414,6 +75790,108 @@
               "bucketed_dv01::USD-SOFR-3M::6m": 13.132897809380665,
               "bucketed_dv01::USD-SOFR-3M::7y": 83.56875730957836,
               "theta_period_days": 1
+            },
+            "metric_bases": {
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "bucketed_dv01::USD-OIS::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-SOFR-3M::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             }
           },
           "DEP-1": {
@@ -74434,6 +75912,64 @@
               "bucketed_dv01::USD-OIS::6m": -5.031906695316366,
               "bucketed_dv01::USD-OIS::7y": 0,
               "theta_period_days": 1
+            },
+            "metric_bases": {
+              "dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "theta": {
+                "aggregation": "theta_period_money",
+                "shock": "none"
+              },
+              "bucketed_dv01::USD-OIS::10y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::15y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::1y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::20y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::2y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::30y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::3y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::5y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::6m": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              },
+              "bucketed_dv01::USD-OIS::7y": {
+                "aggregation": "native_money",
+                "shock": "direct_rate"
+              }
             }
           }
         },
@@ -74445,6 +75981,14 @@
       "entries": [
         {
           "components": ["USD-OIS", "10y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -74452,6 +75996,14 @@
         },
         {
           "components": ["USD-OIS", "15y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -74459,6 +76011,14 @@
         },
         {
           "components": ["USD-OIS", "1y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -0.06273488088936574,
           "by_entity": {
             "RATES": -0.06273488088936574
@@ -74466,6 +76026,14 @@
         },
         {
           "components": ["USD-OIS", "20y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -74473,6 +76041,14 @@
         },
         {
           "components": ["USD-OIS", "2y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0.08724229247309268,
           "by_entity": {
             "RATES": 0.08724229247309268
@@ -74480,6 +76056,14 @@
         },
         {
           "components": ["USD-OIS", "30y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -74487,6 +76071,14 @@
         },
         {
           "components": ["USD-OIS", "3m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -7.235264453222044,
           "by_entity": {
             "RATES": -7.235264453222044
@@ -74494,6 +76086,14 @@
         },
         {
           "components": ["USD-OIS", "3y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -0.22952044825069606,
           "by_entity": {
             "RATES": -0.22952044825069606
@@ -74501,6 +76101,14 @@
         },
         {
           "components": ["USD-OIS", "5y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 64.10861478326842,
           "by_entity": {
             "RATES": 64.10861478326842
@@ -74508,6 +76116,14 @@
         },
         {
           "components": ["USD-OIS", "6m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -1.2834465382404687,
           "by_entity": {
             "RATES": -1.2834465382404687
@@ -74515,6 +76131,14 @@
         },
         {
           "components": ["USD-OIS", "7y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 1.230767254717648,
           "by_entity": {
             "RATES": 1.230767254717648
@@ -74522,6 +76146,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "10y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -74529,6 +76161,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "15y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -74536,6 +76176,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "1y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 76.6829080414027,
           "by_entity": {
             "RATES": 76.6829080414027
@@ -74543,6 +76191,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "20y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -74550,6 +76206,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "2y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 208.83355315646622,
           "by_entity": {
             "RATES": 208.83355315646622
@@ -74557,6 +76221,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "30y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 0,
           "by_entity": {
             "RATES": 0
@@ -74564,6 +76236,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "3m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": -35.505198095343076,
           "by_entity": {
             "RATES": -35.505198095343076
@@ -74571,6 +76251,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "3y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 334.5493553710403,
           "by_entity": {
             "RATES": 334.5493553710403
@@ -74578,6 +76266,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "5y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 13286.709137525526,
           "by_entity": {
             "RATES": 13286.709137525526
@@ -74585,6 +76281,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "6m"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 19.699346714070998,
           "by_entity": {
             "RATES": 19.699346714070998
@@ -74592,6 +76296,14 @@
         },
         {
           "components": ["USD-SOFR-3M", "7y"],
+          "complete": true,
+          "basis": {
+            "aggregation": "native_money",
+            "shock": "direct_rate"
+          },
+          "currency": "USD",
+          "theta_period_days": null,
+          "missing_positions": [],
           "total": 125.35313596436754,
           "by_entity": {
             "RATES": 125.35313596436754
@@ -75072,7 +76784,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": false,
-              "portfolio_shape_changed": false,
               "all_dirty": false
             },
             "applied_shocks": [
@@ -75144,7 +76855,6 @@
               ],
               "changed_instrument_indices": [],
               "as_of_changed": false,
-              "portfolio_shape_changed": false,
               "all_dirty": false
             },
             "applied_shocks": [
@@ -75375,7 +77085,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "1febbaacce37815d77ea70e7a4edf67a573cdfac57d56749f95bfdc465e7defc"
+        "sha256": "bebef3f95de290cfdbd924fcd274fd1dfd804112627b3054638beaf1edb581ad"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75383,7 +77093,7 @@
       },
       {
         "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",
-        "sha256": "36dd13ac00ce5839aeaad7371677f40dd1fac6420432c5343799a9525a80102a"
+        "sha256": "36ce6262fc2c5d93c75cb2c939e99b5c45cb6549dbe59e1eef66d0eb7fa9ab11"
       }
     ],
     "asOf": "2023-12-28",
@@ -75614,7 +77324,7 @@
         "error": {
           "name": "FinstackError",
           "kind": "validation",
-          "message": "Invalid input: metric 'ytm' is non-additive and cannot be aggregated as a primitive portfolio exposure"
+          "message": "Invalid input: metric 'ytm' is non-additive on primitive 'IRS-A'"
         }
       },
       "notApplicable": {
@@ -75624,7 +77334,7 @@
         "error": {
           "name": "FinstackError",
           "kind": "validation",
-          "message": "Valuation error for position 'DEP-1': Invalid input: Metric 'pv01' is not applicable to instrument type 'deposit' [instrument=DEP-USD-6M, type=deposit, model=discounting]"
+          "message": "Invalid input: metric 'pv01' is non-additive on primitive 'DEP-USD-6M'"
         }
       },
       "missingCurve": {
@@ -75644,7 +77354,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "1febbaacce37815d77ea70e7a4edf67a573cdfac57d56749f95bfdc465e7defc"
+        "sha256": "bebef3f95de290cfdbd924fcd274fd1dfd804112627b3054638beaf1edb581ad"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75652,7 +77362,7 @@
       },
       {
         "path": "finstack-quant-ui/tests/scenarios/application/cases.json",
-        "sha256": "c19c7dc23ff43820132335e325149fcc5905442be9d5f99746882cf2d7163ee5"
+        "sha256": "632812ed130147f875cbfd6979adf8c91f01be3698e9ec0880bf7e3b37a92ae7"
       }
     ],
     "specJson": "{\"id\":\"MARGIN-BOOK\",\"name\":\"Margined rates book\",\"base_currency\":\"USD\",\"as_of\":\"2023-12-28\",\"entities\":{\"RATES\":{\"id\":\"RATES\",\"name\":\"Rates\"}},\"positions\":[{\"position_id\":\"IRS-A\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-A\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-A\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"USD-REGULATORY-CSA\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":1,\"unit\":\"units\"},{\"position_id\":\"IRS-B\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-B\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-B\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"CSA-B\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":2,\"unit\":\"units\"},{\"position_id\":\"DEP-1\",\"entity_id\":\"RATES\",\"instrument_id\":\"DEP-USD-6M\",\"instrument_spec\":{\"spec\":{\"attributes\":{},\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"fixed_rate\":\"0.045\",\"id\":\"DEP-USD-6M\",\"maturity\":\"2024-07-01\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"start_date\":\"2024-01-03\"},\"type\":\"deposit\"},\"quantity\":1,\"unit\":\"units\"}]}",
@@ -81581,7 +83291,7 @@
                   "t0": "2023-12-28",
                   "t1": "2023-12-28",
                   "instrument_id": "IRS-A",
-                  "num_repricings": 50,
+                  "num_repricings": 53,
                   "tolerance_abs": 10,
                   "tolerance_pct": 5,
                   "residual_pct": -1.3407823952109854,
@@ -81600,8 +83310,9 @@
                   },
                   "execution_policy": "serial",
                   "notes": [
-                    "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                    "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                    "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                   ]
                 },
                 "result_invalid": false
@@ -81952,7 +83663,7 @@
                   "t0": "2023-12-28",
                   "t1": "2023-12-28",
                   "instrument_id": "IRS-B",
-                  "num_repricings": 50,
+                  "num_repricings": 53,
                   "tolerance_abs": 10,
                   "tolerance_pct": 5,
                   "residual_pct": -1.3407823952109854,
@@ -81971,8 +83682,9 @@
                   },
                   "execution_policy": "serial",
                   "notes": [
-                    "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                    "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                    "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                   ]
                 },
                 "result_invalid": false
@@ -82225,7 +83937,7 @@
                   "t0": "2023-12-28",
                   "t1": "2023-12-28",
                   "instrument_id": "DEP-USD-6M",
-                  "num_repricings": 28,
+                  "num_repricings": 31,
                   "tolerance_abs": 10,
                   "tolerance_pct": 5,
                   "residual_pct": -0.13153739639856132,
@@ -82244,8 +83956,9 @@
                   },
                   "execution_policy": "serial",
                   "notes": [
-                    "Taylor attribution: -0.13% residual (5 factors, 28 repricings)",
-                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                    "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                    "Taylor attribution: -0.13% residual (5 factors, 31 repricings)",
+                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                   ]
                 },
                 "result_invalid": false
@@ -82258,12 +83971,15 @@
               "notes": "Taylor FX-exposure P&L (T0 FX matrix restored vs T1)"
             },
             "notes": [
-              "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move.",
-              "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move.",
-              "Taylor attribution: -0.13% residual (5 factors, 28 repricings)",
-              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1).",
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1).",
+              "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+              "Taylor attribution: -0.13% residual (5 factors, 31 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
             ]
           },
           "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.78 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.41 (-1.4%)",
@@ -82719,7 +84435,7 @@
                   "t0": "2023-12-28",
                   "t1": "2023-12-28",
                   "instrument_id": "IRS-A",
-                  "num_repricings": 50,
+                  "num_repricings": 53,
                   "tolerance_abs": 10,
                   "tolerance_pct": 5,
                   "residual_pct": -1.3407823952109854,
@@ -82738,8 +84454,9 @@
                   },
                   "execution_policy": "serial",
                   "notes": [
-                    "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                    "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                    "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                   ]
                 },
                 "result_invalid": false
@@ -83193,7 +84910,7 @@
                   "t0": "2023-12-28",
                   "t1": "2023-12-28",
                   "instrument_id": "IRS-B",
-                  "num_repricings": 50,
+                  "num_repricings": 53,
                   "tolerance_abs": 10,
                   "tolerance_pct": 5,
                   "residual_pct": -1.3407823952109854,
@@ -83212,8 +84929,9 @@
                   },
                   "execution_policy": "serial",
                   "notes": [
-                    "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                    "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                    "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                   ]
                 },
                 "result_invalid": false
@@ -83569,7 +85287,7 @@
                   "t0": "2023-12-28",
                   "t1": "2023-12-28",
                   "instrument_id": "DEP-USD-6M",
-                  "num_repricings": 28,
+                  "num_repricings": 31,
                   "tolerance_abs": 10,
                   "tolerance_pct": 5,
                   "residual_pct": -0.13153739639856132,
@@ -83588,8 +85306,9 @@
                   },
                   "execution_policy": "serial",
                   "notes": [
-                    "Taylor attribution: -0.13% residual (5 factors, 28 repricings)",
-                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                    "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                    "Taylor attribution: -0.13% residual (5 factors, 31 repricings)",
+                    "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                   ]
                 },
                 "result_invalid": false
@@ -83704,7 +85423,7 @@
         "method": "parallel",
         "ok": false,
         "kind": "validation",
-        "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+        "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
       },
       {
         "scenario": "roll-1m-25bp",
@@ -83724,7 +85443,7 @@
         },
         "ok": false,
         "kind": "validation",
-        "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+        "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
       },
       {
         "scenario": "roll-1m-25bp",
@@ -83742,7 +85461,7 @@
         },
         "ok": false,
         "kind": "validation",
-        "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+        "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
       }
     ],
     "exact": {
@@ -88229,7 +89948,7 @@
     "description": "Native portfolio.brinsonLinked of host-supplied SectorPeriod rows over three periods (the portfolio host-parity golden): every period's Brinson-Fachler sector effects and totals, the Carino-linked effects by sector and by effect and the compounded portfolio and benchmark returns, with the native errors of no periods, weights not summing to one and a reordered period.",
     "source": {
       "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",
-      "sha256": "36dd13ac00ce5839aeaad7371677f40dd1fac6420432c5343799a9525a80102a"
+      "sha256": "36ce6262fc2c5d93c75cb2c939e99b5c45cb6549dbe59e1eef66d0eb7fa9ab11"
     },
     "inputs": {
       "periods": [
@@ -88652,7 +90371,7 @@
           "metrics": []
         },
         "detailType": "composite",
-        "resultJson": "{\"schema_version\":1,\"instrument_id\":\"COMPOSITE-EXAMPLE\",\"as_of\":\"2025-01-01\",\"value\":{\"amount\":\"10\",\"currency\":\"USD\"},\"measures\":{},\"details\":{\"type\":\"composite\",\"data\":{\"state_effective_date\":\"2025-01-01\",\"reporting_currency\":\"USD\",\"resolved_legs\":[{\"instrument_id\":\"COMPOSITE-LONG\",\"quantity\":1.0},{\"instrument_id\":\"COMPOSITE-SHORT\",\"quantity\":-1.0}],\"weighting_inputs\":{},\"leg_results\":[{\"instrument_id\":\"COMPOSITE-LONG\",\"quantity\":1.0,\"native_value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"reporting_value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"valuation\":{\"schema_version\":1,\"instrument_id\":\"COMPOSITE-LONG\",\"as_of\":\"2025-01-01\",\"value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"measures\":{},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"discounting\",\"requested_as_of\":\"2025-01-01\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD\"],\"forward_curves\":[],\"credit_curves\":[],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}},{\"instrument_id\":\"COMPOSITE-SHORT\",\"quantity\":-1.0,\"native_value\":{\"amount\":\"-90\",\"currency\":\"USD\"},\"reporting_value\":{\"amount\":\"-90\",\"currency\":\"USD\"},\"valuation\":{\"schema_version\":1,\"instrument_id\":\"COMPOSITE-SHORT\",\"as_of\":\"2025-01-01\",\"value\":{\"amount\":\"90\",\"currency\":\"USD\"},\"measures\":{},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"discounting\",\"requested_as_of\":\"2025-01-01\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD\"],\"forward_curves\":[],\"credit_curves\":[],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}}],\"exposures\":{\"reporting_currency\":\"USD\",\"paths\":[{\"path\":[\"COMPOSITE-EXAMPLE\",\"COMPOSITE-LONG\"],\"instrument_id\":\"COMPOSITE-LONG\",\"instrument_type\":\"equity\",\"quantity\":1.0,\"value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"measures\":{}},{\"path\":[\"COMPOSITE-EXAMPLE\",\"COMPOSITE-SHORT\"],\"instrument_id\":\"COMPOSITE-SHORT\",\"instrument_type\":\"equity\",\"quantity\":-1.0,\"value\":{\"amount\":\"-90\",\"currency\":\"USD\"},\"measures\":{}}],\"aggregates\":[{\"instrument_id\":\"COMPOSITE-LONG\",\"instrument_type\":\"equity\",\"net_quantity\":1.0,\"gross_quantity\":1.0,\"net_value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"gross_value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"net_measures\":{},\"gross_measures\":{}},{\"instrument_id\":\"COMPOSITE-SHORT\",\"instrument_type\":\"equity\",\"net_quantity\":-1.0,\"gross_quantity\":1.0,\"net_value\":{\"amount\":\"-90\",\"currency\":\"USD\"},\"gross_value\":{\"amount\":\"90\",\"currency\":\"USD\"},\"net_measures\":{},\"gross_measures\":{}}]}}},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"discounting\",\"requested_as_of\":\"2025-01-01\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD\"],\"forward_curves\":[],\"credit_curves\":[],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}"
+        "resultJson": "{\"schema_version\":1,\"instrument_id\":\"COMPOSITE-EXAMPLE\",\"as_of\":\"2025-01-01\",\"value\":{\"amount\":\"10\",\"currency\":\"USD\"},\"measures\":{},\"details\":{\"type\":\"composite\",\"data\":{\"state_effective_date\":\"2025-01-01\",\"reporting_currency\":\"USD\",\"resolved_legs\":[{\"instrument_id\":\"COMPOSITE-LONG\",\"quantity\":1.0},{\"instrument_id\":\"COMPOSITE-SHORT\",\"quantity\":-1.0}],\"weighting_inputs\":{},\"leg_results\":[{\"instrument_id\":\"COMPOSITE-LONG\",\"quantity\":1.0,\"native_value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"reporting_value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"valuation\":{\"schema_version\":1,\"instrument_id\":\"COMPOSITE-LONG\",\"as_of\":\"2025-01-01\",\"value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"measures\":{},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"discounting\",\"requested_as_of\":\"2025-01-01\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD\"],\"forward_curves\":[],\"credit_curves\":[],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}},{\"instrument_id\":\"COMPOSITE-SHORT\",\"quantity\":-1.0,\"native_value\":{\"amount\":\"-90\",\"currency\":\"USD\"},\"reporting_value\":{\"amount\":\"-90\",\"currency\":\"USD\"},\"valuation\":{\"schema_version\":1,\"instrument_id\":\"COMPOSITE-SHORT\",\"as_of\":\"2025-01-01\",\"value\":{\"amount\":\"90\",\"currency\":\"USD\"},\"measures\":{},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"discounting\",\"requested_as_of\":\"2025-01-01\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD\"],\"forward_curves\":[],\"credit_curves\":[],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}}],\"metric_bases\":{},\"exposures\":{\"reporting_currency\":\"USD\",\"paths\":[{\"path\":[\"COMPOSITE-EXAMPLE\",\"COMPOSITE-LONG\"],\"instrument_id\":\"COMPOSITE-LONG\",\"instrument_type\":\"equity\",\"quantity\":1.0,\"value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"measures\":{}},{\"path\":[\"COMPOSITE-EXAMPLE\",\"COMPOSITE-SHORT\"],\"instrument_id\":\"COMPOSITE-SHORT\",\"instrument_type\":\"equity\",\"quantity\":-1.0,\"value\":{\"amount\":\"-90\",\"currency\":\"USD\"},\"measures\":{}}],\"aggregates\":[{\"instrument_id\":\"COMPOSITE-LONG\",\"instrument_type\":\"equity\",\"net_quantity\":1.0,\"gross_quantity\":1.0,\"net_value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"gross_value\":{\"amount\":\"100\",\"currency\":\"USD\"},\"net_measures\":{},\"gross_measures\":{}},{\"instrument_id\":\"COMPOSITE-SHORT\",\"instrument_type\":\"equity\",\"net_quantity\":-1.0,\"gross_quantity\":1.0,\"net_value\":{\"amount\":\"-90\",\"currency\":\"USD\"},\"gross_value\":{\"amount\":\"90\",\"currency\":\"USD\"},\"net_measures\":{},\"gross_measures\":{}}]}}},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"discounting\",\"requested_as_of\":\"2025-01-01\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD\"],\"forward_curves\":[],\"credit_curves\":[],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}"
       },
       {
         "type": "credit_default_swap",

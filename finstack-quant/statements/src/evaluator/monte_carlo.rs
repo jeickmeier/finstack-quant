@@ -1152,8 +1152,9 @@ impl MonteCarloAccumulator {
         );
 
         for (index, metric) in self.metrics.iter().enumerate() {
+            let series = results.get_node(metric);
             for (period_index, period) in self.forecast_periods.iter().enumerate() {
-                let gap = match results.get_cell(metric, period) {
+                let gap = match series.and_then(|cells| cells.get(period)) {
                     Some(cell) => match (cell.numeric(), cell.reason) {
                         (Some(value), _) if value.is_finite() => {
                             self.samples[index][period_index].push((path, value));

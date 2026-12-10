@@ -77,6 +77,33 @@ fn cross_currency_conversion_uses_fx_matrix() {
         expected_base,
         pos_val.value_base.amount()
     );
+    let precise = market_with_eur_and_fx(1.123_456_789_012_345_7);
+    let foreign = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &precise,
+        &config,
+        &Default::default(),
+    )
+    .unwrap();
+    let report = finstack_quant_portfolio::PortfolioResult::new(foreign, &config, None).unwrap();
+    let restored: finstack_quant_portfolio::PortfolioResult =
+        serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
+    assert_eq!(restored.metrics, report.metrics);
+    assert_eq!(
+        restored.valuation.position_values["POS_EUR"].fx_rate,
+        Some(1.123_456_789_012_345_7)
+    );
+
+    // A positive PV ratio is not a substitute for missing conversion evidence.
+    let mut without_spot = valuation;
+    without_spot.position_values["POS_EUR"].fx_rate = None;
+    assert!(matches!(
+        finstack_quant_portfolio::metrics::aggregate_metrics(&without_spot),
+        Err(Error::FxConversionFailed {
+            from: Currency::EUR,
+            to: Currency::USD
+        })
+    ));
 }
 
 #[test]

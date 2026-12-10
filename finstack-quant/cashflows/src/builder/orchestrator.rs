@@ -714,7 +714,10 @@ impl CashFlowBuilder {
     ///   inputs must be present for every observation.
     /// * `as_of` - Valuation date for publication qualification. Earlier releases
     ///   require exact fixings. On this date the benchmark must be marked released
-    ///   in the market to consume its fixing.
+    ///   in the market to consume its fixing. A market declaring its fixings
+    ///   known through a later date
+    ///   ([`MarketContext::with_fixings_known_through`](finstack_quant_core::market_data::context::MarketContext::with_fixings_known_through))
+    ///   moves this publication cutoff to that date.
     pub fn build_as_of(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
@@ -723,6 +726,8 @@ impl CashFlowBuilder {
         self.build_with_cutoff(Some(curves), Some(as_of))
     }
 
+    /// Build with an optional publication cutoff; the plan's projection moves
+    /// it to the market's fixings-known-through date when that is later.
     pub(crate) fn build_with_cutoff(
         &self,
         curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
@@ -741,7 +746,11 @@ impl CashFlowBuilder {
             .project_period_rates(curves, observation_date)
     }
 
-    fn compile_plan(&self) -> finstack_quant_core::Result<CompiledCashFlowPlan> {
+    /// Validate the terms and compile market-independent dates and events.
+    ///
+    /// The returned plan owns its terms. Later changes to this builder do
+    /// not alter the plan or any projections made from it.
+    pub fn compile_plan(&self) -> finstack_quant_core::Result<CompiledCashFlowPlan> {
         if let Some(err) = &self.pending_error {
             return Err(err.clone());
         }

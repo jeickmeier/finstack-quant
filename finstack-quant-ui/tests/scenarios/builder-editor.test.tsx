@@ -119,8 +119,8 @@ it(
     );
     expect(applied.report).toEqual(remapped!.report);
     expect(applied.report.warnings).toEqual([
-      { kind: "equity_not_found", id: "SPX" },
-      { kind: "equity_not_found", id: "NDX" },
+      { kind: "unresolved_target", target_kind: "equity", target: "SPX" },
+      { kind: "unresolved_target", target_kind: "equity", target: "NDX" },
     ]);
   },
   budget(15000),

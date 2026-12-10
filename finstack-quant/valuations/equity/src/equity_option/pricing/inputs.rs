@@ -436,44 +436,34 @@ pub(crate) fn collect_inputs(
     Ok(inputs)
 }
 
-fn future_dividend_amounts(inst: &EquityOption, as_of: Date) -> Result<Vec<(f64, f64)>> {
-    future_discrete_dividends(inst, as_of)
-        .map(|(date, amount)| {
-            Ok((
-                inst.day_count
-                    .year_fraction(as_of, *date, DayCountContext::default())?,
-                *amount,
-            ))
-        })
-        .collect()
-}
-
 pub(crate) fn early_exercise_market_params(
     inst: &EquityOption,
     curves: &MarketContext,
     as_of: Date,
-) -> Result<(OptionMarketParams, Vec<(f64, f64)>)> {
+) -> Result<OptionMarketParams> {
     let inputs = collect_inputs(inst, curves, as_of)?;
-    let dividends = future_dividend_amounts(inst, as_of)?;
-    let spot = if dividends.is_empty() {
-        inputs.spot
-    } else {
+    // Tree nodes apply cash transfers directly. Only the dated grid needs
+    // the dividend schedule, so avoid building a second year-fraction vector.
+    let has_dividends = has_future_discrete_dividends(inst, as_of);
+    let spot = if has_dividends {
         finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
             curves.get_price(&inst.spot_id)?,
             inst.currency,
         )?
+    } else {
+        inputs.spot
     };
     let params = OptionMarketParams {
         spot,
         strike: inst.strike,
         rate: inputs.r,
-        dividend_yield: if dividends.is_empty() { inputs.q } else { 0.0 },
+        dividend_yield: if has_dividends { 0.0 } else { inputs.q },
         volatility: inputs.sigma,
         time_to_expiry: inputs.t_vol,
         option_type: inst.option_type,
     };
     params.validate_allow_zero_vol()?;
-    Ok((params, dividends))
+    Ok(params)
 }
 
 /// Adjust spot price for discrete dividends using the present-value method.

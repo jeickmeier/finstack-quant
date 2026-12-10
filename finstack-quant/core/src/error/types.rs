@@ -155,6 +155,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// `kind` of `"not_found"` / `"validation"` / `"computation"`), so the
 /// partition is defined once here, by variant, never by message text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorKind {
     /// A lookup by identifier failed (curve, calendar, FX pair, generic id).

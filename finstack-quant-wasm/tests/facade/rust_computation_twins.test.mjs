@@ -616,6 +616,10 @@ test('portfolioMetricsSeries decodes bucketed metrics', () => {
   assert.equal(series.length, 11);
   assert.deepEqual(series[0].components, ['USD-OIS', '10y']);
   assert.deepEqual(Object.keys(series[0].by_entity), ['E']);
+  assert.deepEqual(series[0].basis, { aggregation: 'native_money', shock: 'direct_rate' });
+  assert.equal(series[0].complete, true);
+  assert.deepEqual(series[0].missing_positions, []);
+  assert.equal(series[0].currency, 'USD');
 });
 
 test('rebalanceFromSpec applies the optimizer solution to the spec portfolio', () => {
@@ -980,10 +984,10 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
 });
 
 test('attributeReturnContribution runs the Rust return-contribution engine', () => {
-  const spec = { as_of: '2026-01-02', positions: [{ id: 'A', market_value: 100.0, return: 0.02 }] };
+  const spec = { positions: [{ id: 'A', market_value: 100.0, return: 0.02 }] };
   assert.equal(attribution.attributeReturnContribution(spec).portfolio_return, 0.02);
   assert.throws(
-    () => attribution.attributeReturnContribution({ as_of: '2026-01-02', positions: [] }),
+    () => attribution.attributeReturnContribution({ positions: [] }),
     (e) => e.kind === 'validation'
   );
 });

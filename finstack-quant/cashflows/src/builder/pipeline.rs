@@ -35,7 +35,11 @@ type FloatInputs<'a> = (
     Vec<Option<&'a ScalarTimeSeries>>,
 );
 
-pub(super) struct CompiledCashFlowPlan {
+/// Immutable contractual periods, principal events and payment dates.
+///
+/// Compile once with [`CashFlowBuilder::compile_plan`](super::CashFlowBuilder::compile_plan)
+/// and project fresh amounts for each market and observation date.
+pub struct CompiledCashFlowPlan {
     pub(super) notional: Notional,
     pub(super) issue: Date,
     pub(super) maturity: Date,
@@ -327,11 +331,36 @@ impl CompiledCashFlowPlan {
         project_coupon_period_rates(&self.fixed_schedules, &self.float_schedules, market_view)
     }
 
+    /// Project contractual cashflows using the same fixing policy as
+    /// [`CashFlowBuilder::build_as_of`](super::CashFlowBuilder::build_as_of).
+    ///
+    /// # Arguments
+    ///
+    /// * `curves` - Scenario curves, histories and benchmark publication states.
+    /// * `as_of` - Observation cutoff. Earlier publications require exact fixings,
+    ///   and same-day fixings are used only after release. A market declaring its
+    ///   fixings known through a later date
+    ///   (`MarketContext::with_fixings_known_through`) moves the cutoff there.
+    pub fn project_as_of(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<CashFlowSchedule> {
+        self.project(Some(curves), Some(as_of))
+    }
+
     pub(super) fn project(
         &self,
         curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
         observation_date: Option<Date>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
+        // A market declaring its fixings known through a later date moves the
+        // publication cutoff there (period-cash replay at the horizon).
+        let observation_date = observation_date.map(|as_of| {
+            curves
+                .and_then(|market| market.get_fixings_known_through())
+                .map_or(as_of, |known| known.max(as_of))
+        });
         let accrual_start = self
             .all_periods()
             .map(|entry| entry.period.accrual_start)

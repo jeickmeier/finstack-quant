@@ -126,6 +126,8 @@ fn attribution_schema_inventory_is_exact() {
             "attribution_options.schema.json",
             "attribution_result.schema.json",
             "pnl_bucket_share.schema.json",
+            "return_contribution.schema.json",
+            "return_contribution_result.schema.json",
         ]
     );
 }

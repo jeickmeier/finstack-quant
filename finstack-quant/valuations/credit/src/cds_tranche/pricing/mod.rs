@@ -63,6 +63,7 @@ mod integration;
 mod pool;
 pub(crate) mod prepared;
 pub(crate) mod pricer;
+mod registry;
 mod sensitivities;
 mod student_t_integration;
 
@@ -78,3 +79,5 @@ mod performance_diagnostics;
 mod calibration_performance_diagnostics;
 
 pub(crate) use pricer::CdsTranchePricer;
+pub(super) use registry::BaseProjection;
+pub(crate) use registry::TrancheHazardPricer;

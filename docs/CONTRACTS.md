@@ -44,7 +44,7 @@ contract. The pre-release policy is documented in
 | Calibration result | `finstack_quant.calibration/1` | `CalibrationResultEnvelope::from_slice_strict` | embedded in the calibration registry graph |
 | Market context state | numeric `schema_version: 1` | `MarketContext::from_state_slice` | derived wherever the state is embedded |
 | Financial model | numeric `schema_version: 1` | `FinancialModelSpec::from_slice_strict` | [financial model](../finstack-quant/statements/schemas/statements/1/financial_model_spec.schema.json) |
-| Scenario | `finstack_quant.scenario/1` | `ScenarioEnvelope::from_slice_strict` | [scenario](../finstack-quant/scenarios/schemas/scenarios/1/scenario.schema.json) |
+| Scenario | bare `ScenarioSpec`, no marker | `ScenarioSpec::from_json` | [scenario](../finstack-quant/scenarios/schemas/scenarios/1/scenario.schema.json) |
 | Factor-model configuration | `finstack_quant.factor_model_config/1` | `FactorModelConfigEnvelope::from_slice_strict` | [factor-model configuration](../finstack-quant/models/schemas/factor_model/1/factor_model_config.schema.json) |
 | Credit factor model | `finstack_quant.credit_factor_model/1` | `CreditFactorModel::from_slice_strict` | [credit factor model](../finstack-quant/models/schemas/factor_model/1/credit_factor_model.schema.json) |
 | Attribution request | `finstack_quant.attribution/1` | `AttributionEnvelope` serde | [attribution request](../finstack-quant/attribution/schemas/attribution/1/attribution.schema.json) |

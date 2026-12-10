@@ -230,7 +230,7 @@ const displays = [
   },
   {
     id: "market-scenario-builder",
-    schema: `${base}scenarios/1/scenario_spec.schema.json`,
+    schema: `${base}scenarios/1/scenario.schema.json`,
     pointer: "#",
     api: "scenarios.listBuiltinTemplateMetadata",
     route: "schema",

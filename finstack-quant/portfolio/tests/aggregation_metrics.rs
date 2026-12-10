@@ -11,7 +11,9 @@ use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::metrics::{
+    MetricAggregation, MetricBasis, MetricId, MetricRegistry, ShockBasis,
+};
 use finstack_quant_valuations::pricer::InstrumentType;
 use finstack_quant_valuations::results::ValuationResult;
 use indexmap::IndexMap;
@@ -60,6 +62,24 @@ impl Instrument for FixedMetricInstrument {
 
     fn key(&self) -> InstrumentType {
         InstrumentType::Bond
+    }
+
+    fn metric_basis(&self, registry: &MetricRegistry, id: &MetricId) -> Option<MetricBasis> {
+        // These synthetic outputs are supplied by the test pricer independently
+        // of the bond calculators registered on its mock instrument type.
+        if *id == MetricId::Fx01 {
+            return Some(MetricBasis::new(
+                MetricAggregation::NativeMoney,
+                ShockBasis::None,
+            ));
+        }
+        if [MetricId::Delta, MetricId::Gamma, MetricId::Vega].contains(&id.base()) {
+            return Some(MetricBasis::new(
+                MetricAggregation::PositionOnly,
+                ShockBasis::None,
+            ));
+        }
+        registry.declared_basis(id, self.key())
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -167,19 +187,21 @@ impl Instrument for MetricFailingInstrument {
     fn price_with_metrics(
         &self,
         _curves: &MarketContext,
-        _as_of: Date,
-        _metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
+        as_of: Date,
+        metrics: &[MetricId],
+        options: finstack_quant_valuations::instruments::PricingOptions,
     ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        Err(finstack_quant_core::Error::Validation("pricing always fails".to_string()).into())
+        failed_metric_batch(
+            ValuationResult::stamped(self.id(), as_of, self.value),
+            metrics,
+            &options,
+            "metric failed".to_string(),
+        )
     }
 }
 
-/// A degraded position contributes zero to every metric total. Without a
-/// portfolio-level record of which positions degraded, a DV01 total of 1000
-/// from two 1000-DV01 positions is indistinguishable from a correct total.
-/// `PortfolioMetrics::degraded_positions` makes the partial aggregate
-/// self-describing.
+/// A failed batch leaves the admitting position's PV intact. Any surviving
+/// DV01 contribution is a partial subtotal with the omitted holding identified.
 #[test]
 fn degraded_positions_are_reported_on_portfolio_metrics() {
     let as_of = base_date();
@@ -236,7 +258,17 @@ fn degraded_positions_are_reported_on_portfolio_metrics() {
     let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
 
     // The total is partial: only the healthy position contributed.
-    assert_eq!(metrics.get_total("dv01"), Some(1000.0));
+    assert_eq!(metrics.get_total("dv01"), None);
+    assert!(
+        metrics
+            .require_total("dv01")
+            .unwrap_err()
+            .to_string()
+            .contains("incomplete")
+    );
+    let subtotal = &metrics.subtotals["dv01"][0];
+    assert_eq!(subtotal.total, 1000.0);
+    assert_eq!(subtotal.missing_positions[0].as_str(), "DEGRADED");
     // Non-finite skips do not cover this failure mode.
     assert!(metrics.skipped_metrics.is_empty());
     // The partial total must be self-describing.
@@ -463,26 +495,63 @@ fn single_fixed_metric_book(
         .unwrap()
 }
 
-/// S4 (audit F1-10): metrics convert with the FX rate stamped on the position
-/// at valuation, the same factor that produced `value_base`. Aggregation used
-/// to re-query a caller-supplied market, so a market quoting USD→EUR at 0.50
-/// reported 500 against a PV converted at 0.92; it now takes no market at all.
+/// Re-aggregation must use the historical spot, even with no PV from
+/// which to infer it. A fresh valuation observes the revised quote.
 #[test]
 fn metrics_use_the_valuation_fx_rate() {
-    let mut measures = IndexMap::new();
-    measures.insert(MetricId::Dv01, 1_000.0);
-    let portfolio = single_fixed_metric_book(Currency::EUR, Currency::USD, 1.0, measures);
-    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
-        &portfolio,
-        &market_with_usd_and_fx(0.92),
-        &FinstackConfig::default(),
-        &Default::default(),
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    use finstack_quant_portfolio::metrics::aggregate_metrics;
+    use finstack_quant_portfolio::valuation::value_portfolio;
+
+    let instrument = FixedMetricInstrument::new(
+        "ZERO",
+        Money::from((0_i64, Currency::EUR)),
+        [(MetricId::Dv01, 10.0)].into(),
+    );
+    let position = Position::new(
+        "P",
+        "E",
+        "ZERO",
+        Arc::new(instrument),
+        1.0,
+        PositionUnit::Units,
     )
     .unwrap();
-    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
-    // Hand value: 1,000 USD × 0.92 = 920 EUR.
-    let total = metrics.get_total("dv01").unwrap();
-    assert!((total - 920.0).abs() < 1e-9, "dv01 total {total}");
+    let portfolio = Portfolio::builder("ZERO-PV")
+        .base_currency(Currency::USD)
+        .as_of(base_date())
+        .entity(Entity::new("E"))
+        .position(position)
+        .build()
+        .unwrap();
+    let provider = Arc::new(SimpleFxProvider::new());
+    let market = MarketContext::new().insert_fx(FxMatrix::new(
+        Arc::<SimpleFxProvider>::clone(&provider),
+        None,
+    ));
+    let price = |rate| {
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
+            .unwrap();
+        value_portfolio(
+            &portfolio,
+            &market,
+            &FinstackConfig::default(),
+            &Default::default(),
+        )
+        .unwrap()
+    };
+    let original = price(1.25);
+    assert_eq!(original.total_base_currency.amount(), 0.0);
+    let revised = price(1.10);
+    assert_eq!(
+        aggregate_metrics(&original).unwrap().get_total("dv01"),
+        Some(12.50)
+    );
+    assert_eq!(
+        aggregate_metrics(&revised).unwrap().get_total("dv01"),
+        Some(11.0)
+    );
 }
 
 /// S3 (audit F1-03, owner decision D1): a position row is position-sized.
@@ -547,7 +616,7 @@ fn factor_quantity_delta_is_not_fx_converted() {
         .build()
         .unwrap();
 
-    let market = market_with_usd_and_fx(0.92);
+    let market = market_with_eur_and_fx(0.92);
     let valuation = finstack_quant_portfolio::valuation::value_portfolio(
         &portfolio,
         &market,
@@ -632,4 +701,272 @@ fn undeclared_factor_greek_is_not_summed() {
         Some(&0.7)
     );
     assert_eq!(metrics.get_total("dv01"), Some(20.0));
+}
+
+#[path = "mixed_coupon_eligibility.rs"]
+mod mixed_coupon_eligibility;
+
+#[test]
+fn different_rate_steps_publish_the_same_per_bp_unit() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_portfolio::metrics::aggregate_metrics;
+    use finstack_quant_portfolio::valuation::value_portfolio;
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+
+    let mut book = Portfolio::builder("NORMALIZED")
+        .base_currency(Currency::USD)
+        .as_of(base_date())
+        .entity(Entity::new("E"));
+    for (id, width) in [("NARROW", 1.0), ("WIDE", 5.0)] {
+        let mut deposit = Deposit::builder()
+            .id(id.into())
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .start_date(base_date())
+            .maturity(base_date() + time::Duration::days(365))
+            .day_count(DayCount::Act365F)
+            .discount_curve_id("USD".into())
+            .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
+            .build()
+            .unwrap();
+        deposit.metric_pricing_overrides =
+            deposit.metric_pricing_overrides.with_rate_bump_bp(width);
+        book = book.position(
+            Position::new(id, "E", id, Arc::new(deposit), 1.0, PositionUnit::Units).unwrap(),
+        );
+    }
+    let valuation = value_portfolio(
+        &book.build().unwrap(),
+        &market_with_usd(),
+        &FinstackConfig::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    let metrics = aggregate_metrics(&valuation).unwrap();
+    // For one year's principal at a zero rate the central response per
+    // basis point is -1,000,000 sinh(width × 0.0001) / width.
+    for (id, width) in [("NARROW", 1.0_f64), ("WIDE", 5.0)] {
+        let expected = -1e6 * (width * 1e-4).sinh() / width;
+        assert!((metrics.by_position[id].metrics["dv01"] - expected).abs() < 1e-7);
+    }
+    assert!((metrics.require_total("dv01").unwrap() + 200.0).abs() < 1e-5);
+}
+
+#[test]
+fn opposite_callable_bonds_separate_workout_and_curve_risk() {
+    use finstack_quant_core::dates::{DayCount, StubKind};
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::InterpStyle;
+    use finstack_quant_core::types::Rate;
+    use finstack_quant_portfolio::metrics::aggregate_metrics;
+    use finstack_quant_portfolio::valuation::{
+        PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+    };
+    use finstack_quant_valuations::instruments::fixed_income::bond::{
+        Bond, CallPut, CallPutSchedule,
+    };
+    use finstack_quant_valuations::instruments::pricing_overrides::BondRiskBasis;
+    use time::macros::date;
+
+    let as_of = date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.78), (10.0, 0.60)])
+        .interp(InterpStyle::Linear)
+        .day_count(DayCount::Act365F)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .unwrap();
+    let market = MarketContext::new().insert(curve).unwrap();
+    let mut long = Bond::fixed(
+        "WORKOUT",
+        Money::from((1_000_000_i64, Currency::USD)),
+        Rate::from_decimal(0.05).unwrap(),
+        as_of,
+        date!(2030 - 01 - 01),
+        StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    long.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: date!(2027 - 01 - 01),
+            end: date!(2027 - 01 - 01),
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: vec![],
+    });
+    long.instrument_pricing_overrides = long
+        .instrument_pricing_overrides
+        .with_hw1f_sigma(0.01)
+        .with_hw1f_mean_reversion(0.03);
+    let mut short = long.clone();
+    short.id = "DIRECT".into();
+    short.metric_pricing_overrides = short
+        .metric_pricing_overrides
+        .with_bond_risk_basis(BondRiskBasis::CallableOas);
+    let book = |long: Bond| {
+        Portfolio::builder("BONDS")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("FUND"))
+            .position(
+                Position::new(
+                    "L",
+                    "FUND",
+                    "WORKOUT",
+                    Arc::new(long),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .unwrap(),
+            )
+            .position(
+                Position::new(
+                    "S",
+                    "FUND",
+                    "DIRECT",
+                    Arc::new(short.clone()),
+                    -1.0,
+                    PositionUnit::Units,
+                )
+                .unwrap(),
+            )
+            .build()
+            .unwrap()
+    };
+    let pair = book(long.clone());
+    let cfg = FinstackConfig::default();
+    let valuation = value_portfolio(&pair, &market, &cfg, &Default::default()).unwrap();
+    let totals = aggregate_metrics(&valuation).unwrap();
+    assert_eq!(valuation.total_base_currency.amount(), 0.0);
+    assert!(totals.get_total("dv01").is_none());
+    assert!(
+        totals
+            .require_total("dv01")
+            .unwrap_err()
+            .to_string()
+            .contains("ambiguous")
+    );
+    let groups = &totals.subtotals["dv01"];
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].basis.shock, ShockBasis::WorkoutYield);
+    assert_eq!(groups[1].basis.shock, ShockBasis::CallableOas);
+    assert!((groups[0].total + 432.662567).abs() < 1e-5);
+    assert!((groups[1].total - 346.027595).abs() < 1e-5);
+    for bp in [1.0, -1.0] {
+        let shocked = market
+            .bump([MarketBump::DiscountCurve {
+                id: "USD-OIS".into(),
+                spec: BumpSpec::parallel_bp(bp),
+            }])
+            .unwrap();
+        let value = value_portfolio(
+            &pair,
+            &shocked,
+            &cfg,
+            &PortfolioValuationOptions {
+                strict_risk: true,
+                metrics: RequestedMetrics::Only(vec![]),
+            },
+        )
+        .unwrap();
+        assert_eq!(value.total_base_currency.amount(), 0.0);
+    }
+    long.metric_pricing_overrides = long
+        .metric_pricing_overrides
+        .with_bond_risk_basis(BondRiskBasis::CallableOas);
+    let matching = value_portfolio(&book(long), &market, &cfg, &Default::default()).unwrap();
+    assert_eq!(
+        aggregate_metrics(&matching).unwrap().get_total("dv01"),
+        Some(0.0)
+    );
+}
+
+#[test]
+fn direct_and_wrapped_eur_shares_are_quantities_in_usd_book() {
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    use finstack_quant_portfolio::metrics::aggregate_metrics;
+    use finstack_quant_portfolio::valuation::{
+        PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+    };
+    use finstack_quant_valuations::instruments::composite::{
+        CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod,
+    };
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+    use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+
+    let eur = Equity::new("EUR-LEG", "EUR-LEG", Currency::EUR)
+        .with_quantity(1.0)
+        .with_quoted_spot(100.0);
+    let usd = Equity::new("USD-LEG", "USD-LEG", Currency::USD)
+        .with_quantity(1.0)
+        .with_quoted_spot(100.0);
+    let wrapped = CompositeSpec::new(
+        "WRAPPED",
+        Currency::USD,
+        Money::from((100_i64, Currency::USD)),
+        vec![
+            CompositeLegSpec::new("USD-LEG", InstrumentJson::Equity(usd), 1.0),
+            CompositeLegSpec::new("EUR-LEG", InstrumentJson::Equity(eur.clone()), 1.0),
+        ],
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    )
+    .initialize_fixed(base_date())
+    .unwrap()
+    .instrument;
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+        .unwrap();
+    let market = MarketContext::new().insert_fx(FxMatrix::new(provider, None));
+    for instrument in [Arc::new(eur) as Arc<dyn Instrument>, Arc::new(wrapped)] {
+        for lots in [1.0, -2.0] {
+            let position = Position::new(
+                "P",
+                "E",
+                instrument.id(),
+                Arc::clone(&instrument),
+                lots,
+                PositionUnit::Units,
+            )
+            .unwrap();
+            let portfolio = Portfolio::builder("SHARES")
+                .base_currency(Currency::USD)
+                .as_of(base_date())
+                .entity(Entity::new("E"))
+                .position(position)
+                .build()
+                .unwrap();
+            let valuation = value_portfolio(
+                &portfolio,
+                &market,
+                &FinstackConfig::default(),
+                &PortfolioValuationOptions {
+                    strict_risk: true,
+                    metrics: RequestedMetrics::Only(vec![MetricId::Delta]),
+                },
+            )
+            .unwrap();
+            let totals = aggregate_metrics(&valuation).unwrap();
+            let key = "delta::EUR-LEG";
+            assert_eq!(totals.by_position["P"].metrics[key], lots);
+            assert_eq!(totals.get_total(key), Some(lots));
+            assert_eq!(totals.aggregated[key].currency, None);
+            let report = finstack_quant_portfolio::primitive::primitive_exposures(
+                &portfolio,
+                &market,
+                &[MetricId::Delta],
+            )
+            .unwrap();
+            let leg = report
+                .paths
+                .iter()
+                .find(|row| row.instrument_id.as_str() == "EUR-LEG")
+                .unwrap();
+            assert_eq!(leg.measures[key], lots);
+        }
+    }
 }

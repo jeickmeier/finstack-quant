@@ -178,6 +178,14 @@ impl finstack_quant_cashflows::CashflowScheduleSource for StructuredCreditTranch
 }
 
 impl Instrument for StructuredCreditTranche {
+    fn credit_spread_basis(
+        &self,
+        _id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> finstack_quant_valuations_core::metrics::ShockBasis {
+        use finstack_quant_valuations_core::metrics::ShockBasis;
+        ShockBasis::ZSpread
+    }
+
     fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
         Some(&self.deal.discount_curve_id)
     }

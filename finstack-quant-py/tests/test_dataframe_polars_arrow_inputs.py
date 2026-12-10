@@ -833,15 +833,12 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
     # Return contribution attribution
     pos_pl = pl.DataFrame({"id": ["A", "B"], "market_value": [100.0, -60.0], "return": [0.02, 0.01]})
     fac_pl = pl.DataFrame({"factor": ["mkt"], "exposure": [1.0], "factor_return": [0.01]})
-    attr_pl = attribute_return_contribution(pos_pl, as_of="2026-01-02", weighting="net_market_value", factors=fac_pl)
-    attr_pa = attribute_return_contribution(
-        pos_pl.to_arrow(), as_of="2026-01-02", weighting="net_market_value", factors=fac_pl.to_arrow()
-    )
+    attr_pl = attribute_return_contribution(pos_pl, weighting="net_market_value", factors=fac_pl)
+    attr_pa = attribute_return_contribution(pos_pl.to_arrow(), weighting="net_market_value", factors=fac_pl.to_arrow())
     assert attr_pl.portfolio_return == pytest.approx(0.035)
     assert attr_pa.to_json() == attr_pl.to_json()
     attr_reader = attribute_return_contribution(
         pos_pl.to_arrow().to_reader(),
-        as_of="2026-01-02",
         weighting="net_market_value",
         factors=fac_pl.to_arrow().to_reader(),
     )

@@ -9,9 +9,8 @@
 //! * `liquidity::scoring::PARALLEL_SCORING_THRESHOLD` (512) — would need a
 //!   built `Portfolio` and per-position `LiquidityProfile` fixture; defer to
 //!   portfolio-scale fixture work if the threshold becomes contentious.
-//! * The request-scoped evaluation executor's 64-position position-axis
-//!   cutoffs are exercised by the portfolio valuation, workflow, and
-//!   selective-repricing benchmark groups.
+//! * The portfolio valuation and selective repricing groups cover scheduling
+//!   by the number of distinct instruments needing a new price.
 //!
 //! The single bench here is intentionally narrow: it isolates the inner
 //! work the threshold gates so the criterion output is dominated by the

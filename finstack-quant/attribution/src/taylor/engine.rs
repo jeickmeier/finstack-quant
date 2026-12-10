@@ -3,7 +3,7 @@
 use super::factors::*;
 use crate::AttributionRequest;
 use crate::factors::{MarketRestoreFlags, MarketSnapshot};
-use crate::metrics_based::shifts::extract_credit_keyrates;
+use crate::metrics_based::shifts::{CreditMoveBasis, extract_credit_keyrates};
 use crate::model_params::{ModelParamsSnapshot, extract_model_params};
 use crate::pnl_support::*;
 use crate::{AttributionFactor, AttributionMethod, PnlAttribution};
@@ -12,6 +12,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Configuration for Taylor-based P&L attribution.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -173,6 +174,10 @@ pub(super) struct TaylorAttributionResult {
     pub theta_coupon_income: Option<Money>,
     /// All realized period receipts, including returned principal.
     pub theta_cash_paid: Option<Money>,
+    /// The repricing carry inputs (period cash, ΔAccrued, flat-yield window
+    /// value, funding) the other methods use, built on theta's frozen market.
+    /// `None` when theta failed or the inputs could not be priced.
+    pub(super) theta_carry_inputs: Option<TotalReturnCarryInputs>,
     /// Diagnostic notes accumulated during factor computation (failed factors,
     /// missing volatility references, missing T0 FX). Threaded into
     /// `PnlAttribution::meta.notes` by `attribute_pnl_taylor`.
@@ -185,9 +190,12 @@ pub(super) struct TaylorAttributionResult {
 
 /// Compute the detailed Taylor factor decomposition.
 ///
-/// Uses bump-and-reprice at T0 to compute first-order sensitivities, then
-/// multiplies by the observed market move between T0 and T1 to obtain
-/// factor-level explained P&L.
+/// Theta carries the opening market to the [`Horizon`] (the opening curves
+/// rolled to T1, valued at T1). Rate, forward and vol sensitivities are
+/// bump-and-reprice measured there and multiplied by the observed move from
+/// the rolled opening market to T1. Credit sensitivities are quote-space CS01s
+/// measured there too, on hazard curves requoted at T1, against par-spread
+/// moves at the opening pillars.
 ///
 /// # Arguments
 ///
@@ -226,12 +234,31 @@ pub(super) fn compute_taylor_result(
         pv_t1,
         theta_coupon_income: None,
         theta_cash_paid: None,
+        theta_carry_inputs: None,
         notes: Vec::new(),
         result_invalid: false,
     };
 
+    let market_deps =
+        crate::pnl_support::attribution_dependencies(instrument_t0.as_ref(), market_t0)?;
+    // Theta's endpoint and the expansion point of the rate and vol
+    // sensitivities. Without it neither theta nor those factors has a base.
+    acc.num_repricings += 1;
+    let horizon = match Horizon::build(&instrument_t0, market_t0, as_of_t0, as_of_t1) {
+        Ok(horizon) => Some(horizon),
+        Err(e) => {
+            tracing::warn!(error = %e, "Taylor attribution: horizon valuation failed");
+            acc.notes.push(format!(
+                "Taylor horizon valuation (opening market rolled to {as_of_t1}) failed: {e}; \
+                 theta and the rate and vol sensitivities are unavailable; total P&L \
+                 excludes period cash receipts"
+            ));
+            acc.result_invalid = true;
+            None
+        }
+    };
+
     // Rate sensitivities (key-rate DV01 per discount curve)
-    let market_deps = instrument_t0.market_dependencies()?;
     // A risky discount curve belongs to the credit factor even though its
     // storage family also makes it a discount dependency.
     let mut rate_curve_ids: Vec<CurveId> = market_deps
@@ -241,7 +268,8 @@ pub(super) fn compute_taylor_result(
         .filter(|id| !market_deps.curves.credit_curves.contains(id))
         .cloned()
         .collect();
-    let recalibration_provider = CachedRecalibrationProvider::default();
+    let local_provider = CachedRecalibrationProvider::default();
+    let recalibration_provider = request.recalibration.unwrap_or(&local_provider);
     let mut independent_forwards = Vec::new();
     let mut ownership_changed = false;
     for id in &market_deps.curves.forward_curves {
@@ -260,7 +288,7 @@ pub(super) fn compute_taylor_result(
             independent_forwards.push(id.clone());
         }
     }
-    if !ownership_changed {
+    if let (false, Some(horizon)) = (ownership_changed, horizon.as_ref()) {
         // Key-rate DV01 per discount curve, then per projection curve.
         for (kind, factor_kind, curve_ids) in [
             (CurveKind::Discount, "rate", rate_curve_ids.as_slice()),
@@ -274,11 +302,8 @@ pub(super) fn compute_taylor_result(
                 let mut repricings = 0;
                 let result = compute_curve_factor(CurveFactorInputs {
                     kind,
-                    instrument: &instrument_t0,
-                    market_t0,
+                    horizon,
                     market_t1,
-                    as_of_t0,
-                    pv_t0,
                     curve_id,
                     config,
                     repricings: &mut repricings,
@@ -291,116 +316,251 @@ pub(super) fn compute_taylor_result(
         }
     }
 
-    // Credit sensitivities — credit-curve move, key-rate aware.
+    // Credit sensitivities — key-rate aware, measured at the horizon.
     //
-    // Hazard curves are measured in par CDS spread moves; discount-style credit
-    // curves are measured in zero rate moves. `BucketedCs01` is requested once here; instruments without that
-    // calculator yield no per-tenor keys and the per-curve `compute_credit_factor`
-    // falls back to an aggregate CS01 times an average credit-curve move.
+    // Hazard curves are requoted at T₁ (surviving opening pillars as dated
+    // par quotes) and their quote-space CS01s are measured there. Each pairs
+    // with its pillar's par-spread move: the closing curve against the rolled
+    // opening curve, the same contracts on the same date (D3 for credit). A
+    // risky discount curve is measured in zero-rate moves from its rolled
+    // curve. Instruments without a `BucketedCs01` calculator yield no
+    // per-pillar keys and `compute_credit_factor` uses an aggregate CS01
+    // times the mean pillar move.
     let credit_curves = &market_deps.curves.credit_curves;
-    let credit_keyrate = if credit_curves.is_empty() {
-        None
-    } else {
-        acc.num_repricings += 1;
-        instrument_t0
-            .price_with_metrics(
-                market_t0,
-                as_of_t0,
-                &[finstack_quant_valuations::metrics::MetricId::BucketedCs01],
-                finstack_quant_calibration::recalibration::pricing_options(),
-            )
-            .and_then(|vr| {
-                extract_credit_keyrates(
-                    &vr.measures,
-                    credit_curves,
-                    market_t0,
-                    market_t1,
-                    &recalibration_provider,
+    if let (false, Some(horizon)) = (credit_curves.is_empty(), horizon.as_ref()) {
+        let basis = CreditMoveBasis {
+            opening: market_t0,
+            rolled: &horizon.market,
+            closing: market_t1,
+            as_of: as_of_t1,
+        };
+        let credit_horizon = requoted_credit_market(horizon, credit_curves, recalibration_provider)
+            .and_then(|market| {
+                acc.num_repricings += 1;
+                let centre = horizon.value(&market)?;
+                Ok((market, centre))
+            });
+        let credit_keyrate = credit_horizon.as_ref().ok().and_then(|(market, _)| {
+            acc.num_repricings += 1;
+            instrument_t0
+                .price_with_metrics(
+                    market,
+                    as_of_t1,
+                    &[finstack_quant_valuations::metrics::MetricId::BucketedCs01],
+                    finstack_quant_calibration::recalibration::pricing_options(),
                 )
-                .map_err(Into::into)
-            })
-            .map_err(|error| {
-                acc.result_invalid = true;
-                acc.notes.push(format!(
-                    "Taylor bucketed credit sensitivities failed: {error}"
-                ));
-                error
-            })
-            .ok()
-    };
-    let compute_credit = |curve_id: &CurveId| {
-        if credit_keyrate.is_none() {
-            return (
-                curve_id.clone(),
-                Err(finstack_quant_core::Error::Validation(
-                    "credit risk unavailable after bucket validation failed".into(),
-                )),
-                0,
-            );
-        }
-        let keyrate = credit_keyrate
-            .as_ref()
-            .and_then(|m| m.get(curve_id))
-            .map(|v| v.as_slice());
-        let mut repricings = 0;
-        let result = compute_credit_factor(CreditFactorInputs {
-            instrument: &instrument_t0,
-            market_t0,
-            market_t1,
-            as_of_t0,
-            pv_t0,
-            curve_id,
-            config,
-            keyrate,
-            recalibration_provider: &recalibration_provider,
-            repricings: &mut repricings,
+                .and_then(|vr| {
+                    extract_credit_keyrates(
+                        &vr.measures,
+                        credit_curves,
+                        market,
+                        &basis,
+                        recalibration_provider,
+                    )
+                    .map_err(Into::into)
+                })
+                .map_err(|error| {
+                    acc.result_invalid = true;
+                    acc.notes.push(format!(
+                        "Taylor bucketed credit sensitivities failed: {error}"
+                    ));
+                    error
+                })
+                .ok()
         });
-        (curve_id.clone(), result, repricings)
-    };
-    let credit_results = map_policy(execution_policy, credit_curves, compute_credit);
-    for (curve_id, result, repricings) in credit_results {
-        acc.record("credit", curve_id.as_str(), result, repricings);
+        let compute_credit = |curve_id: &CurveId| {
+            let (credit_market, centre) = match (&credit_horizon, &credit_keyrate) {
+                (Ok((market, centre)), Some(_)) => (market, *centre),
+                (Err(error), _) => {
+                    return (
+                        curve_id.clone(),
+                        Err(finstack_quant_core::Error::Validation(format!(
+                            "credit curves could not be requoted at the horizon: {error}"
+                        ))),
+                        0,
+                    );
+                }
+                (Ok(_), None) => {
+                    return (
+                        curve_id.clone(),
+                        Err(finstack_quant_core::Error::Validation(
+                            "credit risk unavailable after bucket validation failed".into(),
+                        )),
+                        0,
+                    );
+                }
+            };
+            let keyrate = credit_keyrate
+                .as_ref()
+                .and_then(|m| m.get(curve_id))
+                .map(|v| v.as_slice());
+            let mut repricings = 0;
+            let result = compute_credit_factor(CreditFactorInputs {
+                horizon,
+                credit_market,
+                centre,
+                basis: &basis,
+                curve_id,
+                config,
+                keyrate,
+                recalibration_provider,
+                repricings: &mut repricings,
+            });
+            (curve_id.clone(), result, repricings)
+        };
+        let credit_results = map_policy(execution_policy, credit_curves, compute_credit);
+        for (curve_id, result, repricings) in credit_results {
+            acc.record("credit", curve_id.as_str(), result, repricings);
+        }
     }
 
-    // Measure each declared surface at its contractual expiry and strike.
-    let surface_dependencies: Vec<_> = market_deps
-        .volatility_dependencies
-        .iter()
-        .filter(|dep| {
-            market_t0.get_surface(dep.vol_surface_id.as_str()).is_ok()
-                || market_t1.get_surface(dep.vol_surface_id.as_str()).is_ok()
-        })
-        .cloned()
-        .collect();
-    let compute_vol =
-        |dependency: &finstack_quant_valuations::instruments::VolatilityDependency| {
+    // Volatility dependencies split by the store that holds them. Strike
+    // surfaces carry a vega sensitivity measured at the contractual expiry and
+    // strike. SABR cubes and FX delta-quoted surfaces have no such
+    // sensitivity/move pair, so each is attributed by restoring its T₀ state on
+    // the T₁ market and repricing (the opening quote held at its opening
+    // coordinates, as Parallel does). Scalar vol quotes are restored together.
+    let vol_t0 =
+        MarketSnapshot::extract_with_dependencies(market_t0, MarketRestoreFlags::VOL, &market_deps);
+    let vol_t1 =
+        MarketSnapshot::extract_with_dependencies(market_t1, MarketRestoreFlags::VOL, &market_deps);
+    let in_store = |id: &CurveId| {
+        let surface = vol_t0.surfaces.contains_key(id) || vol_t1.surfaces.contains_key(id);
+        let restored = vol_t0.vol_cubes.contains_key(id)
+            || vol_t1.vol_cubes.contains_key(id)
+            || vol_t0.vol_index_curves.contains_key(id)
+            || vol_t1.vol_index_curves.contains_key(id)
+            || vol_t0.fx_delta_vol_surfaces.contains_key(id)
+            || vol_t1.fx_delta_vol_surfaces.contains_key(id);
+        let scalar = vol_t0.volatility_scalars.contains_key(id)
+            || vol_t1.volatility_scalars.contains_key(id);
+        (surface, restored, scalar)
+    };
+    let mut surface_dependencies = Vec::new();
+    let mut restored_store_ids: Vec<CurveId> = Vec::new();
+    for dependency in &market_deps.volatility_dependencies {
+        let id = &dependency.vol_surface_id;
+        match in_store(id) {
+            (true, _, _) => surface_dependencies.push(dependency.clone()),
+            (false, true, _) => {
+                if !restored_store_ids.contains(id) {
+                    restored_store_ids.push(id.clone());
+                }
+            }
+            (false, false, true) => {}
+            // Neither market quotes this vol (an instrument priced from an
+            // implied-vol override still declares its surface): there is no
+            // market vol move to attribute.
+            (false, false, false) => acc.notes.push(format!(
+                "Taylor vol dependency '{id}' is in no volatility store of either market; \
+                 no vol move attributed"
+            )),
+        }
+    }
+    // One vol factor per surface, however many times it is declared.
+    type SurfaceGroup = (
+        CurveId,
+        Vec<finstack_quant_valuations::instruments::VolatilityDependency>,
+    );
+    let mut surface_groups: Vec<SurfaceGroup> = Vec::new();
+    for dependency in surface_dependencies {
+        match surface_groups
+            .iter_mut()
+            .find(|(id, _)| *id == dependency.vol_surface_id)
+        {
+            Some((_, group)) => group.push(dependency),
+            None => surface_groups.push((dependency.vol_surface_id.clone(), vec![dependency])),
+        }
+    }
+    // A surface the instrument references at a contractual expiry and strike
+    // gets a vega × measured move. Without such a reference point (no
+    // `expiry()`, no strike, or a non-strike axis) a vega has no move to pair
+    // with except a parallel one, so the surface is attributed by restoring its
+    // T₀ state and repricing instead, as cubes are.
+    let has_reference =
+        |id: &CurveId,
+         dependencies: &[finstack_quant_valuations::instruments::VolatilityDependency]| {
+            instrument_t0.expiry().is_some()
+                && dependencies.iter().any(|d| d.reference_strike.is_some())
+                && vol_t0.surfaces.get(id).is_some_and(|surface| {
+                    surface.secondary_axis()
+                        == finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike
+                })
+        };
+    let (surface_groups, unreferenced): (Vec<SurfaceGroup>, Vec<SurfaceGroup>) = surface_groups
+        .into_iter()
+        .partition(|(id, dependencies)| has_reference(id, dependencies));
+    restored_store_ids.extend(unreferenced.into_iter().map(|(id, _)| id));
+    if let Some(horizon) = horizon.as_ref() {
+        let compute_vol = |(id, dependencies): &SurfaceGroup| {
             let mut repricings = 0;
             let result = compute_vol_factor(VolFactorInputs {
                 instrument: &instrument_t0,
                 market_t0,
                 market_t1,
                 as_of_t0,
-                pv_t0,
-                dependency,
+                horizon,
+                dependencies,
                 config,
                 repricings: &mut repricings,
             });
-            (dependency.vol_surface_id.clone(), result, repricings)
+            (id.clone(), result, repricings)
         };
-    let vol_results = map_policy(execution_policy, &surface_dependencies, compute_vol);
-    for (vol_surface_id, result, repricings) in vol_results {
-        acc.record("vol", vol_surface_id.as_str(), result, repricings);
+        let vol_results = map_policy(execution_policy, &surface_groups, compute_vol);
+        for (vol_surface_id, result, repricings) in vol_results {
+            acc.record("vol", vol_surface_id.as_str(), result, repricings);
+        }
     }
 
-    let scalar_vol_t0 =
-        MarketSnapshot::extract_with_dependencies(market_t0, MarketRestoreFlags::VOL, &market_deps);
-    let mut scalar_vol_restore =
-        MarketSnapshot::extract_with_dependencies(market_t1, MarketRestoreFlags::VOL, &market_deps);
-    if !scalar_vol_t0.volatility_scalars.is_empty()
-        || !scalar_vol_restore.volatility_scalars.is_empty()
-    {
+    // One reprice per cube, delta surface or unreferenced strike surface: the
+    // T₁ vol family with only that store at its T₀ state. A store first quoted
+    // at T₁ keeps its T₁ state (no opening quote to restore) and is noted.
+    for id in &restored_store_ids {
+        let mut restore = vol_t1.clone();
+        let surface = vol_t0.surfaces.get(id);
+        let cube = vol_t0.vol_cubes.get(id);
+        let delta = vol_t0.fx_delta_vol_surfaces.get(id);
+        let vol_index = vol_t0.vol_index_curves.get(id);
+        if surface.is_none() && cube.is_none() && delta.is_none() && vol_index.is_none() {
+            acc.notes.push(format!(
+                "Taylor vol store '{id}' has no T0 state; its move stays in residual"
+            ));
+            continue;
+        }
+        if let Some(surface) = surface {
+            restore.surfaces.insert(id.clone(), Arc::clone(surface));
+        }
+        if let Some(cube) = cube {
+            restore.vol_cubes.insert(id.clone(), Arc::clone(cube));
+        }
+        if let Some(vol_index) = vol_index {
+            restore
+                .vol_index_curves
+                .insert(id.clone(), Arc::clone(vol_index));
+        }
+        if let Some(delta) = delta {
+            restore
+                .fx_delta_vol_surfaces
+                .insert(id.clone(), Arc::clone(delta));
+        }
+        let name = format!("Vol:{id}");
+        let mut repricings = 0;
+        let result = restored_family_factor(
+            request,
+            &restore,
+            pv_t1,
+            AttributionFactor::Volatility,
+            MarketRestoreFlags::VOL,
+            &name,
+            &mut repricings,
+        );
+        acc.record("vol", &name, result, repricings);
+    }
+
+    if !vol_t0.volatility_scalars.is_empty() || !vol_t1.volatility_scalars.is_empty() {
         // T1 surfaces/cubes remain in the snapshot; only scalar vol quotes move.
-        scalar_vol_restore.volatility_scalars = scalar_vol_t0.volatility_scalars;
+        let mut scalar_vol_restore = vol_t1.clone();
+        scalar_vol_restore.volatility_scalars = vol_t0.volatility_scalars.clone();
         let mut repricings = 0;
         let result = restored_family_factor(
             request,
@@ -450,6 +610,7 @@ pub(super) fn compute_taylor_result(
                     "Taylor attribution: FX factor computation failed"
                 );
                 acc.notes.push(format!("Taylor FX factor failed: {e}"));
+                acc.result_invalid = true;
             }
         }
     }
@@ -499,29 +660,48 @@ pub(super) fn compute_taylor_result(
         acc.record("model-parameter", "ModelParameters", result, 0);
     }
 
-    // Theta (time decay): reprice at T1 date with T0 market. The outcome
-    // also carries `coupon_income` so `attribute_pnl_taylor` can split theta
-    // into PV-only and coupon components without re-collecting cashflows.
-    match compute_theta_factor(
-        &instrument_t0,
-        market_t0,
-        as_of_t0,
-        as_of_t1,
-        pv_t0,
-        &mut acc.num_repricings,
-    ) {
+    // Theta (time decay): the horizon value less the opening value plus
+    // period cash. The outcome also carries `coupon_income` so
+    // `attribute_pnl_taylor` can split theta into PV-only and coupon
+    // components without re-collecting cashflows.
+    let Some(horizon) = horizon else {
+        return Ok(acc);
+    };
+    match compute_theta_factor(&instrument_t0, market_t0, &horizon, pv_t0) {
         Ok(outcome) => {
+            let frozen = &horizon.market;
             let ThetaFactorOutcome {
                 factor: result,
-                frozen,
                 coupon_income,
                 cash_paid,
             } = outcome;
+            // The same carry inputs Parallel and Waterfall use, so the credit
+            // carry split sees ΔAccrued and the flat-yield window value.
+            match total_return_carry_inputs(
+                instrument_t0.as_ref(),
+                market_t0,
+                frozen,
+                as_of_t0,
+                as_of_t1,
+                pv_t0.currency(),
+            ) {
+                Ok(inputs) => acc.theta_carry_inputs = Some(inputs),
+                Err(e) => acc.notes.push(format!(
+                    "Taylor carry detail inputs unavailable: {e}; carry split uses cash only"
+                )),
+            }
 
             if ownership_changed {
                 // With no common owner for per-curve moves, reprice the opening rate
                 // family on the closing date. This already includes fixing surprises.
-                let snapshot = MarketSnapshot::extract(&frozen, MarketRestoreFlags::RATES);
+                let mut snapshot = MarketSnapshot::extract(frozen, MarketRestoreFlags::RATES);
+                // A risky discount curve acting as credit keeps its closing
+                // state: its move is the credit factor's, not rates'.
+                for id in &market_deps.curves.credit_curves {
+                    if let Ok(curve) = market_t1.get_discount(id.as_str()) {
+                        snapshot.discount_curves.insert(id.clone(), curve);
+                    }
+                }
                 let mut repricings = 0;
                 let combined = restored_family_factor(
                     request,
@@ -540,7 +720,7 @@ pub(super) fn compute_taylor_result(
                         .to_string(),
                 );
             } else {
-                record_fixing_factor(&mut acc, request, &frozen, pv_t1);
+                record_fixing_factor(&mut acc, request, frozen, pv_t1);
             }
             acc.theta_coupon_income = Some(coupon_income);
             acc.theta_cash_paid = Some(cash_paid);
@@ -584,7 +764,11 @@ pub(super) fn compute_taylor_result(
 /// for this standalone path, which reports in the instrument's pricing currency.
 ///
 /// The result uses bump-and-reprice first-order factor P&Ls and any configured
-/// gamma term. The residual reconciles actual repriced P&L less explained
+/// gamma term. Rate, forward and vol sensitivities are measured at the
+/// horizon (the opening market rolled to T1, valued at T1), so they see the
+/// instrument as it is at the end of the window. Credit CS01s are measured
+/// there on hazard curves requoted at T1. The residual reconciles actual
+/// repriced P&L less explained
 /// factor P&L; factor computations that fail internally are recorded through
 /// the result metadata/residual rather than aborting the entire attribution
 /// whenever the base repricing remains available. `execution_policy` is copied
@@ -610,7 +794,8 @@ pub(crate) fn attribute_pnl_taylor(
     config: &TaylorAttributionConfig,
 ) -> Result<PnlAttribution> {
     let instrument = request.instrument;
-    let taylor = compute_taylor_result(request, config)?;
+    let mut taylor = compute_taylor_result(request, config)?;
+    let mut theta_carry_inputs = taylor.theta_carry_inputs.take();
     let mut attribution = seed_attribution(
         request,
         taylor.pv_t0,
@@ -634,6 +819,8 @@ pub(crate) fn attribute_pnl_taylor(
     // instead of panicking inside `Money::new`.
     let mut non_finite_detected = false;
 
+    let mut carry_repricings = 0;
+    let mut projected_cash = None;
     for factor in &taylor.factors {
         let pnl_amount = factor.explained_pnl + factor.gamma_pnl.unwrap_or(0.0);
         let factor_money = factor_money_or_invalid(
@@ -663,17 +850,21 @@ pub(crate) fn attribute_pnl_taylor(
             let ci = taylor.theta_coupon_income.unwrap_or(zero);
             let cash_paid = taylor.theta_cash_paid.unwrap_or(zero);
             let theta_only = Money::new(factor_money.amount() - cash_paid.amount(), ccy)?;
-            // Taylor path: delta_accrued and flat_window_diff are unavailable (no repricing).
-            let carry_inputs = TotalReturnCarryInputs {
-                cash_paid,
-                income_cash_paid: ci,
-                delta_accrued: None,
-                flat_window_diff: None,
-                funding_cost: None,
-                num_repricings: 0,
-                warnings: Vec::new(),
+            let carry_inputs = match theta_carry_inputs.take() {
+                Some(inputs) => inputs,
+                None => TotalReturnCarryInputs {
+                    cash_paid,
+                    income_cash_paid: ci,
+                    delta_accrued: None,
+                    flat_window_diff: None,
+                    funding_cost: None,
+                    num_repricings: 0,
+                    warnings: Vec::new(),
+                },
             };
-            apply_total_return_carry(&mut attribution, theta_only, carry_inputs)?;
+            projected_cash = Some(carry_inputs.cash_paid);
+            carry_repricings +=
+                apply_total_return_carry(&mut attribution, theta_only, carry_inputs)?;
             continue;
         }
         let bucket = attribution.factor_pnl_mut(&factor.factor);
@@ -691,25 +882,41 @@ pub(crate) fn attribute_pnl_taylor(
         attribution.result_invalid = true;
     }
 
+    // After every factor: the fixing surprise in the window's cash adds to rates.
+    if let Some(cash) = projected_cash {
+        book_realized_period_cash(
+            &mut attribution,
+            instrument.as_ref(),
+            (request.market_t0, request.market_t1),
+            (request.as_of_t0, request.as_of_t1),
+            cash,
+        )?;
+    }
+
     finalize_attribution(
         &mut attribution,
         instrument.id(),
         "taylor",
-        taylor.num_repricings,
+        taylor.num_repricings + carry_repricings,
         10.0,
         5.0,
     );
+    let residual_share = attribution.meta.residual_pct.map_or_else(
+        || "undefined (zero total)".to_string(),
+        |pct| format!("{pct:.2}%"),
+    );
     attribution.meta.notes.push(format!(
-        "Taylor attribution: {:.2}% residual ({} factors, {} repricings)",
-        attribution.meta.residual_pct,
+        "Taylor attribution: {residual_share} residual ({} factors, {} repricings)",
         taylor.factors.len(),
-        taylor.num_repricings,
+        taylor.num_repricings + carry_repricings,
     ));
     attribution.meta.notes.push(
         "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/\
          market-scalars/model-parameters/theta. Restore-and-reprice families \
-         (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the \
-         full family P&L; curve and surface contributions use sensitivity × observed move."
+         (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, \
+         FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface \
+         contributions use sensitivity × observed move. Rate, forward, credit and vol \
+         sensitivities are measured at the horizon (opening market rolled to T1)."
             .to_string(),
     );
 

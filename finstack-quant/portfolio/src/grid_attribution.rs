@@ -282,7 +282,7 @@ impl BucketAgg {
 
 /// Per-(cell, sector) aggregates for both sides, keyed by sector within a
 /// cell, in first-appearance order.
-type SectorMap = IndexMap<String, (BucketAgg, BucketAgg)>;
+type SectorMap<'a> = IndexMap<&'a str, (BucketAgg, BucketAgg)>;
 
 /// Validate finiteness of a position's numeric fields.
 fn validate_position(p: &GridPosition, side: &str) -> Result<()> {
@@ -302,9 +302,9 @@ fn validate_position(p: &GridPosition, side: &str) -> Result<()> {
 ///
 /// Returns the side's total return `Σ_j w_j r_j` and validates that the
 /// side's weights sum to `1.0` within `WEIGHT_TOLERANCE`.
-fn aggregate_side(
-    positions: &[GridPosition],
-    cells: &mut IndexMap<String, SectorMap>,
+fn aggregate_side<'a>(
+    positions: &'a [GridPosition],
+    cells: &mut IndexMap<&'a str, SectorMap<'a>>,
     is_portfolio: bool,
 ) -> Result<f64> {
     let (side, side_name) = if is_portfolio {
@@ -320,8 +320,8 @@ fn aggregate_side(
         sum_w.add(p.weight)?;
         sum_r.add(p.weight * p.total_return)?;
 
-        let sector_map = cells.entry(p.cell.clone()).or_default();
-        let entry = sector_map.entry(p.sector.clone()).or_default();
+        let sector_map = cells.entry(&p.cell).or_default();
+        let entry = sector_map.entry(&p.sector).or_default();
         let agg = if is_portfolio {
             &mut entry.0
         } else {
@@ -397,7 +397,7 @@ pub fn grid_attribution(
 ) -> Result<GridAttributionResult> {
     // Union of cells (and, within each, sectors) in first-appearance order:
     // portfolio positions are scanned before benchmark positions.
-    let mut cells: IndexMap<String, SectorMap> = IndexMap::new();
+    let mut cells = IndexMap::new();
     let portfolio_return = aggregate_side(portfolio, &mut cells, true)?;
     let benchmark_return = aggregate_side(benchmark, &mut cells, false)?;
     let active_return = portfolio_return - benchmark_return;
@@ -405,8 +405,8 @@ pub fn grid_attribution(
     // Cell-level totals, derived by summing the per-sector aggregates within
     // each cell. Iteration order matches `cells` exactly, since it is built
     // by iterating `cells` itself.
-    let mut cell_totals: IndexMap<String, (BucketAgg, BucketAgg)> = IndexMap::new();
-    for (cell, sector_map) in &cells {
+    let mut cell_totals = Vec::with_capacity(cells.len());
+    for (&cell, sector_map) in &cells {
         let mut p = BucketAgg::default();
         let mut b = BucketAgg::default();
         for (_, (sp, sb)) in sector_map {
@@ -417,12 +417,7 @@ pub fn grid_attribution(
             b.abs_weight += sb.abs_weight;
             b.weighted_return += sb.weighted_return;
         }
-        cell_totals.insert(cell.clone(), (p, b));
-    }
-
-    // Fail closed on zero-net-weight buckets before computing any effects,
-    // at both the cell level and the (cell, sector) level.
-    for (cell, (p, b)) in &cell_totals {
+        cell_totals.push((p, b));
         check_net_weight("bucket", cell, p.weight, p.abs_weight, "Portfolio")?;
         check_net_weight("bucket", cell, b.weight, b.abs_weight, "Benchmark")?;
     }
@@ -438,9 +433,9 @@ pub fn grid_attribution(
     let mut total_sector = NeumaierAccumulator::new();
     let mut total_selection = NeumaierAccumulator::new();
     let mut curve_effects = Vec::with_capacity(cell_totals.len());
-    let mut sector_effects = Vec::new();
+    let mut sector_effects = Vec::with_capacity(cells.values().map(IndexMap::len).sum());
 
-    for ((cell, sector_map), (_, (p, b))) in cells.iter().zip(cell_totals.iter()) {
+    for ((cell, sector_map), (p, b)) in cells.into_iter().zip(cell_totals) {
         let x_p = p.weight;
         let x_b = b.weight;
         // A cell absent from the benchmark has zero net *and* zero gross
@@ -459,7 +454,7 @@ pub fn grid_attribution(
         let curve_effect = (x_p - x_b) * (r_t_b - benchmark_return);
         total_curve.add(curve_effect)?;
         curve_effects.push(GridCellEffect {
-            cell: cell.clone(),
+            cell: cell.to_owned(),
             portfolio_weight: x_p,
             benchmark_weight: x_b,
             benchmark_cell_return: r_t_b,
@@ -488,8 +483,8 @@ pub fn grid_attribution(
             total_selection.add(selection_effect)?;
 
             sector_effects.push(GridSectorEffect {
-                cell: cell.clone(),
-                sector: sector.clone(),
+                cell: cell.to_owned(),
+                sector: sector.to_owned(),
                 allocation_effect,
                 selection_effect,
             });

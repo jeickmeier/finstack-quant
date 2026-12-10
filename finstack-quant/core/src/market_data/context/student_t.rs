@@ -93,6 +93,26 @@ impl MarketContext {
         Ok(())
     }
 
+    /// Every published Student-t fit, in identifier order.
+    ///
+    /// Attribution snapshots these with the correlation family so a fitted
+    /// dependence change between two markets is attributed rather than left
+    /// in residual.
+    pub fn student_t_fits(&self) -> impl Iterator<Item = &StudentTFit> {
+        self.student_t_fits.values()
+    }
+
+    /// Remove every published Student-t fit.
+    ///
+    /// Used before installing a complete replacement set, so fits present
+    /// only in the replaced market do not survive.
+    pub fn clear_student_t_fits_mut(&mut self) {
+        if !self.student_t_fits.is_empty() {
+            self.student_t_fits = Arc::default();
+            self.invalidate_scratch_tokens();
+        }
+    }
+
     /// Resolve a complete fitted Student-t law and its contractual basis.
     ///
     /// # Arguments

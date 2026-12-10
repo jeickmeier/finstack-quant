@@ -174,7 +174,7 @@ class TestValuationAndResult:
     def test_portfolio_result_assembly(self) -> None:
         valuation = value_portfolio(_portfolio(), _market())
         metrics = aggregate_metrics(valuation)
-        result = PortfolioResult(valuation, metrics)
+        result = PortfolioResult(valuation)
         assert result.valuation.total_value == pytest.approx(valuation.total_value)
         assert isinstance(result.valuation, PortfolioValuation)
         assert isinstance(result.metrics, PortfolioMetrics)
@@ -426,19 +426,18 @@ class TestOptimizationAndResultsAudit:
         from finstack_quant.core.config import FinstackConfig
 
         valuation = value_portfolio(_portfolio(), _market())
-        metrics = aggregate_metrics(valuation)
-        first = PortfolioResult(valuation, metrics)
+        first = PortfolioResult(valuation)
         assert first.meta["fx_policy_applied"] == valuation.fx_collapse_policy == "cashflow_date"
         assert "timestamp" not in first.meta
-        assert first.to_json() == PortfolioResult(valuation, metrics).to_json()
+        assert first.to_json() == PortfolioResult(valuation).to_json()
 
         stamp = dt.datetime(2025, 1, 15, 17, 30, tzinfo=dt.UTC)
-        stamped = PortfolioResult(valuation, metrics, config=FinstackConfig(rounding_mode="floor"), timestamp=stamp)
+        stamped = PortfolioResult(valuation, config=FinstackConfig(rounding_mode="floor"), timestamp=stamp)
         assert stamped.meta["rounding"]["mode"] == "floor"
         assert stamped.meta["timestamp"].endswith("2025-01-15T17:30:00.000000000Z")
         assert PortfolioResult.from_json(stamped.to_json()).to_json() == stamped.to_json()
         with pytest.raises(TypeError):
-            PortfolioResult(valuation, metrics, timestamp=dt.datetime(2025, 1, 15))
+            PortfolioResult(valuation, timestamp=dt.datetime(2025, 1, 15))
 
     def test_attribution_chaining_accepts_typed_results(self) -> None:
         # PORT-006: typed results had to be round-tripped through to_json()

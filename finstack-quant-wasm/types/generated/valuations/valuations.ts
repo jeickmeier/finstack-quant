@@ -3926,6 +3926,26 @@ export type ValuationDetails =
       type: "monte_carlo";
     };
 /**
+ * Linear measure basis declared by the instrument's metric owner.
+ */
+export type MetricAggregation = "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
+/**
+ * Financial experiment underlying a sensitivity in its published unit.
+ */
+export type ShockBasis =
+  | "none"
+  | "direct_rate"
+  | "discount_rate"
+  | "forward_rate"
+  | "per_curve_rate"
+  | "rate_quote"
+  | "workout_yield"
+  | "callable_oas"
+  | "par_spread"
+  | "z_spread"
+  | "option_adjusted_spread"
+  | "hazard_rate";
+/**
  * Pricing model selection for the pricer registry.
  *
  * Determines which mathematical model is used to price an instrument.
@@ -4062,6 +4082,15 @@ export type TraceEntry =
  * There is no default mode: every financial rounding names one explicitly.
  */
 export type RoundingMode = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
+/**
+ * Coarse classification of an [`Error`] for host-language exception mapping.
+ *
+ * Language bindings map this three-way split onto their native exception
+ * types (Python `KeyError` / `ValueError` / `RuntimeError`; JS error
+ * `kind` of `"not_found"` / `"validation"` / `"computation"`), so the
+ * partition is defined once here, by variant, never by message text.
+ */
+export type ErrorKind = "not_found" | "validation" | "computation";
 /**
  * Numeric schema revision for contracts whose sole supported revision is v1.
  */
@@ -19079,6 +19108,11 @@ export interface ValuationResult {
    */
   meta: ResultsMeta;
   /**
+   * Failure of a requested risk batch when best effort retained the admitted
+   * base valuation. Absent for successful batches and PV-only requests.
+   */
+  metric_failure?: MetricFailure | null;
+  /**
    * How the result was produced: model, requested date, declared market
    * dependencies, scenario adjustment and sensitivity bump sizes.
    *
@@ -19114,6 +19148,13 @@ export interface CompositeValuationDetails {
    */
   leg_results: CompositeLegValuation[];
   /**
+   * Sizing, units and shock convention of each additive output. Preserve
+   * the bases chosen by the contributing legs when exporting a valuation.
+   */
+  metric_bases: {
+    [k: string]: MetricBasis;
+  };
+  /**
    * Currency of all reported values and additive risk measures.
    */
   reporting_currency: Currency;
@@ -19131,6 +19172,20 @@ export interface CompositeValuationDetails {
   weighting_inputs: {
     [k: string]: number;
   };
+}
+/**
+ * Unit and shock declaration for one emitted metric key. The key carries
+ * the factor coordinates, and theta's companion supplies its horizon.
+ */
+export interface MetricBasis {
+  /**
+   * How signed holding size and reporting FX apply to this output.
+   */
+  aggregation: MetricAggregation;
+  /**
+   * Financial experiment that must agree before amounts can be combined.
+   */
+  shock: ShockBasis;
 }
 /**
  * Metadata for CDS-family valuation paths.
@@ -19542,6 +19597,30 @@ export interface ToleranceConfig {
    * Used for general numerical comparisons where higher tolerance is acceptable.
    */
   generic_epsilon?: PositiveF64Wire;
+}
+/**
+ * An isolated risk calculation failed after the canonical model admitted PV.
+ *
+ * The failed batch publishes none of its measures. Values already supplied
+ * by the base pricer remain in [`ValuationResult::measures`].
+ */
+export interface MetricFailure {
+  /**
+   * Typed error category, including the cause of a failed dependency.
+   */
+  cause: ErrorKind;
+  /**
+   * Diagnostic from the selected pricer and the failing calculation.
+   */
+  message: string;
+  /**
+   * Calculator or dependency that failed, absent for a batch-wide failure.
+   */
+  metric_id?: MetricId | null;
+  /**
+   * Other requested keys withheld atomically, in original request order.
+   */
+  withheld_metrics: MetricId[];
 }
 /**
  * How a valuation result was produced.

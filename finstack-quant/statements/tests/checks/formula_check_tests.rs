@@ -856,6 +856,18 @@ fn eligibility_selects_periods_and_an_unavailable_condition_is_incomplete() {
 }
 
 #[test]
+fn forecast_check_reads_actuals_referenced_only_by_lags_and_eligibility() {
+    let (model, results) = sparse_model();
+    let mut check = spec(FormulaCheckMode::Predicate, "lag(flag, 1) == 1");
+    check.scope = PeriodScope::ForecastOnly;
+    check.eligibility = Some("lag(primary, 1) == 10".into());
+
+    let result = check.execute(&CheckContext::new(&model, &results)).unwrap();
+    assert_eq!(result.outcome, CheckOutcome::Pass, "{:?}", result.findings);
+    assert_eq!(result.evaluated, 1);
+}
+
+#[test]
 fn scope_selects_actual_or_forecast_periods() {
     let (model, results) = sparse_model();
     for (scope, breaches) in [

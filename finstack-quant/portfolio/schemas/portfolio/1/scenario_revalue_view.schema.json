@@ -1441,7 +1441,7 @@
       "type": "object"
     },
     "MetricAggregation": {
-      "description": "Linear measure basis declared by the instrument's metric owner.\n\nSerializes as `native_money`, `theta_period_money` or `factor_quantity`.",
+      "description": "Linear measure basis declared by the instrument's metric owner.",
       "oneOf": [
         {
           "const": "native_money",
@@ -1457,8 +1457,32 @@
           "const": "factor_quantity",
           "description": "Quantity of the underlying identified by the qualified metric key.",
           "type": "string"
+        },
+        {
+          "const": "position_only",
+          "description": "Scales with the position, but lacks a common factor or summable unit.",
+          "type": "string"
         }
       ]
+    },
+    "MetricBasis": {
+      "additionalProperties": false,
+      "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/MetricAggregation",
+          "description": "How signed holding size and reporting FX apply to this output."
+        },
+        "shock": {
+          "$ref": "#/$defs/ShockBasis",
+          "description": "Financial experiment that must agree before amounts can be combined."
+        }
+      },
+      "required": [
+        "aggregation",
+        "shock"
+      ],
+      "type": "object"
     },
     "MetricId": {
       "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage.",
@@ -1498,14 +1522,7 @@
           "type": "object"
         },
         "degraded_positions": {
-          "description": "Positions whose valuation fell back to PV-only because requested risk\nmetrics could not be computed.",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "type": "array"
-        },
-        "fallback_positions": {
-          "description": "Positions whose PV did not come from the canonical pricer: pricing\nfailed and `Instrument::value` supplied the PV (best-effort runs only).\n\nA superset of [`degraded_positions`](Self::degraded_positions): it also\nlists PV-only runs, where nothing risk-related is missing but the\nposition switched pricing paths, so\n[`total_base_currency`](Self::total_base_currency) mixes models. Each\nposition's [`PositionValue::risk_error`] records the canonical failure.",
+          "description": "Positions with an admitted PV but an incomplete risk batch.",
           "items": {
             "$ref": "#/$defs/Id"
           },
@@ -1567,9 +1584,9 @@
         },
         "metric_bases": {
           "additionalProperties": {
-            "$ref": "#/$defs/MetricAggregation"
+            "$ref": "#/$defs/MetricBasis"
           },
-          "description": "Aggregation basis the metric registry declares for each of this\nposition's measures, keyed by the measure's full identifier.\n\n`native_money` and `theta_period_money` measures are amounts in the\nnative currency and are FX-converted before summation;\n`factor_quantity` measures (for example `delta::AAPL` on an equity, a\nshare count) are quantities of the named factor and are summed\nunconverted. A measure absent here has no declared basis: a\nfactor-qualified Greek key (`delta::<x>`, `vega::<x>`, ...) is then left\nout of portfolio totals, because neither its units nor its factor are\nknown, and any other additive measure is treated as a native-currency\namount.",
+          "description": "Owner-declared scaling, units and shock basis for each emitted measure.\nMonetary contributions use the valuation's frozen FX rate, while factor\nquantities retain their units. Undeclared values stay per holding.",
           "type": "object"
         },
         "metric_scale": {
@@ -1582,14 +1599,14 @@
           "description": "Position identifier"
         },
         "risk_error": {
-          "description": "Original metrics failure message when the valuation fell back to PV-only.",
+          "description": "Original failure message for an incomplete risk batch.",
           "type": [
             "string",
             "null"
           ]
         },
         "risk_metrics_complete": {
-          "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed to compute and the position fell back to\nPV-only.",
+          "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed and the canonical PV was retained.",
           "type": "boolean"
         },
         "valuation_result": {
@@ -1698,7 +1715,7 @@
           "type": "array"
         },
         "instrument_carry": {
-          "description": "Per-instrument carry accrual (if instruments provided), grouped by currency.",
+          "description": "Carry of each instrument over the roll, as `(instrument id, amount)`\nin input order, when instruments were supplied.\n\nOne amount per instrument, in that instrument's PV currency:\n`PV(new_date) - PV(old_date) + period cash`, the valuations theta over\nthe same window. Cash paid in another currency is converted at its\npayment-date FX rate. An instrument whose last payment falls inside\nthe roll is valued at that date. The roll records crossed coupon\nfixings with existing observations taking priority, where theta keeps\nthe opening projection; that is the one input in which the two differ.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -1707,10 +1724,7 @@
                 "type": "string"
               },
               {
-                "additionalProperties": {
-                  "$ref": "#/$defs/Money"
-                },
-                "type": "object"
+                "$ref": "#/$defs/Money"
               }
             ],
             "type": "array"
@@ -1729,7 +1743,7 @@
           "additionalProperties": {
             "$ref": "#/$defs/Money"
           },
-          "description": "Total P&L from carry, grouped by currency.",
+          "description": "Sum of `instrument_carry` per PV currency, with no cross-currency\nconversion.",
           "type": "object"
         }
       },
@@ -1853,17 +1867,12 @@
             "$ref": "#/$defs/ScenarioMarketTarget"
           },
           "type": "array"
-        },
-        "portfolio_shape_changed": {
-          "description": "Whether instruments were inserted, removed, or reordered.\n\nScenario operations do not change portfolio shape, so this stays `false`.",
-          "type": "boolean"
         }
       },
       "required": [
         "market_targets",
         "changed_instrument_indices",
         "as_of_changed",
-        "portfolio_shape_changed",
         "all_dirty"
       ],
       "type": "object"
@@ -1994,6 +2003,71 @@
             "quote"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "ShockBasis": {
+      "description": "Financial experiment underlying a sensitivity in its published unit.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "The metric key and unit already identify the experiment.",
+          "type": "string"
+        },
+        {
+          "const": "direct_rate",
+          "description": "One basis point on all selected curves, with no rate quote replay.",
+          "type": "string"
+        },
+        {
+          "const": "discount_rate",
+          "description": "One basis point on discount curves with projection rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "forward_rate",
+          "description": "One basis point on projection curves with discount rates held fixed.",
+          "type": "string"
+        },
+        {
+          "const": "per_curve_rate",
+          "description": "Each selected curve moves by one basis point in a separate reprice.",
+          "type": "string"
+        },
+        {
+          "const": "rate_quote",
+          "description": "One basis point on input rate quotes, with a rebuilt curve.",
+          "type": "string"
+        },
+        {
+          "const": "workout_yield",
+          "description": "One basis point on the yield to the selected workout.",
+          "type": "string"
+        },
+        {
+          "const": "callable_oas",
+          "description": "One basis point on rates with the bond's option-adjusted spread fixed.",
+          "type": "string"
+        },
+        {
+          "const": "par_spread",
+          "description": "One basis point on par CDS quotes with hazard recalibration.",
+          "type": "string"
+        },
+        {
+          "const": "z_spread",
+          "description": "One basis point on the bond's discount spread.",
+          "type": "string"
+        },
+        {
+          "const": "option_adjusted_spread",
+          "description": "One basis point on the option-adjusted spread itself.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_rate",
+          "description": "One basis point on the hazard intensity.",
+          "type": "string"
         }
       ]
     },
@@ -2218,6 +2292,26 @@
       },
       "type": "object"
     },
+    "UnresolvedTargetKind": {
+      "description": "Kind of target named by a [`Warning::UnresolvedTarget`].",
+      "oneOf": [
+        {
+          "const": "equity",
+          "description": "An equity price id absent from the market.",
+          "type": "string"
+        },
+        {
+          "const": "instrument_types",
+          "description": "An instrument-type filter; the target lists the types, comma separated.",
+          "type": "string"
+        },
+        {
+          "const": "instrument_attrs",
+          "description": "An instrument-attribute filter; the target lists `key=value` pairs.",
+          "type": "string"
+        }
+      ]
+    },
     "Warning": {
       "description": "A single warning emitted by an adapter, the engine, or a downstream helper.\n\nNew variants will be added over time; pattern matches on `Warning` should\nalways include a wildcard arm.",
       "oneOf": [
@@ -2250,25 +2344,30 @@
           "type": "object"
         },
         {
-          "description": "Equity identifier was missing from the market context; no bump applied.",
+          "description": "A shock named a target that resolved to nothing, so it was not applied\nand is not counted in `operations_applied`: an equity id absent from\nthe market, or an instrument filter that matched no instrument.\nUnknown curves, surfaces, statement nodes and rate-binding curves are\nerrors instead.",
           "properties": {
-            "id": {
-              "description": "Equity price identifier.",
+            "kind": {
+              "const": "unresolved_target",
               "type": "string"
             },
-            "kind": {
-              "const": "equity_not_found",
+            "target": {
+              "description": "The unresolved identifier or filter, as written in the operation.",
               "type": "string"
+            },
+            "target_kind": {
+              "$ref": "#/$defs/UnresolvedTargetKind",
+              "description": "What kind of target failed to resolve."
             }
           },
           "required": [
             "kind",
-            "id"
+            "target_kind",
+            "target"
           ],
           "type": "object"
         },
         {
-          "description": "Rate binding produced no statement update because the target node has\nno explicit forecast values.",
+          "description": "Rate binding produced no statement update because the target node has\nno forecast period to assign: no explicit forecast value and no\nforecast spec. The binding is not counted as applied.",
           "properties": {
             "curve_id": {
               "description": "Curve identifier from which the rate would have been extracted.",
@@ -2319,29 +2418,6 @@
           "type": "object"
         },
         {
-          "description": "Statement node had no forecast values to modify.",
-          "properties": {
-            "kind": {
-              "const": "statement_node_no_values",
-              "type": "string"
-            },
-            "node_id": {
-              "description": "Statement node identifier.",
-              "type": "string"
-            },
-            "op": {
-              "description": "Operation that was attempted (e.g. `\"forecast_percent\"`).",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "node_id",
-            "op"
-          ],
-          "type": "object"
-        },
-        {
           "description": "Statement operation failed.",
           "properties": {
             "kind": {
@@ -2370,42 +2446,6 @@
           "type": "object"
         },
         {
-          "description": "Model evaluator emitted a warning during re-evaluation.",
-          "properties": {
-            "detail": {
-              "description": "Free-text detail from the evaluator (already includes context).",
-              "type": "string"
-            },
-            "kind": {
-              "const": "model_evaluation",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "detail"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "Model re-evaluation failed.",
-          "properties": {
-            "kind": {
-              "const": "model_reevaluation_failed",
-              "type": "string"
-            },
-            "reason": {
-              "description": "Underlying error message.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "reason"
-          ],
-          "type": "object"
-        },
-        {
           "description": "FX shock left a non-pivot direct quote inconsistent with the pivot-\ntriangulated cross.",
           "properties": {
             "detail": {
@@ -2424,18 +2464,18 @@
           "type": "object"
         },
         {
-          "description": "Instrument shock fell back to attribute metadata because no pricing\noverride was exposed by the instrument's pricer.",
+          "description": "A matched instrument's pricer cannot honour the shock, so it was left\nunchanged: not counted in `operations_applied` and not listed in\n`changed_instrument_indices`. A price shock needs scenario pricing\noverrides; a spread shock also needs the pricer to read the scenario\nspread (today only bonds with no options, no credit curve and no\nprice-pinning quote do).",
           "properties": {
             "inst_type": {
               "$ref": "#/$defs/InstrumentType",
-              "description": "Canonical instrument type that could not apply the shock directly."
+              "description": "Canonical type of the instrument that could not take the shock."
             },
-            "kind": {
-              "const": "instrument_shock_fallback",
+            "instrument_id": {
+              "description": "Identifier of the instrument left unchanged.",
               "type": "string"
             },
-            "label": {
-              "description": "Instrument label (id / name / unidentified).",
+            "kind": {
+              "const": "instrument_shock_not_applied",
               "type": "string"
             },
             "shock_kind": {
@@ -2447,25 +2487,7 @@
             "kind",
             "shock_kind",
             "inst_type",
-            "label"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "Instrument shock found no instruments matching the filter.",
-          "properties": {
-            "filter_desc": {
-              "description": "Free-text description of the filter (e.g. `IndexMap` debug form).",
-              "type": "string"
-            },
-            "kind": {
-              "const": "instrument_shock_no_match",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "filter_desc"
+            "instrument_id"
           ],
           "type": "object"
         },
@@ -2552,6 +2574,54 @@
           "type": "object"
         },
         {
+          "description": "A shocked strike volatility surface has calendar arbitrage on its\nstored grid: in one strike column, total variance `σ²·t` falls from an\nexpiry to the next. The shock still applies. The check is a\nfixed-strike heuristic (see `VolSurface::calendar_violations`), run\nonly on unshifted strike surfaces; one warning per adjacent pair.",
+          "properties": {
+            "earlier_expiry": {
+              "description": "Earlier expiry, in years.",
+              "format": "double",
+              "type": "number"
+            },
+            "earlier_total_variance": {
+              "description": "Total variance at the earlier expiry.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "vol_surface_calendar_arbitrage",
+              "type": "string"
+            },
+            "later_expiry": {
+              "description": "Later expiry, in years.",
+              "format": "double",
+              "type": "number"
+            },
+            "later_total_variance": {
+              "description": "Total variance at the later expiry, below the earlier one.",
+              "format": "double",
+              "type": "number"
+            },
+            "secondary_value": {
+              "description": "Strike of the column.",
+              "format": "double",
+              "type": "number"
+            },
+            "vol_surface_id": {
+              "description": "Volatility-surface identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "vol_surface_id",
+            "secondary_value",
+            "earlier_expiry",
+            "later_expiry",
+            "earlier_total_variance",
+            "later_total_variance"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Vol-surface bucket shock selected zero grid points (no-op).",
           "properties": {
             "kind": {
@@ -2605,8 +2675,7 @@
           "all_dirty": true,
           "as_of_changed": false,
           "changed_instrument_indices": [],
-          "market_targets": [],
-          "portfolio_shape_changed": false
+          "market_targets": []
         },
         "expanded_operations": 1,
         "operations_applied": 1,

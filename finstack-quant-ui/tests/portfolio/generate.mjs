@@ -53,8 +53,8 @@ const pricingMarket = await readRepoJson(
 const { inputs, expected } = await readRepoJson(
   "finstack-quant/portfolio/tests/fixtures/host_parity.json",
 );
-// The worker's PortfolioApi over the raw package: valuePortfolio, then
-// aggregateMetrics over the same market, then one base metric's series.
+// Check the worker's single-call report against independent pricing,
+// aggregation from the valuation's recorded FX and one decoded risk series.
 function report(specJson, marketJson, request, base) {
   const book = native.Portfolio.fromSpec(specJson);
   const market = native.MarketContext.fromJson(marketJson);

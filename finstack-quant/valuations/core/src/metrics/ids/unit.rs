@@ -63,6 +63,13 @@ impl std::fmt::Display for MetricUnit {
 }
 
 impl MetricId {
+    /// Borrow the base identifier without copying qualified coordinates.
+    pub fn base_str(&self) -> &str {
+        self.as_str()
+            .split_once("::")
+            .map_or(self.as_str(), |(base, _)| base)
+    }
+
     /// Base metric of a composite key (`bucketed_dv01::USD-OIS::10y` →
     /// `bucketed_dv01`); a scalar key is returned unchanged.
     pub fn base(&self) -> MetricId {

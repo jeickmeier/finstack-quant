@@ -27,7 +27,7 @@ pub struct RiskFactorShift {
 }
 
 /// Treatment of a hazard source whose calibration discount curve moves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum UnshiftedHazardPolicy {

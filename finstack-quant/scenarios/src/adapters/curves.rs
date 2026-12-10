@@ -11,12 +11,15 @@ use crate::error::{Error, Result};
 use crate::interpolation::calculate_interpolation_weights;
 use crate::spec::{CurveKind, OperationSpec, TenorMatchMode};
 use crate::warning::Warning;
+use finstack_quant_calibration::recalibration::hazard_tenor_pillar_time;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::bumps::{
     BumpMode, BumpSpec, BumpType, BumpUnits, Bumpable, MarketBump, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
-use finstack_quant_core::market_data::term_structures::{ForwardCurve, InflationCurve, PriceCurve};
+use finstack_quant_core::market_data::term_structures::{
+    ForwardCurve, HazardCurve, InflationCurve, PriceCurve,
+};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump,
@@ -25,16 +28,15 @@ use finstack_quant_valuations::recalibration::{
 /// Shared market snapshot for curve-effect generation without a mutable context.
 pub(crate) struct CurveApplyCtx<'a> {
     market: &'a MarketContext,
-    as_of: Date,
     env: &'a HazardApplyEnv<'a>,
 }
 
 impl<'a> CurveApplyCtx<'a> {
-    /// Borrow the market snapshot and valuation date of an execution context.
+    /// Borrow the market snapshot of an execution context. Node tenors are
+    /// measured from each curve's own base date, so no valuation date is kept.
     pub(crate) fn new(ctx: &'a ExecutionContext<'_>, env: &'a HazardApplyEnv<'a>) -> Self {
         Self {
             market: ctx.market,
-            as_of: ctx.as_of,
             env,
         }
     }
@@ -121,19 +123,69 @@ enum BumpDelivery {
     SolveToPar,
 }
 
+/// How a node tenor label maps to a time on the curve's knot axis.
+#[derive(Clone, Copy)]
+enum NodeClock<'a> {
+    /// Anniversary of `as_of`, the curve's own base date, measured in
+    /// `day_count`. Knots are times from the base date, so a node tenor is
+    /// too: after a time roll a curve that keeps its old base date is still
+    /// addressed on its own axis.
+    Anniversary { as_of: Date, day_count: DayCount },
+    /// A quote-calibrated hazard curve: tenors follow the curve's own quoting
+    /// rule ([`hazard_tenor_pillar_time`]), so `"5Y"` on a tenor-quoted curve
+    /// is its CDS roll-date pillar. A curve calibrated from date pillars has
+    /// no tenor rule and uses the anniversary clock.
+    Hazard {
+        curve: &'a HazardCurve,
+        as_of: Date,
+        day_count: DayCount,
+    },
+}
+
+impl NodeClock<'_> {
+    /// Curve time of `tenor` and its `to_years_approx` alias for knot matching.
+    fn years(&self, tenor: &Tenor) -> Result<(f64, f64)> {
+        let (as_of, day_count) = match *self {
+            Self::Anniversary { as_of, day_count } => (as_of, day_count),
+            Self::Hazard {
+                curve,
+                as_of,
+                day_count,
+            } => {
+                if let Some(t) = hazard_tenor_pillar_time(curve, tenor)? {
+                    return Ok((t, t));
+                }
+                (as_of, day_count)
+            }
+        };
+        let years = tenor
+            .to_years_with_context(
+                as_of,
+                None,
+                BusinessDayConvention::Unadjusted,
+                day_count,
+                finstack_quant_core::dates::DayCountContext::default(),
+            )
+            .map_err(|e| Error::Internal(e.to_string()))?;
+        Ok((years, tenor.to_years_approx()))
+    }
+}
+
 fn resolve_bump_targets(
     curve_id: &str,
     nodes: &[(String, f64)],
     knots: &[f64],
     match_mode: TenorMatchMode,
-    as_of: finstack_quant_core::dates::Date,
-    day_count: DayCount,
+    clock: NodeClock<'_>,
     delivery: BumpDelivery,
 ) -> Result<BumpTargetResult> {
+    // Interpolate nodes are split jointly onto pillars by `min_norm_pillar_bumps`
+    // after every node is read; Exact nodes map one-to-one.
     let mut targets = Vec::new();
     let mut indexed_targets = Vec::new();
     let mut warnings = Vec::new();
     let mut interpolate_hits = Vec::new();
+    let mut rows: Vec<NodeRow> = Vec::new();
 
     let min_knot = knots.first().copied().unwrap_or(0.0);
     let max_knot = knots.last().copied().unwrap_or(0.0);
@@ -145,16 +197,7 @@ fn resolve_bump_targets(
             (0.0, 0.0)
         } else {
             let tenor = Tenor::parse(tenor_str).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-            let tenor_years_ctx = tenor
-                .to_years_with_context(
-                    as_of,
-                    None,
-                    BusinessDayConvention::Unadjusted,
-                    day_count,
-                    finstack_quant_core::dates::DayCountContext::default(),
-                )
-                .map_err(|e| Error::Internal(e.to_string()))?;
-            (tenor_years_ctx, tenor.to_years_approx())
+            clock.years(&tenor)?
         };
 
         let add = *bp;
@@ -203,15 +246,13 @@ fn resolve_bump_targets(
                     });
                 }
 
-                // Initial guess: 1/Σw² minimum-norm split so a linear-on-rate
-                // interpolant would already hit `add`. Direct-shift curves then
-                // calibrate these pillar deltas onto the live interpolant.
-                // Solve-to-par (ParCDS) keeps the first-order split and warns.
-                let norm: f64 = result.weights.iter().map(|(_, w)| w * w).sum();
-                let scale = if norm > 1e-12 { 1.0 / norm } else { 1.0 };
-                if result.weights.len() > 1 && delivery == BumpDelivery::SolveToPar {
-                    let pillars: Vec<String> = result
-                        .weights
+                let weights: Vec<(usize, f64)> = result
+                    .weights
+                    .into_iter()
+                    .filter(|(_, w)| *w != 0.0)
+                    .collect();
+                if weights.len() > 1 && delivery == BumpDelivery::SolveToPar {
+                    let pillars: Vec<String> = weights
                         .iter()
                         .map(|(idx, _)| format!("{:.2}Y", knots[*idx]))
                         .collect();
@@ -235,10 +276,41 @@ fn resolve_bump_targets(
                         requested: add,
                     });
                 }
-                for (idx, weight) in result.weights {
-                    targets.push((knots[idx], add * weight * scale));
-                    indexed_targets.push((idx, add * weight * scale));
+                // Requests at the same tenor are additive.
+                if let Some(row) = rows
+                    .iter_mut()
+                    .find(|row| (row.t - use_years).abs() < 1e-12)
+                {
+                    row.requested += add;
+                } else {
+                    rows.push(NodeRow {
+                        t: use_years,
+                        weights,
+                        requested: add,
+                    });
                 }
+            }
+        }
+    }
+    if !rows.is_empty() {
+        let deltas = min_norm_pillar_bumps(curve_id, &rows, knots.len())?;
+        // Solve-to-par sends only nonzero quote bumps. Direct curves keep every
+        // weighted pillar as a free parameter of the native-interpolant
+        // calibration, even where the linear min-norm guess is zero.
+        let mut weighted = vec![false; knots.len()];
+        for row in &rows {
+            for &(idx, _) in &row.weights {
+                weighted[idx] = true;
+            }
+        }
+        for (idx, bp) in deltas.into_iter().enumerate() {
+            let keep = match delivery {
+                BumpDelivery::SolveToPar => bp != 0.0,
+                BumpDelivery::Direct => weighted[idx],
+            };
+            if keep {
+                targets.push((knots[idx], bp));
+                indexed_targets.push((idx, bp));
             }
         }
     }
@@ -248,6 +320,51 @@ fn resolve_bump_targets(
         warnings,
         interpolate_hits,
     })
+}
+
+/// One interpolated node request: its pillar weights and requested bump.
+struct NodeRow {
+    t: f64,
+    weights: Vec<(usize, f64)>,
+    requested: f64,
+}
+
+/// Minimum-norm pillar bumps `x` with `W x = r` for all interpolated nodes at
+/// once, `x = Wᵀ(WWᵀ)⁺ r`. Solving jointly sends each pillar once and keeps
+/// every node's interpolated delivery exact; summing per-node splits would
+/// over-deliver on shared pillars. A single node reduces to the `w·r/Σw²`
+/// split. Requests no pillar bump can deliver together (e.g. two different
+/// shocks flat-extrapolated onto the same end pillar) are rejected.
+fn min_norm_pillar_bumps(curve_id: &str, rows: &[NodeRow], n_knots: usize) -> Result<Vec<f64>> {
+    let w = nalgebra::DMatrix::from_fn(rows.len(), n_knots, |i, j| {
+        rows[i]
+            .weights
+            .iter()
+            .find(|(idx, _)| *idx == j)
+            .map_or(0.0, |(_, w)| *w)
+    });
+    let r = nalgebra::DVector::from_iterator(rows.len(), rows.iter().map(|row| row.requested));
+    let x = w
+        .clone()
+        .svd(true, true)
+        .solve(&r, 1e-12)
+        .map_err(|e| Error::Internal(format!("pillar bump solve on '{curve_id}': {e}")))?;
+    let residual = &w * &x - &r;
+    let scale = r.amax().max(1.0);
+    if residual.amax() > 1e-9 * scale {
+        return Err(Error::Validation(format!(
+            "Interpolated node shocks on '{curve_id}' at tenors [{}] cannot be delivered \
+             together: they resolve onto the same pillars with conflicting sizes",
+            rows.iter()
+                .map(|row| format!("{:.2}Y", row.t))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    // Exact zeros stay dropped; round solver noise on untouched pillars to zero.
+    Ok(x.iter()
+        .map(|&v| if v.abs() <= 1e-12 * scale { 0.0 } else { v })
+        .collect())
 }
 
 const INTERPOLANT_CALIBRATE_TOL: f64 = 1e-12;
@@ -577,7 +694,6 @@ fn par_cds_effects(
 pub(crate) fn generate_replace_curve_effects(
     op: &OperationSpec,
     market: &MarketContext,
-    as_of: Date,
     env: &HazardApplyEnv<'_>,
 ) -> Result<Vec<ScenarioEffect>> {
     match op {
@@ -591,7 +707,7 @@ pub(crate) fn generate_replace_curve_effects(
             curve_id,
             discount_curve_id.as_ref(),
             *bp,
-            &CurveApplyCtx { market, as_of, env },
+            &CurveApplyCtx { market, env },
         ),
         OperationSpec::CurveNodeBp {
             curve_kind,
@@ -605,7 +721,7 @@ pub(crate) fn generate_replace_curve_effects(
             discount_curve_id.as_ref(),
             nodes,
             *match_mode,
-            &CurveApplyCtx { market, as_of, env },
+            &CurveApplyCtx { market, env },
         ),
         _ => Err(Error::Internal(format!(
             "parallel replace-curve dispatch received a non-replace op: {op:?}"
@@ -626,9 +742,10 @@ pub(crate) fn curve_parallel_effects(
     let bump_req = QuoteBump::ParallelBp(bp);
 
     match curve_kind {
-        // Discount bumps are continuous-zero shifts (`DF' = DF · exp(−δ t)`), not
-        // solve-to-par quote re-bootstraps; forward and inflation bumps are
-        // direct additive rate shifts.
+        // Direct shifts, not solve-to-par re-bootstraps: discount and forward
+        // bumps shift the continuous zero rate (`P' = P · exp(−δ t)`), and
+        // inflation bumps shift the annual-compounded CPI growth rate
+        // (`CPI' = CPI · ((1 + r + δ) / (1 + r))^t`).
         CurveKind::Discount | CurveKind::Forward | CurveKind::Inflation => {
             let (exists, bump) = match curve_kind {
                 CurveKind::Discount => (
@@ -682,7 +799,6 @@ pub(crate) fn curve_node_effects(
     ctx: &CurveApplyCtx<'_>,
 ) -> Result<Vec<ScenarioEffect>> {
     let market = ctx.market;
-    let as_of = ctx.as_of;
     let env = ctx.env;
     match curve_kind {
         CurveKind::Discount => {
@@ -696,8 +812,10 @@ pub(crate) fn curve_node_effects(
                 nodes,
                 &knots,
                 match_mode,
-                as_of,
-                base_curve.day_count(),
+                NodeClock::Anniversary {
+                    as_of: base_curve.base_date(),
+                    day_count: base_curve.day_count(),
+                },
                 BumpDelivery::Direct,
             )?;
             calibrate_native_interpolant(
@@ -733,8 +851,10 @@ pub(crate) fn curve_node_effects(
                 nodes,
                 &knots,
                 match_mode,
-                as_of,
-                base_curve.day_count(),
+                NodeClock::Anniversary {
+                    as_of: base_curve.base_date(),
+                    day_count: base_curve.day_count(),
+                },
                 BumpDelivery::Direct,
             )?;
             calibrate_native_interpolant(
@@ -768,8 +888,11 @@ pub(crate) fn curve_node_effects(
                 nodes,
                 &knots,
                 match_mode,
-                as_of,
-                base_curve.day_count(),
+                NodeClock::Hazard {
+                    curve: base_curve.as_ref(),
+                    as_of: base_curve.base_date(),
+                    day_count: base_curve.day_count(),
+                },
                 BumpDelivery::SolveToPar,
             )?;
             let bump_req = QuoteBump::TenorsBp(result.targets);
@@ -788,14 +911,40 @@ pub(crate) fn curve_node_effects(
                 .map_err(|_| missing_market_err(curve_id.as_str()))?;
 
             let knots: Vec<f64> = base_curve.knots().to_vec();
+            let clock = NodeClock::Anniversary {
+                as_of: base_curve.base_date(),
+                day_count: base_curve.day_count(),
+            };
+            // The base CPI at t = 0 is fixed, so an interpolated node below the
+            // first positive pillar has no pillar pair to deliver it.
+            if match_mode == TenorMatchMode::Interpolate
+                && let Some(&first) = knots.get(1)
+            {
+                for (tenor, _) in nodes {
+                    let t = if tenor == "0Y" {
+                        0.0
+                    } else {
+                        let parsed =
+                            Tenor::parse(tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
+                        clock.years(&parsed)?.0
+                    };
+                    if t < first - 1e-12 {
+                        return Err(Error::Validation(format!(
+                            "Inflation node '{tenor}' ({t:.4}Y) on curve '{curve_id}' lies below \
+                             the first positive pillar ({first:.4}Y): the base CPI at t = 0 is \
+                             fixed, so the shock cannot be delivered. Use a tenor at or beyond \
+                             the first pillar."
+                        )));
+                    }
+                }
+            }
 
             let mut result = resolve_bump_targets(
                 curve_id.as_str(),
                 nodes,
                 &knots,
                 match_mode,
-                as_of,
-                base_curve.day_count(),
+                clock,
                 BumpDelivery::Direct,
             )?;
             calibrate_native_interpolant(
@@ -848,7 +997,6 @@ pub(crate) fn commodity_curve_node_pct_effects(
     nodes: &[(String, f64)],
     match_mode: TenorMatchMode,
     market: &MarketContext,
-    as_of: Date,
 ) -> Result<Vec<ScenarioEffect>> {
     let base_curve = market
         .get_price_curve(curve_id.as_str())
@@ -860,8 +1008,10 @@ pub(crate) fn commodity_curve_node_pct_effects(
         nodes,
         &knots,
         match_mode,
-        as_of,
-        base_curve.day_count(),
+        NodeClock::Anniversary {
+            as_of: base_curve.base_date(),
+            day_count: base_curve.day_count(),
+        },
         BumpDelivery::Direct,
     )?;
     calibrate_native_interpolant(
@@ -910,7 +1060,6 @@ pub(crate) fn vol_index_node_effects(
     match_mode: TenorMatchMode,
     ctx: &ExecutionContext,
 ) -> Result<Vec<ScenarioEffect>> {
-    let as_of = ctx.as_of;
     let base_curve = ctx
         .market
         .get_vol_index_curve(curve_id.as_str())
@@ -922,8 +1071,10 @@ pub(crate) fn vol_index_node_effects(
         nodes,
         &knots,
         match_mode,
-        as_of,
-        base_curve.day_count(),
+        NodeClock::Anniversary {
+            as_of: base_curve.base_date(),
+            day_count: base_curve.day_count(),
+        },
         BumpDelivery::Direct,
     )?;
 
@@ -1525,7 +1676,6 @@ mod tests {
             &[("1Y".into(), -120.0)],
             TenorMatchMode::Exact,
             ctx.market,
-            as_of,
         )
         .expect("exact commodity node bump should apply");
         let bumped = effects
@@ -1569,7 +1719,6 @@ mod tests {
             &[("3Y".into(), 10.0)],
             TenorMatchMode::Interpolate,
             ctx.market,
-            as_of,
         )
         .expect("interpolated commodity node bump should apply");
         let bumped = effects
@@ -1593,5 +1742,204 @@ mod tests {
         assert!(checked_commodity_level(f64::from_bits(1), -99.0).is_err());
         assert!(checked_commodity_level(70.0, f64::from_bits(1)).is_err());
         assert!(checked_commodity_level(f64::MAX, 100.0).is_err());
+    }
+
+    /// Solve-to-par quote-space pillar bumps for 30/360 pillars 1Y/3Y/5Y.
+    fn par_cds_pillar_bumps(nodes: &[(&str, f64)]) -> (Vec<(f64, f64)>, usize) {
+        let nodes: Vec<(String, f64)> = nodes.iter().map(|(t, bp)| ((*t).into(), *bp)).collect();
+        let result = resolve_bump_targets(
+            "USD-CDS",
+            &nodes,
+            &[1.0, 3.0, 5.0],
+            TenorMatchMode::Interpolate,
+            NodeClock::Anniversary {
+                as_of: date!(2025 - 01 - 01),
+                day_count: DayCount::Thirty360,
+            },
+            BumpDelivery::SolveToPar,
+        )
+        .expect("targets resolve");
+        let first_order = result
+            .warnings
+            .iter()
+            .filter(|w| matches!(w, Warning::InterpolatedNodeBumpFirstOrder { .. }))
+            .count();
+        (result.targets, first_order)
+    }
+
+    fn assert_pillar_bumps(seen: &[(f64, f64)], expected: &[(f64, f64)]) {
+        assert_eq!(
+            seen.len(),
+            expected.len(),
+            "seen {seen:?}, expected {expected:?}"
+        );
+        for ((t, bp), (et, ebp)) in seen.iter().zip(expected) {
+            assert!(
+                (t - et).abs() < 1e-12 && (bp - ebp).abs() < 1e-9,
+                "seen {seen:?}, expected {expected:?}"
+            );
+        }
+    }
+
+    /// Two off-pillar nodes sharing the 3Y pillar: minimise a²+b²+c² subject
+    /// to (a+b)/2 = 10 and (b+c)/2 = 10 → a = c = 20/3, b = 40/3. Each pillar
+    /// is sent once (the hazard replay rejects duplicate quote targets).
+    #[test]
+    fn par_cds_interpolated_nodes_share_pillars_by_joint_min_norm_solve() {
+        let (seen, first_order) = par_cds_pillar_bumps(&[("2Y", 10.0), ("4Y", 10.0)]);
+        assert_pillar_bumps(
+            &seen,
+            &[(1.0, 20.0 / 3.0), (3.0, 40.0 / 3.0), (5.0, 20.0 / 3.0)],
+        );
+        assert_eq!(
+            first_order, 2,
+            "one first-order warning per off-pillar node"
+        );
+    }
+
+    /// On-pillar nodes bump only their own pillars; the zero 1Y bump is dropped.
+    #[test]
+    fn par_cds_on_pillar_interpolated_nodes_send_only_their_pillars() {
+        let (seen, first_order) = par_cds_pillar_bumps(&[("3Y", 10.0), ("5Y", 10.0)]);
+        assert_pillar_bumps(&seen, &[(3.0, 10.0), (5.0, 10.0)]);
+        assert_eq!(first_order, 0, "on-pillar nodes are not interpolated");
+    }
+
+    /// A single off-pillar node keeps the 1/Σw² split: 2Y at weights ½/½
+    /// puts the full 10 bp on both 1Y and 3Y.
+    #[test]
+    fn par_cds_single_interpolated_node_keeps_min_norm_split() {
+        let (seen, first_order) = par_cds_pillar_bumps(&[("2Y", 10.0)]);
+        assert_pillar_bumps(&seen, &[(1.0, 10.0), (3.0, 10.0)]);
+        assert_eq!(first_order, 1);
+
+        // Weights ¾/¼ at 1.5Y: x = w·r/Σw² = (0.75, 0.25)·10/0.625.
+        let (seen, _) = par_cds_pillar_bumps(&[("18M", 10.0)]);
+        assert_pillar_bumps(&seen, &[(1.0, 12.0), (3.0, 4.0)]);
+    }
+
+    /// A twist through the shared 3Y pillar leaves it untouched:
+    /// (a+b)/2 = 10, (b+c)/2 = -10 → a = 20, b = 0 (dropped), c = -20.
+    #[test]
+    fn par_cds_interpolated_twist_drops_the_shared_pillar() {
+        let (seen, _) = par_cds_pillar_bumps(&[("2Y", 10.0), ("4Y", -10.0)]);
+        assert_pillar_bumps(&seen, &[(1.0, 20.0), (5.0, -20.0)]);
+    }
+
+    /// Flat-extrapolated nodes beyond 5Y all land on the 5Y pillar: equal
+    /// sizes are delivered once, conflicting sizes cannot be and are rejected.
+    #[test]
+    fn par_cds_extrapolated_nodes_on_one_pillar_must_agree() {
+        let (seen, _) = par_cds_pillar_bumps(&[("6Y", 10.0), ("7Y", 10.0)]);
+        assert_pillar_bumps(&seen, &[(5.0, 10.0)]);
+
+        let nodes = vec![("6Y".to_string(), 10.0), ("7Y".to_string(), 20.0)];
+        let err = resolve_bump_targets(
+            "USD-CDS",
+            &nodes,
+            &[1.0, 3.0, 5.0],
+            TenorMatchMode::Interpolate,
+            NodeClock::Anniversary {
+                as_of: date!(2025 - 01 - 01),
+                day_count: DayCount::Thirty360,
+            },
+            BumpDelivery::SolveToPar,
+        )
+        .err()
+        .expect("conflicting shocks on one pillar must be rejected");
+        assert!(
+            err.to_string().contains("cannot be delivered together"),
+            "{err}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod direct_joint_node_tests {
+    use super::*;
+    use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use time::macros::date;
+
+    /// Apply Interpolate node shocks to a 30/360 log-linear discount curve
+    /// with pillars 1Y/3Y/5Y and return the realized zero-rate move (bp) at
+    /// each node tenor.
+    fn delivered_bp(nodes: &[(&str, f64, f64)]) -> Vec<f64> {
+        let as_of = date!(2025 - 01 - 01);
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .interp(InterpStyle::LogLinear)
+            .knots(vec![(0.0, 1.0), (1.0, 0.98), (3.0, 0.95), (5.0, 0.90)])
+            .day_count(DayCount::Thirty360)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("discount curve should build");
+        let mut market = MarketContext::new().insert(curve).expect("insert curve");
+        let ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            rate_bindings: None,
+            calendar: None,
+            as_of,
+        };
+        let provider = CachedRecalibrationProvider::default();
+        let env = HazardApplyEnv {
+            provider: &provider,
+            source_markets: None,
+        };
+        let spec: Vec<(String, f64)> = nodes.iter().map(|(t, bp, _)| ((*t).into(), *bp)).collect();
+        let effects = curve_node_effects(
+            CurveKind::Discount,
+            &CurveId::from("USD-OIS"),
+            None,
+            &spec,
+            TenorMatchMode::Interpolate,
+            &CurveApplyCtx::new(&ctx, &env),
+        )
+        .expect("interpolated discount node bumps should apply");
+        let mut bumped = market.clone();
+        for effect in effects {
+            if let ScenarioEffect::MarketBump(bump) = effect {
+                bumped = bumped.bump([bump]).expect("apply bump");
+            }
+        }
+        let base = market.get_discount("USD-OIS").expect("base curve");
+        let after = bumped.get_discount("USD-OIS").expect("bumped curve");
+        nodes
+            .iter()
+            .map(|(_, _, t)| {
+                (after.zero_rate(*t, Compounding::Continuous).expect("zero")
+                    - base.zero_rate(*t, Compounding::Continuous).expect("zero"))
+                    * 1e4
+            })
+            .collect()
+    }
+
+    /// Two nodes sharing the 3Y pillar are both delivered on the native interpolant.
+    #[test]
+    fn direct_nodes_sharing_a_pillar_both_deliver() {
+        let seen = delivered_bp(&[("2Y", 10.0, 2.0), ("4Y", 10.0, 4.0)]);
+        for bp in seen {
+            assert!((bp - 10.0).abs() < 1e-8, "{bp}");
+        }
+    }
+
+    /// 2Y = 10, 30M = 5 between 1Y and 3Y: the linear min-norm guess is
+    /// (20, 0), but the log-linear interpolant still needs the 3Y pillar free.
+    #[test]
+    fn direct_nodes_keep_zero_guess_pillars_free_for_calibration() {
+        let seen = delivered_bp(&[("2Y", 10.0, 2.0), ("30M", 5.0, 2.5)]);
+        assert!((seen[0] - 10.0).abs() < 1e-8, "{seen:?}");
+        assert!((seen[1] - 5.0).abs() < 1e-8, "{seen:?}");
+    }
+
+    /// An all-zero interpolated request is a no-op, not a calibration failure.
+    #[test]
+    fn direct_zero_node_request_is_a_no_op() {
+        let seen = delivered_bp(&[("2Y", 0.0, 2.0)]);
+        assert!(seen[0].abs() < 1e-12, "{seen:?}");
     }
 }

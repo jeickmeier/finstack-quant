@@ -30,7 +30,6 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 | `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
 | `HorizonAnalysis` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
 | `templates` | `TemplateMetadata`, `list_builtin_template_metadata`, `build_from_template`, `build_template_component` |
-| `envelope` | `ScenarioEnvelope`, `ScenarioSchema`, `SCENARIO_CONTRACT` for strict versioned persistence |
 | `Warning`, `Error`, `Result` | Structured non-fatal warnings and the crate error type |
 
 Supporting types at the crate root: `CurveKind` (`Discount`, `Forward`,
@@ -129,7 +128,7 @@ falls back to `ResolutionMode::Cumulative` when they disagree.
   base correlation, vol surface, equity price, FX pair). These are post-expansion
   identifiers, never unresolved hierarchy paths.
 + `changed_instrument_indices` — zero-based indices of mutated instruments.
-+ `as_of_changed`, `portfolio_shape_changed`, `all_dirty`.
++ `as_of_changed`, `all_dirty`.
 
 `all_dirty` is set for an effective time roll, because date-sensitive values can
 move without any explicit market target changing. Downstream selective
@@ -259,12 +258,12 @@ A combined time-roll and solve-to-par credit scenario derives new horizon-date
 par quotes from conditional survival and calibrates a fresh replay recipe using
 surviving contractual maturities. Later rate and credit shocks validate against
 the appropriate source dependency snapshot. Carry excludes instruments whose
-endpoint valuation or cashflow collection fails and reports the reason.
+endpoint valuation or period cash fails and reports the reason.
 
 ## Schemas
 
-This crate owns [`schemas/scenarios/1/scenario.schema.json`](schemas/scenarios/1),
-listed in [`schemas/index.json`](schemas/index.json).
+This crate owns [`schemas/scenarios/1/scenario.schema.json`](schemas/scenarios/1), the
+bare `ScenarioSpec` every host ingests, listed in [`schemas/index.json`](schemas/index.json).
 
 ```bash
 cargo run -p finstack-quant-scenarios --bin gen_scenario_schemas -- --write

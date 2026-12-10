@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.market_data import FxMatrix, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import (
     Portfolio,
@@ -18,6 +18,7 @@ from finstack_quant.portfolio import (
     PortfolioPrimitiveExposureReport,
     primitive_exposures,
 )
+from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.composite import (
     CompositeInstrument,
     CompositeLegSpec,
@@ -88,6 +89,35 @@ def test_typed_composite_prices_and_decomposes() -> None:
     assert [item["instrument_id"] for item in exposure["aggregates"]] == ["A", "B"]
     assert [item["net_quantity"] for item in exposure["aggregates"]] == [1.0, -1.0]
     assert sum(float(item["gross_value"]["amount"]) for item in exposure["aggregates"]) == pytest.approx(190.0)
+
+
+def test_composite_retains_signed_share_deltas_and_their_bases() -> None:
+    """Reporting FX translates the mark while the two equity deltas remain in shares."""
+    fx = FxMatrix(None)
+    fx.set_quotes([("EUR", "USD", 1.2)])
+    market = MarketContext().insert_fx(fx)
+    euro = equity_envelope("A", 100.0)
+    euro["instrument"]["spec"].update(currency="EUR", discount_curve_id="EUR")
+    spec = CompositeSpec(
+        "2A-B",
+        Currency("USD"),
+        Money(100.0, "USD"),
+        [CompositeLegSpec("A", euro, 2.0), CompositeLegSpec("B", equity_envelope("B", 90.0), -1.0)],
+        WeightingMethod.fixed_quantity(),
+        RebalanceRule.manual(),
+    )
+    resolved = spec.initialize(market, dt.date(2025, 1, 1)).instrument
+    priced = price_instrument(resolved, market, "2025-01-02", metrics=["delta"])
+    assert priced.price == pytest.approx(150.0)
+    share_basis = {"aggregation": "factor_quantity", "shock": "none"}
+    for result in (priced, ValuationResult.from_json(priced.to_json())):
+        assert result.metrics == {"delta::A": 2.0, "delta::B": -1.0}
+        assert result.details["data"]["metric_bases"] == {"delta::A": share_basis, "delta::B": share_basis}
+
+    incomplete = json.loads(priced.to_json())
+    del incomplete["details"]["data"]["metric_bases"]
+    with pytest.raises(ValueError, match="metric_bases"):
+        ValuationResult.from_json(json.dumps(incomplete))
 
 
 def test_composite_round_trip_and_flat_execution() -> None:

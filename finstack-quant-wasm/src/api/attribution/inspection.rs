@@ -1,10 +1,5 @@
 //! Result explanation, bucket-share, tolerance, and validation WASM entry points.
 
-//! inside JSON strings, where `JSON.parse` would silently round a larger
-//! integer. Today every count in the attribution surface is bounded by a
-//! handful of factors (≤ 12) and a handful of repricings (≤ ~30), well under
-//! the safe-integer ceiling.
-
 use crate::utils::to_js_err;
 use wasm_bindgen::prelude::*;
 
@@ -20,11 +15,7 @@ fn parse_pnl(value: &JsValue) -> Result<finstack_quant_attribution::PnlAttributi
 /// @param showZeros - Optional boolean; `true` lists every factor including
 ///   zero-valued ones, while omitted or `false` hides zero-valued factors.
 /// @returns Multi-line tree text.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and
-/// kind `invalid_type` if `showZeros` is not a boolean.
+/// @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if `showZeros` is not a boolean.
 #[wasm_bindgen(js_name = pnlAttributionExplainText)]
 pub fn pnl_attribution_explain(
     #[wasm_bindgen(unchecked_param_type = "PnlAttribution | string")] pnl: JsValue,
@@ -47,11 +38,7 @@ pub fn pnl_attribution_explain(
 /// @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
 /// @param amount - P&L amount in `total_pnl` currency units, normally one factor field (`carry`, `rates_curves_pnl`, `residual`, ...) or `total_pnl` itself.
 /// @returns Signed percentage points (`25` = 25% of total P&L), or `undefined` when `total_pnl` is effectively zero and the share is undefined.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and kind
-/// `invalid_type` if `amount` is not a number.
+/// @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if `amount` is not a number.
 #[wasm_bindgen(js_name = pnlAttributionPctOfTotal)]
 pub fn pnl_attribution_pct_of_total(
     #[wasm_bindgen(unchecked_param_type = "PnlAttribution | string")] pnl: JsValue,
@@ -68,10 +55,7 @@ pub fn pnl_attribution_pct_of_total(
 /// `residual`, so a report reads the buckets from Rust instead of naming them.
 /// @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
 /// @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the `total_pnl` currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is effectively zero.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if `pnl` is not a `PnlAttribution`.
+/// @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`.
 #[wasm_bindgen(js_name = pnlAttributionPctOfTotalByBucket, unchecked_return_type = "PnlBucketShare[]")]
 pub fn pnl_attribution_pct_of_total_by_bucket(
     #[wasm_bindgen(unchecked_param_type = "PnlAttribution | string")] pnl: JsValue,
@@ -89,11 +73,7 @@ pub fn pnl_attribution_pct_of_total_by_bucket(
 /// @param pctTolerance - Optional percentage tolerance (`0.1` = 0.1%); omitted uses the run's `meta.tolerance_pct`.
 /// @param absTolerance - Optional absolute tolerance in `total_pnl` currency units; omitted uses `meta.tolerance_abs`.
 /// @returns `true` when the residual is within tolerance.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and kind
-/// `invalid_type` if a tolerance is not a number.
+/// @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if a tolerance is not a number.
 #[wasm_bindgen(js_name = pnlAttributionResidualWithinTolerance)]
 pub fn pnl_attribution_residual_within_tolerance(
     #[wasm_bindgen(unchecked_param_type = "PnlAttribution | string")] pnl: JsValue,
@@ -120,11 +100,7 @@ pub fn pnl_attribution_residual_within_tolerance(
 /// Free-function twin of Python `PnlAttribution.validate_currencies` (Rust
 /// `PnlAttribution::validate_currencies`); run it before summing factors.
 /// @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
-///
-/// # Errors
-///
-/// Throws with kind `validation` if `pnl` is not a `PnlAttribution` or a
-/// factor is denominated in another currency.
+/// @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution` or a factor is denominated in another currency.
 #[wasm_bindgen(js_name = pnlAttributionValidateCurrencies)]
 pub fn pnl_attribution_validate_currencies(
     #[wasm_bindgen(unchecked_param_type = "PnlAttribution | string")] pnl: JsValue,
@@ -139,10 +115,7 @@ pub fn pnl_attribution_validate_currencies(
 /// method lists its sensitivities; repricing methods return an empty array.
 /// @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
 /// @returns Canonical metric identifiers.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if `pnl` is not a `PnlAttribution`.
+/// @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`.
 #[wasm_bindgen(js_name = pnlAttributionRequiredMetrics)]
 pub fn pnl_attribution_required_metrics(
     #[wasm_bindgen(unchecked_param_type = "PnlAttribution | string")] pnl: JsValue,

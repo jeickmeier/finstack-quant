@@ -486,14 +486,17 @@ class PnlAttribution(_FactoryOnly):
         ...
 
     @property
-    def residual_pct(self) -> float:
+    def residual_pct(self) -> float | None:
         """
         Residual as percentage of total P&L.
 
         Returns
         -------
-        float
-            Residual as percentage of total P&L.
+        float or None
+            Residual as a percentage of total P&L (``25.0`` = 25%), or
+            ``None`` when total P&L is effectively zero (the share is
+            undefined; judge the absolute ``residual``) or the residual could
+            not be computed.
 
         Notes
         -----
@@ -1142,17 +1145,21 @@ class PnlAttribution(_FactoryOnly):
                 ``"scalars.dividends"``, ``"credit_factor.generic"``,
                 ``"credit_factor.level"``, ``"credit_factor.adder"``,
                 ``"credit_factor.curve_shape"``,
-                ``"carry.coupon_income"``, ...).
+                ``"carry.coupon_income"``, ``"credit_carry.rates_total"``,
+                ``"credit_carry.credit_total"``, ``"credit_carry.level"``, ...).
             factor: parent factor family (``"rates"``, ``"credit"``, ``"fx"``,
                 ``"vol"``, ``"cross_factor"``, ``"scalars"``,
-                ``"credit_factor"``, ``"carry"``, ``"inflation"``,
-                ``"correlations"``, ``"model_params"``).
+                ``"credit_factor"``, ``"credit_carry"``, ``"carry"``,
+                ``"inflation"``, ``"correlations"``, ``"model_params"``).
             sub: ``kind`` with the ``factor.`` prefix removed
                 (``"by_curve"``, ``"coupon_income.rates"``).
             key_a: primary identifier (curve_id, pair label, vol_surface_id,
                 equity_id, level_name, sub-component name).
             key_b: secondary key when present (tenor, ``to``-currency, bucket
                 path); ``None`` otherwise.
+            level: ``"leaf"`` for the factor's additive rows (the leaf rows of
+                a factor sum to its aggregate field) or ``"breakdown"`` for a
+                drill-down that must not be summed with them.
             amount: float P&L amount.
             currency: 3-letter currency code.
 
@@ -1231,7 +1238,7 @@ class PnlAttribution(_FactoryOnly):
         Export the carry decomposition as a typed long :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns (``kind``, ``factor``, ``sub``, ``key_a``, ``key_b``,
-        ``amount``, ``currency``) are the same as :meth:`to_long_table`
+        ``level``, ``amount``, ``currency``) are the same as :meth:`to_long_table`
         but the kind values are limited to the ``"carry.*"`` family.
 
         Returns an empty table when ``carry_detail`` is not populated.

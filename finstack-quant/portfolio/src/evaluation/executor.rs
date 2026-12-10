@@ -6,20 +6,23 @@ use crate::error::{Error, Result};
 use crate::position::Position;
 use crate::types::{EntityId, PositionId};
 use crate::valuation::{PortfolioValuation, PositionValue};
-use finstack_quant_core::config::FinstackConfig;
+use finstack_quant_core::FxHashMap;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::summation::neumaier_sum;
+use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxRateResult};
-use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::instruments::PricingOptions;
+use finstack_quant_valuations::metrics::{MetricId, MetricRegistry};
 use finstack_quant_valuations::pricer::STANDARD;
-use finstack_quant_valuations::results::ValuationResult;
 use indexmap::IndexMap;
+use std::sync::Arc;
 
 pub(crate) const POSITION_PARALLEL_MIN_POSITIONS: usize = 64;
-const SELECTIVE_PARALLEL_MIN_REPRICES: usize = 64;
+// A handful of metric-bearing instruments can dominate a sparse update.
+// Count distinct prices, independent of how many clean rows the book has.
+#[cfg(not(target_arch = "wasm32"))]
+const MIN_PARALLEL_PRICES: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PositionExecution {
@@ -39,7 +42,7 @@ pub(crate) struct EvaluationInput<'a> {
     pub(crate) portfolio: &'a Portfolio,
     pub(crate) market: &'a MarketContext,
     pub(crate) as_of: Date,
-    pub(crate) config: &'a FinstackConfig,
+    pub(crate) fx_revision: Option<(u64, u64)>,
     pub(crate) profile: &'a EvaluationProfile,
     pub(crate) pricing_options: &'a PricingOptions,
     pub(crate) execution: PositionExecution,
@@ -72,20 +75,124 @@ pub(crate) struct RawEvaluationInput<'a> {
 }
 
 pub(crate) fn evaluate_portfolio(input: EvaluationInput<'_>) -> Result<PortfolioValuation> {
-    let position_count = input.portfolio.positions.len();
-    let selective_work = input
-        .seed
-        .map(|seed| (seed.reprice_indices.len(), seed.refresh_base_currency));
-    let execution = resolve_execution(input.execution, position_count, selective_work);
+    let positions = input.portfolio.positions();
+    let schedule = match input.seed {
+        Some(seed) => pricing_schedule(positions, seed.reprice_indices.iter().copied()),
+        None => pricing_schedule(positions, 0..positions.len()),
+    };
+    let price = |&i: &usize| value_position(&input, &positions[i]);
+    let jobs = &schedule.instruments;
+    match (input.execution, jobs.len()) {
+        #[cfg(not(target_arch = "wasm32"))]
+        (PositionExecution::Parallel, _) | (PositionExecution::Auto, MIN_PARALLEL_PRICES..) => {
+            use rayon::prelude::*;
+            // Adjacent positions often contain the same expensive product.
+            // Let idle workers steal even the last pair of distinct prices.
+            let results: Vec<_> = jobs.par_iter().with_max_len(1).map(price).collect();
+            merge_positions(&input, &schedule, results.into_iter())
+        }
+        _ => merge_positions(&input, &schedule, jobs.iter().map(price)),
+    }
+}
 
-    let position_values = map_positions(
-        &input.portfolio.positions,
-        input.seed.map(|seed| seed.reprice_indices),
-        execution,
-        |position| value_position(&input, position),
-        |index, position| reuse_position(&input, index, position),
-    )?;
-    assemble_valuation(position_values, input.portfolio, input.profile, input.as_of)
+fn merge_positions(
+    input: &EvaluationInput<'_>,
+    schedule: &PricingSchedule,
+    mut results: impl Iterator<Item = Result<PositionValue>>,
+) -> Result<PortfolioValuation> {
+    let positions = input.portfolio.positions();
+    // The plan validated the prior's exact row order. Its map can keep the
+    // same keys and hash table, and untouched rows share their pricing detail.
+    let mut values = input.seed.map_or_else(
+        || IndexMap::with_capacity(positions.len()),
+        |seed| seed.prior.position_values.clone(),
+    );
+    let mut priced = schedule.instruments.iter().copied().peekable();
+    let mut lots = schedule.additional_lots.iter().copied().peekable();
+    let refresh = input.seed.is_some_and(|seed| seed.refresh_base_currency);
+    // Merge in position order so an earlier scaling or FX error wins over a
+    // later pricing failure, regardless of which worker finished first.
+    for (index, position) in positions.iter().enumerate() {
+        let value = if priced.next_if_eq(&index).is_some() {
+            results
+                .next()
+                .ok_or_else(|| Error::invalid_input("missing scheduled price"))??
+        } else if let Some((_, first)) = lots.next_if(|(i, _)| *i == index) {
+            value_additional_lot(input, position, &values[first])?
+        } else {
+            if refresh {
+                refresh_conversion(input, &mut values[index])?;
+            }
+            continue;
+        };
+        if input.seed.is_some() {
+            values[index] = value;
+        } else {
+            values.insert(value.position_id.clone(), value);
+        }
+    }
+    assemble_valuation(values, input)
+}
+
+struct PricingSchedule {
+    instruments: Vec<usize>,
+    // (additional lot, first lot) in portfolio order, both in the dirty set.
+    additional_lots: Vec<(usize, usize)>,
+}
+
+fn pricing_schedule(
+    positions: &[Position],
+    dirty: impl ExactSizeIterator<Item = usize>,
+) -> PricingSchedule {
+    let mut instruments = Vec::with_capacity(dirty.len());
+    let mut additional_lots = Vec::new();
+    let mut first_lots = FxHashMap::default();
+    for index in dirty {
+        let instrument = &positions[index].instrument;
+        // Holdings keep the Arc alive and immutable for this job. Equal IDs
+        // alone do not imply equal terms. Unique allocations need no lookup.
+        if Arc::strong_count(instrument) > 1 {
+            let key = Arc::as_ptr(instrument).cast::<()>();
+            let first = *first_lots.entry(key).or_insert(index);
+            if first != index {
+                additional_lots.push((index, first));
+                continue;
+            }
+        }
+        instruments.push(index);
+    }
+    PricingSchedule {
+        instruments,
+        additional_lots,
+    }
+}
+
+fn value_additional_lot(
+    input: &EvaluationInput<'_>,
+    position: &Position,
+    first: &PositionValue,
+) -> Result<PositionValue> {
+    let result = first
+        .valuation_result
+        .as_ref()
+        .ok_or_else(|| Error::invalid_input("missing first lot valuation"))?;
+    let mut value = PositionValue {
+        position_id: position.position_id.clone(),
+        entity_id: position.entity_id.clone(),
+        metric_scale: position.scale_factor(),
+        value_native: position.scale_value(result.value)?,
+        ..first.clone()
+    };
+    refresh_conversion(input, &mut value)?;
+    Ok(value)
+}
+
+fn refresh_conversion(input: &EvaluationInput<'_>, value: &mut PositionValue) -> Result<()> {
+    let (base, fx) = collapse_to_base(input, value.value_native)?;
+    value.value_base = base;
+    value.fx_rate = fx.as_ref().map(|fx| fx.rate);
+    value.fx_triangulated = fx.map(|fx| fx.triangulated);
+    Ok(())
 }
 
 /// Evaluate unscaled factor-stress endpoints in the portfolio base currency.
@@ -95,14 +202,25 @@ pub(crate) fn evaluate_portfolio(input: EvaluationInput<'_>) -> Result<Portfolio
 /// `as_of`. Callers multiply the stressed-minus-base difference by
 /// [`Position::scale_factor`]. This intentionally returns a dedicated `f64`
 /// rather than forcing sensitivity endpoints through `Money` or
-/// `PortfolioValuation`. It shares the executor's position-axis policy,
-/// deterministic ordering, and selective endpoint reuse.
+/// `PortfolioValuation`. Raw endpoints use the position count and dirty
+/// fraction to schedule work, with deterministic ordering and selective reuse.
 pub(crate) fn evaluate_raw_portfolio(
     input: RawEvaluationInput<'_>,
 ) -> Result<RawPortfolioEvaluation> {
     let position_count = input.portfolio.positions.len();
-    let selective_work = input.seed.map(|seed| (seed.reprice_indices.len(), false));
-    let execution = resolve_execution(input.execution, position_count, selective_work);
+    let work = input
+        .seed
+        .map_or(position_count, |seed| seed.reprice_indices.len());
+    let execution = match input.execution {
+        PositionExecution::Auto
+            if work >= POSITION_PARALLEL_MIN_POSITIONS
+                && work.saturating_mul(4) >= position_count =>
+        {
+            PositionExecution::Parallel
+        }
+        PositionExecution::Auto => PositionExecution::Serial,
+        requested => requested,
+    };
 
     let endpoints = map_positions(
         &input.portfolio.positions,
@@ -112,35 +230,6 @@ pub(crate) fn evaluate_raw_portfolio(
         |index, position| reuse_raw_position(&input, index, position),
     )?;
     Ok(RawPortfolioEvaluation { endpoints })
-}
-
-fn resolve_execution(
-    requested: PositionExecution,
-    position_count: usize,
-    selective_work: Option<(usize, bool)>,
-) -> PositionExecution {
-    if requested != PositionExecution::Auto {
-        return requested;
-    }
-
-    if let Some((reprice_count, refresh_base_currency)) = selective_work {
-        let work_count = if refresh_base_currency {
-            position_count
-        } else {
-            reprice_count
-        };
-        if work_count >= SELECTIVE_PARALLEL_MIN_REPRICES
-            && work_count.saturating_mul(4) >= position_count
-        {
-            PositionExecution::Parallel
-        } else {
-            PositionExecution::Serial
-        }
-    } else if position_count >= POSITION_PARALLEL_MIN_POSITIONS {
-        PositionExecution::Parallel
-    } else {
-        PositionExecution::Serial
-    }
 }
 
 /// Evaluate every position in portfolio order: `price` the positions listed in
@@ -203,100 +292,64 @@ where
 
 /// Value one position under the evaluation profile's metric and risk policy.
 ///
-/// The returned `(risk_metrics_complete, risk_error)` pair distinguishes two
-/// different fallbacks:
-///
-/// - **Metrics fallback** (metrics were requested and failed):
-///   `risk_metrics_complete = false` and `risk_error = Some(..)`. The position
-///   is degraded and is reported on
-///   [`PortfolioValuation::degraded_positions`](crate::valuation::PortfolioValuation::degraded_positions).
-/// - **PV-only fallback** (no metrics were requested and the canonical pricer
-///   failed): `risk_metrics_complete = true` — nothing risk-related is
-///   missing — but `risk_error = Some(..)` records the canonical pricing
-///   failure so the switch of pricing path is auditable.
-///
-/// Neither covers the profile's metric menu being narrowed to what this
-/// position's instrument type supports. That is structural, not a failure, and
-/// is reported on
-/// [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
+/// Every result comes from the selected canonical pricing path. Best effort
+/// can retain its admitted PV and base details when an atomic risk batch
+/// fails. Structural exclusions are reported separately on the position.
 fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<PositionValue> {
+    // Admission, pricing and the bases on the returned row must all use
+    // the same registry. Borrow the request's owner for both lookups.
+    let metric_registry = input
+        .pricing_options
+        .metric_registry
+        .as_deref()
+        .unwrap_or_else(|| STANDARD.metrics());
     let PositionMetricRequest {
         requested,
         inapplicable_metrics,
-    } = requested_metrics(input, position);
-    let metrics_requested = !requested.is_empty();
-    let pricing_options = if input.pricing_options.metric_registry.is_some() {
-        input.pricing_options.clone()
-    } else {
-        input
-            .pricing_options
-            .clone()
-            .with_metric_registry(finstack_quant_valuations::pricer::STANDARD.shared_metrics())
-    };
-    let registry = pricing_options.metric_registry.clone();
-    let (valuation_result, risk_metrics_complete, risk_error) = match position
+    } = requested_metrics(&input.profile.metrics, position, metric_registry);
+    let mut pricing_options = input.pricing_options.clone();
+    let best_effort =
+        input.profile.risk_policy != RiskFailurePolicy::Strict && !requested.is_empty();
+    pricing_options.retain_base_on_metric_failure = best_effort;
+    if !requested.is_empty() {
+        pricing_options.instrument_owner = Some(Arc::clone(&position.instrument));
+    }
+    let valuation_result = position
         .instrument
         .price_with_metrics(input.market, input.as_of, &requested, pricing_options)
-    {
-        Ok(result) => (result, true, None),
-        Err(error) if input.profile.risk_policy == RiskFailurePolicy::Strict => {
-            return Err(Error::ValuationError {
-                position_id: position.position_id.clone(),
-                message: error.to_string(),
-                kind: error.kind(),
-            });
-        }
-        Err(pricing_error) => {
-            let failed_path = if metrics_requested {
-                "metric pricing"
-            } else {
-                "canonical pricing"
-            };
-            let value = position
-                .instrument
-                .value(input.market, input.as_of)
-                .map_err(|error| Error::ValuationError {
-                    position_id: position.position_id.clone(),
-                    message: format!(
-                        "instrument '{}' failed PV-only fallback ({error}) after \
-                         {failed_path} also failed ({pricing_error})",
-                        position.instrument.id()
-                    ),
-                    kind: error.kind(),
-                })?;
-            // When metrics were requested, the position is degraded: something
-            // risk-related is missing. When none were, nothing risk-related is
-            // missing, but the position did silently switch pricing paths, so
-            // the canonical failure is recorded to keep the switch auditable.
-            (
-                ValuationResult::stamped_with_meta(
-                    position.instrument.id(),
-                    input.as_of,
-                    value,
-                    finstack_quant_core::config::results_meta(input.config),
-                ),
-                !metrics_requested,
-                Some(pricing_error.to_string()),
-            )
-        }
-    };
+        .map_err(|error| Error::ValuationError {
+            position_id: position.position_id.clone(),
+            message: error.to_string(),
+            kind: error.kind(),
+        })?;
+    // Custom instrument overrides must honor the same strict boundary.
+    if !best_effort && let Some(failure) = &valuation_result.metric_failure {
+        return Err(Error::ValuationError {
+            position_id: position.position_id.clone(),
+            message: failure.message.clone(),
+            kind: failure.cause,
+        });
+    }
+    let risk_error = valuation_result
+        .metric_failure
+        .as_ref()
+        .map(|failure| failure.message.clone());
+    let risk_metrics_complete = risk_error.is_none();
 
     let value_native = position.scale_value(valuation_result.value)?;
     let (value_base, fx) = collapse_to_base(input, value_native)?;
-    let instrument_type = position.instrument.key();
-    let metric_bases = registry
-        .map(|registry| {
-            valuation_result
-                .measures
-                .keys()
-                .filter_map(|id| {
-                    registry
-                        .metric_aggregation(id, instrument_type)
-                        .map(|basis| (id.clone(), basis))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    // A composite resolves the basis of each key against the children
+    // that actually emitted it. The parent's registry alone cannot do so.
+    let metric_bases = match valuation_result.details.as_ref() {
+        Some(finstack_quant_valuations::results::ValuationDetails::Composite(details)) => {
+            details.metric_bases.clone()
+        }
+        _ => metric_registry.metric_bases_in_market(
+            valuation_result.measures.keys(),
+            position.instrument.as_ref(),
+            input.market,
+        ),
+    };
 
     Ok(PositionValue {
         position_id: position.position_id.clone(),
@@ -309,8 +362,8 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
         risk_metrics_complete,
         risk_error,
         inapplicable_metrics,
-        metric_bases,
-        valuation_result: Some(valuation_result),
+        metric_bases: Arc::new(metric_bases),
+        valuation_result: Some(Arc::new(valuation_result)),
     })
 }
 
@@ -324,34 +377,19 @@ struct PositionMetricRequest {
     inapplicable_metrics: Vec<MetricId>,
 }
 
-/// Split an evaluation profile's metric menu for one position.
-///
-/// A portfolio metric list spans a heterogeneous book, so it is a menu: each
-/// position asks for the part its own instrument type has a calculator for.
-/// Narrowing portfolio-wide instead would drop metrics that other positions do
-/// support, and requesting the whole menu from every position would fail the
-/// valuation on the first instrument type that lacks one.
-///
-/// # Arguments
-///
-/// * `input` - Evaluation input supplying the profile whose metric menu is
-///   split and the pricing options whose `metric_registry` (or the shared
-///   standard registry when absent) decides applicability.
-/// * `position` - Position whose instrument decides the split through
-///   [`Instrument::applicable_metrics`].
-///
-/// # Returns
-///
-/// The supported and unsupported halves of the menu, both in menu order. A
-/// [`EvaluationMetricProfile::PvOnly`] profile yields two empty lists.
-fn requested_metrics(input: &EvaluationInput<'_>, position: &Position) -> PositionMetricRequest {
-    let EvaluationMetricProfile::Menu(menu) = &input.profile.metrics else {
+/// Split the menu once, preserving request order for both lists.
+fn requested_metrics(
+    profile: &EvaluationMetricProfile,
+    position: &Position,
+    registry: &MetricRegistry,
+) -> PositionMetricRequest {
+    let EvaluationMetricProfile::Menu(menu) = profile else {
         return PositionMetricRequest {
             requested: Vec::new(),
             inapplicable_metrics: Vec::new(),
         };
     };
-    let requested = supported_metrics(position.instrument.as_ref(), menu, input.pricing_options);
+    let requested = position.instrument.applicable_metrics(menu, registry);
     let inapplicable_metrics = menu
         .iter()
         .filter(|metric| !requested.contains(metric))
@@ -361,33 +399,6 @@ fn requested_metrics(input: &EvaluationInput<'_>, position: &Position) -> Positi
         requested,
         inapplicable_metrics,
     }
-}
-
-/// Narrow a metric menu to the entries one instrument supports.
-///
-/// Pricing rejects any requested metric that has no calculator for the
-/// instrument type, which is correct for a list chosen against one instrument
-/// and wrong for a cross-instrument menu. Callers holding such a menu narrow
-/// here, so dropping the rest is a visible decision at the call site.
-///
-/// # Arguments
-///
-/// * `instrument` - Instrument whose [`Instrument::applicable_metrics`] decides
-///   the subset; a composite answers leg by leg.
-/// * `menu` - Candidate identifiers, in menu order; the returned subset
-///   preserves that order.
-/// * `options` - Pricing options whose `metric_registry`, when present,
-///   decides applicability; otherwise the shared standard registry is used.
-fn supported_metrics(
-    instrument: &dyn Instrument,
-    menu: &[MetricId],
-    options: &PricingOptions,
-) -> Vec<MetricId> {
-    let registry = match options.metric_registry.as_deref() {
-        Some(registry) => registry,
-        None => STANDARD.metrics(),
-    };
-    instrument.applicable_metrics(menu, registry)
 }
 
 fn raw_position_endpoint(input: &RawEvaluationInput<'_>, position: &Position) -> Result<f64> {
@@ -419,31 +430,6 @@ fn reuse_raw_position(
         .map_or_else(|| raw_position_endpoint(input, position), Ok)
 }
 
-fn reuse_position(
-    input: &EvaluationInput<'_>,
-    index: usize,
-    position: &Position,
-) -> Result<PositionValue> {
-    let Some(seed) = input.seed else {
-        return value_position(input, position);
-    };
-    let Some((prior_id, prior)) = seed.prior.position_values.get_index(index) else {
-        return value_position(input, position);
-    };
-    if prior_id != &position.position_id || prior.position_id != position.position_id {
-        return value_position(input, position);
-    }
-
-    let mut reused = prior.clone();
-    if seed.refresh_base_currency {
-        let (value_base, fx) = collapse_to_base(input, reused.value_native)?;
-        reused.value_base = value_base;
-        reused.fx_rate = fx.as_ref().map(|fx| fx.rate);
-        reused.fx_triangulated = fx.map(|fx| fx.triangulated);
-    }
-    Ok(reused)
-}
-
 /// Collapse a native-currency value into the portfolio base currency.
 ///
 /// Returns the converted amount together with the FX matrix result that was
@@ -473,57 +459,42 @@ fn collapse_to_base(
 }
 
 fn assemble_valuation(
-    position_values_vec: Vec<PositionValue>,
-    portfolio: &Portfolio,
-    profile: &EvaluationProfile,
-    as_of: Date,
+    position_values: IndexMap<PositionId, PositionValue>,
+    input: &EvaluationInput<'_>,
 ) -> Result<PortfolioValuation> {
-    let base_currency = portfolio.base_currency;
-    let mut position_values = IndexMap::with_capacity(position_values_vec.len());
-    let mut entity_amounts: IndexMap<EntityId, Vec<f64>> = IndexMap::new();
+    let base_currency = input.portfolio.base_currency;
+    let mut entity_amounts: IndexMap<&EntityId, NeumaierAccumulator> = IndexMap::new();
+    let mut degraded_positions = Vec::new();
 
-    for value in position_values_vec {
+    for value in position_values.values() {
         entity_amounts
-            .entry(value.entity_id.clone())
+            .entry(&value.entity_id)
             .or_default()
-            .push(value.value_base.amount());
-        position_values.insert(value.position_id.clone(), value);
+            .add(value.value_base.amount())?;
+        if !value.risk_metrics_complete {
+            degraded_positions.push(value.position_id.clone());
+        }
     }
 
     let by_entity: IndexMap<EntityId, Money> = entity_amounts
         .into_iter()
         .map(|(entity_id, amounts)| {
-            Money::from_model_value(neumaier_sum(amounts)?, base_currency)
-                .map(|money| (entity_id, money))
+            Money::from_model_value(amounts.get_total()?, base_currency)
+                .map(|money| (entity_id.clone(), money))
         })
         .collect::<finstack_quant_core::Result<_>>()?;
     let total_base_currency = Money::from_model_value(
         neumaier_sum(by_entity.values().map(Money::amount))?,
         base_currency,
     )?;
-    let degraded_positions: Vec<PositionId> = position_values
-        .values()
-        .filter(|value| !value.risk_metrics_complete)
-        .map(|value| value.position_id.clone())
-        .collect();
-    let fallback_positions: Vec<PositionId> = position_values
-        .values()
-        .filter(|value| value.risk_error.is_some())
-        .map(|value| value.position_id.clone())
-        .collect();
-
+    let provenance = super::EvaluationProvenance::capture(input, position_values.values());
     Ok(PortfolioValuation {
-        as_of,
+        as_of: input.as_of,
         position_values,
         total_base_currency,
         by_entity,
         degraded_positions,
-        fallback_positions,
         fx_collapse_policy: FxConversionPolicy::CashflowDate,
-        provenance: Some(super::EvaluationProvenance {
-            profile: profile.clone(),
-            portfolio_state_id: portfolio.evaluation_state_id,
-            base_currency,
-        }),
+        provenance,
     })
 }

@@ -26,21 +26,21 @@ use finstack_quant_valuations_core::recalibration::{
 };
 use std::sync::Arc;
 
-pub(crate) enum DiscountShock {
+pub(crate) enum DiscountShock<'a> {
     ParallelBp(f64),
     Quote(QuoteBump),
-    Direct(BumpSpec),
+    Direct(&'a MarketContext, BumpSpec),
 }
 
 fn discount_bumped_market(
     context: &MetricContext,
     discount_id: &CurveId,
-    shock: DiscountShock,
+    shock: DiscountShock<'_>,
 ) -> Result<MarketContext> {
     let base_discount = context.curves.get_discount(discount_id.as_str())?;
     let bump = match shock {
-        DiscountShock::Direct(spec) => {
-            let mut market = context.curves.condition(context.as_of)?;
+        DiscountShock::Direct(conditioned, spec) => {
+            let mut market = conditioned.clone();
             market.apply_curve_bump_in_place(discount_id, spec)?;
             return Ok(market);
         }
@@ -68,11 +68,24 @@ fn discount_bumped_market(
     context.curves.as_ref().clone().insert(bumped)
 }
 
+pub(crate) fn credit_rate_shock_basis(
+    discount_id: &CurveId,
+    market: &MarketContext,
+) -> Option<finstack_quant_valuations_core::metrics::ShockBasis> {
+    use finstack_quant_valuations_core::metrics::ShockBasis;
+    let discount = market.curve(discount_id)?.discount()?;
+    Some(if discount.rate_calibration().is_some() {
+        ShockBasis::RateQuote
+    } else {
+        ShockBasis::DirectRate
+    })
+}
+
 pub(crate) fn calculate_credit_dv01(
     context: &mut MetricContext,
     discount_id: &CurveId,
     bucketed: bool,
-    mut reprice: impl FnMut(&MetricContext, DiscountShock) -> Result<f64>,
+    mut reprice: impl FnMut(&MetricContext, DiscountShock<'_>) -> Result<f64>,
 ) -> Result<f64> {
     use finstack_quant_valuations_core::metrics::sensitivities::dv01::rate_quote_dv01_series;
     use finstack_quant_valuations_core::metrics::{
@@ -100,15 +113,21 @@ pub(crate) fn calculate_credit_dv01(
     } else {
         let buckets = &settings.dv01_buckets_years;
         validate_buckets_strictly_increasing(buckets)?;
+        // Each endpoint owns a fresh copy-on-write market, so even a failed
+        // bump leaves both the source and the conditioned market untouched.
+        let conditioned = context.curves.condition(context.as_of)?;
         let mut series = Vec::with_capacity(buckets.len());
         for (index, &target) in buckets.iter().enumerate() {
             let shock = |bp| {
-                DiscountShock::Direct(BumpSpec::triangular_key_rate_bucket_bp(
-                    buckets[..index].last().copied(),
-                    target,
-                    buckets.get(index + 1).copied(),
-                    bp,
-                ))
+                DiscountShock::Direct(
+                    &conditioned,
+                    BumpSpec::triangular_key_rate_bucket_bp(
+                        buckets[..index].last().copied(),
+                        target,
+                        buckets.get(index + 1).copied(),
+                        bp,
+                    ),
+                )
             };
             let up = reprice(context, shock(bp))?;
             let down = reprice(context, shock(-bp))?;
@@ -149,11 +168,11 @@ pub(crate) struct HazardReplay {
 pub(crate) fn rate_bumped_market_with_hazard_replay(
     context: &MetricContext,
     discount_id: &CurveId,
-    shock: DiscountShock,
+    shock: DiscountShock<'_>,
     replays: impl IntoIterator<Item = HazardReplay>,
 ) -> Result<MarketContext> {
     let mut bumped_market = discount_bumped_market(context, discount_id, shock)?;
-    let target_market = Arc::new(bumped_market.clone());
+    let mut target_market = None;
     for replay in replays {
         if replay.hazard.hazard_calibration().is_none() {
             continue;
@@ -162,7 +181,9 @@ pub(crate) fn rate_bumped_market_with_hazard_replay(
             HazardRecalibrationRequest {
                 hazard: replay.hazard,
                 source_market: Arc::clone(&context.curves),
-                target_market: Arc::clone(&target_market),
+                target_market: Arc::clone(
+                    target_market.get_or_insert_with(|| Arc::new(bumped_market.clone())),
+                ),
                 discount_curve_id: discount_id.clone(),
                 doc_clause: replay.doc_clause,
                 cds_valuation_convention: replay.cds_valuation_convention,
@@ -180,13 +201,25 @@ pub(crate) fn rate_bumped_market_with_hazard_replay(
 pub(crate) struct CdsDv01Calculator(pub(crate) bool);
 
 impl MetricCalculator for CdsDv01Calculator {
+    fn rate_shock_basis(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+    ) -> Option<finstack_quant_valuations_core::metrics::ShockBasis> {
+        let product = instrument.as_any().downcast_ref::<CreditDefaultSwap>()?;
+        crate::cds::metrics::dv01::credit_rate_shock_basis(
+            &product.premium_leg.discount_curve_id,
+            market,
+        )
+    }
+
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let cds: CreditDefaultSwap = context.instrument_as::<CreditDefaultSwap>()?.clone();
         let hazard = context
             .curves
             .get_hazard(cds.protection_leg.credit_curve_id.as_str())?;
 
-        let reprice = |context: &MetricContext, shock: DiscountShock| -> Result<f64> {
+        let reprice = |context: &MetricContext, shock: DiscountShock<'_>| -> Result<f64> {
             let replay = HazardReplay {
                 hazard: Arc::clone(&hazard),
                 doc_clause: Some(market_doc_clause(&cds)),

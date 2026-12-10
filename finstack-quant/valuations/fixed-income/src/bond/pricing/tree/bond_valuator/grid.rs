@@ -2,9 +2,9 @@
 
 use super::BondValuator;
 use crate::bond::Bond;
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
-use finstack_quant_core::market_data::context::MarketContext;
 use time::Duration;
 
 impl BondValuator {
@@ -53,21 +53,24 @@ impl BondValuator {
     /// date. Used to calibrate a Hull-White tree whose grid passes exactly
     /// through coupon and exercise events.
     ///
+    /// # Arguments
+    ///
+    /// * `bond` - Contract providing settlement terms and exercise rights.
+    /// * `schedule` - Full scenario schedule used again for rollback.
+    /// * `as_of` - Root date for entitlement and grid year fractions.
+    /// * `grid_day_count` - Day count of the tree discount curve.
+    ///
     /// # Errors
     ///
-    /// Returns `Err` when the discount curve is missing or day-count
-    /// computation fails.
+    /// Returns `Err` if entitlement or day-count computation fails.
     pub(crate) fn mandatory_grid_times(
         bond: &Bond,
-        market_context: &MarketContext,
+        schedule: &CashFlowSchedule,
         as_of: Date,
+        grid_day_count: DayCount,
     ) -> Result<Vec<f64>> {
-        let discount_curve = market_context.get_discount(&bond.discount_curve_id)?;
-        // Grid times are measured on the discount curve's own day count.
-        let grid_day_count = discount_curve.day_count();
-        let schedule = bond.full_cashflow_schedule(market_context, as_of)?;
-        let flows = bond.pricing_dated_cashflows_from_schedule(&schedule, as_of, as_of)?;
-        let event_dates = Self::exercise_event_dates(&schedule);
+        let flows = bond.pricing_dated_cashflows_from_schedule(schedule, as_of, as_of)?;
+        let event_dates = Self::exercise_event_dates(schedule);
         let mut dates: Vec<Date> = flows
             .iter()
             .map(|(date, _)| *date)

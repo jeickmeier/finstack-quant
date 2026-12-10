@@ -38,6 +38,12 @@ fn test_dm_fixed_bond_is_rejected_in_strict_mode() {
     )
     .unwrap();
 
+    let menu = [MetricId::Dv01, MetricId::DiscountMargin];
+    assert_eq!(
+        bond.applicable_metrics(&menu, bond.family().metrics()),
+        [MetricId::Dv01]
+    );
+
     let curve =
         finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -94,6 +100,12 @@ fn test_dm_missing_forward_curve_returns_error() {
         },
     )
     .unwrap();
+
+    let menu = [MetricId::Dv01, MetricId::DiscountMargin];
+    assert_eq!(
+        bond.applicable_metrics(&menu, bond.family().metrics()),
+        menu
+    );
 
     // Market with NO discount curves – any attempt to price from DM should fail
     let market = finstack_quant_core::market_data::context::MarketContext::new()

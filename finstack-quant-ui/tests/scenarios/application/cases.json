@@ -42,7 +42,6 @@
           ],
           "changed_instrument_indices": [],
           "as_of_changed": false,
-          "portfolio_shape_changed": false,
           "all_dirty": false
         },
         "applied_shocks": [
@@ -408,7 +407,6 @@
           ],
           "changed_instrument_indices": [],
           "as_of_changed": true,
-          "portfolio_shape_changed": false,
           "all_dirty": true
         },
         "applied_shocks": [
@@ -450,10 +448,8 @@
             [
               "US912828XG33",
               {
-                "USD": {
-                  "amount": "4613.7452641315",
-                  "currency": "USD"
-                }
+                "amount": "4613.7452641315",
+                "currency": "USD"
               }
             ]
           ],
@@ -786,13 +782,13 @@
           "market_targets": [],
           "changed_instrument_indices": [],
           "as_of_changed": false,
-          "portfolio_shape_changed": false,
           "all_dirty": false
         },
         "warnings": [
           {
-            "kind": "equity_not_found",
-            "id": "ACME"
+            "kind": "unresolved_target",
+            "target_kind": "equity",
+            "target": "ACME"
           }
         ],
         "meta": {

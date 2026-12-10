@@ -390,10 +390,13 @@ fn valuation_matches_endpoint_profile(
             return true;
         }
         if !allow_complete_metric_superset
-            || !valuation
-                .position_values
-                .values()
-                .all(|value| value.risk_metrics_complete)
+            || !valuation.position_values.values().all(|value| {
+                value.risk_metrics_complete
+                    && value
+                        .valuation_result
+                        .as_ref()
+                        .is_some_and(|result| result.metric_failure.is_none())
+            })
         {
             return false;
         }
@@ -771,7 +774,6 @@ mod tests {
                 total_base_currency: Money::new(value, Currency::USD).expect("valid money fixture"),
                 by_entity: IndexMap::new(),
                 degraded_positions: Vec::new(),
-                fallback_positions: Vec::new(),
                 fx_collapse_policy: FxConversionPolicy::CashflowDate,
                 provenance: None,
             },

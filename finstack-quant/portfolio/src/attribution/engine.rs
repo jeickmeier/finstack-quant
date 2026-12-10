@@ -391,6 +391,21 @@ pub(super) fn prepared_valuation_result<'a>(
         ));
     }
 
+    if require_complete_metrics
+        && let Some(failure) = position_value
+            .valuation_result
+            .as_ref()
+            .and_then(|result| result.metric_failure.as_ref())
+    {
+        return Err(Error::valuation(
+            position.position_id.clone(),
+            failure.cause,
+            format!(
+                "Attribution {endpoint} valuation is incomplete: {}",
+                failure.message
+            ),
+        ));
+    }
     if require_complete_metrics && !position_value.risk_metrics_complete {
         return Err(Error::valuation(
             position.position_id.clone(),

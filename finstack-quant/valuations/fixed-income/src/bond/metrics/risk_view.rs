@@ -4,9 +4,8 @@
 //! short-circuits to the constant quoted price, so any metric that bumps a curve
 //! and reprices sees no change (DV01/CS01 collapse to zero). This module builds a
 //! single calibrated *risk view* — a clone whose price is pinned by a calibrated
-//! spread (not the raw quote), repriced on the unchanged market — so the bump
-//! moves the PV. The view reproduces the quote by construction and the expensive
-//! hazard solve is cached in `context.computed` (one solve per metric pass).
+//! spread, so the bump moves the PV. The request caches the calibrated bond
+//! without publishing an unrequested spread or pricing an unused base leg.
 //!
 //! Routing:
 //! - **Embedded options** (call, put, or return floor) → OAS-pinned clone, base
@@ -21,8 +20,6 @@
 //!   NOT used — wrong compounding basis).
 
 use crate::bond::Bond;
-use crate::bond::metrics::effective::option_risk_bond_and_base_price;
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::ModelKey;
 use std::sync::Arc;
@@ -35,46 +32,66 @@ pub(super) fn active_model_consumes_credit(context: &MetricContext, bond: &Bond)
 }
 
 pub(super) fn plain_rate_quote_requires_z_spread(context: &MetricContext, bond: &Bond) -> bool {
-    let has_options = bond.has_exercise_rights();
     bond.instrument_pricing_overrides
         .market_quotes
         .has_price_driver()
-        && !has_options
-        && !active_model_consumes_credit(context, bond)
+        && !bond.uses_oas_risk_view(super::active_model(context, bond))
 }
 
-/// Quote-reproducing clone of the context bond, or `None` when the bond has
-/// no price-driving quote. The view always reprices on the original market.
-fn bond_risk_view(context: &mut MetricContext) -> finstack_quant_core::Result<Option<Bond>> {
-    // Phase 1: read everything off the (immutable) bond, ending the borrow.
-    let (bond_clone, pin_with_oas) = {
-        let bond: &Bond = context.instrument_as()?;
-        if !bond
-            .instrument_pricing_overrides
-            .market_quotes
-            .has_price_driver()
-        {
-            return Ok(None);
-        }
-        let has_options = bond.has_exercise_rights();
-        let has_credit_curve = active_model_consumes_credit(context, bond)
-            && !bond.market_dependencies()?.curves.credit_curves.is_empty();
-        (bond.clone(), has_options || has_credit_curve)
-    };
+/// The selected model, settlement and source market belong to the original
+/// context. Scoped reprices use this view without changing those inputs.
+struct PinnedBond(Arc<Bond>);
 
-    // Embedded options need the quote intact to solve OAS. Rate and
-    // quote-space spread risk on a credit model must also start from a hazard
-    // curve that still carries its exact calibration recipe, so the quote is
-    // pinned with OAS and each market bump reprices under the same calibrated
-    // model.
-    if pin_with_oas {
-        let (risk_bond, _) = option_risk_bond_and_base_price(&bond_clone, context)?;
-        return Ok(Some(risk_bond));
+/// An OAS requested after a rate or credit shock is the same calibrated pin.
+///
+/// # Arguments
+///
+/// * `context` - Restored original bond and market after a scoped risk calculation.
+pub(super) fn cached_oas(context: &MetricContext) -> Option<f64> {
+    context
+        .ext::<PinnedBond>()?
+        .0
+        .instrument_pricing_overrides
+        .market_quotes
+        .quoted_oas
+}
+
+/// Resolve the spread only after the metric has checked its market prerequisites.
+///
+/// # Arguments
+///
+/// * `context` - Request supplying the original bond, model and market at the valuation date.
+pub(super) fn bond_risk_view(
+    context: &MetricContext,
+) -> finstack_quant_core::Result<Option<Arc<Bond>>> {
+    if let Some(view) = context.ext::<PinnedBond>() {
+        return Ok(Some(Arc::clone(&view.0)));
     }
-
-    // Plain rate → periodic quoted_z_spread clone (convention-correct).
-    let z = context.computed_metric(&MetricId::ZSpread)?;
-    Ok(Some(super::z_pinned(bond_clone, z)))
+    let bond: &Bond = context.instrument_as()?;
+    let quotes = &bond.instrument_pricing_overrides.market_quotes;
+    if !quotes.has_price_driver() {
+        return Ok(None);
+    }
+    let pinned = if bond.uses_oas_risk_view(super::active_model(context, bond)) {
+        let oas = match quotes
+            .quoted_oas
+            .or_else(|| context.computed.get(&MetricId::Oas).copied())
+        {
+            Some(oas) => oas,
+            None => {
+                super::price_yield_spread::oas::oas_decimal_from_quote_overrides(bond, context)?
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Internal(
+                            "bond risk could not resolve its quoted OAS".into(),
+                        )
+                    })?
+            }
+        };
+        super::oas_pinned(bond.clone(), oas)
+    } else {
+        super::z_pinned(bond.clone(), context.computed_metric(&MetricId::ZSpread)?)
+    };
+    Ok(Some(Arc::new(pinned)))
 }
 
 /// Run rate or quote-space spread risk against the quote-reproducing view.
@@ -87,6 +104,12 @@ pub(crate) fn with_bond_risk_view<R>(
 ) -> finstack_quant_core::Result<R> {
     match bond_risk_view(context)? {
         None => f(context),
-        Some(risk_bond) => context.with_instrument(Arc::new(risk_bond), f),
+        Some(risk_bond) => {
+            let result = context.with_instrument(Arc::<Bond>::clone(&risk_bond), f);
+            // with_instrument drops all view-specific caches. This pin belongs
+            // to the original bond, which has now been restored.
+            context.set_ext(PinnedBond(risk_bond));
+            result
+        }
     }
 }

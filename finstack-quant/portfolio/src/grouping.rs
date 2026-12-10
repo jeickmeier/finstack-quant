@@ -172,7 +172,6 @@ mod tests {
             total_base_currency: Money::from((0_i64, Currency::USD)),
             by_entity: IndexMap::new(),
             degraded_positions: Vec::new(),
-            fallback_positions: Vec::new(),
             fx_collapse_policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
             provenance: None,
         }

@@ -55,9 +55,7 @@ pub(crate) fn validate_measure(
 }
 
 /// Linear measure basis declared by the instrument's metric owner.
-///
-/// Serializes as `native_money`, `theta_period_money` or `factor_quantity`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub enum MetricAggregation {
@@ -67,25 +65,115 @@ pub enum MetricAggregation {
     ThetaPeriodMoney,
     /// Quantity of the underlying identified by the qualified metric key.
     FactorQuantity,
+    /// Scales with the position, but lacks a common factor or summable unit.
+    PositionOnly,
+}
+
+/// Financial experiment underlying a sensitivity in its published unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ShockBasis {
+    /// The metric key and unit already identify the experiment.
+    None,
+    /// One basis point on all selected curves, with no rate quote replay.
+    DirectRate,
+    /// One basis point on discount curves with projection rates held fixed.
+    DiscountRate,
+    /// One basis point on projection curves with discount rates held fixed.
+    ForwardRate,
+    /// Each selected curve moves by one basis point in a separate reprice.
+    PerCurveRate,
+    /// One basis point on input rate quotes, with a rebuilt curve.
+    RateQuote,
+    /// One basis point on the yield to the selected workout.
+    WorkoutYield,
+    /// One basis point on rates with the bond's option-adjusted spread fixed.
+    CallableOas,
+    /// One basis point on par CDS quotes with hazard recalibration.
+    ParSpread,
+    /// One basis point on the bond's discount spread.
+    ZSpread,
+    /// One basis point on the option-adjusted spread itself.
+    OptionAdjustedSpread,
+    /// One basis point on the hazard intensity.
+    HazardRate,
+}
+
+/// Unit and shock declaration for one emitted metric key. The key carries
+/// the factor coordinates, and theta's companion supplies its horizon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct MetricBasis {
+    /// How signed holding size and reporting FX apply to this output.
+    pub aggregation: MetricAggregation,
+    /// Financial experiment that must agree before amounts can be combined.
+    pub shock: ShockBasis,
+}
+
+impl MetricBasis {
+    /// Describe one linear output for position sizing and aggregation.
+    ///
+    /// # Arguments
+    ///
+    /// * `aggregation` - Whether the output is money, an underlying quantity or a holding-only value.
+    /// * `shock` - Sensitivity convention, or `ShockBasis::None` for an unambiguous key.
+    pub const fn new(aggregation: MetricAggregation, shock: ShockBasis) -> Self {
+        Self { aggregation, shock }
+    }
+
+    /// Whether this emitted key contains enough information to form a total.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Full output key, including the underlying coordinate for quantities.
+    pub fn is_additive(&self, id: &MetricId) -> bool {
+        match self.aggregation {
+            MetricAggregation::PositionOnly => false,
+            MetricAggregation::FactorQuantity => id
+                .as_str()
+                .split("::")
+                .nth(1)
+                .is_some_and(|factor| !factor.is_empty() && factor != "_empty"),
+            MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney => true,
+        }
+    }
+}
+
+// A calculator and its unit declaration have the same lifetime. Replacing
+// an owner cannot leave a stale declaration in a parallel registry.
+#[derive(Clone)]
+struct MetricOwner {
+    calculator: Arc<dyn MetricCalculator>,
+    basis: Option<MetricBasis>,
 }
 
 #[derive(Clone, Default)]
 struct MetricEntry {
-    default: Option<Arc<dyn MetricCalculator>>,
-    default_aggregation: Option<MetricAggregation>,
-    per_instrument: FxHashMap<InstrumentType, Arc<dyn MetricCalculator>>,
-    per_instrument_aggregation: FxHashMap<InstrumentType, MetricAggregation>,
+    default: Option<MetricOwner>,
+    per_instrument: FxHashMap<InstrumentType, MetricOwner>,
 }
 
 impl MetricEntry {
-    fn get_for(&self, instrument_type: InstrumentType) -> Option<&Arc<dyn MetricCalculator>> {
+    fn get_for(&self, instrument_type: InstrumentType) -> Option<&MetricOwner> {
         self.per_instrument
             .get(&instrument_type)
             .or(self.default.as_ref())
     }
 
     fn applies_to(&self, instrument_type: InstrumentType) -> bool {
-        self.per_instrument.contains_key(&instrument_type) || self.default.is_some()
+        self.get_for(instrument_type).is_some()
+    }
+
+    fn install(&mut self, owner: MetricOwner, applicable_to: &[InstrumentType]) {
+        if applicable_to.is_empty() {
+            self.default = Some(owner);
+        } else {
+            for instrument_type in applicable_to {
+                self.per_instrument.insert(*instrument_type, owner.clone());
+            }
+        }
     }
 }
 
@@ -130,6 +218,22 @@ impl MetricRegistry {
         calculator: Arc<dyn MetricCalculator>,
         applicable_to: &[InstrumentType],
     ) -> std::result::Result<(), DuplicateMetricRegistration> {
+        self.register_owner(
+            id,
+            MetricOwner {
+                calculator,
+                basis: None,
+            },
+            applicable_to,
+        )
+    }
+
+    fn register_owner(
+        &mut self,
+        id: MetricId,
+        owner: MetricOwner,
+        applicable_to: &[InstrumentType],
+    ) -> std::result::Result<(), DuplicateMetricRegistration> {
         let duplicate_instrument = self.entries.get(&id).and_then(|entry| {
             if applicable_to.is_empty() {
                 entry.default.as_ref().map(|_| None)
@@ -154,7 +258,10 @@ impl MetricRegistry {
                 "duplicate built-in metric registration overwritten"
             );
         }
-        self.replace_metric(id, calculator, applicable_to);
+        self.entries
+            .entry(id)
+            .or_default()
+            .install(owner, applicable_to);
         Ok(())
     }
 
@@ -174,45 +281,130 @@ impl MetricRegistry {
         applicable_to: &[InstrumentType],
         aggregation: MetricAggregation,
     ) -> std::result::Result<(), DuplicateMetricRegistration> {
-        self.register_metric(id.clone(), calculator, applicable_to)?;
-        let entry = self.entries.entry(id).or_default();
-        if applicable_to.is_empty() {
-            entry.default_aggregation = Some(aggregation);
+        let base = id.base_str();
+        let shock = if base == MetricId::Dv01.as_str()
+            || base == MetricId::BucketedDv01.as_str()
+            || base == MetricId::Pv01.as_str()
+        {
+            ShockBasis::DirectRate
+        } else if base == MetricId::Cs01.as_str() || base == MetricId::BucketedCs01.as_str() {
+            ShockBasis::ParSpread
+        } else if base == MetricId::Hazard01.as_str() || base == MetricId::BucketedHazard01.as_str()
+        {
+            ShockBasis::HazardRate
         } else {
-            for instrument in applicable_to {
-                entry
-                    .per_instrument_aggregation
-                    .insert(*instrument, aggregation);
-            }
-        }
-        Ok(())
+            ShockBasis::None
+        };
+        let owner = MetricOwner {
+            calculator,
+            basis: Some(MetricBasis::new(aggregation, shock)),
+        };
+        self.register_owner(id, owner, applicable_to)
     }
 
-    /// Retrieve the producing calculator's aggregation declaration.
+    fn output_owner(&self, id: &MetricId, instrument_type: InstrumentType) -> Option<&MetricOwner> {
+        self.entries
+            .get(id)
+            .and_then(|entry| entry.get_for(instrument_type))
+            .or_else(|| {
+                let (name, _) = id.as_str().split_once("::")?;
+                self.entries.get(name)?.get_for(instrument_type)
+            })
+    }
+
+    /// Resolve the structural declaration under the product's risk settings.
     ///
     /// # Arguments
     ///
-    /// * `id` - Full metric key. A series row inherits its owning base
-    ///   calculator's declaration. Callers emit factor quantities only under qualified keys.
-    /// * `instrument_type` - Concrete product type selecting its metric owner.
-    pub fn metric_aggregation(
+    /// * `id` - Requested or emitted key, with any qualified factor coordinates.
+    /// * `instrument` - Product whose holding conventions and registered calculator own this output.
+    pub fn metric_basis(
+        &self,
+        id: &MetricId,
+        instrument: &dyn crate::instruments::Instrument,
+    ) -> Option<MetricBasis> {
+        instrument.metric_basis(self, id)
+    }
+
+    /// Resolve the basis of a priced output against its original market.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Emitted metric key, including any factor or bucket coordinates.
+    /// * `instrument` - Product that produced the value with this registry.
+    /// * `market` - Pricing snapshot used to select direct versus recalibrated shocks.
+    pub fn metric_basis_in_market(
+        &self,
+        id: &MetricId,
+        instrument: &dyn crate::instruments::Instrument,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+    ) -> Option<MetricBasis> {
+        self.basis_resolver(instrument, market)(id)
+    }
+
+    /// Resolve one result's keys in emission order, sharing rate curve discovery
+    /// across buckets owned by the same calculator.
+    ///
+    /// # Arguments
+    ///
+    /// * `ids` - Emitted keys including qualified series coordinates. Undeclared keys are omitted.
+    /// * `instrument` - Original product supplying structural risk conventions for every key.
+    /// * `market` - Pricing snapshot whose calibration recipes determine the active shocks.
+    pub fn metric_bases_in_market<'a>(
+        &self,
+        ids: impl Iterator<Item = &'a MetricId>,
+        instrument: &dyn crate::instruments::Instrument,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+    ) -> indexmap::IndexMap<MetricId, MetricBasis> {
+        let mut resolve = self.basis_resolver(instrument, market);
+        let mut bases = indexmap::IndexMap::with_capacity(ids.size_hint().0);
+        for id in ids {
+            if let Some(basis) = resolve(id) {
+                bases.insert(id.clone(), basis);
+            }
+        }
+        bases
+    }
+
+    fn basis_resolver<'a>(
+        &'a self,
+        instrument: &'a dyn crate::instruments::Instrument,
+        market: &'a finstack_quant_core::market_data::context::MarketContext,
+    ) -> impl FnMut(&MetricId) -> Option<MetricBasis> + 'a {
+        // Cache only the market-dependent shock, never the key-specific
+        // declaration. An exact override selects a different calculator.
+        let mut last_rate = None;
+        move |id| {
+            let mut basis = instrument.metric_basis_in_market(self, id, market)?;
+            if basis.shock == ShockBasis::DirectRate
+                && let Some(owner) = self.output_owner(id, instrument.key())
+            {
+                let calculator = &owner.calculator;
+                basis.shock = match last_rate {
+                    Some((previous, shock)) if Arc::ptr_eq(previous, calculator) => shock,
+                    _ => {
+                        let shock = calculator.rate_shock_basis(instrument, market)?;
+                        last_rate = Some((calculator, shock));
+                        shock
+                    }
+                };
+            }
+            Some(basis)
+        }
+    }
+
+    /// Structural declaration for the default pricing convention of a product type.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Metric key whose base selects a registered owner.
+    /// * `instrument_type` - Product type controlling the calculator declaration.
+    pub fn declared_basis(
         &self,
         id: &MetricId,
         instrument_type: InstrumentType,
-    ) -> Option<MetricAggregation> {
-        let qualified = id.as_str().split_once("::");
-        let entry = self
-            .entries
-            .get(id)
-            .or_else(|| qualified.and_then(|(name, _)| self.entries.get(name)))?;
-        if entry.per_instrument.contains_key(&instrument_type) {
-            entry
-                .per_instrument_aggregation
-                .get(&instrument_type)
-                .copied()
-        } else {
-            entry.default_aggregation
-        }
+    ) -> Option<MetricBasis> {
+        self.output_owner(id, instrument_type)?.basis
     }
 
     /// Deliberately replace metric registrations for tests or controlled overrides.
@@ -229,18 +421,13 @@ impl MetricRegistry {
         calculator: Arc<dyn MetricCalculator>,
         applicable_to: &[InstrumentType],
     ) {
-        let entry = self.entries.entry(id).or_default();
-        if applicable_to.is_empty() {
-            entry.default = Some(calculator);
-            entry.default_aggregation = None;
-        } else {
-            for instrument_type in applicable_to {
-                entry.per_instrument_aggregation.remove(instrument_type);
-                entry
-                    .per_instrument
-                    .insert(*instrument_type, Arc::clone(&calculator));
-            }
-        }
+        self.entries.entry(id).or_default().install(
+            MetricOwner {
+                calculator,
+                basis: None,
+            },
+            applicable_to,
+        );
     }
 
     /// Checks if a metric is registered.
@@ -505,7 +692,7 @@ impl MetricRegistry {
                 continue;
             }
 
-            let Some(calc) = self
+            let Some(owner) = self
                 .entries
                 .get(&metric_id)
                 .and_then(|entry| entry.get_for(instrument_type))
@@ -513,7 +700,7 @@ impl MetricRegistry {
                 continue;
             };
 
-            let value = calc.calculate(context).map_err(|err| {
+            let value = owner.calculator.calculate(context).map_err(|err| {
                 finstack_quant_core::Error::MetricCalculationFailed {
                     metric_id: metric_id.as_str().to_string(),
                     cause: Box::new(err),
@@ -667,12 +854,12 @@ impl MetricRegistry {
 
         // If metric not found or not applicable, just skip it gracefully
         if let Some(entry) = self.entries.get(&id)
-            && let Some(calc) = entry.get_for(instrument_type)
+            && let Some(owner) = entry.get_for(instrument_type)
         {
             // Context-aware so calculators whose dependency set varies with
             // instrument overrides (e.g. Breakeven's sensitivity metric)
             // declare what they actually read from `context.computed`.
-            let deps = calc.dynamic_dependencies(context);
+            let deps = owner.calculator.dynamic_dependencies(context);
             for dep_id in deps.iter() {
                 // Propagate errors from dependencies
                 self.visit_metric(dep_id.clone(), instrument_type, context, state)?;
