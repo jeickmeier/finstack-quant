@@ -106,7 +106,7 @@ are tracked separately from performance measurements.
 | `metrics` | `fixed-income` | Bond metric packages, requested-metric scaling, and sequential metrics across five bonds |
 | `fx_pricing` | `fx` | FX spot, forward, swap, NDF, vanilla option PV, and option Greeks |
 | `fx_exotics_pricing` | `fx` | Analytical barriers/touch/digital/quanto options and variance-swap replication |
-| `composite_pricing` | umbrella | Fixed-quantity equity composite value and primitive-exposure decomposition over 2/8/32/64 legs |
+| `composite_pricing` | umbrella | Flat value and primitive exposures over 2/8/32/64 legs, validation and detailed PV/delta for nine equities at depths 1/2/4/8, and direct value with a repeated equity at depths 2/5/8 |
 | `future_option_pricing` | `rates` | European Black-76 PV; American future-delivery lattice PV and cash delta at 201/401 steps; raw terms at 401 steps with an untimed 801-step convergence check; American cash-settled closed-form control |
 | `rate_exotics_pricing` | `exotics` | Analytical and quanto range accrual, explicit quanto GBM MC, Hull-White callable range-accrual LSMC, snowball, and TARN |
 | `xccy_pricing` | `rates` | Cross-currency swap tenor and notional-exchange variants |

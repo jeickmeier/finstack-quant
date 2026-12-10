@@ -23,7 +23,7 @@ use crate::results::{MetricFailure, ValuationDetails, ValuationResult};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
@@ -628,7 +628,7 @@ impl CompositeInstrument {
         }
         let mut paths = Vec::with_capacity(self.spec.legs.len());
         let mut legs = Vec::with_capacity(self.spec.legs.len());
-        let mut values = Vec::with_capacity(self.spec.legs.len());
+        let mut total = NeumaierAccumulator::new();
         for (leg, state) in self.spec.legs.iter().zip(&self.state.resolved_legs) {
             let definition = leg.instrument.as_dyn_instrument();
             let mut defaulted =
@@ -677,7 +677,7 @@ impl CompositeInstrument {
                 reporting,
                 pricing.as_of(),
             )? * quantity;
-            values.push(amount);
+            total.add(amount)?;
             let priced = CompositeLegValuation {
                 instrument_id: leg.instrument_id.clone(),
                 quantity,
@@ -740,7 +740,7 @@ impl CompositeInstrument {
             legs.push(priced);
         }
 
-        let value = Money::from_model_value(neumaier_sum(values)?, reporting)?;
+        let value = Money::from_model_value(total.get_total()?, reporting)?;
         let mut result = ValuationResult::stamped(self.id(), pricing.as_of(), value);
         if risk.failure.is_none() {
             let batch = (|| -> ContributionResult {
@@ -820,7 +820,14 @@ impl CompositeInstrument {
 
     fn base_value_raw_impl(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
         self.value_legs(market, as_of, |instrument| {
-            instrument.value_raw_with_currency(market, as_of)
+            // The outer pricing boundary has validated the entire tree.
+            // Preserve each leg's date and scenario without revalidating subtrees.
+            let effective = instrument.resolve_pricing_as_of(market, as_of);
+            let (raw, currency) = instrument.base_value_raw_with_currency(market, effective)?;
+            Ok((
+                crate::instruments::lifecycle::apply_scenario_raw_value(instrument, raw),
+                currency,
+            ))
         })
     }
 
@@ -830,24 +837,19 @@ impl CompositeInstrument {
         as_of: Date,
         mut reprice: impl FnMut(&dyn Instrument) -> Result<(f64, Currency)>,
     ) -> Result<f64> {
-        let values = self
-            .spec
-            .legs
-            .iter()
-            .zip(&self.state.resolved_legs)
-            .map(|(leg, resolved)| {
-                let (amount, currency) = reprice(leg.instrument.as_dyn_instrument())?;
-                let converted = convert_amount(
-                    market,
-                    amount,
-                    currency,
-                    self.spec.reporting_currency,
-                    as_of,
-                )?;
-                Ok(converted * resolved.quantity)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        neumaier_sum(values)
+        let mut total = NeumaierAccumulator::new();
+        for (leg, resolved) in self.spec.legs.iter().zip(&self.state.resolved_legs) {
+            let (amount, currency) = reprice(leg.instrument.as_dyn_instrument())?;
+            let converted = convert_amount(
+                market,
+                amount,
+                currency,
+                self.spec.reporting_currency,
+                as_of,
+            )?;
+            total.add(converted * resolved.quantity)?;
+        }
+        total.get_total()
     }
 
     fn value_with_fx_shock(

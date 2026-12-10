@@ -398,11 +398,15 @@ fn primitive_reductions_preserve_cancellation_and_reject_overflow() -> Result<()
 }
 
 #[test]
-fn validation_visit_and_hash_counts_at_the_depth_limit() -> Result<()> {
-    let spec = chain_spec(MAX_COMPOSITE_DEPTH)?;
+fn direct_pricing_validates_each_leg_once_at_the_depth_limit() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let book = chain_spec(MAX_COMPOSITE_DEPTH)?
+        .initialize_fixed(as_of)?
+        .instrument;
     super::spec::LEG_VISITS.with(|n| n.set(0));
     super::spec::DEFINITION_HASHES.with(|n| n.set(0));
-    spec.validate()?;
+    // The leaf contributes 99 and each of the eight levels adds one.
+    assert_eq!(book.value_raw(&MarketContext::new(), as_of)?, 107.0);
     assert_eq!(super::spec::LEG_VISITS.with(|n| n.get()), 16);
     assert_eq!(super::spec::DEFINITION_HASHES.with(|n| n.get()), 0);
     Ok(())
@@ -793,6 +797,31 @@ fn execution_rejects_conflicting_primitive_definitions_between_states() -> Resul
 }
 
 #[test]
+fn nested_pricing_applies_each_shock_once_and_revalidates_edits() -> Result<()> {
+    let as_of = date!(2025 - 01 - 02);
+    let mut outer = chain_spec(2)?.initialize_fixed(as_of)?.instrument;
+    let InstrumentJson::Composite(child) = outer.spec.legs[1].instrument.as_mut() else {
+        return Err(Error::Internal("expected nested composite".into()));
+    };
+    child
+        .scenario_pricing_overrides
+        .scenario_price_shock_decimal = Some(0.5);
+    outer
+        .scenario_pricing_overrides
+        .scenario_price_shock_decimal = Some(-0.25);
+    let market = MarketContext::new();
+    // (1 + (1 + 99) * 1.5) * 0.75
+    assert_eq!(outer.value(&market, as_of)?.amount(), 113.25);
+
+    let InstrumentJson::Composite(child) = outer.spec.legs[1].instrument.as_mut() else {
+        return Err(Error::Internal("expected nested composite".into()));
+    };
+    child.metric_pricing_overrides.bump_config.rate_bump_bp = Some(-1.0);
+    assert!(outer.value(&market, as_of).is_err());
+    Ok(())
+}
+
+#[test]
 fn nested_composites_report_net_and_gross_repeated_primitives() -> Result<()> {
     let a = equity_leg("A", 1.0, 100.0, 1.0);
     let inner = CompositeSpec::new(
@@ -805,7 +834,7 @@ fn nested_composites_report_net_and_gross_repeated_primitives() -> Result<()> {
     )
     .initialize_fixed(date!(2025 - 01 - 01))?
     .instrument;
-    let outer = CompositeSpec::new(
+    let mut outer = CompositeSpec::new(
         "OUTER",
         Currency::USD,
         Money::from((100_i64, Currency::USD)),
@@ -835,6 +864,11 @@ fn nested_composites_report_net_and_gross_repeated_primitives() -> Result<()> {
     assert_eq!(a.gross_quantity, 3.0);
     assert_eq!(a.net_value.amount(), 100.0);
     assert_eq!(a.gross_value.amount(), 300.0);
+    outer.spec.legs[1] = equity_leg("A", 1.0, 101.0, -1.0);
+    let error = outer
+        .value_raw(&MarketContext::new(), date!(2025 - 01 - 01))
+        .expect_err("changed economics for repeated A");
+    assert!(error.to_string().contains("conflicting definitions"));
     Ok(())
 }
 
