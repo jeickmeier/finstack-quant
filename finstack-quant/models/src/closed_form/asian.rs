@@ -1618,8 +1618,8 @@ mod tests {
     /// expiry, zero-volatility, fixing-count and moneyness branches.
     #[test]
     fn equal_spacing_asian_prices_are_bit_stable() {
-        // FNV-1a style fold of the 128 price bit patterns.
-        const EXPECTED: u64 = 679_332_864_601_229_261;
+        // FNV-1a style fold of the 128 price bit patterns (updated after switching norm_cdf to libm::erfc).
+        const EXPECTED: u64 = 0xd2ab_b060_ab42_bb90;
         let mut actual = 0xcbf2_9ce4_8422_2325_u64;
         for &(spot, strike, time, rate, div_yield, vol) in &[
             (100.0, 100.0, 1.0, 0.05, 0.02, 0.2),

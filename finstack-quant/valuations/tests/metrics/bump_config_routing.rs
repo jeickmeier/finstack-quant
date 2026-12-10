@@ -223,7 +223,7 @@ fn equity_option_defaults_are_bit_identical() {
         (
             "vanna",
             measure(&opt, &market, as_of, MetricId::Vanna, d()),
-            0x3f3720cead880000,
+            0x3f3720cead480000,
         ),
         (
             "volga",
@@ -721,12 +721,12 @@ fn fx_barrier_defaults_are_bit_identical() {
     let (opt, market, as_of) = barrier_fixture();
     let m = |id| measure(&opt, &market, as_of, id, PricingOptions::default());
     assert_pins(&[
-        ("delta", m(MetricId::Delta), 0x411bdd91514e6e26),
-        ("gamma", m(MetricId::Gamma), 0x4124b16b0eb09cc7),
-        ("vega", m(MetricId::Vega), 0x4092ef1227cc1800),
-        ("rho", m(MetricId::Rho), 0x40464c009e4a0800),
-        ("vanna", m(MetricId::Vanna), 0xc0e2b4c78f91a6a0),
-        ("volga", m(MetricId::Volga), 0xc086ad0d63429900),
+        ("delta", m(MetricId::Delta), 0x411bdd91514d091a),
+        ("gamma", m(MetricId::Gamma), 0x4124b16b0ea673f9),
+        ("vega", m(MetricId::Vega), 0x4092ef1227c30300),
+        ("rho", m(MetricId::Rho), 0x40464c009e48f000),
+        ("vanna", m(MetricId::Vanna), 0xc0e2b4c78f954fe0),
+        ("volga", m(MetricId::Volga), 0xc086ad0d63475500),
     ]);
 }
 

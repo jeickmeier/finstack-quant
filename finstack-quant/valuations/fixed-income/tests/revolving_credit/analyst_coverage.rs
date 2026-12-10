@@ -1268,7 +1268,7 @@ fn undrawn_exposure_shows_in_hazard_cs01_but_not_in_the_z_spread_fallback() {
 }
 
 #[test]
-fn parallel_hazard01_uses_forward_difference_when_an_expired_parameter_is_zero()
+fn parallel_hazard01_uses_central_difference_when_only_an_expired_parameter_is_zero()
 -> finstack_quant_core::Result<()> {
     use finstack_quant_valuations_core::metrics::sensitivities::bump_config::SensitivitiesConfig;
 
@@ -1281,6 +1281,43 @@ fn parallel_hazard01_uses_forward_difference_when_an_expired_parameter_is_zero()
         .build()?
         .condition(AS_OF)?;
     assert_eq!(hazard.hazard_rates(), &[0.03]);
+
+    let facility = exposure_facility(1_000_000.0, 0.5, true);
+    let market = market_with_forward();
+    let up = market
+        .clone()
+        .insert(hazard.with_parallel_hazard_rate_bump_bp(step_bp)?)?;
+    let down = market
+        .clone()
+        .insert(hazard.with_parallel_hazard_rate_bump_bp(-step_bp)?)?;
+    let base = market.insert(hazard)?;
+    let pricers = finstack_quant_valuations_fixed_income::FIXED_INCOME.pricers();
+    let price =
+        |market: &MarketContext| pricers.price_raw(&facility, ModelKey::Discounting, market, AS_OF);
+    let expected = (price(&up)? - price(&down)?) / (2.0 * step_bp);
+    assert!(expected < 0.0);
+    let actual = measure(&facility, &base, MetricId::Hazard01);
+    assert!(
+        (actual - expected).abs() < 1e-8,
+        "reported {actual}, repriced {expected}"
+    );
+    Ok(())
+}
+
+#[test]
+fn parallel_hazard01_uses_forward_difference_when_a_live_parameter_is_zero()
+-> finstack_quant_core::Result<()> {
+    use finstack_quant_valuations_core::metrics::sensitivities::bump_config::SensitivitiesConfig;
+
+    let step_bp = SensitivitiesConfig::default().credit_spread_bump_bp;
+    let hazard = HazardCurve::builder("BORROWER-HZ")
+        .base_date(COMMITMENT)
+        .day_count(DayCount::Act365F)
+        .recovery_rate(0.4)
+        .knots([(0.5, 0.02), (2.0, 0.0), (5.0, 0.03)])
+        .build()?
+        .condition(AS_OF)?;
+    assert_eq!(hazard.hazard_rates(), &[0.0, 0.03]);
     assert!(hazard.with_parallel_hazard_rate_bump_bp(-step_bp).is_err());
 
     let facility = exposure_facility(1_000_000.0, 0.5, true);
