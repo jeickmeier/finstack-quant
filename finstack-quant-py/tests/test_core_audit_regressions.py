@@ -367,7 +367,7 @@ def test_one_one_is_rejected_for_annualized_market_clocks() -> None:
 
 
 def test_core_stepwise_audit_2026_12_regressions() -> None:
-    from finstack_quant.core.math import (
+    from finstack_quant.core.math.special_functions import (
         norm_cdf,
         standard_normal_inv_cdf,
         student_t_cdf,
