@@ -257,15 +257,18 @@ test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
     .fixingLagBusinessDays(2)
     .build();
   try {
-    assert.deepEqual(Array.from(gblo.fixingDates), ['2025-03-17', '2025-06-16']);
-    assert.deepEqual(Array.from(eom.fixingDates), ['2025-05-28']);
+    assert.deepEqual(Array.from(gblo.fixingDates), [
+      core.createDate(2025, 3, 17),
+      core.createDate(2025, 6, 16),
+    ]);
+    assert.deepEqual(Array.from(eom.fixingDates), [core.createDate(2025, 5, 28)]);
   } finally {
     gblo.free();
     eom.free();
   }
 
   // Slice 8: Money.checkedMulF64 admits deep discount factors without scale > 28 cliff.
-  const vnd = new core.Money(25_000_000_000_000, 'VND');
+  const vnd = new core.Money(25_000_000_000_000, new core.Currency('VND'));
   const pv = vnd.checkedMulF64(Math.exp(-30));
   try {
     assert.ok(Math.abs(pv.amount - 2.339405742210044) < 1e-12);

@@ -881,7 +881,7 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `flow` - Scheduled cashflow from [`Self::cashflow_schedule`].
+    /// * `flow` - Scheduled cashflow from [`CashflowProvider::cashflow_schedule`].
     ///
     /// # Errors
     ///

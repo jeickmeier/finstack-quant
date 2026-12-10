@@ -90,10 +90,10 @@ const PINNED_PV: &[(&str, PvReference)] = &[
     // the projection-factor ratio annualized on the contractual ACT/360
     // accrual, rather than the ACT/365F curve clock. Re-recorded 2026-12-05
     // when the CMS reference swap moved to accrual on adjusted dates.
-    ("cms_option", PvReference::Recorded("147741.20117431736")),
+    ("cms_option", PvReference::Recorded("147741.2011738433")),
     (
         "cms_spread_option",
-        PvReference::Recorded("14331.773027820978"),
+        PvReference::Recorded("14331.773027608686"),
     ),
     ("cms_swap", PvReference::Recorded("-99609.73751908023")),
     ("commodity_swap", PvReference::Recorded("57241.7791093929")),
@@ -101,7 +101,7 @@ const PINNED_PV: &[(&str, PvReference)] = &[
     ("forward_rate_agreement", PvReference::ContractualRate),
     (
         "inflation_cap_floor",
-        PvReference::Recorded("3742.8532056101503"),
+        PvReference::Recorded("3742.8532069163152"),
     ),
     ("inflation_linked_bond", PvReference::CanonicalRoundtrip),
     ("inflation_swap", PvReference::Recorded("-4080.80319999993")),

@@ -313,10 +313,10 @@ fn note_skipped_empty_t0_factors(
 /// println!("Total P&L: {}", attribution.total_pnl);
 /// println!("Carry: {}", attribution.carry);
 /// println!("Rates: {}", attribution.rates_curves_pnl);
-/// println!("Residual: {} ({:.2}%)",
-///     attribution.residual,
-///     attribution.meta.residual_pct
-/// );
+/// let residual_pct = attribution.meta.residual_pct
+///     .map(|pct| format!("{pct:.2}%"))
+///     .unwrap_or_else(|| "n/a".to_string());
+/// println!("Residual: {} ({residual_pct})", attribution.residual);
 /// # Ok(())
 /// # }
 /// ```

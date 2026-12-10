@@ -33,7 +33,14 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "waterfall", "tranches", 0, "coupon"],
+        "path": [
+          "instrument",
+          "spec",
+          "waterfall",
+          "tranches",
+          0,
+          "coupon"
+        ],
         "from": 0.035,
         "to": 0.036,
         "description": "Change waterfall.tranches.0.coupon from 0.035 to 0.036; native present value must change."
@@ -69,7 +76,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "prepayment_spec", "speed_multiplier"],
+        "path": [
+          "instrument",
+          "spec",
+          "prepayment_spec",
+          "speed_multiplier"
+        ],
         "from": 1,
         "to": 1.1,
         "description": "Change prepayment_spec.speed_multiplier from 1 to 1.1; native present value must change."
@@ -105,7 +117,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "trade_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "trade_price"
+        ],
         "from": 98.5,
         "to": 99,
         "description": "Change trade_price from 98.5 to 99; native present value must change."
@@ -141,7 +157,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 100000,
         "to": 110000,
         "description": "Change quantity from 100000 to 110000; native present value must change."
@@ -177,7 +197,13 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "rate", "fixed", "rate"],
+        "path": [
+          "instrument",
+          "spec",
+          "rate",
+          "fixed",
+          "rate"
+        ],
         "from": 0.06,
         "to": 0.065,
         "description": "Change rate.fixed.rate from 0.06 to 0.065; native present value must change."
@@ -201,7 +227,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "instrument_pricing_overrides"],
+          "path": [
+            "instrument",
+            "spec",
+            "instrument_pricing_overrides"
+          ],
           "value": {
             "model_config": {
               "mc_paths": 64,
@@ -225,7 +255,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "100000",
         "to": "110000",
         "description": "Change notional.amount from 100000 to 110000; native present value must change."
@@ -261,18 +296,22 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 100000,
         "to": 110000,
         "description": "Change quantity from 100000 to 110000; native present value must change."
       },
       "reference": {
         "baseline": {
-          "amount": "779780.860087613",
+          "amount": "779780.8628077735",
           "currency": "USD"
         },
         "edited": {
-          "amount": "857756.076021825",
+          "amount": "857756.0790140023",
           "currency": "USD"
         }
       }
@@ -297,7 +336,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -321,7 +365,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "expense"],
+          "path": [
+            "instrument",
+            "spec",
+            "expense"
+          ],
           "value": {
             "type": "accrued",
             "amount": {
@@ -344,7 +392,13 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "expense", "amount", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "expense",
+          "amount",
+          "amount"
+        ],
         "from": "0.01",
         "to": "0.02",
         "description": "Change accrued expense per basket unit from USD 0.01 to USD 0.02."
@@ -364,12 +418,16 @@
       "type": "bermudan_swaption",
       "instrumentSource": {
         "path": "finstack-quant/valuations/tests/fixtures/production_hw.json",
-        "pointer": ["instrument"]
+        "pointer": [
+          "instrument"
+        ]
       },
       "instrumentPatches": [],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/fixtures/production_hw.json",
-        "pointer": ["market"]
+        "pointer": [
+          "market"
+        ]
       },
       "marketPatches": [],
       "request": {
@@ -380,7 +438,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -411,12 +474,20 @@
       "request": {
         "asOf": "2023-12-28",
         "model": "discounting",
-        "metrics": ["theta", "hvar"],
+        "metrics": [
+          "theta",
+          "hvar"
+        ],
         "metricPricingOverrides": "{\"theta_period\":{\"count\":1,\"unit\":\"weeks\"}}",
         "marketHistory": "{\"base_date\":\"2023-12-28\",\"window_days\":2,\"scenarios\":[{\"date\":\"2023-12-26\",\"shifts\":[{\"factor\":{\"type\":\"discount_rate\",\"curve_id\":\"USD-TREASURY\",\"tenor_years\":1,\"grid_years\":[1]},\"shift\":0.001}]},{\"date\":\"2023-12-27\",\"shifts\":[{\"factor\":{\"type\":\"discount_rate\",\"curve_id\":\"USD-TREASURY\",\"tenor_years\":1,\"grid_years\":[1]},\"shift\":-0.0005}]}]}"
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -440,7 +511,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "ctd_bond"],
+          "path": [
+            "instrument",
+            "spec",
+            "ctd_bond"
+          ],
           "value": {
             "attributes": {},
             "call_put": null,
@@ -492,7 +567,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "entry_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "entry_price"
+        ],
         "from": 112.25,
         "to": 113,
         "description": "Change terms.entry_price from 112.25 to 113; native present value must change."
@@ -516,7 +596,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "instrument_pricing_overrides"],
+          "path": [
+            "instrument",
+            "spec",
+            "instrument_pricing_overrides"
+          ],
           "value": {
             "model_config": {
               "mc_paths": 32,
@@ -540,7 +624,13 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "range_accrual", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "range_accrual",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change range_accrual.notional.amount from 1000000 to 1100000; native present value must change."
@@ -576,18 +666,23 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
       },
       "reference": {
         "baseline": {
-          "amount": "493124.8984316873",
+          "amount": "493124.898443061",
           "currency": "USD"
         },
         "edited": {
-          "amount": "542437.388274856",
+          "amount": "542437.388287367",
           "currency": "USD"
         }
       }
@@ -612,7 +707,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -648,7 +748,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -668,12 +773,16 @@
       "type": "cds_tranche",
       "instrumentSource": {
         "path": "finstack-quant/valuations/tests/fixtures/production_credit_tranche.json",
-        "pointer": ["instrument"]
+        "pointer": [
+          "instrument"
+        ]
       },
       "instrumentPatches": [],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/fixtures/production_credit_tranche.json",
-        "pointer": ["market"]
+        "pointer": [
+          "market"
+        ]
       },
       "marketPatches": [],
       "request": {
@@ -684,18 +793,23 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "30000",
         "to": "33000",
         "description": "Change notional.amount from 30000 to 33000; native present value must change."
       },
       "reference": {
         "baseline": {
-          "amount": "4849.05383245252",
+          "amount": "4849.053832559362",
           "currency": "USD"
         },
         "edited": {
-          "amount": "5333.95921569777",
+          "amount": "5333.959215815298",
           "currency": "USD"
         }
       }
@@ -708,7 +822,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "instrument_pricing_overrides"],
+          "path": [
+            "instrument",
+            "spec",
+            "instrument_pricing_overrides"
+          ],
           "value": {
             "model_config": {
               "mc_paths": 64,
@@ -732,7 +850,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "100000",
         "to": "110000",
         "description": "Change notional.amount from 100000 to 110000; native present value must change."
@@ -768,18 +891,23 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
       },
       "reference": {
         "baseline": {
-          "amount": "147741.20117431736",
+          "amount": "147741.2011738433",
           "currency": "USD"
         },
         "edited": {
-          "amount": "162515.3212917491",
+          "amount": "162515.32129122762",
           "currency": "USD"
         }
       }
@@ -804,18 +932,23 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
       },
       "reference": {
         "baseline": {
-          "amount": "14331.773027820978",
+          "amount": "14331.773027608686",
           "currency": "USD"
         },
         "edited": {
-          "amount": "15764.950330603077",
+          "amount": "15764.950330369546",
           "currency": "USD"
         }
       }
@@ -840,7 +973,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -876,7 +1014,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 1000,
         "to": 1100,
         "description": "Change quantity from 1000 to 1100; native present value must change."
@@ -900,7 +1042,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "contract_price"],
+          "path": [
+            "instrument",
+            "spec",
+            "contract_price"
+          ],
           "value": 75
         }
       ],
@@ -917,7 +1063,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "contract_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "contract_price"
+        ],
         "from": 75,
         "to": 76,
         "description": "Change contract_price from 75 to 76; native present value must change."
@@ -953,7 +1103,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "entry_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "entry_price"
+        ],
         "from": 105.25,
         "to": 106,
         "description": "Change terms.entry_price from 105.25 to 106; native present value must change."
@@ -989,7 +1144,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "futures_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "futures_price"
+        ],
         "from": 100,
         "to": 101,
         "description": "Change terms.futures_price from 100 to 101; native present value must change."
@@ -1025,7 +1185,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 1000,
         "to": 1100,
         "description": "Change quantity from 1000 to 1100; native present value must change."
@@ -1061,7 +1225,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 10000,
         "to": 11000,
         "description": "Change quantity from 10000 to 11000; native present value must change."
@@ -1097,7 +1265,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "fixed_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "fixed_price"
+        ],
         "from": 3.5,
         "to": 3.6,
         "description": "Change fixed_price from 3.5 to 3.6; native present value must change."
@@ -1133,7 +1305,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 10000,
         "to": 11000,
         "description": "Change quantity from 10000 to 11000; native present value must change."
@@ -1169,7 +1345,14 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "state", "resolved_legs", 0, "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "state",
+          "resolved_legs",
+          0,
+          "quantity"
+        ],
         "from": 1,
         "to": 1.1,
         "description": "Change state.resolved_legs.0.quantity from 1 to 1.1; native present value must change."
@@ -1189,12 +1372,16 @@
       "type": "convertible_bond",
       "instrumentSource": {
         "path": "finstack-quant/valuations/tests/fixtures/production_convertible.json",
-        "pointer": ["instrument"]
+        "pointer": [
+          "instrument"
+        ]
       },
       "instrumentPatches": [],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/fixtures/production_convertible.json",
-        "pointer": ["market"]
+        "pointer": [
+          "market"
+        ]
       },
       "marketPatches": [],
       "request": {
@@ -1205,7 +1392,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000",
         "to": "1100",
         "description": "Change notional.amount from 1000 to 1100; native present value must change."
@@ -1241,7 +1433,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -1277,7 +1474,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "100000",
         "to": "110000",
         "description": "Change notional.amount from 100000 to 110000; native present value must change."
@@ -1313,7 +1515,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "wacc"],
+        "path": [
+          "instrument",
+          "spec",
+          "wacc"
+        ],
         "from": 0.1,
         "to": 0.11,
         "description": "Change wacc from 0.1 to 0.11; native present value must change."
@@ -1349,7 +1555,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -1385,7 +1596,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 100,
         "to": 110,
         "description": "Change quantity from 100 to 110; native present value must change."
@@ -1421,7 +1636,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "entry_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "entry_price"
+        ],
         "from": 5200,
         "to": 5300,
         "description": "Change terms.entry_price from 5200 to 5300; native present value must change."
@@ -1457,7 +1677,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "futures_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "futures_price"
+        ],
         "from": 100,
         "to": 101,
         "description": "Change terms.futures_price from 100 to 101; native present value must change."
@@ -1493,7 +1718,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 100,
         "to": 110,
         "description": "Change quantity from 100 to 110; native present value must change."
@@ -1529,7 +1758,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "entry_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "entry_price"
+        ],
         "from": 5250,
         "to": 5260,
         "description": "Change terms.entry_price from 5250 to 5260; native present value must change."
@@ -1565,7 +1799,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -1601,18 +1840,23 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
       },
       "reference": {
         "baseline": {
-          "amount": "2023.539716960121",
+          "amount": "2023.5397177252728",
           "currency": "USD"
         },
         "edited": {
-          "amount": "2225.893688656133",
+          "amount": "2225.8936894978",
           "currency": "USD"
         }
       }
@@ -1637,7 +1881,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "payout_amount", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "payout_amount",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change payout_amount.amount from 1000000 to 1100000; native present value must change."
@@ -1673,7 +1922,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -1709,7 +1963,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "entry_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "entry_price"
+        ],
         "from": 1.1,
         "to": 1.11,
         "description": "Change terms.entry_price from 1.1 to 1.11; native present value must change."
@@ -1745,7 +2004,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "futures_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "futures_price"
+        ],
         "from": 100,
         "to": 101,
         "description": "Change terms.futures_price from 100 to 101; native present value must change."
@@ -1781,7 +2045,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -1817,7 +2086,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -1853,7 +2127,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "far_rate"],
+        "path": [
+          "instrument",
+          "spec",
+          "far_rate"
+        ],
         "from": 1.12,
         "to": 1.13,
         "description": "Change far_rate from 1.12 to 1.13; native present value must change."
@@ -1889,7 +2167,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "payout_amount", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "payout_amount",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change payout_amount.amount from 1000000 to 1100000; native present value must change."
@@ -1925,7 +2208,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -1961,18 +2249,23 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
       },
       "reference": {
         "baseline": {
-          "amount": "3742.853205610149",
+          "amount": "3742.8532069163152",
           "currency": "USD"
         },
         "edited": {
-          "amount": "4117.138526171165",
+          "amount": "4117.138527607947",
           "currency": "USD"
         }
       }
@@ -1985,7 +2278,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "floor_vol_surface_id"],
+          "path": [
+            "instrument",
+            "spec",
+            "floor_vol_surface_id"
+          ],
           "value": "US-CPI-FLOOR-VOL"
         }
       ],
@@ -2002,7 +2299,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -2022,12 +2324,16 @@
       "type": "inflation_swap",
       "instrumentSource": {
         "path": "finstack-quant/valuations/tests/fixtures/production_inflation.json",
-        "pointer": ["instrument"]
+        "pointer": [
+          "instrument"
+        ]
       },
       "instrumentPatches": [],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/fixtures/production_inflation.json",
-        "pointer": ["market"]
+        "pointer": [
+          "market"
+        ]
       },
       "marketPatches": [],
       "request": {
@@ -2038,7 +2344,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -2074,7 +2385,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "contracts"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "contracts"
+        ],
         "from": 1,
         "to": 1.1,
         "description": "Change terms.contracts from 1.0 to 1.1; native present value must change."
@@ -2110,7 +2426,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "futures_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "futures_price"
+        ],
         "from": 100,
         "to": 101,
         "description": "Change terms.futures_price from 100 to 101; native present value must change."
@@ -2146,7 +2467,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -2182,7 +2508,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "asset", "discount_rate"],
+        "path": [
+          "instrument",
+          "spec",
+          "asset",
+          "discount_rate"
+        ],
         "from": 0.08,
         "to": 0.09,
         "description": "Change asset.discount_rate from 0.08 to 0.09; native present value must change."
@@ -2218,7 +2549,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "quantity"],
+        "path": [
+          "instrument",
+          "spec",
+          "quantity"
+        ],
         "from": 100000,
         "to": 110000,
         "description": "Change quantity from 100000 to 110000; native present value must change."
@@ -2254,7 +2589,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "contract_rate"],
+        "path": [
+          "instrument",
+          "spec",
+          "contract_rate"
+        ],
         "from": 7.25,
         "to": 7.2,
         "description": "Change contract_rate from 7.25 to 7.2; native present value must change."
@@ -2290,7 +2629,14 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "events", 0, "amount", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "events",
+          0,
+          "amount",
+          "amount"
+        ],
         "from": "5000000",
         "to": "5500000",
         "description": "Change events.0.amount.amount from 5000000 to 5500000; native present value must change."
@@ -2326,7 +2672,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "correlation"],
+        "path": [
+          "instrument",
+          "spec",
+          "correlation"
+        ],
         "from": -0.2,
         "to": -0.1,
         "description": "Change correlation from -0.2 to -0.1; native present value must change."
@@ -2362,18 +2712,23 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "100000",
         "to": "110000",
         "description": "Change notional.amount from 100000 to 110000; native present value must change."
       },
       "reference": {
         "baseline": {
-          "amount": "2372.5327861344417",
+          "amount": "2372.5327862364356",
           "currency": "USD"
         },
         "edited": {
-          "amount": "2609.786064747885",
+          "amount": "2609.7860648600786",
           "currency": "USD"
         }
       }
@@ -2398,7 +2753,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "discount_rate"],
+        "path": [
+          "instrument",
+          "spec",
+          "discount_rate"
+        ],
         "from": 0.08,
         "to": 0.09,
         "description": "Change discount_rate from 0.08 to 0.09; native present value must change."
@@ -2434,7 +2793,11 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "repo_rate"],
+        "path": [
+          "instrument",
+          "spec",
+          "repo_rate"
+        ],
         "from": "0.0525",
         "to": "0.055",
         "description": "Change repo_rate from 0.0525 to 0.055; native present value must change."
@@ -2470,7 +2833,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "drawn", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "drawn",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change drawn.amount from 10000000 to 11000000; native present value must change."
@@ -2494,7 +2862,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "instrument_pricing_overrides"],
+          "path": [
+            "instrument",
+            "spec",
+            "instrument_pricing_overrides"
+          ],
           "value": {
             "model_config": {
               "mc_paths": 32,
@@ -2518,7 +2890,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -2645,7 +3022,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional.amount from 10000000 to 11000000; native present value must change."
@@ -2669,7 +3051,11 @@
       },
       "instrumentPatches": [
         {
-          "path": ["instrument", "spec", "instrument_pricing_overrides"],
+          "path": [
+            "instrument",
+            "spec",
+            "instrument_pricing_overrides"
+          ],
           "value": {
             "model_config": {
               "mc_paths": 32,
@@ -2693,7 +3079,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -2729,7 +3120,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional_limit", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional_limit",
+          "amount"
+        ],
         "from": "10000000",
         "to": "11000000",
         "description": "Change notional_limit.amount from 10000000 to 11000000; native present value must change."
@@ -2765,7 +3161,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "5000000",
         "to": "5500000",
         "description": "Change notional.amount from 5000000 to 5500000; native present value must change."
@@ -2801,7 +3202,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "5000000",
         "to": "5500000",
         "description": "Change notional.amount from 5000000 to 5500000; native present value must change."
@@ -2837,7 +3243,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."
@@ -2873,7 +3284,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "contracts"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "contracts"
+        ],
         "from": 4.651162790697675,
         "to": 5.116279069767442,
         "description": "Change terms.contracts from 4.651162790697675 to 5.116279069767442; native present value must change."
@@ -2909,7 +3325,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "terms", "futures_price"],
+        "path": [
+          "instrument",
+          "spec",
+          "terms",
+          "futures_price"
+        ],
         "from": 20,
         "to": 21,
         "description": "Change terms.futures_price from 20 to 21; native present value must change."
@@ -2945,7 +3366,13 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "leg2", "leg", "spread_bp"],
+        "path": [
+          "instrument",
+          "spec",
+          "leg2",
+          "leg",
+          "spread_bp"
+        ],
         "from": "10",
         "to": "20",
         "description": "Change leg2.leg.spread_bp from 10 to 20; native present value must change."
@@ -2981,7 +3408,12 @@
         "marketHistory": null
       },
       "edit": {
-        "path": ["instrument", "spec", "notional", "amount"],
+        "path": [
+          "instrument",
+          "spec",
+          "notional",
+          "amount"
+        ],
         "from": "1000000",
         "to": "1100000",
         "description": "Change notional.amount from 1000000 to 1100000; native present value must change."

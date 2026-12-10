@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::sensitivities::cs01::{
     cs01_reval, reprice_with_hazard, resolve_optional_cs01_curves,
@@ -32,27 +31,30 @@ pub struct DirectHazardParallelHazard01;
 pub struct DirectHazardBucketedHazard01;
 
 /// Finite-difference sensitivity under direct `bump(±bp)`, selecting forward
-/// difference upfront only when a downward bump would push an affected
-/// intensity below zero (`min_affected_lambda < bump_bp * 1e-4`).
+/// difference only when the downward bump fails domain validation (`λ < 0` on
+/// the live horizon).
 fn hazard_bump_sensitivity(
     context: &mut MetricContext,
     hazard: &Arc<HazardCurve>,
     bump_bp: f64,
-    min_affected_lambda: f64,
     bump: impl Fn(&HazardCurve, f64) -> finstack_quant_core::Result<HazardCurve>,
 ) -> finstack_quant_core::Result<f64> {
-    let step_decimal = bump_bp * ONE_BASIS_POINT;
     let mut reval = cs01_reval(context);
     context.with_market_scratch(|_, scratch| {
         let up = bump(hazard.as_ref(), bump_bp)?;
         let pv_up = reprice_with_hazard(scratch, up, hazard, &mut reval)?;
-        if min_affected_lambda < step_decimal {
-            let pv_base = reval(scratch)?;
-            Ok((pv_up - pv_base) / bump_bp)
-        } else {
-            let down = bump(hazard.as_ref(), -bump_bp)?;
-            let pv_down = reprice_with_hazard(scratch, down, hazard, &mut reval)?;
-            sensitivity_central_diff(pv_up, pv_down, bump_bp)
+        match bump(hazard.as_ref(), -bump_bp) {
+            Ok(down) => {
+                let pv_down = reprice_with_hazard(scratch, down, hazard, &mut reval)?;
+                sensitivity_central_diff(pv_up, pv_down, bump_bp)
+            }
+            Err(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::UnsupportedBump { .. },
+            )) => {
+                let pv_base = reval(scratch)?;
+                Ok((pv_up - pv_base) / bump_bp)
+            }
+            Err(err) => Err(err),
         }
     })
 }
@@ -66,15 +68,9 @@ impl MetricCalculator for DirectHazardParallelHazard01 {
         };
         let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
         let hazard = context.curves.get_hazard(hazard_id.as_str())?;
-        // The parallel shock also reaches expired parameters on the retained source.
-        let min_lambda = hazard
-            .iter_source_knots()
-            .map(|(_, lambda)| lambda)
-            .fold(f64::INFINITY, f64::min);
-        let hazard01 =
-            hazard_bump_sensitivity(context, &hazard, bump_bp, min_lambda, |curve, bp| {
-                curve.with_parallel_hazard_rate_bump_bp(bp)
-            })?;
+        let hazard01 = hazard_bump_sensitivity(context, &hazard, bump_bp, |curve, bp| {
+            curve.with_parallel_hazard_rate_bump_bp(bp)
+        })?;
         context.computed.insert(
             MetricId::composite(&MetricId::Hazard01, &[hazard_id.as_str()]),
             hazard01,
@@ -96,11 +92,10 @@ impl MetricCalculator for DirectHazardBucketedHazard01 {
 
         let mut series = Vec::with_capacity(knots.len());
         let mut total = NeumaierAccumulator::new();
-        for (tenor, base_lambda) in knots {
-            let hazard01 =
-                hazard_bump_sensitivity(context, &hazard, bump_bp, base_lambda, |curve, bp| {
-                    curve.with_tenor_hazard_rate_bumps_bp(&[(tenor, bp)])
-                })?;
+        for (tenor, _) in knots {
+            let hazard01 = hazard_bump_sensitivity(context, &hazard, bump_bp, |curve, bp| {
+                curve.with_tenor_hazard_rate_bumps_bp(&[(tenor, bp)])
+            })?;
             series.push((
                 std::borrow::Cow::Owned(format_key_rate_label(tenor)),
                 hazard01,

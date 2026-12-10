@@ -5,6 +5,7 @@ pub mod risk;
 pub use finstack_quant_valuations_core::metrics::returns;
 #[doc(hidden)]
 pub use finstack_quant_valuations_core::metrics::sensitivities;
+pub use finstack_quant_valuations_core::metrics::sensitivities::theta::rolled_value;
 #[doc(hidden)]
 pub use finstack_quant_valuations_core::metrics::{
     CORRELATION_BUMP, PricerPublishedMetric, VOL_POINTS_PER_ABSOLUTE_VOL, active_minimum_vol,
@@ -20,5 +21,5 @@ pub use finstack_quant_valuations_core::metrics::{
     MetricGroup, MetricId, MetricRegistry, MetricSeed, MetricUnit, PeriodCash,
     STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS, ShockBasis, bump_surface_vol_absolute,
     collect_period_cash, format_bucket_label, format_key_rate_label, metric_not_found,
-    parse_key_rate_label, rolled_value, validate_buckets_strictly_increasing,
+    parse_key_rate_label, validate_buckets_strictly_increasing,
 };
