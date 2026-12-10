@@ -4,7 +4,7 @@ use super::runner::*;
 use crate::error::{Error, Result};
 use crate::evaluator::cell::Cell;
 use crate::evaluator::dag::{DependencyGraph, evaluate_order};
-use crate::evaluator::results::{EvalStats, EvalWarning, StatementResult};
+use crate::evaluator::results::{EvalStats, StatementResult};
 use crate::evaluator::{PeriodHistory, capital_structure_runtime};
 use crate::types::{FinancialModelSpec, NodeId, NodeValueType};
 use finstack_quant_core::dates::PeriodId;
@@ -15,25 +15,16 @@ use std::collections::HashSet;
 /// One period's float values and typed cells, in column order.
 pub(crate) type PeriodRow = (Vec<Option<f64>>, Vec<Option<Cell>>);
 
-pub(super) type PeriodEvaluation = (
-    IndexMap<String, crate::evaluator::ResultCell>,
-    PeriodRow,
-    Vec<EvalWarning>,
-);
-
 /// Per-path cache of Monte Carlo z-scores, keyed by node then period.
 pub(crate) type McZCache = IndexMap<NodeId, IndexMap<PeriodId, f64>>;
 
-/// The period one evaluation pass computes: the model, the period, whether
-/// explicit actual values apply, and the topological node order.
+/// The model, period and topological node order for one evaluation pass.
 #[derive(Clone, Copy)]
 pub(crate) struct PeriodEval<'a> {
     /// Model being evaluated.
     pub(crate) model: &'a FinancialModelSpec,
     /// Period being evaluated, one of `model.periods`.
     pub(crate) period: &'a finstack_quant_core::dates::Period,
-    /// Whether the period reads explicit actual values.
-    pub(crate) is_actual: bool,
     /// Topologically sorted node order.
     pub(crate) eval_order: &'a [NodeId],
 }

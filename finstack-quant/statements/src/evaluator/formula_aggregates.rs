@@ -45,17 +45,9 @@ impl Series {
         Ok(Self { values })
     }
 
-    /// The observations that have a value, in slot order.
-    pub(super) fn available(&self) -> Vec<Value> {
-        self.values
-            .iter()
-            .copied()
-            .filter(|value| !value.is_unavailable())
-            .collect()
-    }
-
-    pub(super) fn has_gap(&self) -> bool {
-        self.values.iter().any(|value| value.is_unavailable())
+    /// Drop gaps in place for statistics that use only available observations.
+    fn retain_available(&mut self) {
+        self.values.retain(|value| !value.is_unavailable());
     }
 
     /// One float per slot, `NaN` for a gap.
@@ -97,6 +89,9 @@ impl Series {
 /// holds history for.
 pub(super) fn prefix_slots(context: &EvaluationContext) -> Result<Vec<PeriodId>> {
     let current = context.period_id;
+    if let Some(prefix) = context.history.contiguous_prefix(current) {
+        return Ok(prefix.iter().map(|period| period.id).collect());
+    }
     let first = context
         .history
         .model_plan()
@@ -156,32 +151,30 @@ fn median(observations: &[Value], what: &str, here: At<'_>) -> Result<Value> {
 }
 
 /// A statistic shared by rolling windows and full-history functions.
-/// `observations` holds at least one value.
-fn statistic(
-    func: &Function,
-    series: &Series,
-    observations: &[Value],
-    here: At<'_>,
-) -> Result<Value> {
-    let what = format!("{func}()");
+/// `series` holds at least one observation and has already dropped gaps.
+fn statistic(func: &Function, series: &Series, here: At<'_>) -> Result<Value> {
+    let observations = &series.values;
     match func {
         Function::RollingMean => value::aggregate(Aggregate::Mean, observations, here),
         Function::RollingSum => value::aggregate(Aggregate::Sum, observations, here),
         Function::RollingMin => value::aggregate(Aggregate::Min, observations, here),
         Function::RollingMax => value::aggregate(Aggregate::Max, observations, here),
         Function::RollingCount => Ok(Value::Scalar(observations.len() as f64)),
-        Function::RollingMedian | Function::Median => median(observations, &what, here),
-        // Sample statistics need two observations.
-        Function::RollingVar | Function::Var => match sample_variance(observations, &what, here)? {
-            Some(var) => Ok(Value::Scalar(here.finite(var, &what)?)),
-            None => Ok(MISSING),
-        },
-        // The standard deviation keeps the units of the series.
-        Function::RollingStd | Function::Std => match sample_variance(observations, &what, here)? {
-            Some(var) => series.lift(var.sqrt(), &what, here),
-            None => Ok(MISSING),
-        },
-        _ => Err(here.error(format!("{what} is not a historical statistic"))),
+        Function::RollingMedian | Function::Median => {
+            median(observations, &format!("{func}()"), here)
+        }
+        Function::RollingVar | Function::Var | Function::RollingStd | Function::Std => {
+            let what = format!("{func}()");
+            let Some(var) = sample_variance(observations, &what, here)? else {
+                return Ok(MISSING);
+            };
+            if matches!(func, Function::RollingStd | Function::Std) {
+                series.lift(var.sqrt(), &what, here)
+            } else {
+                Ok(Value::Scalar(here.finite(var, &what)?))
+            }
+        }
+        _ => Err(here.error(format!("{func}() is not a historical statistic"))),
     }
 }
 
@@ -202,14 +195,13 @@ pub(crate) fn evaluate_rolling_function(
             format!("{func}() requires 2 or 3 arguments (series, window, [min_periods])"),
         ));
     }
-    let name = func.to_string();
-    let window = evaluate_non_negative_integer_arg(&name, &args[1], context, node_id)? as usize;
+    let window = evaluate_non_negative_integer_arg(func, &args[1], context, node_id)? as usize;
     if window == 0 {
         return Err(eval_error(node_id, "Window size must be greater than 0"));
     }
     let min_periods = match args.get(2) {
         Some(arg) => {
-            let count = evaluate_non_negative_integer_arg(&name, arg, context, node_id)? as usize;
+            let count = evaluate_non_negative_integer_arg(func, arg, context, node_id)? as usize;
             if count == 0 || count > window {
                 return Err(eval_error(
                     node_id,
@@ -223,12 +215,12 @@ pub(crate) fn evaluate_rolling_function(
         None => window,
     };
     let slots = window_slots(context, window)?;
-    let series = Series::collect(&args[0], &slots, context, node_id)?;
-    let observations = series.available();
-    if observations.len() < min_periods {
+    let mut series = Series::collect(&args[0], &slots, context, node_id)?;
+    series.retain_available();
+    if series.values.len() < min_periods {
         return Ok(MISSING);
     }
-    statistic(func, &series, &observations, at(context, node_id))
+    statistic(func, &series, at(context, node_id))
 }
 
 /// `std`, `var` and `median` over the available observations from the model
@@ -241,23 +233,24 @@ pub(crate) fn evaluate_statistical_function(
 ) -> Result<Value> {
     require_args(&func.to_string(), args, 1, node_id)?;
     let slots = prefix_slots(context)?;
-    let series = Series::collect(&args[0], &slots, context, node_id)?;
-    let observations = series.available();
-    if observations.is_empty() {
+    let mut series = Series::collect(&args[0], &slots, context, node_id)?;
+    series.retain_available();
+    let observations = series.values.len();
+    if observations == 0 {
         return Ok(MISSING);
     }
-    if series.has_gap()
+    if observations < slots.len()
         && let Some(id) = node_id
     {
         context.warnings.push(EvalWarning::GappedSample {
             node_id: id.to_string(),
             period: context.period_id,
             function: func.to_string(),
-            observations: observations.len(),
+            observations,
             slots: slots.len(),
         });
     }
-    statistic(func, &series, &observations, at(context, node_id))
+    statistic(func, &series, at(context, node_id))
 }
 
 /// `cumsum`, `cumprod`, `cummin` and `cummax` over the complete prefix from
@@ -343,7 +336,11 @@ pub(crate) fn eval_rank(
         Ordering::Greater
     };
     let mut preceding = 0_usize;
-    for observation in series.available() {
+    for observation in series
+        .values
+        .into_iter()
+        .filter(|value| !value.is_unavailable())
+    {
         if value::order(observation, current, "rank()", here)? == ahead {
             preceding += 1;
         }
@@ -369,8 +366,9 @@ pub(crate) fn eval_quantile(
     let series = Series::collect(&args[0], &slots, context, node_id)?;
     let here = at(context, node_id);
     let mut floats: Vec<f64> = series
-        .available()
+        .values
         .iter()
+        .filter(|value| !value.is_unavailable())
         .map(|value| value.float())
         .collect();
     match quantile(&mut floats, level)

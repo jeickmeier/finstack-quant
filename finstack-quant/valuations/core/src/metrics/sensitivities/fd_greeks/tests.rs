@@ -13,6 +13,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::PriceId;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use time::macros::date;
 
 #[derive(Clone)]
@@ -27,6 +28,7 @@ enum MockPayoff {
 
 #[derive(Clone)]
 struct MockFdInstrument {
+    seeded_prices: Arc<AtomicUsize>,
     id: String,
     expiry: Date,
     spot_id: PriceId,
@@ -39,6 +41,7 @@ struct MockFdInstrument {
 impl MockFdInstrument {
     fn new_with(id: &str, expiry: Date, spot_id: &str, payoff: MockPayoff) -> Self {
         Self {
+            seeded_prices: Arc::default(),
             id: id.to_string(),
             expiry,
             spot_id: spot_id.into(),
@@ -79,6 +82,15 @@ impl MockFdInstrument {
     }
 
     fn raw_pv(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
+        if self
+            .instrument_overrides
+            .model_config
+            .mc_seed_scenario
+            .as_deref()
+            == Some(CRN_SEED_SCENARIO)
+        {
+            self.seeded_prices.fetch_add(1, Ordering::Relaxed);
+        }
         match &self.payoff {
             MockPayoff::QuadraticSpot => {
                 if as_of >= self.expiry {
@@ -531,6 +543,91 @@ fn flat_vol_surface(id: &str, vol: f64) -> finstack_quant_core::market_data::sur
         .row(&[vol, vol, vol])
         .build()
         .expect("flat vol surface")
+}
+
+#[test]
+fn combined_greeks_reuse_only_identical_seeded_prices() {
+    // The usual stencil is the 3x3 grid of spot and volatility shifts.
+    // At low volatility, volga narrows its step and vega may be one-sided.
+    for (vol, expected_prices) in [(0.25, 9), (0.015, 11), (0.005, 10)] {
+        for second_order_first in [false, true] {
+            let inst = MockFdInstrument::vol_linear(
+                "COMBINED",
+                date!(2026 - 01 - 01),
+                "SPOT",
+                vec![("VOL", 2.0)],
+                true,
+            );
+            let prices = Arc::clone(&inst.seeded_prices);
+            let market =
+                market_with_spot("SPOT", 100.0).insert_surface(flat_vol_surface("VOL", vol));
+            let mut ctx = MetricContext::new(
+                Arc::new(inst),
+                Arc::new(market),
+                date!(2025 - 01 - 01),
+                // A reported PV is not a substitute for the raw seeded price.
+                Money::zero(Currency::USD),
+                MetricContext::default_config(),
+            );
+            let mut checks: [(&dyn MetricCalculator, f64); 5] = [
+                (&GenericFdDelta, 2.0 * vol),
+                (&GenericFdVega, 2.0),
+                (&GenericFdVanna, 0.02),
+                (&GenericFdGamma, 0.0),
+                (&GenericFdVolga, 0.0),
+            ];
+            if second_order_first {
+                checks.reverse();
+            }
+            for (calc, expected) in checks {
+                let actual = calc.calculate(&mut ctx).expect("greek");
+                assert!(
+                    (actual - expected).abs() < 1e-9,
+                    "got {actual}, expected {expected}"
+                );
+            }
+            assert_eq!(prices.load(Ordering::Relaxed), expected_prices);
+        }
+    }
+}
+
+#[test]
+fn cached_prices_follow_bump_instrument_and_dispatch_changes() {
+    use crate::pricer::{ModelKey, PricerRegistry, PricingDispatch};
+
+    let expiry = date!(2026 - 01 - 01);
+    let mut ctx = MetricContext::new(
+        Arc::new(MockFdInstrument::quadratic("FD", expiry, "SPOT")),
+        Arc::new(market_with_spot("SPOT", 100.0)),
+        date!(2025 - 01 - 01),
+        Money::zero(Currency::USD),
+        MetricContext::default_config(),
+    );
+    let gamma = GenericFdGamma.calculate(&mut ctx).expect("initial gamma");
+    assert!((gamma - 2.0).abs() < 1e-9);
+    ctx.set_metric_pricing_overrides(Some(
+        MetricPricingOverrides::default().with_spot_bump_decimal(0.02),
+    ));
+    let gamma = GenericFdGamma.calculate(&mut ctx).expect("wider bump");
+    assert!((gamma - 2.0).abs() < 1e-9);
+    ctx.set_instrument(Arc::new(MockFdInstrument::linear_spot(
+        "FD", expiry, "SPOT", 3.0,
+    )));
+    assert!(
+        GenericFdGamma
+            .calculate(&mut ctx)
+            .expect("linear gamma")
+            .abs()
+            < 1e-9
+    );
+    ctx.set_pricer_dispatch(PricingDispatch::registered(
+        ModelKey::Black76,
+        Arc::new(PricerRegistry::new()),
+    ));
+    assert!(
+        GenericFdGamma.calculate(&mut ctx).is_err(),
+        "empty registry must be consulted"
+    );
 }
 
 #[test]

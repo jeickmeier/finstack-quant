@@ -113,11 +113,11 @@ pub fn primitive_exposures(
     };
     let per_position = try_map_positions(portfolio.positions(), report_position)?;
 
-    let mut paths = Vec::new();
-    let mut definitions = BTreeMap::<String, String>::new();
+    let mut paths = Vec::with_capacity(per_position.len());
+    let mut definitions = BTreeMap::new();
     for report in per_position {
-        for (instrument_id, definition) in report.definitions {
-            register_definition(&mut definitions, &instrument_id, &definition)?;
+        for (instrument_id, hash) in report.definitions {
+            register_definition(&mut definitions, instrument_id, hash?)?;
         }
         paths.extend(report.paths);
     }
@@ -131,10 +131,9 @@ pub fn primitive_exposures(
 
 struct PositionPrimitiveReport {
     paths: Vec<PortfolioPrimitivePath>,
-    definitions: Vec<(
-        InstrumentId,
-        finstack_quant_valuations::instruments::json_loader::InstrumentJson,
-    )>,
+    // Hash on the position worker, but surface serialization errors and
+    // identity conflicts in portfolio order after pricing succeeds.
+    definitions: Vec<(InstrumentId, finstack_quant_core::Result<String>)>,
 }
 
 fn position_primitive_report(
@@ -159,7 +158,10 @@ fn position_primitive_report(
         let mut definitions = Vec::with_capacity(report.paths.len());
         for exposure in report.paths {
             if let Some(definition) = exposure.instrument().and_then(instrument_json_of) {
-                definitions.push((exposure.instrument_id.clone(), definition));
+                definitions.push((
+                    exposure.instrument_id.clone(),
+                    InstrumentEnvelope::new(definition).content_hash(),
+                ));
             }
             let value = convert_to_base(
                 exposure.value,
@@ -216,13 +218,17 @@ fn position_primitive_report(
         market,
         portfolio.base_currency,
     )?;
+    let instrument_type = definition.type_tag().to_string();
     Ok(PositionPrimitiveReport {
-        definitions: vec![(instrument_id.clone(), definition.clone())],
+        definitions: vec![(
+            instrument_id.clone(),
+            InstrumentEnvelope::new(definition).content_hash(),
+        )],
         paths: vec![PortfolioPrimitivePath {
             position_id: position.position_id.clone(),
             path: vec![position.instrument.id().to_string()],
             instrument_id,
-            instrument_type: definition.type_tag().to_string(),
+            instrument_type,
             quantity: position_scale,
             value: Money::new(value.amount() * position_scale, portfolio.base_currency)?,
             measures: result
@@ -236,18 +242,17 @@ fn position_primitive_report(
 }
 
 fn register_definition(
-    definitions: &mut BTreeMap<String, String>,
-    instrument_id: &InstrumentId,
-    definition: &finstack_quant_valuations::instruments::json_loader::InstrumentJson,
+    definitions: &mut BTreeMap<InstrumentId, String>,
+    instrument_id: InstrumentId,
+    hash: String,
 ) -> Result<()> {
-    let hash = InstrumentEnvelope::new(definition.clone()).content_hash()?;
-    match definitions.get(instrument_id.as_str()) {
+    match definitions.get(&instrument_id) {
         Some(existing) if existing != &hash => Err(Error::invalid_input(format!(
             "primitive instrument id '{instrument_id}' has conflicting definitions across portfolio positions"
         ))),
         Some(_) => Ok(()),
         None => {
-            definitions.insert(instrument_id.to_string(), hash);
+            definitions.insert(instrument_id, hash);
             Ok(())
         }
     }
@@ -257,10 +262,10 @@ fn aggregate_paths(
     base_currency: Currency,
     paths: &[PortfolioPrimitivePath],
 ) -> finstack_quant_core::Result<Vec<PortfolioPrimitiveAggregate>> {
-    let mut aggregates = BTreeMap::<String, PortfolioPrimitiveAggregate>::new();
+    let mut aggregates = BTreeMap::<&str, PortfolioPrimitiveAggregate>::new();
     for path in paths {
         let aggregate = aggregates
-            .entry(path.instrument_id.to_string())
+            .entry(path.instrument_id.as_str())
             .or_insert_with(|| PortfolioPrimitiveAggregate {
                 instrument_id: path.instrument_id.clone(),
                 instrument_type: path.instrument_type.clone(),
@@ -297,6 +302,36 @@ mod tests {
     use finstack_quant_valuations::instruments::composite::CompositeInstrument;
     use std::sync::Arc;
     use time::macros::date;
+
+    #[test]
+    fn conflicting_definitions_across_position_workers_are_rejected() -> Result<()> {
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+        let mut builder = Portfolio::builder("PORTFOLIO")
+            .base_currency(Currency::USD)
+            .as_of(date!(2025 - 01 - 01))
+            .entity(Entity::new("ENTITY"));
+        for i in 0..64 {
+            let spot = if i == 63 { 101.0 } else { 100.0 };
+            let equity = Equity::new("SHARED", "EQ", Currency::USD).with_quoted_spot(spot);
+            builder = builder.position(Position::new(
+                format!("P{i}"),
+                "ENTITY",
+                "SHARED",
+                Arc::new(equity),
+                1.0,
+                PositionUnit::Units,
+            )?);
+        }
+        let error = primitive_exposures(&builder.build()?, &MarketContext::new(), &[])
+            .expect_err("the final position conflicts with the first");
+        assert!(
+            error
+                .to_string()
+                .contains("'SHARED' has conflicting definitions")
+        );
+        Ok(())
+    }
 
     #[test]
     fn overlapping_composite_and_direct_positions_report_net_and_gross() -> Result<()> {

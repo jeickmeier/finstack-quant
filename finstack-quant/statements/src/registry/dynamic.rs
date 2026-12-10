@@ -4,6 +4,7 @@ use crate::error::{Error, Result};
 use crate::registry::schema::{MetricDefinition, MetricRegistry};
 use crate::registry::validation::validate_metric_definition;
 use indexmap::{IndexMap, IndexSet};
+use std::sync::LazyLock;
 
 /// Dynamic registry for metric definitions.
 ///
@@ -113,18 +114,26 @@ impl Registry {
     ///
     /// Returns an error if an embedded document is malformed, a metric has an
     /// invalid identifier or formula, its dependency graph is cyclic, or one
-    /// of its fully-qualified identifiers already exists. Each rejected
-    /// document leaves the registry unchanged, although documents loaded
-    /// before it remain available.
+    /// of its fully-qualified identifiers already exists. The entire catalogue
+    /// is staged before any definition is committed.
     pub fn load_builtins(&mut self) -> Result<()> {
-        // Stage the whole catalogue so a rejected document leaves nothing
-        // behind.
-        let mut staged = self.clone();
-        for &json in crate::registry::builtins::builtin_metric_sources() {
-            staged.load_from_json_str(json)?;
-        }
-        *self = staged;
+        // An empty registry always binds the embedded formulas identically.
+        // A populated one must resolve references against its own definitions.
+        static BUILTINS: LazyLock<Result<Registry>> =
+            LazyLock::new(|| Registry::new().with_builtin_documents());
+        *self = if self.metrics.is_empty() {
+            BUILTINS.clone()?
+        } else {
+            self.clone().with_builtin_documents()?
+        };
         Ok(())
+    }
+
+    fn with_builtin_documents(mut self) -> Result<Self> {
+        for &json in crate::registry::builtins::builtin_metric_sources() {
+            self.load_registry(serde_json::from_str(json)?)?;
+        }
+        Ok(self)
     }
 
     /// Load one metric registry document from JSON text.
@@ -536,6 +545,25 @@ mod tests {
                 "a rejected document leaves nothing behind"
             );
         }
+    }
+
+    #[test]
+    fn builtins_bind_to_existing_metrics_only_in_their_own_registry() {
+        let mut registry = Registry::new();
+        load(&mut registry, "fin", &[("revenue", "100")]).unwrap();
+        registry.load_builtins().unwrap();
+        let gross_profit = registry.get("fin.gross_profit").unwrap();
+        assert_eq!(gross_profit.dependencies, ["fin.revenue"]);
+
+        let builtins = Registry::with_builtins().unwrap();
+        assert!(!builtins.has("fin.revenue"));
+        assert!(
+            builtins
+                .get("fin.gross_profit")
+                .unwrap()
+                .dependencies
+                .is_empty()
+        );
     }
 
     #[test]

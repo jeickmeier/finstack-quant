@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use finstack_quant_core::dates::PeriodId;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 
 use super::{
     Check, CheckComparison, CheckContext, CheckFinding, CheckResult, FormulaCheckMode,
@@ -12,7 +12,7 @@ use super::{
 use crate::Result;
 use crate::evaluator::value::Value;
 use crate::evaluator::{
-    EvaluationContext, PeriodHistory, StatementResult, formula::evaluate_value,
+    EvaluationContext, PeriodHistory, ResultCell, StatementResult, formula::evaluate_value,
 };
 use crate::types::{AmountOrScalar, NodeId};
 
@@ -32,8 +32,9 @@ impl Check for FormulaCheckSpec {
     fn execute(&self, context: &CheckContext) -> Result<CheckResult> {
         context.config.validate()?;
         let unit_context = self.unit_context(context)?;
-        let formula = self.compile(&self.formula, &unit_context, "formula")?;
-        let boolean = formula.1;
+        let mut references = IndexSet::new();
+        let (formula, boolean) =
+            self.compile(&self.formula, &unit_context, "formula", &mut references)?;
         match (self.mode, boolean, self.tolerance) {
             (FormulaCheckMode::Predicate, false, _) => {
                 return Err(crate::Error::invalid_input(format!(
@@ -66,7 +67,8 @@ impl Check for FormulaCheckSpec {
         }
         let eligibility = match &self.eligibility {
             Some(text) => {
-                let (expression, boolean) = self.compile(text, &unit_context, "eligibility")?;
+                let (expression, boolean) =
+                    self.compile(text, &unit_context, "eligibility", &mut references)?;
                 if !boolean {
                     return Err(crate::Error::invalid_input(format!(
                         "formula check '{}': the eligibility condition must be Boolean",
@@ -78,8 +80,24 @@ impl Check for FormulaCheckSpec {
             None => None,
         };
 
-        let history = Arc::new(period_history(context.results, context.periods()));
-        let historical_cashflows = Arc::new(period_cashflows(context.results, context.periods()));
+        // Project both expressions onto the same columns. Keep the full timeline
+        // so a lag can reach periods outside the check's scope.
+        let inputs: Vec<_> = references
+            .iter()
+            .filter_map(|node| {
+                context
+                    .results
+                    .get_node(node)
+                    .map(|cells| (node.as_str(), cells))
+            })
+            .collect();
+        let history = Arc::new(period_history(&inputs, context.periods()));
+        let historical_cashflows =
+            Arc::new(if references.iter().any(|node| node.starts_with("cs.")) {
+                period_cashflows(context.results, context.periods())
+            } else {
+                IndexMap::new()
+            });
         let tolerance = self.tolerance.unwrap_or(0.0);
         let mut findings = Vec::new();
         let mut comparisons = Vec::new();
@@ -99,18 +117,14 @@ impl Check for FormulaCheckSpec {
                 Arc::clone(&history),
                 Arc::clone(&historical_cashflows),
             );
-            evaluation.capital_structure_cashflows = context
-                .results
-                .cs_cashflows
-                .as_ref()
-                .map(|cashflows| cashflows.period_snapshot(period.id));
+            evaluation.capital_structure_cashflows = historical_cashflows.get(&period.id).cloned();
             // The typed cells of the run: a cell without a value stays
             // without one, and is consumed only if evaluation reaches it.
-            for (node_id, cells) in &context.results.cells {
+            for (column, (_, cells)) in inputs.iter().enumerate() {
                 let cell = cells
                     .get(&period.id)
                     .map_or(crate::evaluator::cell::Cell::Missing, |cell| cell.to_cell());
-                evaluation.set_cell(node_id, cell)?;
+                evaluation.set_cell_at(column, cell);
             }
 
             if let Some(eligibility) = &eligibility {
@@ -131,7 +145,7 @@ impl Check for FormulaCheckSpec {
             // An invalid formula (division by zero, an undefined domain, an
             // overflow) is an execution error. An unavailable result means
             // the formula needed an observation that has no value.
-            let value = evaluate_value(&formula.0, &mut evaluation, Some(&self.id))?;
+            let value = evaluate_value(&formula, &mut evaluation, Some(&self.id))?;
             let breach_comparison = match (self.mode, value) {
                 (_, Value::Unavailable(_)) => {
                     findings.push(self.incomplete(
@@ -206,14 +220,13 @@ struct CheckUnits {
 
 impl FormulaCheckSpec {
     fn unit_context(&self, context: &CheckContext) -> Result<CheckUnits> {
-        let mut node_types = IndexMap::new();
-        for node in context
-            .model
-            .nodes
-            .keys()
-            .map(NodeId::as_str)
-            .chain(context.results.node_ids())
-        {
+        let mut node_types = IndexMap::with_capacity(context.model.nodes.len());
+        for node in context.model.nodes.keys().map(NodeId::as_str).chain(
+            context
+                .results
+                .node_ids()
+                .filter(|node| !context.model.has_node(node)),
+        ) {
             node_types.insert(
                 NodeId::new(node),
                 super::lookup::validated_input_value_type(self.id(), context, node)?,
@@ -235,12 +248,13 @@ impl FormulaCheckSpec {
         text: &str,
         units: &CheckUnits,
         what: &str,
+        references: &mut IndexSet<String>,
     ) -> Result<(finstack_quant_core::expr::Expr, bool)> {
         let ast = crate::dsl::parse_formula(text)?;
         // Every identifier, including one read only through `lag` or `shift`.
-        let mut references = indexmap::IndexSet::new();
-        crate::utils::formula::collect_identifiers_from_ast(&ast, &mut references, false);
-        for node in references {
+        let first_new = references.len();
+        crate::utils::formula::collect_identifiers_from_ast(&ast, references, false);
+        for node in references.iter().skip(first_new) {
             if !node.starts_with("cs.") && !units.node_types.contains_key(node.as_str()) {
                 return Err(crate::Error::invalid_input(format!(
                     "formula check '{}': the {what} references '{node}', which is not a node \
@@ -275,24 +289,20 @@ impl FormulaCheckSpec {
     }
 }
 
-fn node_columns(results: &StatementResult) -> IndexMap<NodeId, usize> {
-    results
-        .node_ids()
-        .enumerate()
-        .map(|(index, node_id)| (NodeId::new(node_id), index))
-        .collect()
-}
-
 fn period_history(
-    results: &StatementResult,
+    inputs: &[(&str, &IndexMap<PeriodId, ResultCell>)],
     periods: &finstack_quant_core::dates::PeriodPlan,
 ) -> PeriodHistory {
-    let mut history = PeriodHistory::with_periods(Arc::new(node_columns(results)), periods);
+    let columns = inputs
+        .iter()
+        .enumerate()
+        .map(|(index, &(node_id, _))| (NodeId::new(node_id), index))
+        .collect();
+    let mut history = PeriodHistory::with_periods(Arc::new(columns), periods);
     for period in periods {
-        let cells: Vec<Option<crate::evaluator::cell::Cell>> = results
-            .cells
-            .values()
-            .map(|cells| cells.get(&period.id).map(|cell| cell.to_cell()))
+        let cells: Vec<Option<crate::evaluator::cell::Cell>> = inputs
+            .iter()
+            .map(|(_, cells)| cells.get(&period.id).map(|cell| cell.to_cell()))
             .collect();
         let row = cells
             .iter()

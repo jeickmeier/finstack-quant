@@ -5,9 +5,9 @@
 //! and normalize PIK into non-cash principal rows.
 
 use super::engine::PeriodEval;
-use super::{EvaluationContext, Evaluator, PeriodHistory};
+use super::{EvaluationContext, Evaluator};
 use crate::error::Result;
-use crate::evaluator::{DependencyGraph, EvalWarning};
+use crate::evaluator::DependencyGraph;
 use crate::types::{FinancialModelSpec, NodeId};
 use finstack_quant_core::dates::{Date, Period, PeriodId};
 use finstack_quant_core::money::Money;
@@ -17,12 +17,6 @@ use std::sync::Arc;
 
 pub(super) type Instruments =
     IndexMap<String, Arc<dyn finstack_quant_valuations::instruments::Instrument>>;
-type DynamicPeriodEvaluation = (
-    IndexMap<String, crate::evaluator::ResultCell>,
-    crate::evaluator::engine::PeriodRow,
-    Vec<EvalWarning>,
-    crate::capital_structure::CapitalStructureCashflows,
-);
 
 /// Capital-structure inputs of [`Evaluator::evaluate_period_dynamic`].
 pub(crate) struct CapitalStructureRun<'a> {
@@ -82,16 +76,13 @@ impl Evaluator {
     pub(crate) fn evaluate_period_dynamic(
         &mut self,
         eval: PeriodEval<'_>,
-        historical: &Arc<PeriodHistory>,
-        historical_cs: &Arc<
-            IndexMap<PeriodId, crate::capital_structure::CapitalStructureCashflows>,
-        >,
+        context: &mut EvaluationContext,
         cs: CapitalStructureRun<'_>,
         mut mc: Option<(
             crate::forecast::stream::PathId,
             &mut super::engine::McZCache,
         )>,
-    ) -> Result<DynamicPeriodEvaluation> {
+    ) -> Result<crate::capital_structure::CapitalStructureCashflows> {
         let PeriodEval { model, period, .. } = eval;
         let CapitalStructureRun {
             market_ctx,
@@ -122,16 +113,11 @@ impl Evaluator {
         }
         recompute_cs_totals(&mut cs_cashflows, period_id, fx_ctx.as_ref())?;
 
-        let mut context = EvaluationContext::new_with_history(
-            period_id,
-            Arc::clone(historical),
-            Arc::clone(historical_cs),
-        );
         context.set_capital_structure_cashflows(cs_cashflows.clone());
 
         self.evaluate_nodes_in_order(
             eval,
-            &mut context,
+            context,
             mc.as_ref().map(|(seed, _)| *seed),
             None,
             mc.as_mut().map(|(_, cache)| &mut **cache),
@@ -153,7 +139,7 @@ impl Evaluator {
                 model.capital_structure_currency()?,
             )?;
             let waterfall_result = crate::capital_structure::waterfall::execute_waterfall(
-                &context,
+                context,
                 waterfall_spec,
                 cs_state,
                 &contractual_flows,
@@ -211,7 +197,7 @@ impl Evaluator {
         if waterfall_replaced_flows && !cs_affected_nodes.is_empty() {
             self.evaluate_nodes_in_order(
                 eval,
-                &mut context,
+                context,
                 mc.as_ref().map(|(seed, _)| *seed),
                 Some(cs_affected_nodes),
                 mc.as_mut().map(|(_, cache)| &mut **cache),
@@ -234,7 +220,7 @@ impl Evaluator {
                 cs_state,
                 covenants_spec,
                 instruments,
-                &context,
+                context,
                 period,
                 (market_ctx, as_of),
             )?;
@@ -245,16 +231,15 @@ impl Evaluator {
             }
         }
 
-        let (values, row, mut warnings) = context.into_results();
         // The second `evaluate_nodes_in_order` pass re-evaluates cs-affected
         // nodes into the same context, so node-level warnings (e.g.
         // DivisionByZero) can be pushed twice for the same node/period.
         // Deduplicate while preserving first-occurrence order.
-        let mut seen: HashSet<String> = HashSet::with_capacity(warnings.len());
-        warnings.retain(|w| seen.insert(format!("{w:?}")));
-        warnings.append(&mut waterfall_warnings);
+        let mut seen: HashSet<String> = HashSet::with_capacity(context.warnings.len());
+        context.warnings.retain(|w| seen.insert(format!("{w:?}")));
+        context.warnings.append(&mut waterfall_warnings);
         *committed_state = staged_state;
-        Ok((values, row, warnings, period_cs_cashflows))
+        Ok(period_cs_cashflows)
     }
 }
 

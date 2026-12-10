@@ -9,6 +9,41 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, M
 use std::borrow::Cow;
 use std::sync::Arc;
 
+/// Only the built-in discounting pricer opts into this view. A custom
+/// pricer can attach its own meaning to a bond's custom cashflow field.
+struct FixedRateView(Arc<Bond>);
+
+/// Cache a projection-independent schedule for the up and down bucket reprices.
+///
+/// # Arguments
+///
+/// * `context` - Discounting request whose bond, market and valuation date
+///   determine the contractual cashflows used in the curve shocks.
+pub(crate) fn prepare_fixed_schedule(
+    context: &mut MetricContext,
+) -> finstack_quant_core::Result<()> {
+    let bond = context.instrument_as::<Bond>()?;
+    if bond.custom_cashflows.is_some()
+        || bond.has_floating_coupons()
+        || bond
+            .instrument_pricing_overrides
+            .market_quotes
+            .has_price_driver()
+        || bond
+            .scenario_pricing_overrides
+            .scenario_spread_shock_bp
+            .is_some()
+    {
+        return Ok(());
+    }
+    // Rate bumps change discount factors only. Keep the full schedule so
+    // each reprice still applies the normal entitlement and settlement rules.
+    let schedule = bond.full_cashflow_schedule(&context.curves, context.as_of)?;
+    let view = bond.clone().with_custom_cashflows(schedule);
+    context.set_ext(FixedRateView(Arc::new(view)));
+    Ok(())
+}
+
 /// Combined direct rate DV01 on the bond's selected holder valuation basis.
 pub(crate) struct BondDv01Calculator;
 
@@ -110,9 +145,14 @@ impl MetricCalculator for BondBucketedDv01Calculator {
     }
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        super::risk_view::with_bond_risk_view(context, |ctx| {
+        let calculate = |ctx: &mut MetricContext| {
             direct_rate_dv01(ctx, Dv01CalculatorConfig::triangular_key_rate())
-        })
+        };
+        if let Some(view) = context.ext::<FixedRateView>() {
+            let bond = Arc::clone(&view.0);
+            return context.with_instrument(bond, calculate);
+        }
+        super::risk_view::with_bond_risk_view(context, calculate)
     }
 }
 

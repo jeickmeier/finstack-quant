@@ -88,7 +88,7 @@ are tracked separately from performance measurements.
 | `structured_credit_pricing` | `structured-credit` | Deterministic pool/waterfall valuation, cashflows, tranche/pool metrics, and pool-size scaling |
 | `cmo_pricing` | `structured-credit` | Agency CMO sequential, PAC/support, and IO/PO waterfall allocation |
 | `swaption_pricing` | `rates` | Black-76 PV, SABR-implied volatility, Greeks, forward swap rate, and annuity |
-| `fourier_var_pricing` | umbrella | Taylor-approximation historical VaR for a bond with 250/1,000 scenarios; no Fourier or COS pricing |
+| `fourier_var_pricing` | umbrella | Taylor historical VaR for a bond with 250/1,000 single-tenor scenarios and 1,000 three-tenor scenarios with alternating rate grids and rotating factor order |
 | `cashflow_generation` | umbrella | Bond/swap cashflows, fixed schedule construction, and compensated summation |
 | `linear_rates` | `rates` | Deposit, FRA, basis swap, cap/floor PV and Greeks, repo, and interest-rate future |
 | `mc_pricing` | `rates` | Hull-White Bermudan swaption LSMC and tree pricing, with per-price preparation versus a prepared tree |

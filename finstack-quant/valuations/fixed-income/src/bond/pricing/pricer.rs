@@ -6,6 +6,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics;
+use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
 };
@@ -38,6 +39,17 @@ impl BondPricer {
 impl Pricer for BondPricer {
     fn key(&self) -> PricerKey {
         PricerKey::new(InstrumentType::Bond, self.model)
+    }
+
+    fn seed_metric_context(
+        &self,
+        context: &mut MetricContext,
+        metrics: &[MetricId],
+    ) -> finstack_quant_core::Result<()> {
+        if self.model == ModelKey::Discounting && metrics.contains(&MetricId::BucketedDv01) {
+            crate::bond::metrics::dv01::prepare_fixed_schedule(context)?;
+        }
+        Ok(())
     }
 
     fn price_dyn(

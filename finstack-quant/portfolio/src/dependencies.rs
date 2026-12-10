@@ -227,6 +227,9 @@ pub(crate) fn resolved_dependencies(
 #[derive(Debug, Clone, Default)]
 pub struct DependencyIndex {
     inner: FxHashMap<MarketFactorKey, Vec<usize>>,
+    /// Composite keys need live market lookups even when only a constituent
+    /// changed. Track their IDs so a spot query never scans unrelated keys.
+    credit_indices: Vec<CurveId>,
     /// Position indices whose instruments failed to report dependencies.
     /// These are always included in any affected-position query as a
     /// conservative fallback.
@@ -295,6 +298,11 @@ impl DependencyIndex {
         // calls O(n²) for a widely-shared factor. Each entry therefore stays
         // sorted and duplicate-free, matching the bulk construction path.
         for key in keys {
+            if let MarketFactorKey::CreditIndex(id) = &key
+                && !self.inner.contains_key(&key)
+            {
+                self.credit_indices.push(id.clone());
+            }
             self.inner.entry(key).or_default().push(idx);
         }
     }
@@ -353,40 +361,28 @@ impl DependencyIndex {
         keys: &[MarketFactorKey],
         market: &MarketContext,
     ) -> finstack_quant_core::Result<Vec<usize>> {
-        let mut seen = FxHashSet::default();
-        let mut result = Vec::new();
-
-        for &idx in &self.unresolved {
-            if seen.insert(idx) {
-                result.push(idx);
-            }
+        let mut matches = Vec::new();
+        if !self.unresolved.is_empty() {
+            matches.push(self.unresolved.as_slice());
         }
 
-        let has_fx_change = keys
-            .iter()
-            .any(|key| matches!(key, MarketFactorKey::Fx { .. }));
+        let mut has_fx_change = false;
         for key in keys {
-            for &idx in self.positions_for_key(key) {
-                if seen.insert(idx) {
-                    result.push(idx);
-                }
+            if matches!(key, MarketFactorKey::Fx { .. }) {
+                has_fx_change = true;
+            } else if let Some(indices) = self.inner.get(key) {
+                matches.push(indices.as_slice());
             }
         }
-        for (indexed_key, indices) in &self.inner {
-            let MarketFactorKey::CreditIndex(index_id) = indexed_key else {
-                continue;
-            };
-            if !keys.contains(indexed_key)
-                && !credit_index_keys(market, index_id)?
+        for index_id in &self.credit_indices {
+            let index_key = MarketFactorKey::CreditIndex(index_id.clone());
+            // Direct replacements were already included and need no lookup.
+            if !keys.contains(&index_key)
+                && credit_index_keys(market, index_id)?
                     .iter()
                     .any(|key| keys.contains(key))
             {
-                continue;
-            }
-            for &idx in indices {
-                if seen.insert(idx) {
-                    result.push(idx);
-                }
+                matches.push(self.positions_for_key(&index_key));
             }
         }
         if has_fx_change {
@@ -398,17 +394,12 @@ impl DependencyIndex {
             // stress manifest contains multiple FX pairs.
             for (indexed_key, indices) in &self.inner {
                 if matches!(indexed_key, MarketFactorKey::Fx { .. }) {
-                    for &idx in indices {
-                        if seen.insert(idx) {
-                            result.push(idx);
-                        }
-                    }
+                    matches.push(indices.as_slice());
                 }
             }
         }
 
-        result.sort_unstable();
-        Ok(result)
+        Ok(union_positions(&matches, self.indexed_positions))
     }
 
     /// Position indices whose instruments failed to report dependencies.
@@ -437,6 +428,37 @@ impl DependencyIndex {
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty() && self.unresolved.is_empty()
     }
+}
+
+/// Each posting is sorted and unique. Sparse unions only touch matching
+/// indices. A dense mask bounds temporary storage when many factors overlap.
+fn union_positions(postings: &[&[usize]], position_count: usize) -> Vec<usize> {
+    match postings {
+        [] => return Vec::new(),
+        [only] => return only.to_vec(),
+        _ => {}
+    }
+    let count = postings
+        .iter()
+        .fold(0usize, |count, indices| count.saturating_add(indices.len()));
+    if count <= position_count {
+        let mut indices = postings.concat();
+        indices.sort_unstable();
+        indices.dedup();
+        return indices;
+    }
+
+    let mut marked = vec![false; position_count];
+    for &indices in postings {
+        for &index in indices {
+            marked[index] = true;
+        }
+    }
+    marked
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, hit)| hit.then_some(index))
+        .collect()
 }
 
 #[cfg(test)]
@@ -516,6 +538,15 @@ pub(crate) mod tests {
         )
         .expect("position");
         let dependency_index = DependencyIndex::build(&[position]);
+        assert_eq!(
+            dependency_index
+                .affected_positions(
+                    &[MarketFactorKey::CreditIndex("INDEX".into())],
+                    &MarketContext::new()
+                )
+                .expect("direct replacement needs no credit-index lookup"),
+            vec![0]
+        );
         let issuer = HazardCurve::builder("ISSUER-HZ")
             .base_date(as_of)
             .recovery_rate(0.4)
@@ -621,6 +652,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn affected_positions_unions_sparse_and_heavily_overlapping_keys_in_order() {
+        let a = MarketFactorKey::spot("A");
+        let b = MarketFactorKey::spot("B");
+        let index = DependencyIndex {
+            inner: FxHashMap::from_iter([(a.clone(), vec![1, 4]), (b.clone(), vec![0, 4])]),
+            unresolved: vec![3],
+            indexed_positions: 6,
+            ..Default::default()
+        };
+        let market = MarketContext::new();
+        assert_eq!(
+            index.affected_positions(&[], &market).expect("unresolved"),
+            vec![3]
+        );
+        for keys in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone(), b, a]] {
+            assert_eq!(
+                index.affected_positions(&keys, &market).expect("union"),
+                vec![0, 1, 3, 4],
+            );
+        }
+    }
+
+    #[test]
     fn affected_positions_conservatively_includes_all_fx_dependencies() {
         let direct = MarketFactorKey::fx(Currency::EUR, Currency::USD);
         let triangulated_cross = MarketFactorKey::fx(Currency::EUR, Currency::JPY);
@@ -629,6 +683,7 @@ pub(crate) mod tests {
             inner,
             unresolved: Vec::new(),
             indexed_positions: 12,
+            ..Default::default()
         };
 
         assert_eq!(

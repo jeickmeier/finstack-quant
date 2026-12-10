@@ -17,7 +17,6 @@
 //! native PV and no matrix quote fail closed.
 
 use crate::error::Result;
-use crate::evaluation::try_map_positions;
 use crate::types::{EntityId, PositionId};
 use crate::valuation::PortfolioValuation;
 use finstack_quant_core::FxHashSet;
@@ -245,7 +244,7 @@ pub struct SkippedMetric {
 
 /// Aggregate metrics from portfolio valuation results.
 ///
-/// Collects position metrics (in parallel when enabled), FX-converts summable
+/// Collects position metrics, FX-converts summable
 /// metrics to the portfolio base currency, rolls those up by entity and
 /// portfolio total, and stores non-summable metrics per position in native
 /// currency.
@@ -287,11 +286,9 @@ pub struct SkippedMetric {
 ///
 /// [`Result`] with a populated [`PortfolioMetrics`] structure.
 ///
-/// # Parallelism
+/// # Ordering
 ///
-/// Per-position metrics are collected in parallel using rayon and then
-/// deterministically aggregated with a serial Neumaier fold to ensure
-/// consistency across runs.
+/// Position and entity sums use a deterministic Neumaier fold in valuation order.
 ///
 /// # References
 ///
@@ -310,45 +307,101 @@ pub fn aggregate_metrics(
     market: &MarketContext,
 ) -> Result<PortfolioMetrics> {
     let base_currency = valuation.total_base_currency.currency();
-    let as_of = valuation.as_of;
 
-    let position_entries: Vec<_> = valuation.position_values.iter().collect();
+    // Resolve FX in valuation order before any sums, so missing quotes still
+    // take precedence over arithmetic errors. Only stage borrowed inputs.
+    let mut positions = Vec::with_capacity(valuation.position_values.len());
+    for (id, position) in &valuation.position_values {
+        if let Some(result) = &position.valuation_result {
+            let rate = fx_rate_for_position(position, base_currency, market, valuation.as_of)?;
+            positions.push((id, position, &result.measures, rate));
+        }
+    }
 
-    let collect_position =
-        |(position_id, position_value): (&PositionId, &crate::valuation::PositionValue)| {
-            position_value.valuation_result.as_ref().map(|val_result| {
-                let metrics: IndexMap<MetricId, f64> = val_result
-                    .measures
-                    .iter()
-                    .map(|(id, v)| {
-                        let scaled = scale_position_metric(id, *v, position_value.metric_scale);
-                        (id.clone(), scaled)
-                    })
-                    .collect();
-                let fx_rate = fx_rate_for_position(position_value, base_currency, market, as_of)?;
-                Ok(PositionMetricData {
-                    position_id: (*position_id).clone(),
-                    entity_id: position_value.entity_id.clone(),
-                    currency: position_value.value_native.currency(),
-                    metrics,
-                    fx_rate,
-                })
-            })
-        };
+    // Keep each metric's totals together. Draining a separate ordered map
+    // from the front would shift all remaining qualified keys on every row.
+    let mut totals: IndexMap<&MetricId, MetricTotals<'_>> = IndexMap::new();
+    let mut by_position = IndexMap::with_capacity(positions.len());
+    let mut skipped_metrics = Vec::new();
+    let mut unaggregated = FxHashSet::default();
 
-    let collected: Vec<PositionMetricData> =
-        try_map_positions(&position_entries, |&(position_id, position_value)| {
-            collect_position((position_id, position_value)).transpose()
-        })?
-        .into_iter()
-        .flatten()
-        .collect();
+    for (position_id, position, measures, fx_rate) in positions {
+        let mut metrics = IndexMap::with_capacity(measures.len());
+        for (metric_id, &raw) in measures {
+            if !is_additive_metric(metric_id) {
+                unaggregated.insert(metric_id.as_str());
+                metrics.insert(metric_id.clone(), raw);
+                continue;
+            }
 
-    let mut metrics = aggregate_collected_metrics(collected)?;
-    metrics
-        .degraded_positions
-        .clone_from(&valuation.degraded_positions);
-    Ok(metrics)
+            let value = raw * position.metric_scale;
+            metrics.insert(metric_id.clone(), value);
+            if !value.is_finite() {
+                tracing::warn!(
+                    metric_id = %metric_id,
+                    %position_id,
+                    value,
+                    "Skipping non-finite metric value"
+                );
+                skipped_metrics.push(SkippedMetric {
+                    position_id: position_id.clone(),
+                    metric_id: metric_id.to_string(),
+                    value,
+                });
+                continue;
+            }
+
+            let value_base = value * fx_rate;
+            let metric = totals.entry(metric_id).or_default();
+            metric.total.add(value_base)?;
+            metric
+                .by_entity
+                .entry(&position.entity_id)
+                .or_default()
+                .add(value_base)?;
+        }
+        by_position.insert(
+            position_id.clone(),
+            PositionMetrics {
+                currency: position.value_native.currency(),
+                metrics,
+            },
+        );
+    }
+
+    let mut aggregated = IndexMap::with_capacity(totals.len());
+    for (id, metric) in totals {
+        let total = metric.total.get_total()?;
+        let mut by_entity = IndexMap::with_capacity(metric.by_entity.len());
+        for (entity, sum) in metric.by_entity {
+            by_entity.insert(entity.clone(), sum.get_total()?);
+        }
+        aggregated.insert(
+            id.clone(),
+            AggregatedMetric {
+                metric_id: id.to_string(),
+                total,
+                by_entity,
+            },
+        );
+    }
+
+    let mut unaggregated_metrics: Vec<_> = unaggregated.into_iter().map(str::to_owned).collect();
+    unaggregated_metrics.sort_unstable();
+
+    Ok(PortfolioMetrics {
+        aggregated,
+        by_position,
+        skipped_metrics,
+        degraded_positions: valuation.degraded_positions.clone(),
+        unaggregated_metrics,
+    })
+}
+
+#[derive(Default)]
+struct MetricTotals<'a> {
+    total: NeumaierAccumulator,
+    by_entity: IndexMap<&'a EntityId, NeumaierAccumulator>,
 }
 
 /// Compute the FX conversion factor from a position's native currency to base currency.
@@ -388,129 +441,6 @@ fn fx_rate_for_position(
     Err(crate::Error::FxConversionFailed {
         from: native_currency,
         to: base_currency,
-    })
-}
-
-/// Scale a position metric by the position size when it is additive.
-///
-/// Only metrics on the `is_additive_metric` allowlist (currency-denominated and
-/// linear in position size, including bucketed composite keys) scale; ratios such
-/// as `ytm` or `duration` are size-independent and pass through unchanged.
-fn scale_position_metric(metric_id: &MetricId, value: f64, metric_scale: f64) -> f64 {
-    if is_additive_metric(metric_id) {
-        value * metric_scale
-    } else {
-        value
-    }
-}
-
-/// Collected per-position metric data ready for aggregation.
-#[derive(Clone)]
-struct PositionMetricData {
-    position_id: PositionId,
-    entity_id: EntityId,
-    currency: Currency,
-    metrics: IndexMap<MetricId, f64>,
-    fx_rate: f64,
-}
-
-/// Aggregate collected position metric data into portfolio metrics.
-fn aggregate_collected_metrics(collected: Vec<PositionMetricData>) -> Result<PortfolioMetrics> {
-    let n = collected.len();
-    let mut by_position: IndexMap<PositionId, PositionMetrics> = IndexMap::with_capacity(n);
-
-    // IndexMap keeps aggregated/by_entity insertion order stable for snapshots.
-    let mut metric_values: IndexMap<MetricId, NeumaierAccumulator> = IndexMap::new();
-    let mut entity_values: IndexMap<MetricId, IndexMap<EntityId, NeumaierAccumulator>> =
-        IndexMap::new();
-    let mut skipped_metrics: Vec<SkippedMetric> = Vec::new();
-    let mut unaggregated: FxHashSet<String> = FxHashSet::default();
-
-    for data in collected {
-        let fx_rate = data.fx_rate;
-        let entity_id = data.entity_id;
-
-        for (metric_id, value) in &data.metrics {
-            let metric_name = metric_id.as_str();
-            if !is_additive_metric(metric_id) {
-                unaggregated.insert(metric_name.to_string());
-            } else {
-                if !value.is_finite() {
-                    tracing::warn!(
-                        metric_id = %metric_name,
-                        position_id = %data.position_id,
-                        value,
-                        "Skipping non-finite metric value"
-                    );
-                    skipped_metrics.push(SkippedMetric {
-                        position_id: data.position_id.clone(),
-                        metric_id: metric_name.to_string(),
-                        value: *value,
-                    });
-                    continue;
-                }
-
-                let value_base = *value * fx_rate;
-
-                metric_values
-                    .entry(metric_id.clone())
-                    .or_default()
-                    .add(value_base)?;
-
-                entity_values
-                    .entry(metric_id.clone())
-                    .or_default()
-                    .entry(entity_id.clone())
-                    .or_default()
-                    .add(value_base)?;
-            }
-        }
-
-        by_position.insert(
-            data.position_id,
-            PositionMetrics {
-                currency: data.currency,
-                metrics: data.metrics,
-            },
-        );
-    }
-
-    let mut aggregated: IndexMap<MetricId, AggregatedMetric> =
-        IndexMap::with_capacity(metric_values.len());
-
-    for (metric_id, values) in metric_values {
-        let total = values.get_total()?;
-
-        let by_entity: IndexMap<EntityId, f64> = entity_values
-            .shift_remove(&metric_id)
-            .into_iter()
-            .flat_map(|entity_map| {
-                entity_map
-                    .into_iter()
-                    .map(|(eid, vals)| vals.get_total().map(|v| (eid, v)))
-            })
-            .collect::<finstack_quant_core::Result<_>>()?;
-
-        let metric_string = metric_id.to_string();
-        aggregated.insert(
-            metric_id,
-            AggregatedMetric {
-                metric_id: metric_string,
-                total,
-                by_entity,
-            },
-        );
-    }
-
-    let mut unaggregated_metrics: Vec<String> = unaggregated.into_iter().collect();
-    unaggregated_metrics.sort_unstable();
-
-    Ok(PortfolioMetrics {
-        aggregated,
-        by_position,
-        skipped_metrics,
-        degraded_positions: Vec::new(),
-        unaggregated_metrics,
     })
 }
 
@@ -753,15 +683,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn aggregate_metrics_reports_fx_errors_in_position_order() {
+    fn metric_valuation(
+        rows: impl IntoIterator<Item = (&'static str, Currency, IndexMap<MetricId, f64>)>,
+    ) -> PortfolioValuation {
         let as_of = date!(2024 - 01 - 01);
-        let entity_id = EntityId::from("ENTITY".to_string());
         let mut position_values = IndexMap::new();
-        for (position_id, currency) in [("FIRST_EUR", Currency::EUR), ("SECOND_GBP", Currency::GBP)]
-        {
-            let position_id = PositionId::from(position_id.to_string());
-            let measures = IndexMap::from([(MetricId::Dv01, 1.0)]);
+        for (i, (entity, currency, measures)) in rows.into_iter().enumerate() {
+            let position_id = PositionId::new(format!("P{i}"));
             let valuation_result = ValuationResult::stamped(
                 position_id.as_str(),
                 as_of,
@@ -772,7 +700,7 @@ mod tests {
                 position_id.clone(),
                 PositionValue {
                     position_id,
-                    entity_id: entity_id.clone(),
+                    entity_id: EntityId::new(entity),
                     value_native: Money::from((0_i64, currency)),
                     value_base: Money::from((0_i64, Currency::USD)),
                     fx_rate: None,
@@ -785,7 +713,7 @@ mod tests {
                 },
             );
         }
-        let valuation = PortfolioValuation {
+        PortfolioValuation {
             as_of,
             position_values,
             total_base_currency: Money::from((0_i64, Currency::USD)),
@@ -793,100 +721,79 @@ mod tests {
             degraded_positions: Vec::new(),
             fx_collapse_policy: FxConversionPolicy::CashflowDate,
             provenance: None,
-        };
+        }
+    }
+
+    #[test]
+    fn aggregate_metrics_reports_fx_errors_in_position_order() {
+        let valuation = metric_valuation(
+            [Currency::EUR, Currency::GBP]
+                .map(|currency| ("ENTITY", currency, IndexMap::from([(MetricId::Dv01, 1.0)]))),
+        );
         let market =
             MarketContext::new().insert_fx(FxMatrix::new(Arc::new(SimpleFxProvider::new()), None));
 
         let error = aggregate_metrics(&valuation, &market)
             .expect_err("both positions have missing FX quotes");
-        let message = error.to_string();
-        assert!(
-            message.contains("EUR"),
-            "logical first position must win: {message}"
-        );
-        assert!(
-            !message.contains("GBP"),
-            "later position error must not win: {message}"
-        );
-    }
-
-    // IndexMap determinism
-
-    /// `aggregate_collected_metrics` uses `IndexMap` so the iteration
-    /// order of `PortfolioMetrics.aggregated` and
-    /// `AggregatedMetric.by_entity` matches the insertion order of
-    /// metric IDs and entity IDs across repeated calls with the same
-    /// input. This guarantees deterministic CSV / JSON snapshots for
-    /// downstream tooling; a `HashMap`-backed implementation would
-    /// produce different orderings across CI runs.
-    #[test]
-    fn aggregate_metrics_output_order_is_deterministic_within_a_run() {
-        fn make_data(name: &str, entity: &str) -> PositionMetricData {
-            let mut metrics = indexmap::IndexMap::new();
-            metrics.insert(MetricId::Dv01, 100.0);
-            metrics.insert(MetricId::Cs01, 50.0);
-            metrics.insert(MetricId::Fx01, 25.0);
-            PositionMetricData {
-                position_id: PositionId::from(name.to_string()),
-                entity_id: EntityId::from(entity.to_string()),
-                currency: Currency::USD,
-                fx_rate: 1.0,
-                metrics,
+        assert!(matches!(
+            error,
+            crate::Error::FxConversionFailed {
+                from: Currency::EUR,
+                ..
             }
-        }
-
-        let collected = vec![
-            make_data("POS_A", "ENTITY_X"),
-            make_data("POS_B", "ENTITY_Y"),
-            make_data("POS_C", "ENTITY_X"),
-        ];
-        let a = aggregate_collected_metrics(collected.clone()).expect("finite metrics");
-        let b = aggregate_collected_metrics(collected).expect("finite metrics");
-
-        let a_order: Vec<_> = a.aggregated.keys().cloned().collect();
-        let b_order: Vec<_> = b.aggregated.keys().cloned().collect();
-        assert_eq!(
-            a_order, b_order,
-            "aggregated metric order must be deterministic across calls"
-        );
-
-        // Also verify by_entity ordering is deterministic.
-        for (key, agg) in &a.aggregated {
-            let a_entities: Vec<_> = agg.by_entity.keys().cloned().collect();
-            let b_entities: Vec<_> = b
-                .aggregated
-                .get(key)
-                .expect("same key")
-                .by_entity
-                .keys()
-                .cloned()
-                .collect();
-            assert_eq!(
-                a_entities, b_entities,
-                "by_entity order for {key} must be deterministic"
-            );
-        }
+        ));
     }
+
+    #[test]
+    fn aggregate_metrics_preserves_first_seen_metric_and_entity_order() {
+        let a = MetricId::composite(&MetricId::Cs01, &["A"]);
+        let b = MetricId::composite(&MetricId::Cs01, &["B"]);
+        let valuation = metric_valuation([
+            (
+                "Y",
+                Currency::USD,
+                IndexMap::from([(b.clone(), 3.0), (a.clone(), f64::NAN)]),
+            ),
+            (
+                "X",
+                Currency::USD,
+                IndexMap::from([(a.clone(), 5.0), (b.clone(), 7.0)]),
+            ),
+            (
+                "Y",
+                Currency::USD,
+                IndexMap::from([(b.clone(), -1.0), (a.clone(), 2.0)]),
+            ),
+        ]);
+        let result = aggregate_metrics(&valuation, &MarketContext::new()).expect("valid metrics");
+        assert!(result.aggregated.keys().eq([&b, &a]));
+        let entities = |key: &MetricId| {
+            result.aggregated[key]
+                .by_entity
+                .iter()
+                .map(|(id, total)| (id.as_str(), *total))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(entities(&b), [("Y", 2.0), ("X", 7.0)]);
+        assert_eq!(entities(&a), [("X", 5.0), ("Y", 2.0)]);
+        assert_eq!(result.skipped_metrics.len(), 1);
+        assert_eq!(result.skipped_metrics[0].metric_id, a.as_str());
+        assert!(result.by_position["P0"].metrics[&a].is_nan());
+    }
+
     #[test]
     fn streaming_metric_totals_preserve_mixed_sign_cancellation() {
         let metric = MetricId::Dv01;
-        let collected = [1e16, 1.0, -1e16]
-            .into_iter()
-            .enumerate()
-            .map(|(index, value)| PositionMetricData {
-                position_id: format!("P{index}").into(),
-                entity_id: "ENTITY".into(),
-                currency: Currency::USD,
-                metrics: IndexMap::from([(metric.clone(), value)]),
-                fx_rate: 1.0,
-            })
-            .collect();
-        let result = aggregate_collected_metrics(collected).expect("finite metrics");
+        let valuation = metric_valuation([1e16, 1.0, -1e16].map(|value| {
+            (
+                "ENTITY",
+                Currency::USD,
+                IndexMap::from([(metric.clone(), value)]),
+            )
+        }));
+        let result = aggregate_metrics(&valuation, &MarketContext::new()).expect("finite metrics");
         assert_eq!(result.aggregated[&metric].total, 1.0);
-        assert_eq!(
-            result.aggregated[&metric].by_entity[&EntityId::new("ENTITY")],
-            1.0
-        );
+        assert_eq!(result.aggregated[&metric].by_entity["ENTITY"], 1.0);
         assert_eq!(result.by_position.len(), 3);
     }
 }
