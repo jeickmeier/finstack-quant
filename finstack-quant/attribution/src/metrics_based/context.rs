@@ -14,7 +14,7 @@ use finstack_quant_valuations::results::ValuationResult;
 use std::sync::Arc;
 
 use super::shifts::{
-    CreditKeyRateBucket, RateCurveFamily, average_over, extract_credit_keyrates,
+    CreditKeyRateBucket, CreditMoveBasis, RateCurveFamily, average_over, extract_credit_keyrates,
     extract_hazard_intensity_keyrates, extract_keyrate_per_curve, measure_credit_curve_shift_bp,
     measure_parallel_hazard_shift_bp, measure_per_tenor_rate_shift, measure_rate_curve_shift_bp,
     measure_scalar_native_amount_diff,
@@ -51,6 +51,8 @@ pub(super) struct MetricsContext<'a> {
     pub(super) time_period_days: f64,
     /// Opening valuation date of the attribution window.
     pub(super) as_of_t0: Date,
+    /// Closing valuation date of the attribution window.
+    pub(super) as_of_t1: Date,
     pub(super) ccy: Currency,
     pub(super) market_deps: MarketDependencies,
     pub(super) rates_curve_ids: Vec<CurveId>,
@@ -62,6 +64,16 @@ pub(super) struct MetricsContext<'a> {
 }
 
 impl<'a> MetricsContext<'a> {
+    /// Where this window's credit moves are measured.
+    pub(super) fn credit_basis(&self) -> CreditMoveBasis<'_> {
+        CreditMoveBasis {
+            opening: self.market_t0,
+            rolled: &self.market_t0_rolled,
+            closing: self.market_t1,
+            as_of: self.as_of_t1,
+        }
+    }
+
     /// Factor P&L in the attribution currency. A non-finite `amount` is noted
     /// on `attribution`, sets `invalid`, and yields zero.
     pub(super) fn money(
@@ -164,11 +176,17 @@ impl<'a> MetricsContext<'a> {
                     .collect(),
             );
         }
+        let credit_basis = CreditMoveBasis {
+            opening: market_t0,
+            rolled: &market_t0_rolled,
+            closing: market_t1,
+            as_of: as_of_t1,
+        };
         let credit_keyrates = extract_credit_keyrates(
             &val_t0.measures,
             &market_deps.curves.credit_curves,
             market_t0,
-            market_t1,
+            &credit_basis,
             &finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default(),
         )?;
         let hazard_keyrates = extract_hazard_intensity_keyrates(
@@ -194,7 +212,7 @@ impl<'a> MetricsContext<'a> {
                 finstack_quant_valuations::metrics::MetricId::CrossGammaCreditVol.as_str(),
             );
         let (avg_credit_shift_bp, credit_curves_measured) =
-            average_credit(&market_deps, market_t0, market_t1, require_par_spread)?;
+            average_credit(&market_deps, &credit_basis, require_par_spread)?;
         let direct_credit = credit_keyrates.is_empty()
             && !val_t0
                 .measures
@@ -273,6 +291,7 @@ impl<'a> MetricsContext<'a> {
             val_t0,
             time_period_days: (as_of_t1 - as_of_t0).whole_days() as f64,
             as_of_t0,
+            as_of_t1,
             ccy: val_t1.value.currency(),
             market_deps,
             rates_curve_ids,
@@ -299,20 +318,19 @@ impl<'a> MetricsContext<'a> {
 
 fn average_credit(
     deps: &MarketDependencies,
-    t0: &MarketContext,
-    t1: &MarketContext,
+    basis: &CreditMoveBasis<'_>,
     require_par_spread: bool,
 ) -> finstack_quant_core::Result<(Option<f64>, usize)> {
     let mut shifts = Vec::with_capacity(deps.curves.credit_curves.len());
     for id in &deps.curves.credit_curves {
         if !require_par_spread
-            && let Ok(h0) = t0.get_hazard(id.as_str())
+            && let Ok(h0) = basis.opening.get_hazard(id.as_str())
             && h0.hazard_calibration().is_none()
         {
             continue;
         }
         if let Some(shift) = crate::pnl_support::measured_unless_missing(
-            measure_credit_curve_shift_bp(id.as_str(), t0, t1),
+            measure_credit_curve_shift_bp(id.as_str(), basis),
         )? {
             shifts.push(shift);
         }

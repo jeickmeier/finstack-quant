@@ -441,6 +441,15 @@
   "BasketExpense": ["type"],
   "BasketPricingConfig": ["fx_policy"],
   "BasketSelector": ["type"],
+  "BenchmarkRelativeContribution": [
+    "active_return",
+    "allocation_effect",
+    "benchmark_return",
+    "group_dimension",
+    "interaction_effect",
+    "residual",
+    "selection_effect"
+  ],
   "BermudanCallProvision": ["call_dates", "lockout_end", "price_pct_of_par"],
   "BermudanSchedule": ["exercise_dates", "lockout_end"],
   "BermudanSwaption": [
@@ -2760,6 +2769,7 @@
   "FactorModelConfigSchema": [],
   "FactorNode": ["children", "factor_id", "filter"],
   "FactorPnlProfile": ["base_currency", "factor_id", "position_ids", "position_pnls", "shifts"],
+  "FactorReturnContribution": ["contribution", "exposure", "factor", "factor_return"],
   "FactorTimeSeries": ["dates", "factors", "r_squared", "r_squared_avg", "residuals"],
   "FactorType": [],
   "FadeToTargetParams": ["half_life", "max", "min", "shape", "start", "target"],
@@ -3521,6 +3531,7 @@
   "GridMode": [],
   "GridPosition": ["cell", "sector", "total_return", "weight"],
   "GridSectorEffect": ["allocation_effect", "cell", "sector", "selection_effect"],
+  "GroupContribution": ["contribution", "key"],
   "GrowthPctParams": ["max", "min", "rate", "start"],
   "GrowthRateConsistency": ["max_decline_pct", "max_period_growth_pct", "nodes", "scope"],
   "Haircut01": ["collateral_value", "current_haircut", "pv_change"],
@@ -3813,6 +3824,7 @@
     "revolvers",
     "term_loans"
   ],
+  "InstrumentContribution": ["active_contribution", "contribution", "id", "return", "weight"],
   "InstrumentCurves": ["credit_curves", "discount_curves", "forward_curves", "inflation_curves"],
   "InstrumentCurves1": ["credit_curves", "discount_curves", "forward_curves", "inflation_curves"],
   "InstrumentEnvelope": ["instrument", "schema"],
@@ -5814,6 +5826,16 @@
     "retained_earnings_node",
     "tolerance"
   ],
+  "ReturnContributionFactor": ["exposure", "factor", "factor_return"],
+  "ReturnContributionPosition": [
+    "benchmark_return",
+    "benchmark_weight",
+    "groups",
+    "id",
+    "market_value",
+    "return",
+    "weight"
+  ],
   "ReturnContributionResult": [
     "benchmark_relative",
     "factor_contribution",
@@ -5823,6 +5845,8 @@
     "specific_return",
     "warnings"
   ],
+  "ReturnContributionSpec": ["factors", "positions", "weighting"],
+  "ReturnContributionWeighting": [],
   "ReturnFloorKind": [],
   "ReturnFloorSpec": ["issue_price", "kind", "window"],
   "ReturnKind": [],

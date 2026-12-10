@@ -134,7 +134,7 @@ fn test_bond_attribution_parallel() {
     // - Single factor (rates only): < 1%
     // - Multiple interacting factors: < 5%
     // - Large market moves with convexity: < 10%
-    let residual_pct = attribution.meta.residual_pct.abs();
+    let residual_pct = attribution.meta.residual_pct.expect("non-zero total").abs();
     assert!(
         residual_pct < 5.0,
         "Residual percentage should be < 5% for parallel attribution, got {:.2}%",

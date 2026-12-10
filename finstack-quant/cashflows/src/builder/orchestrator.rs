@@ -714,7 +714,10 @@ impl CashFlowBuilder {
     ///   inputs must be present for every observation.
     /// * `as_of` - Valuation date for publication qualification. Earlier releases
     ///   require exact fixings. On this date the benchmark must be marked released
-    ///   in the market to consume its fixing.
+    ///   in the market to consume its fixing. A market declaring its fixings
+    ///   known through a later date
+    ///   ([`MarketContext::with_fixings_known_through`](finstack_quant_core::market_data::context::MarketContext::with_fixings_known_through))
+    ///   moves this publication cutoff to that date.
     pub fn build_as_of(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
@@ -723,12 +726,19 @@ impl CashFlowBuilder {
         self.build_with_cutoff(Some(curves), Some(as_of))
     }
 
+    /// Build with an optional publication cutoff, moved to the market's
+    /// fixings-known-through date when that is later.
     pub(crate) fn build_with_cutoff(
         &self,
         curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
         observation_date: Option<Date>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.compile_plan()?.project(curves, observation_date)
+        let cutoff = observation_date.map(|as_of| {
+            curves
+                .and_then(|market| market.get_fixings_known_through())
+                .map_or(as_of, |known| known.max(as_of))
+        });
+        self.compile_plan()?.project(curves, cutoff)
     }
 
     /// Compile the coupon schedule and project exact `(year_fraction, rate)` per period.

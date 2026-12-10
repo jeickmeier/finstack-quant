@@ -3,7 +3,9 @@
 use super::engine::*;
 use crate::AttributionRequest;
 use crate::factors::{MarketRestoreFlags, MarketSnapshot};
-use crate::metrics_based::shifts::{CreditKeyRateBucket, measure_credit_curve_shift_bp};
+use crate::metrics_based::shifts::{
+    CreditKeyRateBucket, CreditMoveBasis, measure_credit_curve_shift_bp,
+};
 use crate::model_params::ModelParamsSnapshot;
 use crate::pnl_support::*;
 use crate::{AttributionFactor, MoveUnit};
@@ -50,6 +52,49 @@ pub(super) struct Horizon<'a> {
     as_of_t1: Date,
     /// The instrument's value on `market` at `as_of_t1`.
     pub(super) pv: Money,
+}
+
+/// The horizon market with every recipe-calibrated credit curve requoted at
+/// T₁: its surviving opening pillars become dated par quotes priced on the
+/// rolled curve, and the curve is recalibrated to them (survival unchanged).
+/// Quote-space CS01 replays need that T₁ recipe; a same-day window keeps the
+/// opening market.
+///
+/// # Errors
+///
+/// Propagates replay failures (no surviving pillar, survival drift).
+pub(super) fn requoted_credit_market(
+    horizon: &Horizon<'_>,
+    curve_ids: &[CurveId],
+    provider: &dyn RecalibrationProvider,
+) -> Result<MarketContext> {
+    if horizon.as_of_t1 <= horizon.as_of_t0 {
+        return Ok(horizon.opening.clone());
+    }
+    let source = Arc::new(horizon.opening.clone());
+    let target = Arc::new(horizon.market.clone());
+    let mut market = horizon.market.clone();
+    for curve_id in curve_ids {
+        let Ok(hazard) = horizon.opening.get_hazard(curve_id.as_str()) else {
+            continue;
+        };
+        if hazard.hazard_calibration().is_none() {
+            continue;
+        }
+        let discount_curve_id = provider.get_hazard_discount_curve_id(&hazard)?;
+        let requoted = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
+            hazard,
+            source_market: Arc::clone(&source),
+            target_market: Arc::clone(&target),
+            discount_curve_id,
+            doc_clause: None,
+            cds_valuation_convention: None,
+            deal_quote_override: None,
+            action: HazardRecalibrationAction::TimeRollReplay,
+        })?;
+        market.insert_mut(requoted.as_ref().clone())?;
+    }
+    Ok(market)
 }
 
 impl<'a> Horizon<'a> {
@@ -404,12 +449,16 @@ pub(super) fn bump_credit_keyrates(
     }
 }
 
+/// Inputs of [`compute_credit_factor`]: the horizon, its credit-requoted
+/// market and value there, where moves are measured, the curve and its paired
+/// buckets.
 pub(super) struct CreditFactorInputs<'a> {
-    pub(super) instrument: &'a Arc<dyn Instrument>,
-    pub(super) market_t0: &'a MarketContext,
-    pub(super) market_t1: &'a MarketContext,
-    pub(super) as_of_t0: Date,
-    pub(super) pv_t0: Money,
+    pub(super) horizon: &'a Horizon<'a>,
+    /// [`requoted_credit_market`]: the expansion point of the CS01s.
+    pub(super) credit_market: &'a MarketContext,
+    /// The instrument's value on `credit_market`.
+    pub(super) centre: Money,
+    pub(super) basis: &'a CreditMoveBasis<'a>,
     pub(super) curve_id: &'a CurveId,
     pub(super) config: &'a TaylorAttributionConfig,
     pub(super) keyrate: Option<&'a [CreditKeyRateBucket]>,
@@ -417,15 +466,15 @@ pub(super) struct CreditFactorInputs<'a> {
     pub(super) repricings: &'a mut usize,
 }
 
-/// Sum every paired quote-space CS01 and exact quote move when buckets exist.
-/// Aggregate CS01 uses an average spread shift when no bucket risk is supplied.
+/// Sum every paired quote-space CS01 and par-spread move when buckets exist.
+/// Aggregate CS01 uses the average pillar move when no bucket risk is
+/// supplied. CS01s are measured at the horizon on the requoted credit market.
 pub(super) fn compute_credit_factor(inputs: CreditFactorInputs<'_>) -> Result<TaylorFactorResult> {
     let CreditFactorInputs {
-        instrument,
-        market_t0,
-        market_t1,
-        as_of_t0,
-        pv_t0,
+        horizon,
+        credit_market,
+        centre,
+        basis,
         curve_id,
         config,
         keyrate,
@@ -443,19 +492,19 @@ pub(super) fn compute_credit_factor(inputs: CreditFactorInputs<'_>) -> Result<Ta
         )?;
         let gamma_pnl = if config.include_gamma {
             Some(directional_gamma_pnl(
-                pv_t0,
+                centre,
                 config.credit_spread_bump_bp,
                 &shifts,
                 |scale| {
                     bump_credit_keyrates(
-                        market_t0,
+                        credit_market,
                         curve_id,
                         buckets,
                         scale,
                         recalibration_provider,
                     )
                 },
-                |market| instrument.value(market, as_of_t0),
+                |market| horizon.value(market),
                 repricings,
             )?)
         } else {
@@ -480,31 +529,31 @@ pub(super) fn compute_credit_factor(inputs: CreditFactorInputs<'_>) -> Result<Ta
     // Aggregate approximation uses the same quote-space risk definition as
     // bucketed CS01. A missing replay recipe is an error, never an intensity bump.
     let bumped_up = bump_credit_market(
-        market_t0,
+        credit_market,
         curve_id,
         config.credit_spread_bump_bp,
         recalibration_provider,
     )?;
     *repricings += 1;
-    let pv_up = instrument.value(&bumped_up, as_of_t0)?;
+    let pv_up = horizon.value(&bumped_up)?;
     let bumped_down = bump_credit_market(
-        market_t0,
+        credit_market,
         curve_id,
         -config.credit_spread_bump_bp,
         recalibration_provider,
     )?;
     *repricings += 1;
-    let pv_down = instrument.value(&bumped_down, as_of_t0)?;
+    let pv_down = horizon.value(&bumped_down)?;
 
     // Central difference CS01: O(h²) accuracy, $ per bp of credit-curve move.
     let cs01 = (pv_up.amount() - pv_down.amount()) / (2.0 * config.credit_spread_bump_bp);
 
-    let spread_move_bp = measure_credit_curve_shift_bp(curve_id.as_str(), market_t0, market_t1)?;
+    let spread_move_bp = measure_credit_curve_shift_bp(curve_id.as_str(), basis)?;
 
     let explained = cs01 * spread_move_bp;
 
     let gamma_pnl = if config.include_gamma {
-        let gamma = (pv_up.amount() - 2.0 * pv_t0.amount() + pv_down.amount())
+        let gamma = (pv_up.amount() - 2.0 * centre.amount() + pv_down.amount())
             / (config.credit_spread_bump_bp * config.credit_spread_bump_bp);
         Some(0.5 * gamma * spread_move_bp * spread_move_bp)
     } else {

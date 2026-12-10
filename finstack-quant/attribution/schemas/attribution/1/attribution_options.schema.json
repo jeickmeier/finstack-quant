@@ -175,7 +175,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends); credit CS01s at T₀. Optionally includes\nsecond-order gamma/convexity terms.",
+          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward, credit and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends). Optionally includes second-order\ngamma/convexity terms.",
           "properties": {
             "taylor": {
               "$ref": "#/$defs/TaylorAttributionConfig"
@@ -3278,7 +3278,7 @@
       ]
     },
     "rounding_scale": {
-      "description": "Rounding scale override (number of decimal places)",
+      "description": "Rounding scale override (number of decimal places) for the pricing\ncurrency and, when set, `target_currency`.",
       "format": "uint32",
       "minimum": 0,
       "type": [

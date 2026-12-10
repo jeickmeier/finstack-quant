@@ -240,3 +240,24 @@ fn taylor_attributes_tranche_index_spread_move_to_credit() {
 fn metrics_based_attributes_tranche_index_spread_move_to_credit() {
     assert_credit(AttributionMethod::MetricsBased, 0.02);
 }
+
+/// A credit index first quoted at T₁ references a hazard curve the opening
+/// market lacks. Restoring the opening hazard family used to remove that
+/// curve and fail on the index's dangling reference; the member exists only at
+/// T₁, so it keeps its closing state.
+#[test]
+fn hazard_restore_keeps_a_member_a_closing_credit_index_references() {
+    use finstack_quant_attribution::{MarketRestoreFlags, MarketSnapshot};
+    let opening = MarketContext::new()
+        .insert(discount(date!(2026 - 01 - 15)))
+        .expect("opening market");
+    let closing = market(
+        date!(2026 - 02 - 13),
+        index_hazard(date!(2026 - 02 - 13), 62.0),
+    );
+    let snapshot = MarketSnapshot::extract(&opening, MarketRestoreFlags::HAZARD);
+    let restored = MarketSnapshot::restore_market(&closing, &snapshot, MarketRestoreFlags::HAZARD)
+        .expect("an index member that exists only at T1 keeps its closing state");
+    assert!(restored.get_hazard(INDEX_HAZARD_ID).is_ok());
+    assert!(restored.get_credit_index(INDEX_ID).is_ok());
+}

@@ -180,7 +180,8 @@ pub struct AttributionOptions {
     /// soft-failed factor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strict_validation: Option<bool>,
-    /// Rounding scale override (number of decimal places)
+    /// Rounding scale override (number of decimal places) for the pricing
+    /// currency and, when set, `target_currency`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rounding_scale: Option<u32>,
     /// Rate bump size in basis points for sensitivities
@@ -267,11 +268,13 @@ impl AttributionOptions {
     ) -> Result<FinstackConfig> {
         let mut config = FinstackConfig::default();
 
-        if let Some(scale) = self.rounding_scale
-            && let Some(ccy) = instrument_currency
-        {
-            config.rounding.output_scale.set_scale(ccy, scale)?;
-            config.rounding.ingest_scale.set_scale(ccy, scale)?;
+        // The scale applies to the pricing currency and, when the result is
+        // translated, to the reporting currency it is published in.
+        if let Some(scale) = self.rounding_scale {
+            for ccy in instrument_currency.into_iter().chain(self.target_currency) {
+                config.rounding.output_scale.set_scale(ccy, scale)?;
+                config.rounding.ingest_scale.set_scale(ccy, scale)?;
+            }
         }
         if let Some(rate_bump_bp) = self.rate_bump_bp {
             config.extensions.insert(

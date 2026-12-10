@@ -149,6 +149,10 @@ pub(in super::super) enum ScratchBumpState {
 pub struct MarketContext {
     /// Benchmark releases explicitly available at a given same-day valuation cutoff.
     pub(super) published_fixings: Arc<std::collections::BTreeMap<String, Date>>,
+    /// Date through which the fixing series are declared complete; cash
+    /// schedules built for an earlier date realize observations up to it.
+    /// Runtime selection, not part of the serialized market state.
+    pub(super) fixings_known_through: Option<Date>,
     // Each map is lazily allocated in `Option<Arc<...>>` so empty contexts do
     // zero heap allocations, cloning skips atomic refcount traffic on empty
     // stores, and mutators copy-on-write only the touched store.
@@ -221,6 +225,7 @@ impl Default for MarketContext {
     fn default() -> Self {
         Self {
             published_fixings: Arc::default(),
+            fixings_known_through: None,
             curves: None,
             curve_overlay: None,
             overnight_projections: Arc::default(),
@@ -247,6 +252,7 @@ impl Clone for MarketContext {
     fn clone(&self) -> Self {
         Self {
             published_fixings: Arc::clone(&self.published_fixings),
+            fixings_known_through: self.fixings_known_through,
             curves: self.curves.clone(),
             curve_overlay: self.curve_overlay.clone(),
             overnight_projections: Arc::clone(&self.overnight_projections),
@@ -310,6 +316,32 @@ impl MarketContext {
         }
         self.published_fixings = Arc::new(published);
         Ok(self)
+    }
+
+    /// Declare the fixing series complete through `date`.
+    ///
+    /// A cash schedule built for an earlier valuation date then realizes every
+    /// benchmark observation published by `date` from this market's fixings,
+    /// instead of projecting it, while still listing flows from its own
+    /// valuation date. This values the cash a period actually paid: build the
+    /// opening schedule on a market holding the closing fixing vintage, known
+    /// through the closing date. A date on or before the valuation date
+    /// changes nothing. The selection is runtime state and is not serialized.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Last date whose benchmark publications this market's
+    ///   `FIXING:` series and release markers hold; every observation
+    ///   published before it (and on it, when marked released) must be present.
+    pub fn with_fixings_known_through(mut self, date: Date) -> Self {
+        self.fixings_known_through = Some(date);
+        self
+    }
+
+    /// Date through which this market's fixings are declared complete, if set
+    /// by [`Self::with_fixings_known_through`].
+    pub fn get_fixings_known_through(&self) -> Option<Date> {
+        self.fixings_known_through
     }
 
     /// Capture the exact benchmark observations and their same-day release cutoffs.
@@ -425,6 +457,7 @@ impl MarketContext {
     pub(super) fn clone_without_curves(&self) -> Self {
         Self {
             published_fixings: Arc::clone(&self.published_fixings),
+            fixings_known_through: self.fixings_known_through,
             curves: None,
             curve_overlay: None,
             overnight_projections: Arc::clone(&self.overnight_projections),
@@ -601,6 +634,19 @@ impl MarketContext {
         }
         self.active_scratch_tokens.pop();
         Ok(())
+    }
+
+    /// Whether a credit index in this market references `curve_id`.
+    ///
+    /// Such a curve cannot be removed while the index is present: the index
+    /// would be left with a dangling reference.
+    ///
+    /// # Arguments
+    ///
+    /// * `curve_id` - Curve identifier checked against every index's hazard
+    ///   curve, base correlation curve, correlation bindings and issuer curves.
+    pub fn is_credit_index_curve(&self, curve_id: &CurveId) -> bool {
+        self.curve_affects_credit_indices(curve_id)
     }
 
     /// Returns `true` if any credit index references the given curve ID

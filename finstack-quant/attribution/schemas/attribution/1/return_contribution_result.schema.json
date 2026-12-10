@@ -1,0 +1,263 @@
+{
+  "$defs": {
+    "BenchmarkRelativeContribution": {
+      "description": "Benchmark-relative return attribution.",
+      "properties": {
+        "active_return": {
+          "description": "Portfolio return minus benchmark return.",
+          "format": "double",
+          "type": "number"
+        },
+        "allocation_effect": {
+          "description": "Brinson-Fachler allocation effect.",
+          "format": "double",
+          "type": "number"
+        },
+        "benchmark_return": {
+          "description": "Benchmark total return.",
+          "format": "double",
+          "type": "number"
+        },
+        "group_dimension": {
+          "description": "Group dimension the Brinson decomposition collapsed to.\n\nMulti-dimensional inputs pick one dimension (`sector` when present,\nelse the first dimension name alphabetically); `None` when positions\ncarry no groups at all (a single `all` bucket).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interaction_effect": {
+          "description": "Brinson-Fachler interaction effect.",
+          "format": "double",
+          "type": "number"
+        },
+        "residual": {
+          "description": "Difference between active return and reconstructed Brinson effects.",
+          "format": "double",
+          "type": "number"
+        },
+        "selection_effect": {
+          "description": "Brinson-Fachler selection effect.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "benchmark_return",
+        "active_return",
+        "allocation_effect",
+        "selection_effect",
+        "interaction_effect",
+        "residual"
+      ],
+      "type": "object"
+    },
+    "FactorReturnContribution": {
+      "description": "Factor contribution output row.",
+      "properties": {
+        "contribution": {
+          "description": "Exposure times factor return.",
+          "format": "double",
+          "type": "number"
+        },
+        "exposure": {
+          "description": "Portfolio exposure to the factor.",
+          "format": "double",
+          "type": "number"
+        },
+        "factor": {
+          "description": "Factor identifier.",
+          "type": "string"
+        },
+        "factor_return": {
+          "description": "Factor return over the attribution period.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "factor",
+        "exposure",
+        "factor_return",
+        "contribution"
+      ],
+      "type": "object"
+    },
+    "GroupContribution": {
+      "description": "Group-level contribution row.",
+      "properties": {
+        "contribution": {
+          "description": "Sum of instrument contributions in the bucket.",
+          "format": "double",
+          "type": "number"
+        },
+        "key": {
+          "description": "Group bucket key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "contribution"
+      ],
+      "type": "object"
+    },
+    "InstrumentContribution": {
+      "description": "Per-instrument contribution output row.",
+      "properties": {
+        "active_contribution": {
+          "description": "Active contribution versus benchmark contribution, when benchmark is supplied.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "contribution": {
+          "description": "Weight times return.",
+          "format": "double",
+          "type": "number"
+        },
+        "id": {
+          "description": "Stable instrument identifier.",
+          "type": "string"
+        },
+        "return": {
+          "description": "Period arithmetic return.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Portfolio weight used for contribution.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "weight",
+        "return",
+        "contribution"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/attribution/1/return_contribution_result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Return contribution by instrument, group and factor, with the benchmark-relative Brinson split when a benchmark is supplied",
+  "examples": [
+    {
+      "benchmark_relative": null,
+      "factor_contribution": [
+        {
+          "contribution": 0.009,
+          "exposure": 0.9,
+          "factor": "equity_beta",
+          "factor_return": 0.01
+        }
+      ],
+      "group_contribution": {
+        "sector": [
+          {
+            "contribution": 0.00003,
+            "key": "cash"
+          },
+          {
+            "contribution": -0.0012,
+            "key": "energy"
+          },
+          {
+            "contribution": 0.0072,
+            "key": "tech"
+          }
+        ]
+      },
+      "instrument_contribution": [
+        {
+          "contribution": 0.0072,
+          "id": "AAPL",
+          "return": 0.012,
+          "weight": 0.6
+        },
+        {
+          "contribution": 0.00003,
+          "id": "CASH",
+          "return": 0.0003,
+          "weight": 0.1
+        },
+        {
+          "contribution": -0.0012,
+          "id": "XOM",
+          "return": -0.004,
+          "weight": 0.3
+        }
+      ],
+      "portfolio_return": 0.00603,
+      "specific_return": -0.00297
+    }
+  ],
+  "properties": {
+    "benchmark_relative": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BenchmarkRelativeContribution"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Benchmark-relative attribution, when benchmark fields are supplied."
+    },
+    "factor_contribution": {
+      "description": "Factor contribution rows.",
+      "items": {
+        "$ref": "#/$defs/FactorReturnContribution"
+      },
+      "type": "array"
+    },
+    "group_contribution": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/$defs/GroupContribution"
+        },
+        "type": "array"
+      },
+      "description": "Contributions by arbitrary group dimension.",
+      "type": "object"
+    },
+    "instrument_contribution": {
+      "description": "Per-instrument contribution rows.",
+      "items": {
+        "$ref": "#/$defs/InstrumentContribution"
+      },
+      "type": "array"
+    },
+    "portfolio_return": {
+      "description": "Total portfolio return, equal to summed instrument contribution.",
+      "format": "double",
+      "type": "number"
+    },
+    "specific_return": {
+      "description": "Idiosyncratic residual when factor rows are supplied:\n`portfolio_return − Σ factor contributions`. `None` (and omitted from\nJSON — additive schema) when the spec carries no factors.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "warnings": {
+      "description": "Diagnostic warnings (e.g. leveraged weights from a near-flat net-MV\nbook, explicit weights not summing to 1, or Brinson degenerate-group\nreturn substitutions). Omitted from JSON when empty (additive schema).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "portfolio_return",
+    "instrument_contribution",
+    "group_contribution",
+    "factor_contribution"
+  ],
+  "title": "Finstack Quant Return Contribution Result",
+  "type": "object"
+}

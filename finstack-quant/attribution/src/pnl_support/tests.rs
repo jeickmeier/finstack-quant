@@ -402,6 +402,48 @@ fn flat_ytm_market_uses_street_semiannual_compounding() {
     );
 }
 
+/// The flat-YTM curve measures time on the bond's coupon day count, the
+/// yield's clock, not the market curve's. A US corporate accrues 30/360:
+/// 2025-01-01 → 2025-08-31 is 240/360 years, so DF = 1.025^(−2·240/360).
+#[test]
+fn flat_ytm_market_measures_time_on_the_coupon_day_count() {
+    let as_of = date!(2025 - 01 - 01);
+    let bond = Bond::fixed(
+        "FLAT-YTM-30360",
+        Money::from((1_000_000_i64, Currency::USD)),
+        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
+        date!(2024 - 01 - 01),
+        date!(2034 - 01 - 01),
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .expect("bond construction");
+    assert_eq!(
+        bond.cashflow_spec.day_count(),
+        finstack_quant_core::dates::DayCount::Thirty360
+    );
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(as_of)
+                .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+                .interp(InterpStyle::LogLinear)
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("base curve"),
+        )
+        .expect("insert market curve");
+    let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
+    let curve = flat.get_discount("USD-OIS").expect("flat curve");
+    let expected = 1.025_f64.powf(-2.0 * 240.0 / 360.0);
+    use finstack_quant_core::market_data::traits::Discounting;
+    let df = curve
+        .df_between_dates(as_of, date!(2025 - 08 - 31))
+        .expect("df");
+    assert!((df - expected).abs() < 1e-12, "df {df} vs {expected}");
+}
+
 /// Annual-pay bonds (Bund / EUR corporate) solve Street YTM at frequency 1.
 /// DF(1y) at 5% must be 1/1.05, not the hardcoded Street-2 (1.025)^-2.
 #[test]

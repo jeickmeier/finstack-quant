@@ -2,7 +2,6 @@
 //! spec extractor shared with the entry point.
 
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
-use crate::bindings::date_utils::extract_date_iso;
 use crate::bindings::extract::{extract_records, parse_label};
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
@@ -90,17 +89,11 @@ fn positions_from_dataframe(
 pub(crate) fn extract_return_contribution_spec(
     py: Python<'_>,
     spec: &Bound<'_, PyAny>,
-    as_of: Option<&Bound<'_, PyAny>>,
     weighting: Option<&str>,
     factors: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<ReturnContributionSpec> {
     if let Ok(dict) = spec.cast::<PyDict>() {
         let dict = dict.copy()?;
-        if let Some(value) = dict.get_item("as_of")?
-            && !value.is_instance_of::<pyo3::types::PyString>()
-        {
-            dict.set_item("as_of", extract_date_iso(&value)?)?;
-        }
         let check_dup = |key: &str| -> PyResult<()> {
             if dict.contains(key)? {
                 return Err(value_error(format!(
@@ -109,10 +102,6 @@ pub(crate) fn extract_return_contribution_spec(
             }
             Ok(())
         };
-        if let Some(value) = as_of {
-            check_dup("as_of")?;
-            dict.set_item("as_of", extract_date_iso(value)?)?;
-        }
         if let Some(label) = weighting {
             check_dup("weighting")?;
             dict.set_item("weighting", label)?;
@@ -127,25 +116,20 @@ pub(crate) fn extract_return_contribution_spec(
     if let Ok(text) = spec.cast::<pyo3::types::PyString>() {
         // A JSON spec, as WASM accepts: keywords would be ambiguous with the
         // document's own fields.
-        if as_of.is_some() || weighting.is_some() || factors.is_some() {
+        if weighting.is_some() || factors.is_some() {
             return Err(value_error(
-                "a JSON string spec carries as_of, weighting and factors itself; pass no keywords",
+                "a JSON string spec carries weighting and factors itself; pass no keywords",
             ));
         }
         return serde_json::from_str(text.to_str()?)
             .map_err(|e| value_error(format!("invalid return contribution spec JSON: {e}")));
     }
     if crate::bindings::dataframe_utils::is_dataframe_like(spec)? {
-        let as_of = as_of.ok_or_else(|| {
-            value_error("as_of is required when spec is a DataFrame or Arrow table")
-        })?;
         return Ok(ReturnContributionSpec {
-            as_of: extract_date_iso(as_of)?,
             positions: positions_from_dataframe(py, spec)?,
             weighting: weighting
                 .map(|label| parse_label(label, "weighting"))
-                .transpose()?
-                .unwrap_or_default(),
+                .transpose()?,
             factors: factors
                 .map(|value| extract_records(py, value, "return contribution spec"))
                 .transpose()?

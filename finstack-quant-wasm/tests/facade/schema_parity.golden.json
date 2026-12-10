@@ -310,28 +310,28 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1308971
+            "bytes": 1309017
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 246495
+            "bytes": 246541
           },
           {
             "path": "schemas/attribution/1/attribution_options.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
             "type_name": "AttributionOptions",
             "kind": "input",
-            "bytes": 115941
+            "bytes": 115987
           },
           {
             "path": "schemas/attribution/1/attribution_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
             "type_name": "AttributionResultEnvelope",
             "kind": "output",
-            "bytes": 87697
+            "bytes": 87978
           },
           {
             "path": "schemas/attribution/1/pnl_bucket_share.schema.json",
@@ -339,6 +339,20 @@
             "type_name": "PnlBucketShare",
             "kind": "output",
             "bytes": 24671
+          },
+          {
+            "path": "schemas/attribution/1/return_contribution.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/attribution/1/return_contribution.schema.json",
+            "type_name": "ReturnContributionSpec",
+            "kind": "input",
+            "bytes": 5252
+          },
+          {
+            "path": "schemas/attribution/1/return_contribution_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/attribution/1/return_contribution_result.schema.json",
+            "type_name": "ReturnContributionResult",
+            "kind": "output",
+            "bytes": 7503
           }
         ]
       },
@@ -2262,21 +2276,21 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_config.schema.json",
             "type_name": "ReplayConfig",
             "kind": "input",
-            "bytes": 13238
+            "bytes": 13224
           },
           {
             "path": "schemas/portfolio/1/replay_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 102696
+            "bytes": 102977
           },
           {
             "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 154705
+            "bytes": 154986
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
@@ -2410,7 +2424,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
             "type_name": "HorizonResult",
             "kind": "output",
-            "bytes": 140044
+            "bytes": 140325
           },
           {
             "path": "schemas/scenarios/1/horizon_summary.schema.json",
@@ -4533,7 +4547,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1308971
+            "bytes": 1309017
           },
           {
             "domain": "attribution",
@@ -4541,7 +4555,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 246495
+            "bytes": 246541
           },
           {
             "domain": "attribution",
@@ -4549,7 +4563,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
             "type_name": "AttributionOptions",
             "kind": "input",
-            "bytes": 115941
+            "bytes": 115987
           },
           {
             "domain": "attribution",
@@ -4557,7 +4571,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
             "type_name": "AttributionResultEnvelope",
             "kind": "output",
-            "bytes": 87697
+            "bytes": 87978
           },
           {
             "domain": "attribution",
@@ -4566,6 +4580,22 @@
             "type_name": "PnlBucketShare",
             "kind": "output",
             "bytes": 24671
+          },
+          {
+            "domain": "attribution",
+            "path": "schemas/attribution/1/return_contribution.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/attribution/1/return_contribution.schema.json",
+            "type_name": "ReturnContributionSpec",
+            "kind": "input",
+            "bytes": 5252
+          },
+          {
+            "domain": "attribution",
+            "path": "schemas/attribution/1/return_contribution_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/attribution/1/return_contribution_result.schema.json",
+            "type_name": "ReturnContributionResult",
+            "kind": "output",
+            "bytes": 7503
           },
           {
             "domain": "calibration",
@@ -5493,7 +5523,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_config.schema.json",
             "type_name": "ReplayConfig",
             "kind": "input",
-            "bytes": 13238
+            "bytes": 13224
           },
           {
             "domain": "portfolio",
@@ -5501,7 +5531,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 102696
+            "bytes": 102977
           },
           {
             "domain": "portfolio",
@@ -5509,7 +5539,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 154705
+            "bytes": 154986
           },
           {
             "domain": "portfolio",
@@ -5605,7 +5635,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
             "type_name": "HorizonResult",
             "kind": "output",
-            "bytes": 140044
+            "bytes": 140325
           },
           {
             "domain": "scenarios",

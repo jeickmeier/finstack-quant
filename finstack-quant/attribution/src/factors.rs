@@ -567,7 +567,9 @@ impl MarketSnapshot {
     ///
     /// * `current_market` - Market whose unflagged economic factors are preserved.
     /// * `snapshot` - Replacement factor values and declared input roles. A
-    ///   missing value removes that input when its family is flagged.
+    ///   missing value removes that input when its family is flagged, except
+    ///   a curve a credit index still references, which keeps its current
+    ///   state.
     /// * `restore_flags` - Economic families to replace from `snapshot`.
     /// # Errors
     ///
@@ -653,10 +655,16 @@ impl MarketSnapshot {
             .values()
             .map(|link| link.projection_curve_id.clone())
             .collect();
+        // A member the opening snapshot lacks is removed, restoring the
+        // opening state exactly, unless a credit index still references it:
+        // that member exists only at T₁ and keeps its closing state rather
+        // than failing the restore with a dangling index reference.
+        let index_member = |id: &CurveId| current_market.is_credit_index_curve(id);
         new_market.retain_curves_mut(|id, curve| match curve {
             CurveStorage::Discount(_) => {
                 !restore_flags.contains(MarketRestoreFlags::DISCOUNT)
                     || snapshot.discount_curves.contains_key(id)
+                    || index_member(id)
             }
             CurveStorage::Forward(_) if alias_ids.contains(id) => true,
             CurveStorage::Forward(_) => {
@@ -670,6 +678,7 @@ impl MarketSnapshot {
             CurveStorage::Hazard(_) => {
                 !restore_flags.contains(MarketRestoreFlags::HAZARD)
                     || snapshot.hazard_curves.contains_key(id)
+                    || index_member(id)
             }
             CurveStorage::Inflation(_) => {
                 !restore_flags.contains(MarketRestoreFlags::INFLATION)
@@ -678,6 +687,7 @@ impl MarketSnapshot {
             CurveStorage::BaseCorrelation(_) => {
                 !restore_flags.contains(MarketRestoreFlags::CORRELATION)
                     || snapshot.base_correlation_curves.contains_key(id)
+                    || index_member(id)
             }
             CurveStorage::Price(curve) if curve.kind() == PriceCurveKind::VolIndex => {
                 !restore_flags.contains(MarketRestoreFlags::VOL)

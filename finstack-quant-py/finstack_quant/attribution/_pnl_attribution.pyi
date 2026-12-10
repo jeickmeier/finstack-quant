@@ -486,14 +486,17 @@ class PnlAttribution(_FactoryOnly):
         ...
 
     @property
-    def residual_pct(self) -> float:
+    def residual_pct(self) -> float | None:
         """
         Residual as percentage of total P&L.
 
         Returns
         -------
-        float
-            Residual as percentage of total P&L.
+        float or None
+            Residual as a percentage of total P&L (``25.0`` = 25%), or
+            ``None`` when total P&L is effectively zero (the share is
+            undefined; judge the absolute ``residual``) or the residual could
+            not be computed.
 
         Notes
         -----
@@ -1142,11 +1145,12 @@ class PnlAttribution(_FactoryOnly):
                 ``"scalars.dividends"``, ``"credit_factor.generic"``,
                 ``"credit_factor.level"``, ``"credit_factor.adder"``,
                 ``"credit_factor.curve_shape"``,
-                ``"carry.coupon_income"``, ...).
+                ``"carry.coupon_income"``, ``"credit_carry.rates_total"``,
+                ``"credit_carry.credit_total"``, ``"credit_carry.level"``, ...).
             factor: parent factor family (``"rates"``, ``"credit"``, ``"fx"``,
                 ``"vol"``, ``"cross_factor"``, ``"scalars"``,
-                ``"credit_factor"``, ``"carry"``, ``"inflation"``,
-                ``"correlations"``, ``"model_params"``).
+                ``"credit_factor"``, ``"credit_carry"``, ``"carry"``,
+                ``"inflation"``, ``"correlations"``, ``"model_params"``).
             sub: ``kind`` with the ``factor.`` prefix removed
                 (``"by_curve"``, ``"coupon_income.rates"``).
             key_a: primary identifier (curve_id, pair label, vol_surface_id,

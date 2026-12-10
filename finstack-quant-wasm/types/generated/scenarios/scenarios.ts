@@ -19450,9 +19450,12 @@ export interface AttributionMeta {
    */
   num_repricings: number;
   /**
-   * Residual as percentage of total P&L.
+   * Residual as a percentage of total P&L (`25.0` = 25%). `None` when
+   * total P&L is effectively zero under the rounding context, so the
+   * share is undefined (the absolute residual still applies), or when the
+   * residual could not be computed.
    */
-  residual_pct: number;
+  residual_pct?: number | null;
   /**
    * Rounding context used for calculations.
    */
@@ -19475,7 +19478,6 @@ export interface AttributionMeta {
    * `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
    */
   tolerance_pct: number;
-  [k: string]: unknown;
 }
 /**
  * Metadata describing the policy applied by the provider.
@@ -20150,7 +20152,6 @@ export interface PnlAttribution {
    * payloads written before this field existed.
    */
   waterfall_steps?: WaterfallStep[];
-  [k: string]: unknown;
 }
 /**
  * Detailed attribution for inflation curves.

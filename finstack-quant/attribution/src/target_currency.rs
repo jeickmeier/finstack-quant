@@ -47,7 +47,7 @@ use crate::PnlAttribution;
 /// * `attribution` - Populated attribution in its native pricing currency;
 ///   aggregate P&L fields are translated in place.
 /// * `val_t0` - Opening native-currency value used to compute the
-///   translation adjustment).
+///   translation adjustment.
 /// * `target_currency` - Reporting currency into which aggregate P&L is translated.
 /// * `market_t0` - Opening market state carrying the FX matrix for the T₀
 ///   conversion.
@@ -79,6 +79,9 @@ use crate::PnlAttribution;
 ///   converted at T1 FX like the factor fields they explain.
 /// - The `meta.fx_policy` is stamped with `target_currency` and a note describing
 ///   the translation.
+/// - `meta.tolerance_abs`, a native-currency amount, moves to the target
+///   currency at T1 FX like the residual it bounds; `tolerance_pct` is a
+///   share and is unchanged.
 ///
 /// # Errors
 ///
@@ -217,6 +220,12 @@ pub fn translate_to_target_currency(
     {
         *m = translate(*m)?;
     }
+
+    // The absolute tolerance bounds the residual, so it travels with it.
+    translated.meta.tolerance_abs =
+        translate(Money::new(translated.meta.tolerance_abs, native_currency)?)?
+            .amount()
+            .abs();
 
     // Residual is derived below; replace its native-currency placeholder
     // before canonical validation checks every Money leaf.
@@ -628,6 +637,39 @@ mod tests {
         assert!(attr.fx_translation_pnl.amount().abs() < 1e-9);
         // Residual stays clean post-translation.
         assert!(attr.residual.amount().abs() < 1e-6);
+    }
+
+    /// `tolerance_abs` is a native-currency amount: it bounds the residual,
+    /// so it moves to the reporting currency with it; `tolerance_pct` is a
+    /// share and stays.
+    #[test]
+    fn translate_converts_the_absolute_tolerance() {
+        let mut attr = PnlAttribution::new(
+            Money::from((50_i64, Currency::EUR)),
+            "TEST",
+            date!(2025 - 01 - 15),
+            date!(2025 - 01 - 16),
+            AttributionMethod::Parallel,
+        );
+        attr.carry = Money::from((50_i64, Currency::EUR));
+        attr.meta.tolerance_abs = 2.0;
+        attr.meta.tolerance_pct = 0.5;
+        translate_to_target_currency(
+            &mut attr,
+            Money::from((500_i64, Currency::EUR)),
+            Currency::USD,
+            &market(1.10),
+            &market(1.25),
+            date!(2025 - 01 - 15),
+            date!(2025 - 01 - 16),
+        )
+        .expect("translate");
+        assert!(
+            (attr.meta.tolerance_abs - 2.5).abs() < 1e-12,
+            "{}",
+            attr.meta.tolerance_abs
+        );
+        assert_eq!(attr.meta.tolerance_pct, 0.5);
     }
 
     #[test]

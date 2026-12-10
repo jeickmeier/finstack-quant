@@ -201,6 +201,7 @@
       ]
     },
     "AttributionMeta": {
+      "additionalProperties": false,
       "description": "Attribution metadata.\n\nRecords methodology, dates, repricing count, and residual statistics.",
       "properties": {
         "execution_policy": {
@@ -247,9 +248,12 @@
           "type": "integer"
         },
         "residual_pct": {
-          "description": "Residual as percentage of total P&L.",
+          "description": "Residual as a percentage of total P&L (`25.0` = 25%). `None` when\ntotal P&L is effectively zero under the rounding context, so the\nshare is undefined (the absolute residual still applies), or when the\nresidual could not be computed.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "rounding": {
           "$ref": "#/$defs/RoundingContext",
@@ -282,7 +286,6 @@
         "num_repricings",
         "tolerance_abs",
         "tolerance_pct",
-        "residual_pct",
         "rounding",
         "notes"
       ],
@@ -319,7 +322,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends); credit CS01s at T₀. Optionally includes\nsecond-order gamma/convexity terms.",
+          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward, credit and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends). Optionally includes second-order\ngamma/convexity terms.",
           "properties": {
             "taylor": {
               "$ref": "#/$defs/TaylorAttributionConfig"
@@ -2104,6 +2107,7 @@
       ]
     },
     "PnlAttribution": {
+      "additionalProperties": false,
       "description": "Complete P&L attribution result for a single instrument.\n\nDecomposes total P&L into constituent factors with optional detailed\nbreakdowns by curve, tenor, FX pair, etc.\n\n# Examples\n\n```no_run\nuse finstack_quant_attribution::{\n    attribute_pnl, AttributionMethod, AttributionRequest, ExecutionPolicy,\n};\nuse finstack_quant_valuations::instruments::Instrument;\nuse finstack_quant_valuations::instruments::rates::deposit::Deposit;\nuse finstack_quant_core::config::FinstackConfig;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::context::MarketContext;\nuse finstack_quant_core::money::Money;\nuse std::sync::Arc;\nuse time::macros::date;\n\n# fn main() -> Result<(), Box<dyn std::error::Error>> {\nlet as_of_t0 = date!(2025-01-15);\nlet as_of_t1 = date!(2025-01-16);\nlet market_t0 = MarketContext::new();\nlet market_t1 = MarketContext::new();\nlet config = FinstackConfig::default();\n\nlet instrument = Arc::new(\n    Deposit::builder()\n        .id(\"DEP-1D\".into())\n        .notional(Money::from((1_000_000_i64, Currency::USD)))\n        .start_date(as_of_t0)\n        .maturity(as_of_t1)\n        .day_count(finstack_quant_core::dates::DayCount::Act360)\n        .discount_curve_id(\"USD-OIS\".into())\n        .build()\n        .expect(\"deposit builder should succeed\"),\n) as Arc<dyn Instrument>;\n\nlet request = AttributionRequest {\n    execution_policy: ExecutionPolicy::Parallel,\n    ..AttributionRequest::new(\n        &instrument,\n        &market_t0,\n        &market_t1,\n        as_of_t0,\n        as_of_t1,\n        &config,\n    )\n};\nlet attribution = attribute_pnl(&AttributionMethod::Parallel, &request)?;\n\nprintln!(\"Total P&L: {}\", attribution.total_pnl);\nprintln!(\"Carry: {} ({:.1}%)\",\n    attribution.carry,\n    attribution.carry.amount() / attribution.total_pnl.amount() * 100.0\n);\n# Ok(())\n# }\n```",
       "properties": {
         "carry": {

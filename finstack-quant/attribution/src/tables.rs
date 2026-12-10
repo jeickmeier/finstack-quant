@@ -241,7 +241,7 @@ mod tests {
             date!(2025 - 01 - 02),
             AttributionMethod::Parallel,
         );
-        result.meta.residual_pct = f64::NAN;
+        result.meta.residual_pct = Some(f64::NAN);
 
         let table = result.to_table().expect("wide table");
         assert_eq!(table.row_count, 1);

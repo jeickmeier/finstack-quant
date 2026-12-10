@@ -75,6 +75,7 @@ use serde::{Deserialize, Serialize};
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct PnlAttribution {
     /// Total P&L *as reported by this attribution*.
     ///
@@ -459,7 +460,7 @@ impl PnlAttribution {
     ) -> Self {
         let zero = Money::from((0_i64, total_pnl.currency()));
 
-        Self {
+        let mut attribution = Self {
             total_pnl,
             // Raw mark-to-market is the caller-supplied `total_pnl` before
             // any total-return adjustment. `apply_total_return_carry` leaves
@@ -505,13 +506,17 @@ impl PnlAttribution {
                 num_repricings: 0,
                 tolerance_abs: 1.0,
                 tolerance_pct: 0.01,
-                residual_pct: 100.0,
+                residual_pct: None,
                 rounding: RoundingContext::default(),
                 fx_policy: None,
                 execution_policy: None,
                 notes: Vec::new(),
             },
-        }
+        };
+        // Everything is residual until factors are attributed: 100% of a
+        // non-zero total, undefined for a zero one.
+        attribution.meta.residual_pct = attribution.pct_of_total(total_pnl.amount());
+        attribution
     }
 
     /// Apply `f` to every signed `Money` leaf: the per-factor aggregates
@@ -747,7 +752,7 @@ impl PnlAttribution {
             );
             self.meta.notes.push(note);
             self.residual = Money::from((0_i64, self.total_pnl.currency()));
-            self.meta.residual_pct = 0.0;
+            self.meta.residual_pct = None;
             // Surface the failure so `residual_within_tolerance`
             // does NOT report a "clean" 0 residual after a validation error.
             self.result_invalid = true;
@@ -776,7 +781,7 @@ impl PnlAttribution {
                 let note = format!("Failed to compute residual: {}", e);
                 self.meta.notes.push(note);
                 self.residual = Money::from((0_i64, self.total_pnl.currency()));
-                self.meta.residual_pct = 0.0;
+                self.meta.residual_pct = None;
                 // Flag invalid so tolerance checks fail.
                 self.result_invalid = true;
                 return Err(e);
@@ -784,7 +789,7 @@ impl PnlAttribution {
         };
 
         // Residual percentage; 0.0 when total_pnl is effectively zero.
-        self.meta.residual_pct = self.pct_of_total(self.residual.amount()).unwrap_or(0.0);
+        self.meta.residual_pct = self.pct_of_total(self.residual.amount());
 
         Ok(())
     }

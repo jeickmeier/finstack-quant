@@ -57,6 +57,11 @@
 //!   roll expires observes its quoted futures price. An NDF whose fixing date the roll passes fixes at the `as_of`
 //!   spot, or at its `quoted_forward` when it carries one.
 //!
+//! A European equity or FX option priced with Black holds its opening
+//! effective volatility as an implied-volatility quote, so the roll reads no
+//! new point of the surface (a delta-quoted FX surface prices only on its own
+//! clock date).
+//!
 //! A European swaption backed by a dated SABR cube holds the admitted opening
 //! quote at its contractual expiry and tenor, preserving the cube's original
 //! clock and displacement. Its rolled pricing formula uses the remaining

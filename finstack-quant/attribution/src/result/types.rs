@@ -60,10 +60,10 @@ pub enum AttributionMethod {
     /// Sensitivity-based Taylor expansion (first/second order).
     ///
     /// Computes sensitivities via bump-and-reprice, then multiplies by
-    /// observed market moves to decompose P&L. Rate, forward and vol
+    /// observed market moves to decompose P&L. Rate, forward, credit and vol
     /// sensitivities are measured at the horizon (the opening market rolled to
-    /// T₁, where theta ends); credit CS01s at T₀. Optionally includes
-    /// second-order gamma/convexity terms.
+    /// T₁, where theta ends). Optionally includes second-order
+    /// gamma/convexity terms.
     Taylor(TaylorAttributionConfig),
 }
 
@@ -204,6 +204,7 @@ pub struct PnlBucketShare {
 /// Records methodology, dates, repricing count, and residual statistics.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct AttributionMeta {
     /// Attribution method used.
     pub method: AttributionMethod,
@@ -238,8 +239,11 @@ pub struct AttributionMeta {
     /// `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
     pub tolerance_pct: f64,
 
-    /// Residual as percentage of total P&L.
-    pub residual_pct: f64,
+    /// Residual as a percentage of total P&L (`25.0` = 25%). `None` when
+    /// total P&L is effectively zero under the rounding context, so the
+    /// share is undefined (the absolute residual still applies), or when the
+    /// residual could not be computed.
+    pub residual_pct: Option<f64>,
 
     /// Rounding context used for calculations.
     pub rounding: RoundingContext,

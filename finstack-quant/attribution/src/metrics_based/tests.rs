@@ -797,26 +797,58 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
         Money::from((100_000_i64, Currency::USD)),
         &["HZ"],
     ));
+    // Moves are the opening contracts' par spreads on each curve, so the
+    // closing curve is wider and both markets carry the recipe's discount.
+    let discount = DiscountCurve::builder("D")
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount");
+    let opening_curve = exact_credit_recipe_curve(
+        base,
+        &[
+            (p1, "CDS-1Y", 100.0),
+            (p4, "CDS-4Y", 100.0),
+            (p9, "CDS-9Y", 100.0),
+        ],
+    );
     let opening = MarketContext::new()
-        .insert(exact_credit_recipe_curve(
-            base,
-            &[
-                (p1, "CDS-1Y", 100.0),
-                (p4, "CDS-4Y", 100.0),
-                (p9, "CDS-9Y", 100.0),
-            ],
-        ))
-        .expect("insert market curve");
+        .insert(discount.clone())
+        .and_then(|market| market.insert(opening_curve.clone()))
+        .expect("insert market curves");
     let closing = MarketContext::new()
-        .insert(exact_credit_recipe_curve(
+        .insert(discount)
+        .and_then(|market| {
+            market.insert(exact_credit_recipe_curve_for_id(
+                "HZ",
+                base,
+                0.025,
+                &[
+                    (p1, "CDS-1Y", 110.0),
+                    (p4, "CDS-4Y", 110.0),
+                    (p9, "CDS-9Y", 110.0),
+                ],
+            ))
+        })
+        .expect("insert market curves");
+    let par = |market: &MarketContext| {
+        finstack_quant_calibration::recalibration::hazard_pillar_par_spreads(
+            &opening_curve,
+            market,
             base,
-            &[
-                (p1, "CDS-1Y", 110.0),
-                (p4, "CDS-4Y", 110.0),
-                (p9, "CDS-9Y", 110.0),
-            ],
-        ))
-        .expect("insert market curve");
+        )
+        .expect("par spreads")
+    };
+    let moves: Vec<f64> = par(&closing)
+        .into_iter()
+        .zip(par(&opening))
+        .map(|(closing, opening)| closing.unwrap() - opening.unwrap())
+        .collect();
+    assert!(moves.iter().all(|movement| *movement > 0.0), "{moves:?}");
+    let explained = -moves[0] - 40.0 * moves[1] - 90.0 * moves[2];
     // Verify exact intensity-diff / Hazard01 also works cleanly without fabricated par spreads
     let intensity_only = HazardCurve::builder("HZ-DIRECT")
         .base_date(base)
@@ -828,15 +860,21 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
     let intensity_bumped = intensity_only
         .with_parallel_hazard_rate_bump_bp(10.0)
         .expect("direct intensity bump");
+    let opening_direct = MarketContext::new()
+        .insert(intensity_only)
+        .expect("insert market curve");
+    let closing_direct = MarketContext::new()
+        .insert(intensity_bumped)
+        .expect("insert market curve");
     assert!(
         measure_credit_curve_shift_bp(
             "HZ-DIRECT",
-            &MarketContext::new()
-                .insert(intensity_only)
-                .expect("insert market curve"),
-            &MarketContext::new()
-                .insert(intensity_bumped)
-                .expect("insert market curve"),
+            &CreditMoveBasis {
+                opening: &opening_direct,
+                rolled: &opening_direct,
+                closing: &closing_direct,
+                as_of: base,
+            },
         )
         .is_err(),
         "uncalibrated HazardCurve must not report fabricated par-spread shifts"
@@ -857,7 +895,7 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
     let val_t1 = ValuationResult::stamped(
         instrument.id(),
         base,
-        Money::from((98_690_i64, Currency::USD)),
+        Money::new(100_000.0 + explained, Currency::USD).expect("closing value"),
     );
     let result = attribute_pnl_metrics_based(
         &instrument,
@@ -869,8 +907,8 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
         base,
     )
     .expect("all three supplied credit coordinates are measurable");
-    assert!((result.credit_curves_pnl.amount() + 1_310.0).abs() < 1e-8);
-    assert!(result.residual.amount().abs() < 1e-8);
+    assert!((result.credit_curves_pnl.amount() - explained).abs() < 1e-8);
+    assert!(result.residual.amount().abs() < 1e-6);
     assert!(!result.result_invalid);
 }
 
@@ -1151,18 +1189,40 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
             -40.0,
         ),
     ]);
+    let discount = DiscountCurve::builder("D")
+        .base_date(base)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount");
     let opening = MarketContext::new()
-        .insert(source)
-        .expect("insert market curve");
+        .insert(discount.clone())
+        .and_then(|market| market.insert(source.clone()))
+        .expect("insert market curves");
+    // The closing curve is wider; its own quotes are irrelevant: moves are
+    // the par spreads of the opening contracts on each curve.
     let closing = MarketContext::new()
-        .insert(exact_credit_recipe_curve(
-            base,
-            &[(first, "FIRST", 110.0), (second, "SECOND", 220.0)],
-        ))
-        .expect("insert market curve");
+        .insert(discount)
+        .and_then(|market| {
+            market.insert(exact_credit_recipe_curve_for_id(
+                "HZ",
+                base,
+                0.025,
+                &[(first, "OTHER", 1.0), (second, "IDS", 2.0)],
+            ))
+        })
+        .expect("insert market curves");
     let curves = [CurveId::new("HZ")];
-    let matched = extract_credit_keyrates(&measures, &curves, &opening, &closing, &provider)
-        .expect("exact identities match");
+    let basis = CreditMoveBasis {
+        opening: &opening,
+        rolled: &opening,
+        closing: &closing,
+        as_of: base,
+    };
+    let matched = extract_credit_keyrates(&measures, &curves, &opening, &basis, &provider)
+        .expect("buckets pair by pillar date");
     let result = &matched[&curves[0]];
     assert_eq!(
         result
@@ -1171,12 +1231,25 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
             .collect::<Vec<_>>(),
         [Some(0), Some(1)]
     );
+    let par = |market: &MarketContext| {
+        finstack_quant_calibration::recalibration::hazard_pillar_par_spreads(&source, market, base)
+            .expect("par spreads")
+    };
+    let expected: Vec<f64> = par(&closing)
+        .into_iter()
+        .zip(par(&opening))
+        .map(|(closing, opening)| closing.unwrap() - opening.unwrap())
+        .collect();
     assert_eq!(
         result
             .iter()
             .map(|bucket| bucket.move_bp)
             .collect::<Vec<_>>(),
-        [10.0, 20.0]
+        expected
+    );
+    assert!(
+        expected.iter().all(|movement| *movement > 0.0),
+        "{expected:?}"
     );
     assert_eq!(
         result
@@ -1188,15 +1261,10 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
             .map(|bucket| bucket.pillar_time)
             .collect::<Vec<_>>()
     );
-    assert!(
-        (result
-            .iter()
-            .map(|bucket| bucket.sensitivity * bucket.move_bp)
-            .sum::<f64>()
-            + 810.0)
-            .abs()
-            < 1e-10
-    );
+    let explained: f64 = result
+        .iter()
+        .map(|bucket| bucket.sensitivity * bucket.move_bp)
+        .sum();
 
     let instrument: Arc<dyn Instrument> = Arc::new(CreditCurvesTestInstrument::new(
         "EXACT-CREDIT",
@@ -1212,7 +1280,7 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
     let valuation_t1 = ValuationResult::stamped(
         instrument.id(),
         base,
-        Money::from((99_190_i64, Currency::USD)),
+        Money::new(100_000.0 + explained, Currency::USD).expect("closing value"),
     );
     let attribution = attribute_pnl_metrics_based(
         &instrument,
@@ -1224,32 +1292,19 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
         base,
     )
     .expect("exact quote-space risks reach public attribution");
-    assert!((attribution.credit_curves_pnl.amount() + 810.0).abs() < 1e-10);
-    assert!(attribution.residual.amount().abs() < 1e-10);
+    assert!((attribution.credit_curves_pnl.amount() - explained).abs() < 1e-8);
+    assert!(attribution.residual.amount().abs() < 1e-6);
     assert!(!attribution.result_invalid);
 
     let mut incomplete = measures.clone();
     incomplete.shift_remove_index(1);
-    assert!(extract_credit_keyrates(&incomplete, &curves, &opening, &closing, &provider).is_err());
-    let wrong_id = MarketContext::new()
-        .insert(exact_credit_recipe_curve(
-            base,
-            &[(first, "FIRST", 110.0), (second, "OTHER", 220.0)],
-        ))
-        .expect("insert market curve");
-    assert!(extract_credit_keyrates(&measures, &curves, &opening, &wrong_id, &provider).is_err());
-    let wrong_pillar = MarketContext::new()
-        .insert(exact_credit_recipe_curve(
-            base,
-            &[
-                (first, "FIRST", 110.0),
-                (date!(2026 - 09 - 20), "SECOND", 220.0),
-            ],
-        ))
-        .expect("insert market curve");
-    assert!(
-        extract_credit_keyrates(&measures, &curves, &opening, &wrong_pillar, &provider).is_err()
-    );
+    assert!(extract_credit_keyrates(&incomplete, &curves, &opening, &basis, &provider).is_err());
+    let no_curve = MarketContext::new();
+    let missing = CreditMoveBasis {
+        closing: &no_curve,
+        ..basis
+    };
+    assert!(extract_credit_keyrates(&measures, &curves, &opening, &missing, &provider).is_err());
 }
 
 #[test]
@@ -1292,70 +1347,6 @@ fn direct_hazard_attribution_rejects_mismatched_bus252_calendars() {
     assert!(
         attribute_pnl_metrics_based(&inst, &open, &close, &closing, &closing, base, base).is_ok()
     );
-}
-
-#[test]
-fn credit_rejects_invalid_serialized_closing_pillar() {
-    use finstack_quant_calibration::quotes::Pillar;
-    use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
-    use finstack_quant_core::market_data::term_structures::HazardCurve;
-    use finstack_quant_core::types::CurveId;
-    use finstack_quant_valuations::recalibration::RecalibrationProvider;
-
-    let base = date!(2025 - 01 - 15);
-    let pillar = date!(2026 - 03 - 20);
-    let opening_curve = exact_credit_recipe_curve(base, &[(pillar, "QUOTE", 100.0)]);
-    let closing_curve = exact_credit_recipe_curve(base, &[(pillar, "QUOTE", 110.0)]);
-    let provider = CachedRecalibrationProvider::default();
-    let buckets = provider
-        .hazard_spread_risk_buckets(&opening_curve)
-        .expect("opening quote binding");
-    let label = buckets[0].get_metric_label(&buckets);
-    let measures = IndexMap::from([(
-        MetricId::custom(format!("bucketed_cs01::HZ::{label}")),
-        -1.0,
-    )]);
-
-    // Both closing quotes agree with each other but resolve to a different
-    // date from their stored pillar. Attribution must reject that binding.
-    let closing_recipe = closing_curve.hazard_calibration().expect("closing recipe");
-    let mut calibration_inputs = closing_recipe.calibration_inputs().to_vec();
-    let mut spread_risk_inputs = closing_recipe.spread_risk_inputs().to_vec();
-    for input in [&mut calibration_inputs[0], &mut spread_risk_inputs[0]] {
-        input.quote["pillar"] =
-            serde_json::to_value(Pillar::Date(date!(2026 - 06 - 20))).expect("pillar payload");
-    }
-    let recipe = finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe::new(
-        closing_recipe.hazard_params().clone(),
-        calibration_inputs,
-        spread_risk_inputs,
-        closing_recipe.calibration_config().clone(),
-    )
-    .expect("matching closing contracts");
-    let invalid_closing = HazardCurve::builder("HZ")
-        .base_date(base)
-        .day_count(closing_curve.day_count())
-        .recovery_rate(0.4)
-        .knots(closing_curve.iter_knots())
-        .hazard_calibration(recipe)
-        .build()
-        .expect("core stores the opaque payload");
-    let opening = MarketContext::new()
-        .insert(opening_curve)
-        .expect("insert market curve");
-    let closing = MarketContext::new()
-        .insert(invalid_closing)
-        .expect("insert market curve");
-    let error = extract_credit_keyrates(
-        &measures,
-        &[CurveId::new("HZ")],
-        &opening,
-        &closing,
-        &provider,
-    )
-    .err()
-    .expect("typed closing replay binding must be validated");
-    assert!(error.to_string().contains("not stored pillar"), "{error}");
 }
 
 /// `Vanna` (∂²V/∂S_abs∂σ, per unit spot per vol point) must NOT be used as
@@ -1814,18 +1805,43 @@ fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
             .expect("test vol surface should build")
     };
 
+    // The recipe's discount curve prices the par spreads credit moves are
+    // measured in.
+    let discount = |as_of: Date| {
+        DiscountCurve::builder("D")
+            .base_date(as_of)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("discount")
+    };
     let market_t0 = MarketContext::new()
-        .insert(hazard(as_of_t0, 0.02))
-        .expect("insert market curve")
+        .insert(discount(as_of_t0))
+        .and_then(|market| market.insert(hazard(as_of_t0, 0.02)))
+        .expect("insert market curves")
         .insert_surface(surface(0.20));
     let market_t1 = MarketContext::new()
-        .insert(hazard(as_of_t1, 0.03))
-        .expect("insert market curve")
+        .insert(discount(as_of_t1))
+        .and_then(|market| market.insert(hazard(as_of_t1, 0.03)))
+        .expect("insert market curves")
         .insert_surface(surface(0.21));
 
     // The same signed par-spread move the attribution preamble measures.
-    let credit_shift_bp = measure_credit_curve_shift_bp("ACME-HAZ", &market_t0, &market_t1)
-        .expect("credit curve shift should be measurable");
+    let rolled = market_t0
+        .condition(as_of_t1)
+        .expect("rolled opening market");
+    let credit_shift_bp = measure_credit_curve_shift_bp(
+        "ACME-HAZ",
+        &CreditMoveBasis {
+            opening: &market_t0,
+            rolled: &rolled,
+            closing: &market_t1,
+            as_of: as_of_t1,
+        },
+    )
+    .expect("credit curve shift should be measurable");
     assert!(
         credit_shift_bp > 0.0,
         "hazard widening must produce a positive par-spread move"

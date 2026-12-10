@@ -3,7 +3,7 @@
 use crate::{CarryDetail, PnlAttribution, SourceLine};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
@@ -18,7 +18,7 @@ use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::{MetricId, collect_period_cash};
 use finstack_quant_valuations::pricer::InstrumentType;
 
-/// For an opening volatility snapshot, use the equity option's opening effective
+/// For an opening volatility snapshot, use the equity or FX option's opening effective
 /// quote or the swaption's opening cube coordinates, as in theta. Price the
 /// remaining term using the other inputs from the hybrid market.
 pub(crate) fn horizon_value(
@@ -30,7 +30,7 @@ pub(crate) fn horizon_value(
 ) -> Result<Money> {
     if matches!(
         instrument.key(),
-        InstrumentType::EquityOption | InstrumentType::Swaption
+        InstrumentType::EquityOption | InstrumentType::FxOption | InstrumentType::Swaption
     ) && as_of_t1 > as_of_t0
         && let Some(opening) = opening_vol_market
         && let Some(held) = instrument.theta_observed_state(
@@ -43,6 +43,94 @@ pub(crate) fn horizon_value(
         return held.value(market, as_of_t1);
     }
     instrument.value(market, as_of_t1)
+}
+
+/// Cash the window actually paid: the opening schedule's receipts in
+/// `[as_of_t0, as_of_t1)` with every benchmark fixing published by
+/// `as_of_t1` taken from the closing market's fixings, rather than projected
+/// from the opening curves.
+///
+/// A coupon that resets and pays inside the window is cash at its realized
+/// rate. The schedule is still built for `as_of_t0` (its rows, curves and
+/// instrument state are the opening ones); only the fixing vintage and its
+/// information cutoff come from `closing`. A same-day window is the opening
+/// period cash.
+///
+/// # Arguments
+///
+/// * `instrument` - Instrument whose period cash is collected.
+/// * `opening` - Opening market (curves, FX for conversion).
+/// * `closing` - Closing market whose `FIXING:` series and release markers
+///   hold every observation published by `as_of_t1`.
+/// * `as_of_t0` - Window start (inclusive).
+/// * `as_of_t1` - Window end and fixing information cutoff.
+/// * `currency` - Reporting currency of the returned cash.
+///
+/// # Errors
+///
+/// Propagates schedule and conversion errors, including a fixing published
+/// before `as_of_t1` that the closing market lacks.
+pub(crate) fn realized_period_cash(
+    instrument: &dyn Instrument,
+    opening: &MarketContext,
+    closing: &MarketContext,
+    as_of_t0: Date,
+    as_of_t1: Date,
+    currency: Currency,
+) -> Result<Money> {
+    if as_of_t1 <= as_of_t0 {
+        return Ok(collect_period_cash(instrument, opening, as_of_t0, as_of_t1, currency)?.total);
+    }
+    let mut market = opening.clone();
+    closing.get_rate_fixings().restore(&mut market);
+    let market = market.with_fixings_known_through(as_of_t1);
+    Ok(collect_period_cash(instrument, &market, as_of_t0, as_of_t1, currency)?.total)
+}
+
+/// Book the window's cash at realized fixings.
+///
+/// Carry holds the cash projected at the opening (theta's own cash, already
+/// in `total_pnl`). The cash actually paid can differ when a coupon reset
+/// inside the window at a fixing other than its projection; that difference
+/// is a rate-fixing move, so it is added to `total_pnl` and to
+/// `rates_curves_pnl`, with a note. Nothing changes when the two agree.
+///
+/// # Arguments
+///
+/// * `attribution` - Result whose total and rates buckets are adjusted.
+/// * `instrument` - Instrument whose period cash is collected.
+/// * `markets` - Opening and closing markets, see [`realized_period_cash`].
+/// * `dates` - Window start and end.
+/// * `projected_cash` - The period cash already booked in carry and total.
+///
+/// # Errors
+///
+/// Propagates [`realized_period_cash`] and currency errors.
+pub(crate) fn book_realized_period_cash(
+    attribution: &mut PnlAttribution,
+    instrument: &dyn Instrument,
+    (opening, closing): (&MarketContext, &MarketContext),
+    (as_of_t0, as_of_t1): (Date, Date),
+    projected_cash: Money,
+) -> Result<()> {
+    let realized = realized_period_cash(
+        instrument,
+        opening,
+        closing,
+        as_of_t0,
+        as_of_t1,
+        projected_cash.currency(),
+    )?;
+    let surprise = realized.checked_sub(projected_cash)?;
+    if surprise.amount() != 0.0 {
+        attribution.total_pnl = attribution.total_pnl.checked_add(surprise)?;
+        attribution.rates_curves_pnl = attribution.rates_curves_pnl.checked_add(surprise)?;
+        attribution.meta.notes.push(format!(
+            "Period cash at realized fixings is {realized}, {surprise} from the opening \
+             projection {projected_cash}; the difference is booked to rates (fixings)"
+        ));
+    }
+    Ok(())
 }
 
 /// Raw, repricing-derived inputs for the full-window carry decomposition.
@@ -265,6 +353,25 @@ pub(super) fn ytm_discount_convention(instrument: &dyn Instrument) -> (YieldComp
     }
 }
 
+/// Clock the instrument's yield measures time on: a bond's coupon day count,
+/// otherwise `fallback`, the discount curve's own day count.
+///
+/// A curve clock stores no coupon or termination periods, so the period-based
+/// accrual rules map to their calendar counterparts: ACT/ACT ICMA to ACT/ACT
+/// ISDA, ACT/365L to ACT/365F (as bond model time does) and 30E/360 ISDA to
+/// 30E/360.
+fn ytm_clock(instrument: &dyn Instrument, fallback: DayCount) -> DayCount {
+    match instrument.as_any().downcast_ref::<Bond>() {
+        Some(bond) => match bond.cashflow_spec.day_count() {
+            DayCount::ActActIsma => DayCount::ActAct,
+            DayCount::Act365L => DayCount::Act365F,
+            DayCount::ThirtyE360Isda => DayCount::ThirtyE360,
+            day_count => day_count,
+        },
+        None => fallback,
+    }
+}
+
 /// Build a market whose discount curve is replaced by a flat curve at the
 /// instrument's quoted YTM.
 ///
@@ -272,9 +379,11 @@ pub(super) fn ytm_discount_convention(instrument: &dyn Instrument) -> (YieldComp
 /// was solved under (Street at the bond coupon frequency; annual otherwise).
 /// A hardcoded Street-2 conversion (`y_cont = 2·ln(1 + y/2)`) misallocates
 /// pull-to-par vs roll-down for annual-compounded bonds (Tuckman & Serrat,
-/// *Fixed Income Securities*, Ch. 2–3). Knots are half-year steps out to
-/// maturity plus one year, with a 100y sentinel so ultra-long queries stay
-/// on the flat log-linear curve.
+/// *Fixed Income Securities*, Ch. 2–3). Times are measured on the yield's own
+/// clock (a bond's coupon day count), so a 30/360 bond's flat curve discounts
+/// a date by its 30/360 periods. Knots are half-year steps out to maturity
+/// plus one year, with a 100y sentinel so ultra-long queries stay on the flat
+/// log-linear curve.
 pub(super) fn build_flat_ytm_market(
     instrument: &dyn Instrument,
     market: &MarketContext,
@@ -309,7 +418,7 @@ pub(super) fn build_flat_ytm_market(
     }
     let flat_curve = DiscountCurve::builder(curve_id.as_str())
         .base_date(original.base_date())
-        .day_count(original.day_count())
+        .day_count(ytm_clock(instrument, original.day_count()))
         .knots(knots)
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

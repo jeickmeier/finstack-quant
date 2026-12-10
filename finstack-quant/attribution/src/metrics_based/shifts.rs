@@ -1,4 +1,5 @@
 use finstack_quant_calibration::quotes::CdsQuote;
+use finstack_quant_calibration::recalibration::hazard_pillar_par_spreads;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::diff::{
     HazardDiffQuery, HazardDiffScale, RateDiffScale, ZeroRateDiffParams,
@@ -87,6 +88,74 @@ fn validate_curve_coverage<T>(
     Ok(())
 }
 
+/// Where the linear methods measure credit moves: D3 applied to credit.
+///
+/// A hazard curve's move is measured at each opening calibration pillar as
+/// the par spread of that dated contract on the closing market less its par
+/// spread on the opening market rolled to `as_of`
+/// ([`hazard_pillar_par_spreads`]). Both sides price the same contracts on
+/// the same date, so a curve that only rolls shows no move and a window across
+/// a CDS maturity roll still pairs every pillar. A pillar that matures inside
+/// the window has no move. A risky discount curve's move is its zero-rate
+/// change from the rolled opening curve.
+#[derive(Clone, Copy)]
+pub(crate) struct CreditMoveBasis<'a> {
+    /// Opening market; its hazard curves carry the calibration recipes.
+    pub(crate) opening: &'a MarketContext,
+    /// The opening market rolled to `as_of`.
+    pub(crate) rolled: &'a MarketContext,
+    /// Closing market.
+    pub(crate) closing: &'a MarketContext,
+    /// Closing date the contracts are priced on.
+    pub(crate) as_of: finstack_quant_core::dates::Date,
+}
+
+/// One opening calibration pillar and its measured par-spread move.
+pub(crate) struct PillarMove {
+    pub(crate) pillar_date: finstack_quant_core::dates::Date,
+    pub(crate) pillar_time: f64,
+    /// `None` when the pillar matures on or before the closing date.
+    pub(crate) move_bp: Option<f64>,
+}
+
+impl CreditMoveBasis<'_> {
+    /// Par-spread move at every opening pillar of hazard curve `curve_id`.
+    pub(crate) fn hazard_pillar_moves(&self, curve_id: &str) -> Result<Vec<PillarMove>> {
+        let opening = self.opening.get_hazard(curve_id)?;
+        let recipe = opening.hazard_calibration().ok_or_else(|| {
+            Error::Validation(format!(
+                "credit move for '{curve_id}' requires the opening curve's calibration recipe"
+            ))
+        })?;
+        let rolled = hazard_pillar_par_spreads(&opening, self.rolled, self.as_of)?;
+        let closing = hazard_pillar_par_spreads(&opening, self.closing, self.as_of)?;
+        recipe
+            .spread_risk_inputs()
+            .iter()
+            .zip(rolled.into_iter().zip(closing))
+            .map(|(input, spreads)| {
+                let move_bp = match spreads {
+                    (Some(rolled), Some(closing)) => {
+                        let movement = closing - rolled;
+                        if !movement.is_finite() {
+                            return Err(Error::Validation(format!(
+                                "credit par-spread move for '{curve_id}' is not finite"
+                            )));
+                        }
+                        Some(movement)
+                    }
+                    _ => None,
+                };
+                Ok(PillarMove {
+                    pillar_date: input.pillar_date,
+                    pillar_time: input.pillar_time,
+                    move_bp,
+                })
+            })
+            .collect()
+    }
+}
+
 /// One credit sensitivity paired with its observed, unit-consistent move.
 pub(crate) struct CreditKeyRateBucket {
     pub(crate) tenor_years: f64,
@@ -96,20 +165,28 @@ pub(crate) struct CreditKeyRateBucket {
     pub(crate) quote_index: Option<usize>,
 }
 
-/// Pair all credit buckets with their original replay quote identities.
+/// Pair every credit bucket with its move on `basis`.
+///
+/// A quote-space bucket (`bucketed_cs01` over a recipe's spread-risk quotes)
+/// is paired by its pillar date with the opening pillar's par-spread move; a
+/// pillar matured inside the window has zero move. Caller-supplied
+/// curve-coordinate buckets use the per-tenor move of their curve family.
 ///
 /// # Arguments
 ///
-/// * `measures` - Opening quote-space CS01 metrics, in currency per basis point.
+/// * `measures` - Quote-space CS01 metrics, in currency per basis point,
+///   measured on `sensitivity_market`.
 /// * `curve_ids` - Complete declared credit curve set.
-/// * `market_t0` - Opening curves and exact replay quote bindings.
-/// * `market_t1` - Closing curves and matching quote bindings.
-/// * `provider` - Canonical calibration provider resolving exact opening pillars.
+/// * `sensitivity_market` - Market the metrics were measured on: the opening
+///   market (metrics-based) or the horizon market whose curves were requoted
+///   at T₁ (Taylor). Its recipes define the buckets.
+/// * `basis` - Where the moves are measured.
+/// * `provider` - Calibration provider resolving the replay buckets.
 pub(crate) fn extract_credit_keyrates(
     measures: &indexmap::IndexMap<MetricId, f64>,
     curve_ids: &[CurveId],
-    market_t0: &MarketContext,
-    market_t1: &MarketContext,
+    sensitivity_market: &MarketContext,
+    basis: &CreditMoveBasis<'_>,
     provider: &dyn RecalibrationProvider,
 ) -> Result<FxHashMap<CurveId, Vec<CreditKeyRateBucket>>> {
     let mut result = FxHashMap::default();
@@ -126,21 +203,12 @@ pub(crate) fn extract_credit_keyrates(
         if supplied.is_empty() {
             continue;
         }
-        let hazard = market_t0.get_hazard(curve_id.as_str()).ok();
-        let buckets = if let Some(recipe_t0) =
-            hazard.as_ref().and_then(|curve| curve.hazard_calibration())
-        {
-            let hazard = hazard
-                .as_ref()
-                .ok_or_else(|| Error::Internal("missing hazard curve".into()))?;
-            let closing_hazard = market_t1.get_hazard(curve_id.as_str())?;
-            let recipe_t1 = closing_hazard.hazard_calibration().ok_or_else(|| {
-                Error::Validation(format!(
-                    "bucketed_cs01 for '{curve_id}' requires closing replay quote bindings"
-                ))
-            })?;
-            let closing_buckets = provider.hazard_spread_risk_buckets(&closing_hazard)?;
-            let replay_buckets = provider.hazard_spread_risk_buckets(hazard)?;
+        let hazard = sensitivity_market
+            .get_hazard(curve_id.as_str())
+            .ok()
+            .filter(|curve| curve.hazard_calibration().is_some());
+        let buckets = if let Some(hazard) = hazard {
+            let replay_buckets = provider.hazard_spread_risk_buckets(&hazard)?;
             if supplied.len() != replay_buckets.len() {
                 return Err(Error::Validation(format!(
                     "bucketed_cs01 for '{curve_id}' has {} buckets but the replay contract requires {}",
@@ -148,66 +216,30 @@ pub(crate) fn extract_credit_keyrates(
                     replay_buckets.len()
                 )));
             }
-            let closing_quotes = closing_buckets
-                .iter()
-                .map(|bucket| {
-                    let input = recipe_t1
-                        .spread_risk_inputs()
-                        .get(bucket.quote_index)
-                        .ok_or_else(|| {
-                            Error::Validation(format!(
-                                "invalid closing replay quote index {} for '{curve_id}'",
-                                bucket.quote_index
-                            ))
-                        })?;
-                    let quote: CdsQuote =
-                        serde_json::from_value(input.quote.clone()).map_err(|error| {
-                            Error::Validation(format!("invalid closing CDS replay quote: {error}"))
-                        })?;
-                    Ok((bucket.pillar_date, quote))
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let moves = basis.hazard_pillar_moves(curve_id.as_str())?;
             replay_buckets
                 .iter()
                 .map(|bucket| {
                     let label = bucket.get_metric_label(&replay_buckets);
                     let sensitivity = supplied.get(label.as_str()).copied().ok_or_else(|| {
                         Error::Validation(format!(
-                    "bucketed_cs01 for '{curve_id}' is missing exact replay bucket '{label}'"
-                ))
-                    })?;
-                    let input = recipe_t0
-                        .spread_risk_inputs()
-                        .get(bucket.quote_index)
-                        .ok_or_else(|| {
-                            Error::Validation(format!(
-                                "invalid replay quote index {} for '{curve_id}'",
-                                bucket.quote_index
-                            ))
-                        })?;
-                    let opening_quote: CdsQuote = serde_json::from_value(input.quote.clone())
-                        .map_err(|error| {
-                            Error::Validation(format!("invalid opening CDS replay quote: {error}"))
-                        })?;
-                    let mut matching = closing_quotes.iter().filter(|(date, quote)| {
-                        *date == bucket.pillar_date && quote.id().as_str() == bucket.quote_id
-                    });
-                    let (_, closing_quote) = matching.next().ok_or_else(|| {
-                        Error::Validation(format!(
-                            "bucketed_cs01 for '{curve_id}' has no closing quote '{}' at {}",
-                            bucket.quote_id, bucket.pillar_date
+                            "bucketed_cs01 for '{curve_id}' is missing exact replay bucket '{label}'"
                         ))
                     })?;
-                    if matching.next().is_some() {
-                        return Err(Error::Validation(format!(
-                            "ambiguous closing CDS replay quote '{}'",
-                            bucket.quote_id
-                        )));
-                    }
+                    let pillar = moves
+                        .iter()
+                        .find(|pillar| pillar.pillar_date == bucket.pillar_date)
+                        .ok_or_else(|| {
+                            Error::Validation(format!(
+                                "bucketed_cs01 for '{curve_id}' pillar {} is not an opening \
+                                 calibration pillar",
+                                bucket.pillar_date
+                            ))
+                        })?;
                     Ok(CreditKeyRateBucket {
                         tenor_years: bucket.pillar_time,
                         sensitivity,
-                        move_bp: closing_quote.coupon_bp() - opening_quote.coupon_bp(),
+                        move_bp: pillar.move_bp.unwrap_or(0.0),
                         quote_index: Some(bucket.quote_index),
                     })
                 })
@@ -224,12 +256,7 @@ pub(crate) fn extract_credit_keyrates(
                 .get(curve_id)
                 .ok_or_else(|| Error::Internal("missing credit coordinates".into()))?;
             let tenors: Vec<_> = coordinates.iter().map(|(tenor, _)| *tenor).collect();
-            let moves = measure_per_tenor_credit_curve_shift_bp(
-                curve_id.as_str(),
-                market_t0,
-                market_t1,
-                &tenors,
-            )?;
+            let moves = measure_per_tenor_credit_curve_shift_bp(curve_id.as_str(), basis, &tenors)?;
             coordinates
                 .iter()
                 .zip(moves)
@@ -681,44 +708,6 @@ fn extract_matched_quote_deltas(
     Ok(deltas)
 }
 
-/// Evaluate calibrated CDS par-spread shifts in bp at exact recipe `tenors`.
-fn measure_matched_quote_tenor_shifts_bp(
-    h0: &HazardCurve,
-    h1: &HazardCurve,
-    curve_id: &str,
-    tenors: &[f64],
-) -> Result<Vec<f64>> {
-    if tenors.is_empty() {
-        return Err(Error::Validation(
-            "hazard curve tenor shift measurement requires at least one tenor".to_string(),
-        ));
-    }
-    let deltas = extract_matched_quote_deltas(curve_id, h0, h1)?;
-    let mut shifts = Vec::with_capacity(tenors.len());
-    for &t in tenors {
-        if !t.is_finite() || t <= 0.0 {
-            return Err(Error::Validation(format!(
-                "credit curve tenor must be finite and strictly positive, got {t}"
-            )));
-        }
-        let mut matching = deltas
-            .iter()
-            .filter(|&&(pillar_t, _)| exact_f64_eq(pillar_t, t));
-        let Some(&(_, delta_bp)) = matching.next() else {
-            return Err(Error::Validation(format!(
-                "credit par-spread diff for '{curve_id}' has no calibrated quote at tenor {t}"
-            )));
-        };
-        if matching.next().is_some() {
-            return Err(Error::Validation(format!(
-                "credit par-spread diff for '{curve_id}' found multiple quotes at tenor {t}; use typed replay bucket labels"
-            )));
-        }
-        shifts.push(delta_bp);
-    }
-    Ok(shifts)
-}
-
 /// Measure aggregate hazard par-spread move (bp) from matched calibration spread-risk inputs.
 fn measure_hazard_par_spread_mean_bp(
     curve_id: &str,
@@ -735,18 +724,17 @@ fn measure_hazard_par_spread_mean_bp(
 
 fn dispatch_credit_family<T>(
     curve_id: &str,
-    market_t0: &MarketContext,
-    market_t1: &MarketContext,
-    on_hazard: impl FnOnce(&HazardCurve, &HazardCurve) -> Result<T>,
+    basis: &CreditMoveBasis<'_>,
+    on_hazard: impl FnOnce(Vec<PillarMove>) -> Result<T>,
     on_discount: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    match market_t0.get_hazard(curve_id) {
-        Ok(h0) => {
-            let h1 = market_t1.get_hazard(curve_id)?;
-            on_hazard(&h0, &h1)
+    match basis.opening.get_hazard(curve_id) {
+        Ok(_) => {
+            basis.closing.get_hazard(curve_id)?;
+            on_hazard(basis.hazard_pillar_moves(curve_id)?)
         }
         Err(err) => {
-            if market_t0.get_discount(curve_id).is_ok() {
+            if basis.opening.get_discount(curve_id).is_ok() {
                 on_discount()
             } else {
                 Err(err)
@@ -755,47 +743,76 @@ fn dispatch_credit_family<T>(
     }
 }
 
-/// Measure per-tenor credit-curve shifts (bp) enforcing matching curve families across snapshots.
+/// Measure per-tenor credit-curve moves (bp) on `basis`.
+///
+/// A hazard curve's `tenors` must be its opening calibration pillar times
+/// (exactly); each takes that pillar's par-spread move, zero once matured. A
+/// risky discount curve takes the zero-rate move from its rolled opening
+/// curve at each tenor.
 ///
 /// # Arguments
 ///
 /// * `curve_id` - Credit curve identifier present as the same family (`HazardCurve` or risky `DiscountCurve`) in both snapshots.
-/// * `market_t0` - Earlier market snapshot.
-/// * `market_t1` - Later market snapshot.
+/// * `basis` - Where the moves are measured.
 /// * `tenors` - Non-empty slice of positive tenor coordinates in years.
 pub(crate) fn measure_per_tenor_credit_curve_shift_bp(
     curve_id: &str,
-    market_t0: &MarketContext,
-    market_t1: &MarketContext,
+    basis: &CreditMoveBasis<'_>,
     tenors: &[f64],
 ) -> Result<Vec<f64>> {
+    if tenors.is_empty() {
+        return Err(Error::Validation(
+            "credit curve tenor shift measurement requires at least one tenor".to_string(),
+        ));
+    }
     dispatch_credit_family(
         curve_id,
-        market_t0,
-        market_t1,
-        |h0, h1| measure_matched_quote_tenor_shifts_bp(h0, h1, curve_id, tenors),
-        || measure_discount_curve_tenor_shifts_bp(curve_id, market_t0, market_t1, tenors),
+        basis,
+        |pillars| {
+            tenors
+                .iter()
+                .map(|&t| {
+                    let mut matching = pillars
+                        .iter()
+                        .filter(|pillar| exact_f64_eq(pillar.pillar_time, t));
+                    let pillar = matching.next().ok_or_else(|| {
+                        Error::Validation(format!(
+                            "credit par-spread move for '{curve_id}' has no calibrated pillar at tenor {t}"
+                        ))
+                    })?;
+                    if matching.next().is_some() {
+                        return Err(Error::Validation(format!(
+                            "credit par-spread move for '{curve_id}' found multiple pillars at tenor {t}; use typed replay bucket labels"
+                        )));
+                    }
+                    Ok(pillar.move_bp.unwrap_or(0.0))
+                })
+                .collect()
+        },
+        || measure_discount_curve_tenor_shifts_bp(curve_id, basis.rolled, basis.closing, tenors),
     )
 }
 
-/// Measure aggregate credit-curve shift (bp) enforcing matching curve families across snapshots.
+/// Measure the aggregate credit-curve move (bp) on `basis`: the mean
+/// par-spread move over a hazard curve's unmatured opening pillars, or the
+/// mean zero-rate move of a risky discount curve.
 ///
 /// # Arguments
 ///
 /// * `curve_id` - Credit curve identifier present as the same family (`HazardCurve` or risky `DiscountCurve`) in both snapshots.
-/// * `market_t0` - Earlier market snapshot.
-/// * `market_t1` - Later market snapshot.
+/// * `basis` - Where the moves are measured.
 pub(crate) fn measure_credit_curve_shift_bp(
     curve_id: &str,
-    market_t0: &MarketContext,
-    market_t1: &MarketContext,
+    basis: &CreditMoveBasis<'_>,
 ) -> Result<f64> {
     dispatch_credit_family(
         curve_id,
-        market_t0,
-        market_t1,
-        |h0, h1| measure_hazard_par_spread_mean_bp(curve_id, h0, h1),
-        || measure_discount_curve_shift_bp(curve_id, market_t0, market_t1),
+        basis,
+        |pillars| {
+            let moves: Vec<f64> = pillars.iter().filter_map(|pillar| pillar.move_bp).collect();
+            Ok(stats::mean(&moves)?.unwrap_or(0.0))
+        },
+        || measure_discount_curve_shift_bp(curve_id, basis.rolled, basis.closing),
     )
 }
 
@@ -825,18 +842,24 @@ const TWIST_FRACTION_THRESHOLD: f64 = 1e-2;
 /// Mean of the per-tenor *absolute* credit-curve shift (bp) on [`DIAGNOSTIC_RATE_TENORS_YEARS`].
 ///
 /// Returns `0.0` if either side's curve is missing or incomparable.
-pub(super) fn credit_curve_abs_shift_bp(
-    curve_id: &str,
-    market_t0: &MarketContext,
-    market_t1: &MarketContext,
-) -> f64 {
-    measure_per_tenor_credit_curve_shift_bp(
+pub(super) fn credit_curve_abs_shift_bp(curve_id: &str, basis: &CreditMoveBasis<'_>) -> f64 {
+    dispatch_credit_family(
         curve_id,
-        market_t0,
-        market_t1,
-        &DIAGNOSTIC_RATE_TENORS_YEARS,
+        basis,
+        |pillars| {
+            let moves: Vec<f64> = pillars.iter().filter_map(|pillar| pillar.move_bp).collect();
+            Ok(l1_mean(&moves))
+        },
+        || {
+            measure_discount_curve_tenor_shifts_bp(
+                curve_id,
+                basis.rolled,
+                basis.closing,
+                &DIAGNOSTIC_RATE_TENORS_YEARS,
+            )
+            .map(|shifts| l1_mean(&shifts))
+        },
     )
-    .map(|shifts| l1_mean(&shifts))
     .unwrap_or(0.0)
 }
 

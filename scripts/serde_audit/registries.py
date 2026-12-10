@@ -28,25 +28,7 @@ def _exception(
     )
 
 
-ONE_WAY_EXCEPTIONS = (
-    *_exception(
-        "attribution",
-        "src/return_contribution.rs",
-        (
-            "ReturnContributionResult",
-            "InstrumentContribution",
-            "GroupContribution",
-            "FactorContribution",
-            "BenchmarkRelativeContribution",
-        ),
-        "attribution-report",
-        "Emitted attribution report rows. These gained `Deserialize` so the "
-        "Python `ReturnContributionResult.from_json` round-trip works; they "
-        "still carry no `JsonSchema` because the schema registry publishes the "
-        "spec side, not the result side.",
-        frozenset({"JsonSchema"}),
-    ),
-)
+ONE_WAY_EXCEPTIONS = ()
 
 
 def _classification(
@@ -98,11 +80,6 @@ def _in_process_spec(
 
 
 NON_MAINTAINED_SERDE_EXCEPTIONS = (
-    *_in_process_spec(
-        "attribution",
-        "src/return_contribution.rs",
-        ("ReturnContributionSpec",),
-    ),
     *_in_process_spec("core", "src/market_data/bumps.rs", ("BumpSpec",)),
     *_computed_output("core", "src/money/fx/types.rs", ("FxRateResult",)),
     *_classification(

@@ -1249,8 +1249,9 @@ fn credit_keyrate_path_computes_parallel_gamma() {
     )
     .expect("taylor attribution should succeed");
 
-    // Endpoints, one metric evaluation, two directional gamma prices and theta.
-    assert_eq!(result.num_repricings, 6);
+    // Endpoints, the horizon, the credit horizon centre, one metric
+    // evaluation and two directional gamma prices.
+    assert_eq!(result.num_repricings, 7);
 
     let factor = result
         .factors

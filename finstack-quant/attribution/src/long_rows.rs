@@ -29,7 +29,9 @@
 //! matching aggregate field (`rates` → `rates_curves_pnl`, `carry` → `carry`,
 //! ...). Every other row is `"breakdown"`: a drill-down of a leaf, never to be
 //! summed with it. `credit_factor.*` rows decompose `credit_curves_pnl` a
-//! second time (by hierarchy level) and are all `"breakdown"`.
+//! second time (by hierarchy level) and `credit_carry.*` rows split `carry`
+//! into rates and credit (and credit by hierarchy level); both are all
+//! `"breakdown"`.
 //!
 //! Each row's `currency` is taken from its own `Money` value. The long
 //! projection preserves mixed-currency rows; call
@@ -54,6 +56,10 @@
 //! - `credit_factor.generic`, `credit_factor.level`,
 //!   `credit_factor.level.by_bucket`, `credit_factor.adder`,
 //!   `credit_factor.curve_shape`, `credit_factor.adder_by_issuer`
+//! - `credit_carry.rates_total`, `credit_carry.credit_total`,
+//!   `credit_carry.generic`, `credit_carry.level`,
+//!   `credit_carry.level.by_bucket`, `credit_carry.adder`,
+//!   `credit_carry.adder_by_issuer`
 //!
 //! # Step rows
 //!
@@ -242,7 +248,7 @@ pub struct PnlAttributionWideRow {
     /// Residual P&L amount.
     pub residual: f64,
     /// Residual as a percentage of total P&L.
-    pub residual_pct: f64,
+    pub residual_pct: Option<f64>,
     /// Number of repricings performed.
     pub num_repricings: usize,
     /// True when residual or a factor is non-finite.
@@ -294,9 +300,10 @@ pub fn pnl_attribution_wide_row(attribution: &PnlAttribution) -> Result<PnlAttri
 ///
 /// The output concatenates, in order: rates, credit, inflation, correlations,
 /// FX, vol, cross-factor, scalars, and model-params detail rows, followed by
-/// the carry rows ([`pnl_attribution_carry_rows`]) and the credit-factor
-/// hierarchy rows ([`pnl_attribution_credit_factor_rows`]). Detail maps keep
-/// their stored (deterministic) iteration order.
+/// the carry rows ([`pnl_attribution_carry_rows`]), the credit-factor
+/// hierarchy rows ([`pnl_attribution_credit_factor_rows`]) and the carry's
+/// rates/credit split (`credit_carry.*` rows). Detail maps keep their stored
+/// (deterministic) iteration order.
 ///
 /// # Arguments
 ///
@@ -408,6 +415,63 @@ pub fn pnl_attribution_long_rows(attribution: &PnlAttribution) -> Vec<LongDetail
     // the typed accessor for symmetry.
     rows.extend(pnl_attribution_credit_factor_rows(attribution));
 
+    // The carry's rates/credit split under the credit-factor model.
+    rows.extend(credit_carry_rows(attribution));
+
+    rows
+}
+
+/// Project `credit_carry_decomposition` into long rows: the rates and credit
+/// carry totals (`credit_carry.rates_total`, `credit_carry.credit_total`)
+/// and the credit carry's factor split (`credit_carry.generic`, one
+/// `credit_carry.level` per hierarchy level with its
+/// `credit_carry.level.by_bucket` rows, `credit_carry.adder` and the
+/// optional `credit_carry.adder_by_issuer` rows). All are breakdowns of the
+/// `carry.total` leaf. Empty when no credit-factor model split the carry.
+fn credit_carry_rows(attribution: &PnlAttribution) -> Vec<LongDetailRow> {
+    let mut rows = Vec::new();
+    let Some(carry) = &attribution.credit_carry_decomposition else {
+        return rows;
+    };
+    let mut push = |kind: &'static str, key_a: &str, key_b: Option<String>, money: &Money| {
+        rows.push(LongDetailRow::new(kind, key_a, key_b, money));
+    };
+    push(
+        "credit_carry.rates_total",
+        "rates",
+        None,
+        &carry.rates_carry_total,
+    );
+    push(
+        "credit_carry.credit_total",
+        "credit",
+        None,
+        &carry.credit_carry_total,
+    );
+    let by_level = &carry.credit_by_level;
+    push("credit_carry.generic", "generic", None, &by_level.generic);
+    for level in &by_level.levels {
+        push("credit_carry.level", &level.level_name, None, &level.total);
+        for (bucket, money) in &level.by_bucket {
+            push(
+                "credit_carry.level.by_bucket",
+                &level.level_name,
+                Some(bucket.clone()),
+                money,
+            );
+        }
+    }
+    push("credit_carry.adder", "adder", None, &by_level.adder_total);
+    if let Some(by_issuer) = &by_level.adder_by_issuer {
+        for (issuer_id, money) in by_issuer {
+            push(
+                "credit_carry.adder_by_issuer",
+                "adder",
+                Some(issuer_id.as_str().to_string()),
+                money,
+            );
+        }
+    }
     rows
 }
 
@@ -747,6 +811,75 @@ mod tests {
             .filter_map(|row| Some(row.sensitivity? * row.market_move?))
             .sum();
         assert_eq!(rebuilt, 120.0, "bucket rows rebuild the factor P&L");
+    }
+
+    /// Audit O1 (S16): the carry's rates/credit split reaches the long view
+    /// as breakdown rows of the `carry.total` leaf.
+    #[test]
+    fn credit_carry_decomposition_projects_breakdown_rows() {
+        use crate::{CreditCarryByLevel, CreditCarryDecomposition, LevelCarry};
+        let mut attribution = base_attribution();
+        attribution.credit_carry_decomposition = Some(CreditCarryDecomposition {
+            model_id: "model/0".into(),
+            rates_carry_total: usd(70.0),
+            credit_carry_total: usd(30.0),
+            credit_by_level: CreditCarryByLevel {
+                generic: usd(12.0),
+                levels: vec![LevelCarry {
+                    level_name: "rating".into(),
+                    total: usd(10.0),
+                    by_bucket: [("IG".to_string(), usd(10.0))].into_iter().collect(),
+                }],
+                adder_total: usd(8.0),
+                adder_by_issuer: None,
+            },
+        });
+        let rows: Vec<_> = pnl_attribution_long_rows(&attribution)
+            .into_iter()
+            .filter(|row| row.kind.starts_with("credit_carry."))
+            .map(|row| (row.kind, row.key_a, row.key_b, row.level, row.amount))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "credit_carry.rates_total",
+                    "rates".into(),
+                    None,
+                    "breakdown",
+                    70.0
+                ),
+                (
+                    "credit_carry.credit_total",
+                    "credit".into(),
+                    None,
+                    "breakdown",
+                    30.0
+                ),
+                (
+                    "credit_carry.generic",
+                    "generic".into(),
+                    None,
+                    "breakdown",
+                    12.0
+                ),
+                (
+                    "credit_carry.level",
+                    "rating".into(),
+                    None,
+                    "breakdown",
+                    10.0
+                ),
+                (
+                    "credit_carry.level.by_bucket",
+                    "rating".into(),
+                    Some("IG".into()),
+                    "breakdown",
+                    10.0
+                ),
+                ("credit_carry.adder", "adder".into(), None, "breakdown", 8.0),
+            ]
+        );
     }
 
     #[test]

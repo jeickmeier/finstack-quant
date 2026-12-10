@@ -277,6 +277,9 @@ pub(crate) fn attribute_pnl_waterfall(
 
     // Build hybrid market: start with all T₀, progressively apply T₁
     let frozen = frozen_market_at_horizon(instrument_t0.as_ref(), market_t0, as_of_t0, as_of_t1)?;
+    let local_provider = CachedRecalibrationProvider::default();
+    let recalibration_provider: &dyn RecalibrationProvider =
+        request.recalibration.unwrap_or(&local_provider);
     let mut ctx = WaterfallContext {
         target_instrument: instrument,
         current_instrument: instrument_t0,
@@ -291,9 +294,12 @@ pub(crate) fn attribute_pnl_waterfall(
         notes: Vec::new(),
         num_repricings: 2, // T₀ and T₁ repricings already performed
         factor_use: InstrumentFactorUse::of(instrument.as_ref()),
-        recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
+        recalibration_provider,
     };
 
+    // The carry step's projected cash and instrument, for the realized-cash
+    // booking after every factor.
+    let mut projected_cash = None;
     for (step_index, factor) in factor_order.into_iter().enumerate() {
         // The running value before and after each step is the audit trail of
         // the waterfall: `step_pnl == pv_after − pv_before` by construction.
@@ -353,6 +359,8 @@ pub(crate) fn attribute_pnl_waterfall(
                     ctx.as_of_t1,
                     factor_pnl.currency(),
                 )?;
+                projected_cash =
+                    Some((carry_inputs.cash_paid, Arc::clone(&ctx.current_instrument)));
                 ctx.num_repricings +=
                     apply_total_return_carry(&mut attribution, theta, carry_inputs)?;
             }
@@ -393,6 +401,17 @@ pub(crate) fn attribute_pnl_waterfall(
         attribution.credit_factor_detail = Some(detail);
     }
 
+    // After every factor: the fixing surprise in the window's cash adds to rates.
+    if let Some((cash, carry_instrument)) = projected_cash {
+        crate::pnl_support::book_realized_period_cash(
+            &mut attribution,
+            carry_instrument.as_ref(),
+            (market_t0, market_t1),
+            (as_of_t0, as_of_t1),
+            cash,
+        )?;
+    }
+
     finalize_attribution(
         &mut attribution,
         instrument.id(),
@@ -420,7 +439,7 @@ struct WaterfallContext<'a> {
     /// Soft factor failures recorded when `strict_validation` is off.
     notes: Vec<String>,
     num_repricings: usize,
-    recalibration_provider: Arc<dyn RecalibrationProvider>,
+    recalibration_provider: &'a dyn RecalibrationProvider,
 }
 
 impl<'a> WaterfallContext<'a> {
@@ -442,6 +461,32 @@ impl<'a> WaterfallContext<'a> {
         // `val(T1 credit) − val(T0 credit) ≡ credit_curves_pnl`.
         let credit_base = self.current_market.clone();
 
+        // The opening quotes replayed on the running (closing-rate) curves,
+        // with no spread move: the spread steps start here, and the replay's
+        // own effect joins the curve-shape step below.
+        let base_val = self.current_val;
+        let replay_market = cascade.replay_base_market(
+            self.source_market,
+            &credit_base,
+            self.recalibration_provider,
+        )?;
+        let replay_val = self.value_at_horizon(
+            self.current_instrument.as_ref(),
+            &replay_market,
+            self.holds_opening_vol,
+        )?;
+        self.num_repricings += 1;
+        let replay_effect = compute_pnl(
+            base_val,
+            replay_val,
+            base_currency,
+            &replay_market,
+            self.as_of_t1,
+        )?;
+        self.update_current_value(base_val, replay_effect)?;
+        total = total.checked_add(replay_effect)?;
+        let first_step = step_pnls.len();
+
         for (idx, (step, cumulative_bp)) in
             cascade.steps_with_cumulative_bp().into_iter().enumerate()
         {
@@ -452,7 +497,7 @@ impl<'a> WaterfallContext<'a> {
                 self.source_market,
                 &credit_base,
                 self.market_t1,
-                self.recalibration_provider.as_ref(),
+                self.recalibration_provider,
             )?;
             let new_val = self.value_at_horizon(
                 self.current_instrument.as_ref(),
@@ -477,6 +522,12 @@ impl<'a> WaterfallContext<'a> {
                 step_pnl = step_pnl.amount(),
                 "applied credit cascade step"
             );
+        }
+        if let Some(shape) = cascade
+            .curve_shape_index()
+            .and_then(|index| step_pnls.get_mut(first_step + index))
+        {
+            *shape = shape.checked_add(replay_effect)?;
         }
         Ok(total)
     }
@@ -691,7 +742,7 @@ mod tests {
             strict_validation: false,
             notes: Vec::new(),
             num_repricings: 0,
-            recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
+            recalibration_provider: &CachedRecalibrationProvider::default(),
         };
 
         // Apply 30 increments of 0.1; ideal answer is exactly 1_000_000_003.
@@ -737,7 +788,7 @@ mod tests {
             strict_validation: false,
             notes: Vec::new(),
             num_repricings: 0,
-            recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
+            recalibration_provider: &CachedRecalibrationProvider::default(),
         };
 
         let result =

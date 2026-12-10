@@ -243,6 +243,76 @@ fn recipe_inputs(
     Ok((params, calibration_inputs, spread_risk_inputs, config))
 }
 
+/// Par spread of each of a calibrated curve's spread-risk quotes, held at its
+/// own dated pillar, on another market and date.
+///
+/// Each stored quote is rebuilt as a CDS maturing on its recipe pillar date
+/// (the contract it named when the curve was calibrated) and traded on
+/// `as_of`, then priced for its zero-upfront running spread on `market`, the
+/// same coordinate [`TimeRollReplay`](finstack_quant_valuations_core::recalibration::HazardRecalibrationAction::TimeRollReplay)
+/// requotes a rolled curve in. Measuring two markets this way compares the
+/// same contracts, so a move is free of tenor rolls such as the 20 March and
+/// 20 September CDS maturity roll.
+///
+/// # Arguments
+///
+/// * `hazard` - Curve carrying the lossless calibration recipe whose
+///   spread-risk quotes, pillar dates, discount curve and CDS conventions are
+///   used.
+/// * `market` - Market holding the hazard curve under the recipe's curve id
+///   and its discount curve; its curves price the rebuilt contracts.
+/// * `as_of` - Trade and valuation date of the rebuilt contracts; must be on
+///   or after the recipe's base date.
+///
+/// # Returns
+///
+/// One entry per spread-risk quote, in recipe order: the par spread in basis
+/// points, or `None` for a pillar on or before `as_of` (the contract has
+/// matured).
+///
+/// # Errors
+///
+/// Returns a validation error when the curve has no valid recipe or `as_of`
+/// precedes its base date, and propagates contract-building and par-spread
+/// pricing errors (missing curves, recovery mismatch).
+pub fn hazard_pillar_par_spreads(
+    hazard: &HazardCurve,
+    market: &MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+) -> finstack_quant_core::Result<Vec<Option<f64>>> {
+    let (params, _, quotes, _) = recipe_inputs(hazard)?;
+    if as_of < params.base_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "pillar par spreads of '{}' requested at {as_of}, before its calibration date {}",
+            hazard.id(),
+            params.base_date
+        )));
+    }
+    let mut curve_ids = finstack_quant_core::FxHashMap::default();
+    curve_ids.insert("discount".to_string(), params.discount_curve_id.to_string());
+    curve_ids.insert("credit".to_string(), params.curve_id.to_string());
+    let build_ctx = crate::build::BuildCtx::new(as_of, params.notional, curve_ids)
+        .with_cds_valuation_convention(params.cds_valuation_convention);
+    quotes
+        .into_iter()
+        .map(|input| {
+            if input.pillar_date <= as_of {
+                return Ok(None);
+            }
+            let CdsQuote::CdsParSpread { spread_bp, .. } = &input.quote else {
+                return Err(finstack_quant_core::Error::Validation(
+                    "hazard spread-risk inputs must contain par quotes".to_string(),
+                ));
+            };
+            let dated = input
+                .quote
+                .to_par_spread_quote(Pillar::Date(input.pillar_date), *spread_bp);
+            let cds = crate::build::cds::build_cds_instrument(&dated, &build_ctx)?;
+            cds.zero_upfront_spread(market, as_of).map(Some)
+        })
+        .collect()
+}
+
 /// Curve time of a CDS tenor on a quote-calibrated hazard curve, under the
 /// maturity rule its calibration quotes used.
 ///

@@ -15,7 +15,6 @@ from finstack_quant.valuations.instruments import Deposit
 
 def _return_contribution_result() -> ReturnContributionResult:
     return attribute_return_contribution({
-        "as_of": "2026-01-02",
         "weighting": "gross",
         "positions": [
             {"id": "AAPL.XNAS", "market_value": 9_000.0, "return": 0.012, "groups": {"sector": "technology"}},

@@ -526,9 +526,10 @@ fn swaption_carry_and_vol_restore_hold_opening_cube_coordinates() {
 /// An FX option priced off an `FxDeltaVolSurface` (delta-quoted smile, its
 /// own store in `MarketContext`). Only the ATM vols move (+1 vol point) between
 /// T0 and T1; curves and spot are flat. Before the audit fix Taylor filtered
-/// the dependency out (`get_surface` misses the delta store).
+/// the dependency out (`get_surface` misses the delta store); after it, no
+/// method could value the option at T1 on the opening surface.
 #[test]
-fn taylor_attempts_fx_delta_vol_surface_store() {
+fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
     use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
     use finstack_quant_core::market_data::surfaces::{
         FxAtmConvention, FxButterflyConvention, FxDeltaConvention as SurfaceDeltaConvention,
@@ -608,44 +609,37 @@ fn taylor_attempts_fx_delta_vol_surface_store() {
         .unwrap();
     let instrument: Arc<dyn Instrument> = Arc::new(option);
     let config = finstack_quant_core::config::FinstackConfig::default();
-    // A diagnostic run: the result is flagged invalid, so strict validation
-    // would turn it into an error.
-    let request = AttributionRequest {
-        strict_validation: false,
-        ..AttributionRequest::new(&instrument, &opening, &closing, start, end, &config)
-    };
-    // An `FxDeltaVolSurface` prices only when its expiry clock equals the
-    // valuation date, so no method can reprice the option at T1 on the T0
-    // surface yet (FX options have no held-opening-quote theta state, unlike
-    // swaption cubes). Until that lands Taylor must flag the store, not filter
-    // it out of the dependency list and report a valid result.
-    let pnl = attribute_pnl(
-        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        &request,
-    )
-    .unwrap();
-    assert!(pnl.result_invalid, "{:?}", pnl.meta.notes);
+    let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
+    // An `FxDeltaVolSurface` prices only on its own clock date. Theta holds
+    // the opening effective volatility (as for an equity option), so every
+    // method can value the option at T1 on the opening state, and restoring
+    // the T0 delta surface reprices it the same way.
+    let reference = attribute_pnl(&AttributionMethod::Parallel, &request)
+        .unwrap_or_else(|e| panic!("Parallel on a delta-quoted surface: {e}"));
     assert!(
-        pnl.meta
-            .notes
-            .iter()
-            .any(|note| note.contains("Vol:EURUSD-DELTA") && note.contains("failed")),
-        "the delta store must be attempted and its failure recorded: {:?}",
-        pnl.meta.notes
+        reference.vol_pnl.amount() > 1_000.0,
+        "a +1 vol point move on a long call must gain: {:?}",
+        reference.vol_pnl
     );
-
-    // Decision D5: under the default strict validation an invalid result is
-    // an error in every method, not a result with the failure in residual.
-    let strict = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
     for method in [
+        AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
         AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        AttributionMethod::Parallel,
     ] {
-        let error = attribute_pnl(&method, &strict).expect_err("strict validation");
+        let pnl = attribute_pnl(&method, &request)
+            .unwrap_or_else(|e| panic!("{method:?} on a delta-quoted surface: {e}"));
+        assert!(!pnl.result_invalid, "{method:?}: {:?}", pnl.meta.notes);
         assert!(
-            error.to_string().contains("strict validation")
-                || error.to_string().contains("expiry_clock"),
-            "{method:?}: {error}"
+            (pnl.vol_pnl.amount() - reference.vol_pnl.amount()).abs()
+                <= 0.01 * reference.vol_pnl.amount(),
+            "{method:?}: vol {} vs Parallel {}",
+            pnl.vol_pnl.amount(),
+            reference.vol_pnl.amount()
+        );
+        assert!(
+            (pnl.carry.amount() - reference.carry.amount()).abs() < 1e-6,
+            "{method:?}: carry {} vs Parallel {}",
+            pnl.carry.amount(),
+            reference.carry.amount()
         );
     }
 }

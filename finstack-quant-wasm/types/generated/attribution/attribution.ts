@@ -5140,6 +5140,10 @@ export type PnlBucket =
   | "model_params_pnl"
   | "market_scalars_pnl"
   | "residual";
+/**
+ * Input weighting mode for market-value positions.
+ */
+export type ReturnContributionWeighting = "net_market_value" | "gross";
 
 /**
  * Dated borrowing-base certificate update revising collateral balances and/or
@@ -9885,7 +9889,8 @@ export interface AttributionSpec {
    */
   rate_bump_bp?: number | null;
   /**
-   * Rounding scale override (number of decimal places)
+   * Rounding scale override (number of decimal places) for the pricing
+   * currency and, when set, `target_currency`.
    */
   rounding_scale?: number | null;
   /**
@@ -21021,7 +21026,8 @@ export interface AttributionInputs {
    */
   rate_bump_bp?: number | null;
   /**
-   * Rounding scale override (number of decimal places)
+   * Rounding scale override (number of decimal places) for the pricing
+   * currency and, when set, `target_currency`.
    */
   rounding_scale?: number | null;
   /**
@@ -21095,9 +21101,12 @@ export interface AttributionMeta {
    */
   num_repricings: number;
   /**
-   * Residual as percentage of total P&L.
+   * Residual as a percentage of total P&L (`25.0` = 25%). `None` when
+   * total P&L is effectively zero under the rounding context, so the
+   * share is undefined (the absolute residual still applies), or when the
+   * residual could not be computed.
    */
-  residual_pct: number;
+  residual_pct?: number | null;
   /**
    * Rounding context used for calculations.
    */
@@ -21120,7 +21129,6 @@ export interface AttributionMeta {
    * `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
    */
   tolerance_pct: number;
-  [k: string]: unknown;
 }
 /**
  * Metadata describing the policy applied by the provider.
@@ -21247,7 +21255,8 @@ export interface AttributionOptions {
    */
   rate_bump_bp?: number | null;
   /**
-   * Rounding scale override (number of decimal places)
+   * Rounding scale override (number of decimal places) for the pricing
+   * currency and, when set, `target_currency`.
    */
   rounding_scale?: number | null;
   /**
@@ -21525,7 +21534,6 @@ export interface PnlAttribution {
    * payloads written before this field existed.
    */
   waterfall_steps?: WaterfallStep[];
-  [k: string]: unknown;
 }
 /**
  * Detailed carry decomposition.
@@ -22235,6 +22243,106 @@ export interface AttributionResultEnvelope {
   schema: AttributionSchema;
 }
 /**
+ * Benchmark-relative return attribution.
+ */
+export interface BenchmarkRelativeContribution {
+  /**
+   * Portfolio return minus benchmark return.
+   */
+  active_return: number;
+  /**
+   * Brinson-Fachler allocation effect.
+   */
+  allocation_effect: number;
+  /**
+   * Benchmark total return.
+   */
+  benchmark_return: number;
+  /**
+   * Group dimension the Brinson decomposition collapsed to.
+   *
+   * Multi-dimensional inputs pick one dimension (`sector` when present,
+   * else the first dimension name alphabetically); `None` when positions
+   * carry no groups at all (a single `all` bucket).
+   */
+  group_dimension?: string | null;
+  /**
+   * Brinson-Fachler interaction effect.
+   */
+  interaction_effect: number;
+  /**
+   * Difference between active return and reconstructed Brinson effects.
+   */
+  residual: number;
+  /**
+   * Brinson-Fachler selection effect.
+   */
+  selection_effect: number;
+  [k: string]: unknown;
+}
+/**
+ * Factor contribution output row.
+ */
+export interface FactorReturnContribution {
+  /**
+   * Exposure times factor return.
+   */
+  contribution: number;
+  /**
+   * Portfolio exposure to the factor.
+   */
+  exposure: number;
+  /**
+   * Factor identifier.
+   */
+  factor: string;
+  /**
+   * Factor return over the attribution period.
+   */
+  factor_return: number;
+  [k: string]: unknown;
+}
+/**
+ * Group-level contribution row.
+ */
+export interface GroupContribution {
+  /**
+   * Sum of instrument contributions in the bucket.
+   */
+  contribution: number;
+  /**
+   * Group bucket key.
+   */
+  key: string;
+  [k: string]: unknown;
+}
+/**
+ * Per-instrument contribution output row.
+ */
+export interface InstrumentContribution {
+  /**
+   * Active contribution versus benchmark contribution, when benchmark is supplied.
+   */
+  active_contribution?: number | null;
+  /**
+   * Weight times return.
+   */
+  contribution: number;
+  /**
+   * Stable instrument identifier.
+   */
+  id: string;
+  /**
+   * Period arithmetic return.
+   */
+  return: number;
+  /**
+   * Portfolio weight used for contribution.
+   */
+  weight: number;
+  [k: string]: unknown;
+}
+/**
  * One money bucket of a P&L attribution with its share of total P&L
  */
 export interface PnlBucketShare {
@@ -22252,4 +22360,116 @@ export interface PnlBucketShare {
    * when `total_pnl` is effectively zero and the share is undefined.
    */
   pct_of_total?: number | null;
+}
+/**
+ * Factor exposure input row.
+ */
+export interface ReturnContributionFactor {
+  /**
+   * Portfolio exposure to the factor.
+   */
+  exposure: number;
+  /**
+   * Factor identifier.
+   */
+  factor: string;
+  /**
+   * Factor return over the attribution period.
+   */
+  factor_return: number;
+}
+/**
+ * Position input row for return contribution attribution.
+ */
+export interface ReturnContributionPosition {
+  /**
+   * Optional benchmark return for Brinson-Fachler output.
+   */
+  benchmark_return?: number | null;
+  /**
+   * Optional benchmark weight for Brinson-Fachler output.
+   */
+  benchmark_weight?: number | null;
+  /**
+   * Arbitrary grouping labels.
+   */
+  groups?: {
+    [k: string]: string;
+  };
+  /**
+   * Stable instrument identifier.
+   */
+  id: string;
+  /**
+   * Position market value. Mutually exclusive with `weight`.
+   */
+  market_value?: number | null;
+  /**
+   * Period arithmetic return.
+   */
+  return: number;
+  /**
+   * Position weight. Mutually exclusive with `market_value`.
+   */
+  weight?: number | null;
+}
+/**
+ * Return contribution by instrument, group and factor, with the benchmark-relative Brinson split when a benchmark is supplied
+ */
+export interface ReturnContributionResult {
+  /**
+   * Benchmark-relative attribution, when benchmark fields are supplied.
+   */
+  benchmark_relative?: BenchmarkRelativeContribution | null;
+  /**
+   * Factor contribution rows.
+   */
+  factor_contribution: FactorReturnContribution[];
+  /**
+   * Contributions by arbitrary group dimension.
+   */
+  group_contribution: {
+    [k: string]: GroupContribution[];
+  };
+  /**
+   * Per-instrument contribution rows.
+   */
+  instrument_contribution: InstrumentContribution[];
+  /**
+   * Total portfolio return, equal to summed instrument contribution.
+   */
+  portfolio_return: number;
+  /**
+   * Idiosyncratic residual when factor rows are supplied:
+   * `portfolio_return − Σ factor contributions`. `None` (and omitted from
+   * JSON — additive schema) when the spec carries no factors.
+   */
+  specific_return?: number | null;
+  /**
+   * Diagnostic warnings (e.g. leveraged weights from a near-flat net-MV
+   * book, explicit weights not summing to 1, or Brinson degenerate-group
+   * return substitutions). Omitted from JSON when empty (additive schema).
+   */
+  warnings?: string[];
+  [k: string]: unknown;
+}
+/**
+ * Single-period return contribution: positions with weights or market values, groups, factors and an optional benchmark
+ */
+export interface ReturnContributionSpec {
+  /**
+   * Optional factor exposure rows.
+   */
+  factors?: ReturnContributionFactor[];
+  /**
+   * Position rows to attribute.
+   */
+  positions: ReturnContributionPosition[];
+  /**
+   * Weighting mode for positions that carry market values; `None` is
+   * gross weighting. Positions that carry explicit weights take no
+   * weighting mode: supplying one with them is an error, since it would
+   * have no effect.
+   */
+  weighting?: ReturnContributionWeighting | null;
 }

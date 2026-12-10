@@ -882,7 +882,7 @@
             "t0": "2025-01-01",
             "t1": "2025-04-01",
             "instrument_id": "US912828XG33",
-            "num_repricings": 30,
+            "num_repricings": 31,
             "tolerance_abs": 10,
             "tolerance_pct": 5,
             "residual_pct": 0.07865873439695012,
@@ -898,8 +898,8 @@
             "notes": [
               "Taylor bucketed credit sensitivities failed: Model failure: Metric 'bucketed_cs01' calculation failed: Calibration error: quote-space bucketed CS01 requires a lossless calibration recipe for hazard curve 'HZ' (a curve produced by the calibration pipeline, not one built directly from hazard rates) [instrument=US912828XG33, type=bond, model=rates_credit]",
               "Taylor credit factor 'HZ' failed: Validation error: credit risk unavailable after bucket validation failed",
-              "Taylor attribution: 0.08% residual (2 factors, 30 repricings)",
-              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward and vol sensitivities are measured at the horizon (opening market rolled to T1); credit CS01s at T0."
+              "Taylor attribution: 0.08% residual (2 factors, 31 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
             ]
           },
           "result_invalid": true

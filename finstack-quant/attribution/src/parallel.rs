@@ -366,7 +366,8 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         credit_factor_detail_options,
         ..
     } = *request;
-    let recalibration_provider = CachedRecalibrationProvider::default();
+    let local_provider = CachedRecalibrationProvider::default();
+    let recalibration_provider = request.recalibration.unwrap_or(&local_provider);
     let dependencies =
         crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
 
@@ -426,6 +427,7 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         as_of_t1,
         ccy,
     )?;
+    let projected_cash = carry_inputs.cash_paid;
     num_repricings += apply_total_return_carry(&mut attribution, theta, carry_inputs)?;
 
     // Steps 3-10: restore each factor to T₀ on the T₁ market and reprice.
@@ -666,19 +668,39 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
                     market_t0,
                     &market_t0_credit,
                     market_t1,
-                    &recalibration_provider,
+                    recalibration_provider,
                 )?;
                 instrument.value(&market_step, as_of_t1)
             };
             let step_values: Vec<Money> = try_map_policy(execution_policy, &steps, reprice_step)?;
             detail_repricings += step_values.len();
 
-            // Telescope to per-step P&Ls: V_k − V_{k−1}, V_0 = base_credit_val.
+            // The opening quotes replayed on the closing rates, with no spread
+            // move: the spread steps telescope from here, and the replay's own
+            // effect joins the curve-shape step.
+            let replay_val = instrument.value(
+                &cascade.replay_base_market(
+                    market_t0,
+                    &market_t0_credit,
+                    recalibration_provider,
+                )?,
+                as_of_t1,
+            )?;
+            detail_repricings += 1;
+
+            // Telescope to per-step P&Ls: V_k − V_{k−1}, V_0 = the replay value.
             let mut step_pnls: Vec<Money> = Vec::with_capacity(cascade.steps.len());
-            let mut prev = base_credit_val;
+            let mut prev = replay_val;
             for v in &step_values {
                 step_pnls.push(compute_pnl(prev, *v, ccy, market_t1, as_of_t1)?);
                 prev = *v;
+            }
+            let replay_effect = compute_pnl(base_credit_val, replay_val, ccy, market_t1, as_of_t1)?;
+            if let Some(shape) = cascade
+                .curve_shape_index()
+                .and_then(|index| step_pnls.get_mut(index))
+            {
+                *shape = shape.checked_add(replay_effect)?;
             }
 
             build_credit_factor_attribution(
@@ -707,6 +729,15 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         factor_use,
         &dependencies,
     );
+
+    // After every factor: the fixing surprise in the window's cash adds to rates.
+    crate::pnl_support::book_realized_period_cash(
+        &mut attribution,
+        instrument_t0.as_ref(),
+        (market_t0, market_t1),
+        (as_of_t0, as_of_t1),
+        projected_cash,
+    )?;
 
     finalize_attribution(
         &mut attribution,

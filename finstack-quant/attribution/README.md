@@ -18,7 +18,7 @@ repricing cost and operational moving parts.
 | Linear       | [`attribute_pnl_metrics_based`](src/metrics_based/)      | Linear (and optional second-order) approximation from precomputed metrics. No extra repricing. `attribute_pnl` + `AttributionMethod::MetricsBased` prices the two endpoints first. |
 | Parallel     | [`attribute_pnl`](src/lib.rs) + `AttributionMethod::Parallel` | Isolate one factor at a time (T₀ for that factor, T₁ elsewhere). Residual carries cross-effects. |
 | Waterfall    | [`attribute_pnl`](src/lib.rs) + `AttributionMethod::Waterfall` | Apply factors in order; per-factor P&Ls sum to total P&L up to tolerance. Order matters.       |
-| Taylor       | [`attribute_pnl`](src/lib.rs) + `AttributionMethod::Taylor` | First- and optional second-order sensitivity expansion from bump-and-reprice Greeks (rates and vol measured at the horizon, the opening market rolled to T1; credit at T0); FX, inflation, correlations, scalars, and model parameters are isolated by restore-and-reprice. |
+| Taylor       | [`attribute_pnl`](src/lib.rs) + `AttributionMethod::Taylor` | First- and optional second-order sensitivity expansion from bump-and-reprice Greeks (measured at the horizon, the opening market rolled to T1; credit moves are par spreads at the opening pillars); FX, inflation, correlations, scalars, and model parameters are isolated by restore-and-reprice. |
 
 `AttributionMethod` selects among the four decomposition methods for
 `attribute_pnl` and for a spec: `Parallel` (the `Default`),

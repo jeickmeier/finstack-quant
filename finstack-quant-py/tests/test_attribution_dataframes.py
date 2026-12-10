@@ -372,8 +372,9 @@ def test_step_dataframes_flatten_injected_rows() -> None:
 
 
 def test_compare_matches_wide_rows_and_preserves_the_empty_schema() -> None:
-    first = _patch_attribution(instrument_id="BOND-1")
-    second = _patch_attribution(instrument_id="BOND-2")
+    meta = _baseline_payload()["meta"]
+    first = _patch_attribution(meta={**meta, "instrument_id": "BOND-1"})
+    second = _patch_attribution(meta={**meta, "instrument_id": "BOND-2"})
     combined_tbl = PnlAttribution.compare([second, first])
     combined = combined_tbl.to_pandas()
     expected = pd.concat([second.to_pandas(), first.to_pandas()], ignore_index=True)

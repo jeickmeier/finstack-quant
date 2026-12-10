@@ -605,6 +605,53 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
         Some(self.expiry)
     }
 
+    /// Before expiry a Black roll holds the opening effective volatility.
+    ///
+    /// The opening quote is read in model units at the opening date (a
+    /// delta-quoted surface prices only on its own clock date) and held as the
+    /// implied volatility over the shortened horizon, as an equity option
+    /// holds its opening quote. An option that already carries an implied
+    /// volatility, a roll to or past expiry, and a non-Black model keep `self`.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Opening market supplying the volatility quote, spot and curves.
+    /// * `as_of` - Opening valuation date at which the quote is read.
+    /// * `rolled_date` - Horizon date the prepared copy will be priced at.
+    /// * `model` - Model selected for horizon pricing; only Black holds a quote.
+    fn theta_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        rolled_date: finstack_quant_core::dates::Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if rolled_date >= self.expiry
+            || self
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility
+                .is_some()
+            || !matches!(
+                model,
+                finstack_quant_valuations_core::pricer::ModelKey::Black76
+            )
+        {
+            return Ok(None);
+        }
+        let sigma = crate::market_inputs::collect_fx_option_inputs(pricer::input_request(
+            self, market, as_of,
+        ))?
+        .sigma;
+        let mut held = self.clone();
+        held.instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(sigma);
+        Ok(Some(Box::new(held)))
+    }
+
     fn valuation_details(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,

@@ -34,7 +34,7 @@ mod provider;
 pub(crate) mod rates;
 mod replay_fit;
 
-pub use hazard::{bump_hazard_spreads, hazard_tenor_pillar_time};
+pub use hazard::{bump_hazard_spreads, hazard_pillar_par_spreads, hazard_tenor_pillar_time};
 pub use provider::{CachedRecalibrationProvider, pricing_options};
 pub use rates::discount::{
     CalibrationQuoteCoordinate, bump_discount_curve_from_rate_calibration, bump_discount_rate_quote,

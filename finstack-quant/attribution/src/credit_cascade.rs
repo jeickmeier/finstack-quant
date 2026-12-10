@@ -204,6 +204,37 @@ impl CreditCascade {
             .collect()
     }
 
+    /// Where the spread steps start: `credit_base` with the opening quotes
+    /// replayed on its (closing) dependency curves and no spread move.
+    ///
+    /// The replay alone moves the hazard curves when rates moved. Telescoping
+    /// the steps from this market keeps that effect out of the first step;
+    /// callers add it to the curve-shape step, so the steps still sum to
+    /// `credit_curves_pnl`.
+    pub(crate) fn replay_base_market(
+        &self,
+        source_market: &MarketContext,
+        credit_base: &MarketContext,
+        provider: &dyn RecalibrationProvider,
+    ) -> Result<MarketContext> {
+        shift_credit_curves_par_spread(
+            source_market,
+            credit_base,
+            &self.hazard_curve_ids,
+            self.discount_curve_id.as_ref(),
+            0.0,
+            provider,
+        )
+    }
+
+    /// Position of the curve-shape step, which absorbs the residual between
+    /// the parallel steps and the closing curves.
+    pub(crate) fn curve_shape_index(&self) -> Option<usize> {
+        self.steps
+            .iter()
+            .position(|step| matches!(step.kind, CreditStepKind::CurveShape))
+    }
+
     /// End-state market of one step, built from `credit_base` (T₀ hazard).
     ///
     /// Generic, level and adder steps apply one parallel par-spread bump of

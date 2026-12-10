@@ -71,8 +71,9 @@ pub struct AttributionRequest<'a> {
     /// [`translate_to_target_currency`]; `None` reports in the pricing
     /// currency.
     pub target_currency: Option<Currency>,
-    /// Absolute residual tolerance stamped into `meta.tolerance_abs`;
-    /// `None` keeps the method's default.
+    /// Absolute residual tolerance stamped into `meta.tolerance_abs`, in the
+    /// result's reporting currency (`target_currency` when set); `None` keeps
+    /// the method's default, translated with the result.
     pub tolerance_abs: Option<f64>,
     /// Percentage residual tolerance stamped into `meta.tolerance_pct`;
     /// `None` keeps the method's default.
@@ -87,6 +88,12 @@ pub struct AttributionRequest<'a> {
     /// value, with `config` attached. `None` uses the calibration crate's
     /// cached recalibration provider.
     pub pricing_options: Option<&'a PricingOptions>,
+    /// Quote-replay cache shared by the repricing and Taylor methods. A
+    /// batch over the same two markets passes one so its instruments reuse
+    /// each other's curve recalibrations; `None` gives this attribution its
+    /// own cache.
+    pub recalibration:
+        Option<&'a finstack_quant_calibration::recalibration::CachedRecalibrationProvider>,
 }
 
 impl<'a> AttributionRequest<'a> {
@@ -94,7 +101,8 @@ impl<'a> AttributionRequest<'a> {
     /// strict waterfall validation, no cross-factor detail, no model-parameter
     /// snapshot, no credit-factor model, default detail options, no
     /// prepared endpoints, the pricing currency, the method's default
-    /// tolerances, the default metric menu and the default pricing options.
+    /// tolerances, the default metric menu, the default pricing options and
+    /// a recalibration cache of its own.
     ///
     /// # Arguments
     ///
@@ -135,6 +143,7 @@ impl<'a> AttributionRequest<'a> {
             tolerance_pct: None,
             metrics: None,
             pricing_options: None,
+            recalibration: None,
         }
     }
 }
@@ -199,9 +208,6 @@ pub fn attribute_pnl(
             )));
         }
     }
-    if let Some(tolerance) = request.tolerance_abs {
-        attribution.meta.tolerance_abs = tolerance;
-    }
     if let Some(tolerance) = request.tolerance_pct {
         attribution.meta.tolerance_pct = tolerance;
     }
@@ -261,6 +267,11 @@ pub fn attribute_pnl(
             request.as_of_t0,
             request.as_of_t1,
         )?;
+    }
+    // The caller's absolute tolerance is in the reporting currency, so it is
+    // stamped after any translation.
+    if let Some(tolerance) = request.tolerance_abs {
+        attribution.meta.tolerance_abs = tolerance;
     }
     Ok(attribution)
 }

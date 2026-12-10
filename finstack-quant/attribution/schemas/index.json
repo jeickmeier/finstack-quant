@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
-      "bytes": 1308971,
+      "bytes": 1309017,
       "kind": "input",
       "path": "schemas/attribution/1/attribution.schema.json",
       "summary": "One multi-period P&L attribution run: positions, markets and method.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
-      "bytes": 246495,
+      "bytes": 246541,
       "kind": "input",
       "path": "schemas/attribution/1/attribution_inputs.schema.json",
       "summary": "Shared attribution settings without an instrument payload.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
-      "bytes": 115941,
+      "bytes": 115987,
       "kind": "input",
       "path": "schemas/attribution/1/attribution_options.schema.json",
       "summary": "Shared settings for attributing a batch against two existing market contexts.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
-      "bytes": 87697,
+      "bytes": 87978,
       "kind": "output",
       "path": "schemas/attribution/1/attribution_result.schema.json",
       "summary": "Attributed P&L by effect and grouping, with policy stamps.",
@@ -44,6 +44,24 @@
       "summary": "A P&L bucket's field name, amount and share of total.",
       "title": "Finstack Quant P&L Bucket Share",
       "type_name": "PnlBucketShare"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/attribution/1/return_contribution.schema.json",
+      "bytes": 5252,
+      "kind": "input",
+      "path": "schemas/attribution/1/return_contribution.schema.json",
+      "summary": "One period's position returns to decompose by instrument, group and factor.",
+      "title": "Finstack Quant Return Contribution Specification",
+      "type_name": "ReturnContributionSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/attribution/1/return_contribution_result.schema.json",
+      "bytes": 7503,
+      "kind": "output",
+      "path": "schemas/attribution/1/return_contribution_result.schema.json",
+      "summary": "Contributions to one period's portfolio return.",
+      "title": "Finstack Quant Return Contribution Result",
+      "type_name": "ReturnContributionResult"
     }
   ],
   "schema_index_version": 1

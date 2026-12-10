@@ -311,7 +311,7 @@ pub(super) fn apply(
             "Credit gamma",
             avg_shift,
             &inputs.market_deps.curves.credit_curves,
-            |id| credit_curve_abs_shift_bp(id, inputs.market_t0, inputs.market_t1),
+            |id| credit_curve_abs_shift_bp(id, &inputs.credit_basis()),
         );
     }
 }

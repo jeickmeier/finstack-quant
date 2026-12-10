@@ -687,7 +687,6 @@ def attribute_pnl_envelope(envelope: AttributionEnvelope) -> AttributionResultEn
 
 def attribute_return_contribution(
     spec: dict[str, Any] | str | pd.DataFrame | pl.DataFrame | Any,
-    as_of: datetime.date | str | None = None,
     weighting: str | None = None,
     factors: list[dict[str, Any]] | pd.DataFrame | pl.DataFrame | Any | None = None,
 ) -> ReturnContributionResult:
@@ -697,23 +696,19 @@ def attribute_return_contribution(
     Parameters
     ----------
     spec : dict[str, Any] or str or pandas.DataFrame or polars.DataFrame or Any
-        A ``dict`` carries ``as_of``, ``positions``, optional
-        ``factors`` and ``weighting`` exactly as the wire schema (``as_of``
-        may be a ``datetime.date`` in the dict form). A ``str`` is that
-        document as JSON and takes no keywords. A DataFrame (pandas or
+        A ``dict`` carries ``positions``, optional ``factors`` and
+        ``weighting`` exactly as the wire schema. A ``str`` is that document
+        as JSON and takes no keywords. A DataFrame (pandas or
         Polars) or Arrow table is one position per row with columns ``id`` (or
         the pandas index), exactly one of ``market_value`` / ``weight``,
         ``return``, optional ``benchmark_weight`` / ``benchmark_return``, and
         any number of ``group:<dimension>`` label columns; missing optional
         cells may be ``NaN`` / ``null``.
-    as_of : datetime.date or str, optional
-        Attribution date label, set as the spec's ``as_of`` field for every
-        form. Required with a DataFrame or Arrow table spec (which has no
-        other place for it).
     weighting : str, optional
         ``"gross"`` or ``"net_market_value"`` for market-value positions, set
         as the spec's ``weighting`` field for every form; when neither the
-        keyword nor the spec gives it, the wire default ``"gross"`` applies.
+        keyword nor the spec gives it, market values are weighted gross.
+        Positions with explicit weights take no weighting mode.
     factors : list[dict[str, Any]] or pandas.DataFrame or polars.DataFrame or Any, optional
         Factor rows ``{"factor", "exposure", "factor_return"}`` (record list
         or DataFrame/Arrow table), set as the spec's ``factors`` field for
@@ -735,7 +730,6 @@ def attribute_return_contribution(
     >>> import pandas as pd
     >>> from finstack_quant.attribution import attribute_return_contribution
     >>> spec = {
-    ...     "as_of": "2026-01-02",
     ...     "positions": [{"id": "A", "market_value": 100.0, "return": 0.02}],
     ... }
     >>> attribute_return_contribution(spec).portfolio_return
@@ -746,10 +740,9 @@ def attribute_return_contribution(
     ...     "return": [0.02, -0.01],
     ...     "group:sector": ["tech", "energy"],
     ... })
-    >>> round(attribute_return_contribution(frame, as_of="2026-01-02").portfolio_return, 6)
+    >>> round(attribute_return_contribution(frame).portfolio_return, 6)
     0.008
     >>> long_short = {
-    ...     "as_of": "2026-01-02",
     ...     "positions": [
     ...         {"id": "A", "market_value": 100.0, "return": 0.02},
     ...         {"id": "B", "market_value": -60.0, "return": 0.01},
@@ -761,12 +754,13 @@ def attribute_return_contribution(
     Raises
     ------
     ValueError
-        If the spec is malformed (including invalid JSON); ``as_of`` is
-        missing for a DataFrame; a keyword is passed with a JSON string spec
-        or duplicates a spec field; position ids repeat; the market values
-        are all zero, or net market value is negative under
-        ``"net_market_value"`` weighting; ``weighting`` or ``factors`` is
-        invalid;
+        If the spec is malformed (including invalid JSON); a keyword is
+        passed with a JSON string spec or duplicates a spec field; position
+        ids repeat; a group key is the reserved ``"unknown"`` (the bucket of
+        positions missing that dimension); the market values are all zero, or
+        net market value is negative under ``"net_market_value"`` weighting;
+        a weighting mode is given with explicit weights; ``weighting`` or
+        ``factors`` is invalid;
         required identifiers or positions are empty; numeric inputs are
         non-finite, or a derived weight, contribution, or aggregate overflows;
         position weighting modes are mixed or incomplete; factor
