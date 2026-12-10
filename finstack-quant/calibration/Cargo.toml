@@ -41,7 +41,6 @@ finstack-quant-valuations-test-support = { path = "../valuations/test-support", 
 time = { workspace = true, features = ["macros"] }
 proptest = "1.11.0"
 criterion = { workspace = true }
-rust_decimal_macros = { workspace = true }
 
 [features]
 default = [

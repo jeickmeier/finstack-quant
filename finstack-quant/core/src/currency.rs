@@ -98,7 +98,6 @@
 //!
 //! ```
 //! use finstack_quant_core::currency::Currency;
-//! use strum::IntoEnumIterator;
 //!
 //! // Count total currencies
 //! let count = Currency::iter().count();
@@ -170,10 +169,22 @@ impl TryFrom<&str> for Currency {
     }
 }
 
-impl strum::IntoEnumIterator for Currency {
-    type Iterator = std::iter::Copied<std::slice::Iter<'static, Currency>>;
-
-    fn iter() -> Self::Iterator {
+impl Currency {
+    /// Iterate over every supported currency in alphabetic ISO 4217 code order.
+    ///
+    /// # Returns
+    ///
+    /// An iterator yielding each [`Currency`] variant exactly once, in the
+    /// same order as [`Ord`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use finstack_quant_core::currency::Currency;
+    ///
+    /// assert!(Currency::iter().any(|c| c == Currency::USD));
+    /// ```
+    pub fn iter() -> std::iter::Copied<std::slice::Iter<'static, Currency>> {
         ALL_CURRENCIES.iter().copied()
     }
 }
@@ -219,7 +230,6 @@ mod tests {
     #[test]
     fn identity_and_order_follow_the_alphabetic_code() {
         use std::collections::BTreeMap;
-        use strum::IntoEnumIterator;
         // AUD (036) sorts before USD (840) and CHF (756) before JPY (392).
         assert!(Currency::AUD < Currency::USD);
         assert!(Currency::CHF < Currency::JPY);
@@ -238,7 +248,6 @@ mod tests {
 
     #[test]
     fn numeric_lookup_requires_a_unique_supported_match() {
-        use strum::IntoEnumIterator;
         let mut by_numeric = std::collections::BTreeMap::<u16, Vec<Currency>>::new();
         for currency in Currency::iter() {
             by_numeric
@@ -448,8 +457,6 @@ mod tests {
 
     #[test]
     fn test_currency_iter() {
-        use strum::IntoEnumIterator;
-
         // Ensure iterator produces some known currencies
         assert!(Currency::iter().any(|c| c == Currency::USD));
         assert!(Currency::iter().any(|c| c == Currency::EUR));
@@ -461,7 +468,6 @@ mod tests {
 
     #[test]
     fn test_decimals_are_maintained_metadata() {
-        use strum::IntoEnumIterator;
         for currency in Currency::iter() {
             let decimals = currency.decimals();
             assert!(

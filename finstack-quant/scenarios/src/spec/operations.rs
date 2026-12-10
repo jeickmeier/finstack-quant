@@ -24,10 +24,9 @@ use serde::{Deserialize, Serialize};
 /// Hierarchy-targeted variants are resolved into direct identifiers during
 /// [`crate::ScenarioEngine::apply`] using the market hierarchy attached
 /// to the execution context.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, strum::IntoStaticStr)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-#[strum(serialize_all = "snake_case")]
 pub enum OperationSpec {
     /// FX rate percent shift.
     ///
@@ -711,7 +710,37 @@ impl OperationSpec {
     /// ```
     #[must_use]
     pub fn kind(&self) -> &'static str {
-        self.into()
+        match self {
+            Self::MarketFxPct { .. } => "market_fx_pct",
+            Self::EquityPricePct { .. } => "equity_price_pct",
+            Self::InstrumentPricePctByAttr { .. } => "instrument_price_pct_by_attr",
+            Self::CurveParallelBp { .. } => "curve_parallel_bp",
+            Self::CurveNodeBp { .. } => "curve_node_bp",
+            Self::CommodityCurveParallelPct { .. } => "commodity_curve_parallel_pct",
+            Self::CommodityCurveNodePct { .. } => "commodity_curve_node_pct",
+            Self::VolIndexParallelPts { .. } => "vol_index_parallel_pts",
+            Self::VolIndexNodePts { .. } => "vol_index_node_pts",
+            Self::BaseCorrParallelPts { .. } => "base_corr_parallel_pts",
+            Self::BaseCorrBucketPts { .. } => "base_corr_bucket_pts",
+            Self::VolSurfaceParallelPct { .. } => "vol_surface_parallel_pct",
+            Self::VolSurfaceBucketPct { .. } => "vol_surface_bucket_pct",
+            Self::StmtForecastPercent { .. } => "stmt_forecast_percent",
+            Self::StmtForecastAssign { .. } => "stmt_forecast_assign",
+            Self::RateBinding { .. } => "rate_binding",
+            Self::InstrumentSpreadBpByAttr { .. } => "instrument_spread_bp_by_attr",
+            Self::InstrumentPricePctByType { .. } => "instrument_price_pct_by_type",
+            Self::InstrumentSpreadBpByType { .. } => "instrument_spread_bp_by_type",
+            Self::AssetCorrelationPts { .. } => "asset_correlation_pts",
+            Self::PrepayDefaultCorrelationPts { .. } => "prepay_default_correlation_pts",
+            Self::HierarchyCurveParallelBp { .. } => "hierarchy_curve_parallel_bp",
+            Self::HierarchyCommodityCurveParallelPct { .. } => {
+                "hierarchy_commodity_curve_parallel_pct"
+            }
+            Self::HierarchyVolSurfaceParallelPct { .. } => "hierarchy_vol_surface_parallel_pct",
+            Self::HierarchyEquityPricePct { .. } => "hierarchy_equity_price_pct",
+            Self::HierarchyBaseCorrParallelPts { .. } => "hierarchy_base_corr_parallel_pts",
+            Self::TimeRollForward { .. } => "time_roll_forward",
+        }
     }
 
     /// Whether this operation needs instrument access during application.

@@ -49,7 +49,6 @@ indexmap = { workspace = true }
 
 # Needed for Month enum used in Date bindings
 time = { workspace = true }
-strum = { workspace = true }
 rust_decimal = { workspace = true }
 
 # Build-graph alignment, not used by the binding's code. `maturin develop`
@@ -60,7 +59,7 @@ rust_decimal = { workspace = true }
 # These entries turn on, for the extension build, exactly the features the
 # workspace build already has; scripts/tests/test_build_feature_alignment.py
 # fails when the two graphs drift apart again.
-rand = { version = "0.9.3", default-features = false, features = ["std", "os_rng"] }
+getrandom = { version = "0.3", features = ["std"] }
 either = { version = "1", default-features = false, features = ["use_std"] }
 fastrand = "2"
 bit-set = "0.8"

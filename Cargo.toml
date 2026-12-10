@@ -88,7 +88,6 @@ rust_decimal = { version = "1.43.0", features = ["serde-str"] }
 schemars = { version = "1.2", features = ["rust_decimal1", "indexmap2"] }
 rust_decimal_macros = "1.40.0"
 criterion = { version = "0.8" }
-strum = "0.28"
 rustc-hash = "2.1"
 libm = "0.2.16"
 arrow = { version = "57", default-features = false, features = ["ffi", "ipc"] }

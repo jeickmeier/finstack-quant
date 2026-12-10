@@ -349,7 +349,6 @@ impl CdsConvention {
 mod tests {
     #[test]
     fn family_fallback_matches_expanded_conventions_for_every_currency_and_clause() {
-        use strum::IntoEnumIterator;
         let tables = super::super::loaders::cds::load_registry().expect("conventions");
         let mut expanded = tables.entries.clone();
         for currency in Currency::iter() {

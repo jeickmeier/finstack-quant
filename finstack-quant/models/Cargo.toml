@@ -48,7 +48,6 @@ json-schema = [
 criterion = { workspace = true }
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 jsonschema = { version = "0.28", default-features = false }
-proptest = "1.11.0"
 time = { workspace = true, features = ["macros"] }
 
 [[bench]]

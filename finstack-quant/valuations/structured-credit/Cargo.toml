@@ -24,7 +24,6 @@ serde_json = { workspace = true }
 time = { workspace = true }
 rust_decimal = { workspace = true }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
-thiserror = { workspace = true }
 schemars = { workspace = true, optional = true }
 
 [dev-dependencies]

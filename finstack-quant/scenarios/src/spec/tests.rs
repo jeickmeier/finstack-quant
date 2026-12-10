@@ -49,7 +49,7 @@ fn one_of_each() -> Vec<OperationSpec> {
         },
         OperationSpec::VolIndexNodePts {
             curve_id: "VIX".into(),
-            nodes,
+            nodes: nodes.clone(),
             match_mode: TenorMatchMode::Exact,
         },
         OperationSpec::BaseCorrParallelPts {
@@ -114,9 +114,19 @@ fn one_of_each() -> Vec<OperationSpec> {
             pct: 1.0,
         },
         OperationSpec::HierarchyBaseCorrParallelPts {
-            target,
+            target: target.clone(),
             points: 0.01,
         },
+        OperationSpec::CommodityCurveParallelPct {
+            curve_id: "WTI".into(),
+            pct: 1.0,
+        },
+        OperationSpec::CommodityCurveNodePct {
+            curve_id: "WTI".into(),
+            nodes,
+            match_mode: TenorMatchMode::default(),
+        },
+        OperationSpec::HierarchyCommodityCurveParallelPct { target, pct: 1.0 },
         OperationSpec::time_roll_forward("1M", None, None),
     ]
 }
@@ -126,7 +136,7 @@ fn one_of_each() -> Vec<OperationSpec> {
 #[test]
 fn kind_is_the_serde_tag_for_every_variant() {
     let operations = one_of_each();
-    assert_eq!(operations.len(), 24);
+    assert_eq!(operations.len(), 27);
     for operation in operations {
         let wire = serde_json::to_value(&operation).expect("operation serializes");
         assert_eq!(Some(operation.kind()), wire["kind"].as_str(), "{wire}");

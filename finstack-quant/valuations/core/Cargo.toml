@@ -26,8 +26,6 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../../test-utils", version = "0.11.0-dev.202610210600" }
-strum = { workspace = true }
-rust_decimal_macros = { workspace = true }
 
 [features]
 default = [

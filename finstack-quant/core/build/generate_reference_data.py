@@ -300,7 +300,6 @@ WASM_CURRENCY_SUFFIX = """}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use strum::IntoEnumIterator;
 
     #[test]
     fn every_currency_has_a_static_factory() {

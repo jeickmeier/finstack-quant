@@ -28,7 +28,7 @@
 //!
 //! # Statistical properties
 //!
-//! [`Pcg64Rng`] wraps `rand_pcg::Pcg64`:
+//! [`Pcg64Rng`] is PCG XSL-RR 128/64, bit-identical to `rand_pcg::Pcg64`:
 //! - **Period**: 2^128
 //! - **Streams**: [`Pcg64Rng::new`] uses a stream-specific increment
 //! - **Deterministic**: Equal seed, stream, and call order reproduce the same sequence in the same build
