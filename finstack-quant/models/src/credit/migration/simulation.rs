@@ -187,6 +187,59 @@ impl RatingPath {
     }
 }
 
+#[derive(Debug, Clone)]
+struct JumpTable {
+    n_states: usize,
+    exit_rates: Vec<f64>,
+    absorbing: Vec<bool>,
+    row_offsets: Vec<usize>,
+    entries: Vec<(f64, usize)>,
+}
+
+impl JumpTable {
+    fn from_generator(generator: &GeneratorMatrix) -> Self {
+        let n = generator.n_states();
+        let mut exit_rates = Vec::with_capacity(n);
+        let mut absorbing = Vec::with_capacity(n);
+        let mut row_offsets = Vec::with_capacity(n + 1);
+        let mut entries = Vec::new();
+        row_offsets.push(0);
+
+        for state in 0..n {
+            let lambda: f64 = (0..n)
+                .filter(|&j| j != state)
+                .map(|j| generator.data[(state, j)].max(0.0))
+                .sum();
+            absorbing.push(-generator.data[(state, state)] < 1e-15);
+            if lambda < 1e-15 {
+                exit_rates.push(0.0);
+                row_offsets.push(entries.len());
+                continue;
+            }
+            exit_rates.push(lambda);
+            let mut cumulative = 0.0;
+            for j in 0..n {
+                if j != state {
+                    let rate = generator.data[(state, j)];
+                    if rate > 0.0 {
+                        cumulative += rate / lambda;
+                        entries.push((cumulative, j));
+                    }
+                }
+            }
+            row_offsets.push(entries.len());
+        }
+
+        Self {
+            n_states: n,
+            exit_rates,
+            absorbing,
+            row_offsets,
+            entries,
+        }
+    }
+}
+
 /// Simulator for generating rating paths from a generator matrix.
 ///
 /// # Examples
@@ -211,6 +264,10 @@ pub struct MigrationSimulator {
     generator: GeneratorMatrix,
     /// Simulation horizon in years.
     horizon: f64,
+    /// Precomputed competing-exponentials jump table (not serialized).
+    #[serde(skip)]
+    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    jump_table: JumpTable,
 }
 
 #[derive(Deserialize)]
@@ -399,7 +456,12 @@ impl MigrationSimulator {
                 "horizon must be positive, got {horizon}"
             )));
         }
-        Ok(Self { generator, horizon })
+        let jump_table = JumpTable::from_generator(&generator);
+        Ok(Self {
+            generator,
+            horizon,
+            jump_table,
+        })
     }
 
     /// Simulate `n_paths` independent rating paths from `initial_state` with
@@ -430,7 +492,7 @@ impl MigrationSimulator {
             (0..n_paths)
                 .map(|_| {
                     simulate_path(
-                        &self.generator,
+                        &self.jump_table,
                         &scale,
                         initial_state,
                         self.horizon,
@@ -473,8 +535,12 @@ impl MigrationSimulator {
         let mut counts = vec![0usize; n * n];
 
         for from in 0..n {
+            if self.jump_table.exit_rates[from] == 0.0 {
+                counts[from * n + from] = n_paths_per_state;
+                continue;
+            }
             for _ in 0..n_paths_per_state {
-                let to = simulate_terminal_state(&self.generator, from, self.horizon, &mut rng);
+                let to = simulate_terminal_state(&self.jump_table, from, self.horizon, &mut rng);
                 counts[from * n + to] += 1;
             }
         }
@@ -511,7 +577,7 @@ impl MigrationSimulator {
 /// `on_transition` receives each `(time, new_state)` transition. Both path
 /// recording and terminal-only simulation use this loop and RNG draw order.
 fn simulate_gillespie(
-    r#gen: &GeneratorMatrix,
+    jump_table: &JumpTable,
     initial_state: usize,
     horizon: f64,
     rng: &mut Pcg64Rng,
@@ -520,13 +586,13 @@ fn simulate_gillespie(
     let mut t = 0.0;
     let mut state = initial_state;
 
-    while let Some((jump_time, next_state)) = next_jump(r#gen, state, t, horizon, rng) {
+    while let Some((jump_time, next_state)) = next_jump(jump_table, state, t, horizon, rng) {
         t = jump_time;
         state = next_state;
         on_transition(t, state);
 
         // Absorbing state (e.g., default): stop immediately.
-        if -r#gen.data[(state, state)] < 1e-15 {
+        if jump_table.absorbing[state] {
             break;
         }
     }
@@ -541,18 +607,15 @@ fn simulate_gillespie(
 /// uniform for the holding time and, when the jump lands inside the horizon,
 /// one for the destination.
 fn next_jump(
-    r#gen: &GeneratorMatrix,
+    jump_table: &JumpTable,
     state: usize,
     t: f64,
     horizon: f64,
     rng: &mut Pcg64Rng,
 ) -> Option<(f64, usize)> {
-    let n = r#gen.n_states();
-    let lambda: f64 = (0..n)
-        .filter(|&j| j != state)
-        .map(|j| r#gen.data[(state, j)].max(0.0))
-        .sum();
-    if lambda < 1e-15 {
+    debug_assert!(state < jump_table.n_states);
+    let lambda = jump_table.exit_rates[state];
+    if lambda == 0.0 {
         return None;
     }
 
@@ -562,29 +625,20 @@ fn next_jump(
         return None;
     }
 
-    // Draw the destination from Categorical(q_sj / lambda for j != s). If
-    // floating-point rounding leaves u2 above the cumulative total, take the
-    // last state with a positive intensity.
+    // Draw the destination from precomputed cumulative Categorical(q_sj / lambda).
     let u2: f64 = rng.uniform();
-    let mut cumulative = 0.0;
-    let next_state = (0..n)
-        .filter(|&j| j != state)
-        .find(|&j| {
-            cumulative += r#gen.data[(state, j)].max(0.0) / lambda;
-            u2 < cumulative
-        })
-        .or_else(|| {
-            (0..n)
-                .rev()
-                .find(|&j| j != state && r#gen.data[(state, j)] > 0.0)
-        })
-        .unwrap_or(state);
+    let row = &jump_table.entries[jump_table.row_offsets[state]..jump_table.row_offsets[state + 1]];
+    let next_state = row
+        .iter()
+        .find(|&&(cum, _)| u2 < cum)
+        .or_else(|| row.last())
+        .map_or(state, |&(_, dest)| dest);
     Some((t + holding, next_state))
 }
 
 /// Simulate a single rating path using Gillespie's competing exponentials.
 fn simulate_path(
-    r#gen: &GeneratorMatrix,
+    jump_table: &JumpTable,
     scale: &Arc<RatingScale>,
     initial_state: usize,
     horizon: f64,
@@ -592,7 +646,7 @@ fn simulate_path(
 ) -> RatingPath {
     let mut transitions = Vec::with_capacity(8);
     transitions.push((0.0, initial_state));
-    simulate_gillespie(r#gen, initial_state, horizon, rng, |t, state| {
+    simulate_gillespie(jump_table, initial_state, horizon, rng, |t, state| {
         transitions.push((t, state));
     });
 
@@ -605,10 +659,10 @@ fn simulate_path(
 
 /// Simulate one path without allocating a transition history.
 fn simulate_terminal_state(
-    r#gen: &GeneratorMatrix,
+    jump_table: &JumpTable,
     initial_state: usize,
     horizon: f64,
     rng: &mut Pcg64Rng,
 ) -> usize {
-    simulate_gillespie(r#gen, initial_state, horizon, rng, |_, _| {})
+    simulate_gillespie(jump_table, initial_state, horizon, rng, |_, _| {})
 }

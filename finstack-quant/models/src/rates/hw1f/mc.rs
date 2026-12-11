@@ -151,29 +151,29 @@ impl Hw1fPaths<'_> {
         let prepared = self.model.prepare_grid(self.grid)?;
         let base_rng = PhiloxRng::new(self.config.seed);
 
-        // Every leg consumes the same interval coefficients. Only its normal
-        // draw, short rate, bank account and payoff accumulator vary by path.
-        let mut z = [0.0_f64; 2];
+        // Every leg consumes the same interval coefficients and base shocks;
+        // reuse shock storage and PathState across all simulated legs.
+        let mut shocks = vec![0.0_f64; 2 * prepared.len()];
+        let mut state = PathState::new(0, 0.0);
 
         let multiplicity = self.config.split().multiplicity;
         let mut path_cursor = 0usize;
         for path_id in 0..self.config.num_paths {
+            let mut rng = base_rng.substream(path_id as u64);
+            rng.fill_std_normals(&mut shocks)?;
             for anti in 0..multiplicity {
-                let mut rng = base_rng.substream(path_id as u64);
+                let sign = if anti == 1 { -1.0 } else { 1.0 };
                 let mut x = 0.0;
                 let mut log_bank = 0.0;
                 let mut payoff = payoff_factory();
                 payoff.reset();
-                let mut state = PathState::new(0, 0.0);
+                state.reset(0, 0.0);
 
                 let mut next_event = 0usize;
                 for (step, interval) in prepared.iter().enumerate() {
-                    rng.fill_std_normals(&mut z)?;
-                    if anti == 1 {
-                        z[0] = -z[0];
-                        z[1] = -z[1];
-                    }
-                    let (next, increment) = interval.advance(x, z[0], z[1])?;
+                    let z0 = sign * shocks[2 * step];
+                    let z1 = sign * shocks[2 * step + 1];
+                    let (next, increment) = interval.advance(x, z0, z1)?;
                     x = next;
                     log_bank += increment;
                     if self.event_step_indices.get(next_event) != Some(&(step + 1)) {

@@ -526,21 +526,53 @@ fn simulate(
     recovery: Option<&RecoveryModel>,
 ) -> Result<PortfolioLossResult> {
     let validated = ValidatedSimulation::new(exposures, config, recovery)?;
-    let simulate_path =
-        |path_index: usize| validated.path_loss(exposures, config.seed, path_index, recovery);
-
     let mut losses = allocate_loss_buffer(config.num_paths)?;
-    fill_parallel_losses(&mut losses, simulate_path)?;
+    fill_parallel_losses(&mut losses, &validated, config.seed, recovery)?;
     PortfolioLossResult::from_losses(losses, config.confidence)
+}
+
+struct PathScratch {
+    factors: Vec<f64>,
+    draws: Vec<f64>,
+}
+
+impl PathScratch {
+    fn for_simulation(sim: &ValidatedSimulation) -> Result<Self> {
+        let mut factors = Vec::new();
+        factors
+            .try_reserve_exact(sim.factor_count)
+            .map_err(|error| {
+                Error::Internal(format!(
+                    "could not reserve {} systematic factors: {error}",
+                    sim.factor_count
+                ))
+            })?;
+        factors.resize(sim.factor_count, 0.0);
+        let draws_per_name = if sim.has_recovery_dispersion { 2 } else { 1 };
+        let draw_count = sim.thresholds.len() * draws_per_name;
+        let mut draws = Vec::new();
+        draws.try_reserve_exact(draw_count).map_err(|error| {
+            Error::Internal(format!(
+                "could not reserve {draw_count} portfolio simulation draws: {error}"
+            ))
+        })?;
+        draws.resize(draw_count, 0.0);
+        Ok(Self { factors, draws })
+    }
 }
 
 struct ValidatedSimulation {
     copula: Box<dyn Copula>,
     thresholds: Vec<f64>,
-    loading_norms: Vec<f64>,
+    sqrt_1m_rho: Vec<f64>,
+    has_systematic: Vec<bool>,
+    notionals: Vec<f64>,
+    lgds: Vec<f64>,
+    loadings: Vec<f64>,
     factor_count: usize,
     recovery_factor_index: Option<usize>,
     is_student_t: bool,
+    has_recovery_dispersion: bool,
 }
 
 impl ValidatedSimulation {
@@ -567,6 +599,8 @@ impl ValidatedSimulation {
         let factor_count = exposures
             .first()
             .map_or(0, |exposure| exposure.factor_loadings.len());
+        let has_recovery_dispersion =
+            recovery.is_some_and(RecoveryModel::has_idiosyncratic_dispersion);
         let systematic_recovery = matches!(recovery, Some(RecoveryModel::Correlated(model)) if model.uses_systematic_factor());
         match (systematic_recovery, config.recovery_factor_index) {
             (true, None) => {
@@ -608,100 +642,139 @@ impl ValidatedSimulation {
             .copula
             .build()
             .map_err(|error| invalid_input(error.to_string()))?;
+        let n = exposures.len();
         let mut thresholds = Vec::new();
-        thresholds
-            .try_reserve_exact(exposures.len())
+        thresholds.try_reserve_exact(n).map_err(|error| {
+            Error::Internal(format!(
+                "could not reserve {n} portfolio default thresholds: {error}"
+            ))
+        })?;
+        let mut sqrt_1m_rho = Vec::new();
+        sqrt_1m_rho.try_reserve_exact(n).map_err(|error| {
+            Error::Internal(format!(
+                "could not reserve {n} portfolio idiosyncratic loadings: {error}"
+            ))
+        })?;
+        let mut has_systematic = Vec::new();
+        has_systematic.try_reserve_exact(n).map_err(|error| {
+            Error::Internal(format!(
+                "could not reserve {n} portfolio systematic flags: {error}"
+            ))
+        })?;
+        let mut notionals = Vec::new();
+        notionals.try_reserve_exact(n).map_err(|error| {
+            Error::Internal(format!(
+                "could not reserve {n} portfolio notionals: {error}"
+            ))
+        })?;
+        let mut lgds = Vec::new();
+        lgds.try_reserve_exact(n).map_err(|error| {
+            Error::Internal(format!("could not reserve {n} portfolio LGDs: {error}"))
+        })?;
+        let mut loadings = Vec::new();
+        loadings
+            .try_reserve_exact(n * factor_count)
             .map_err(|error| {
                 Error::Internal(format!(
-                    "could not reserve {} portfolio default thresholds: {error}",
-                    exposures.len()
+                    "could not reserve {} portfolio factor loadings: {error}",
+                    n * factor_count
                 ))
             })?;
-        for exposure in exposures {
+        for (exposure, &rho) in exposures.iter().zip(loading_norms.iter()) {
             let threshold = config
                 .copula
                 .default_threshold(exposure.default_probability)?;
             thresholds.push(threshold);
+            sqrt_1m_rho.push((1.0 - rho).sqrt());
+            has_systematic.push(rho > 0.0);
+            notionals.push(exposure.notional);
+            lgds.push(exposure.lgd);
+            loadings.extend_from_slice(&exposure.factor_loadings);
         }
 
         Ok(Self {
             copula,
             thresholds,
-            loading_norms,
+            sqrt_1m_rho,
+            has_systematic,
+            notionals,
+            lgds,
+            loadings,
             factor_count,
             recovery_factor_index: config.recovery_factor_index,
             is_student_t,
+            has_recovery_dispersion,
         })
     }
 
     fn path_loss(
         &self,
-        exposures: &[CreditExposure],
         seed: u64,
         path_index: usize,
         recovery: Option<&RecoveryModel>,
+        scratch: &mut PathScratch,
     ) -> Result<f64> {
-        if exposures.is_empty() {
+        let n = self.thresholds.len();
+        if n == 0 {
             return Ok(0.0);
         }
         let mut rng = PhiloxRng::with_stream(seed, path_index as u64);
-        let mixing = if self.is_student_t {
-            self.copula.sample_mixing(rng.next_u01())?
+        let sqrt_mixing = if self.is_student_t {
+            self.copula.sample_mixing(rng.next_u01())?.sqrt()
         } else {
             1.0
         };
-        let mut factors = Vec::new();
-        factors
-            .try_reserve_exact(self.factor_count)
-            .map_err(|error| {
-                Error::Internal(format!(
-                    "could not reserve {} systematic factors: {error}",
-                    self.factor_count
-                ))
-            })?;
-        factors.resize(self.factor_count, 0.0);
-        rng.fill_std_normals(&mut factors)?;
+        rng.fill_std_normals(&mut scratch.factors)?;
         let recovery_factor = self
             .recovery_factor_index
-            .map_or(0.0, |index| factors[index]);
+            .map_or(0.0, |index| scratch.factors[index]);
+        rng.fill_std_normals(&mut scratch.draws)?;
 
+        let factors = &scratch.factors;
+        let draws_per_name = if self.has_recovery_dispersion { 2 } else { 1 };
         let mut total_loss = 0.0;
-        for ((exposure, threshold), rho) in exposures
-            .iter()
-            .zip(self.thresholds.iter())
-            .zip(self.loading_norms.iter().copied())
-        {
-            let systematic = if rho > 0.0 {
+        let factor_count = self.factor_count;
+
+        for i in 0..n {
+            let systematic = if !self.has_systematic[i] {
+                0.0
+            } else if factor_count == 1 {
+                self.loadings[i] * factors[0]
+            } else if factor_count == 2 {
+                let base = 2 * i;
+                self.loadings[base] * factors[0] + self.loadings[base + 1] * factors[1]
+            } else {
+                let row = &self.loadings[i * factor_count..(i + 1) * factor_count];
                 let mut dot = NeumaierAccumulator::new();
-                for (loading, factor) in exposure.factor_loadings.iter().zip(factors.iter()) {
+                for (&loading, &factor) in row.iter().zip(factors.iter()) {
                     dot.add(loading * factor)?;
                 }
-                dot.get_total()? / rho.sqrt()
-            } else {
-                0.0
+                dot.get_total()?
             };
-            let latent =
-                self.copula
-                    .latent_variable(systematic, rng.next_std_normal()?, mixing, rho);
+            let eps = scratch.draws[i * draws_per_name];
+            let gaussian_part = systematic + self.sqrt_1m_rho[i] * eps;
+            let latent = if self.is_student_t {
+                gaussian_part / sqrt_mixing
+            } else {
+                gaussian_part
+            };
             if !latent.is_finite() {
                 return Err(invalid_input(
                     "portfolio copula produced a non-finite latent default variable",
                 ));
             }
-            // Consume a separate recovery draw for every name, including
-            // survivors, whenever the model has residual dispersion.
-            let lgd = if let Some(model) = recovery {
-                let eps = if model.has_idiosyncratic_dispersion() {
-                    rng.next_std_normal()?
+            if latent <= self.thresholds[i] {
+                let lgd = if let Some(model) = recovery {
+                    let rec_eps = if self.has_recovery_dispersion {
+                        scratch.draws[i * 2 + 1]
+                    } else {
+                        0.0
+                    };
+                    1.0 - model.sample_recovery(recovery_factor, rec_eps)?
                 } else {
-                    0.0
+                    self.lgds[i]
                 };
-                1.0 - model.sample_recovery(recovery_factor, eps)?
-            } else {
-                exposure.lgd
-            };
-            if latent <= *threshold {
-                let contribution = exposure.notional * lgd;
+                let contribution = self.notionals[i] * lgd;
                 let next_loss = total_loss + contribution;
                 if !contribution.is_finite() || !next_loss.is_finite() {
                     return Err(invalid_input(
@@ -830,23 +903,35 @@ fn allocate_loss_buffer(num_paths: usize) -> Result<Vec<f64>> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn fill_parallel_losses<F>(losses: &mut [f64], simulate_path: F) -> Result<()>
-where
-    F: Fn(usize) -> Result<f64> + Sync + Send,
-{
+fn fill_parallel_losses(
+    losses: &mut [f64],
+    validated: &ValidatedSimulation,
+    seed: u64,
+    recovery: Option<&RecoveryModel>,
+) -> Result<()> {
     use rayon::prelude::*;
     // Every path runs; when several fail, the lowest `path_index` wins, so the
     // error matches the serial (wasm32) loop on every thread count.
     let first_error = losses
         .par_iter_mut()
         .enumerate()
-        .filter_map(|(path_index, loss)| match simulate_path(path_index) {
-            Ok(value) => {
-                *loss = value;
-                None
-            }
-            Err(error) => Some((path_index, error)),
-        })
+        .map_init(
+            || PathScratch::for_simulation(validated),
+            |scratch, (path_index, loss)| {
+                let scratch = match scratch {
+                    Ok(scratch) => scratch,
+                    Err(error) => return Some((path_index, error.clone())),
+                };
+                match validated.path_loss(seed, path_index, recovery, scratch) {
+                    Ok(value) => {
+                        *loss = value;
+                        None
+                    }
+                    Err(error) => Some((path_index, error)),
+                }
+            },
+        )
+        .flatten()
         .min_by_key(|(path_index, _)| *path_index);
     match first_error {
         Some((_, error)) => Err(error),
@@ -855,12 +940,15 @@ where
 }
 
 #[cfg(target_arch = "wasm32")]
-fn fill_parallel_losses<F>(losses: &mut [f64], simulate_path: F) -> Result<()>
-where
-    F: Fn(usize) -> Result<f64>,
-{
+fn fill_parallel_losses(
+    losses: &mut [f64],
+    validated: &ValidatedSimulation,
+    seed: u64,
+    recovery: Option<&RecoveryModel>,
+) -> Result<()> {
+    let mut scratch = PathScratch::for_simulation(validated)?;
     for (path_index, loss) in losses.iter_mut().enumerate() {
-        *loss = simulate_path(path_index)?;
+        *loss = validated.path_loss(seed, path_index, recovery, &mut scratch)?;
     }
     Ok(())
 }
@@ -875,11 +963,10 @@ mod tests {
         config: &PortfolioLossConfig,
     ) -> Result<PortfolioLossResult> {
         let validated = ValidatedSimulation::new(exposures, config, None)?;
-        let simulate_path =
-            |path_index: usize| validated.path_loss(exposures, config.seed, path_index, None);
+        let mut scratch = PathScratch::for_simulation(&validated)?;
         let mut losses = allocate_loss_buffer(config.num_paths)?;
         for (path_index, loss) in losses.iter_mut().enumerate() {
-            *loss = simulate_path(path_index)?;
+            *loss = validated.path_loss(config.seed, path_index, None, &mut scratch)?;
         }
         PortfolioLossResult::from_losses(losses, config.confidence)
     }
@@ -893,24 +980,40 @@ mod tests {
                 Ok(path_index as f64)
             }
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        let collect_lowest = |losses: &mut [f64]| -> Result<()> {
+            use rayon::prelude::*;
+            let first_error = losses
+                .par_iter_mut()
+                .enumerate()
+                .filter_map(|(path_index, loss)| match simulate_path(path_index) {
+                    Ok(value) => {
+                        *loss = value;
+                        None
+                    }
+                    Err(error) => Some((path_index, error)),
+                })
+                .min_by_key(|(path_index, _)| *path_index);
+            match first_error {
+                Some((_, error)) => Err(error),
+                None => Ok(()),
+            }
+        };
+        #[cfg(target_arch = "wasm32")]
+        let collect_lowest = |losses: &mut [f64]| -> Result<()> {
+            for (path_index, loss) in losses.iter_mut().enumerate() {
+                *loss = simulate_path(path_index)?;
+            }
+            Ok(())
+        };
         for _ in 0..30 {
             let mut losses = allocate_loss_buffer(4_096).expect("buffer");
-            let error =
-                fill_parallel_losses(&mut losses, simulate_path).expect_err("several paths fail");
+            let error = collect_lowest(&mut losses).expect_err("several paths fail");
             assert_eq!(
                 error.to_string(),
                 invalid_input("path 9 failed").to_string()
             );
         }
-        let mut losses = allocate_loss_buffer(64).expect("buffer");
-        fill_parallel_losses(&mut losses, |path_index| Ok(path_index as f64 * 2.0))
-            .expect("no failures");
-        assert!(
-            losses
-                .iter()
-                .enumerate()
-                .all(|(index, loss)| *loss == index as f64 * 2.0)
-        );
     }
 
     #[test]

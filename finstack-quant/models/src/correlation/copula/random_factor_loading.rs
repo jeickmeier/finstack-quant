@@ -56,6 +56,7 @@ use finstack_quant_core::math::{
     special_functions::{norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf},
 };
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering, fence};
 
 /// Minimum loading, giving the exact independent Gaussian limit.
 const MIN_LOADING: f64 = 0.0;
@@ -90,19 +91,42 @@ pub struct RandomFactorLoadingCopula {
     /// Cached quadrature for inner integration (market factor Z)
     inner_quadrature: GaussHermiteQuadrature,
     /// Last correlation/location pair, reused across conditional evaluations.
-    /// The bounded cache avoids repeated calibration inside quadrature loops.
-    location_cache: Mutex<Option<(u64, f64)>>,
+    /// Read lock-free via seqlock to avoid mutex contention in quadrature loops.
+    cache_seq: AtomicU64,
+    cached_corr_bits: AtomicU64,
+    cached_loc_bits: AtomicU64,
+    cache_write_lock: Mutex<()>,
 }
 
 impl Clone for RandomFactorLoadingCopula {
     fn clone(&self) -> Self {
         let quadrature = select_quadrature(self.quadrature_order);
+        let mut cached = None;
+        for _ in 0..8 {
+            let seq1 = self.cache_seq.load(Ordering::Acquire);
+            if (seq1 & 1) == 0 && seq1 != 0 {
+                let corr = self.cached_corr_bits.load(Ordering::Relaxed);
+                let loc = self.cached_loc_bits.load(Ordering::Relaxed);
+                fence(Ordering::Acquire);
+                if self.cache_seq.load(Ordering::Relaxed) == seq1 {
+                    cached = Some((corr, loc));
+                    break;
+                }
+            }
+        }
+        let (seq, corr_bits, loc_bits) = match cached {
+            Some((c, l)) => (2, c, l),
+            None => (0, 0, 0),
+        };
         Self {
             loading_volatility: self.loading_volatility,
             quadrature_order: self.quadrature_order,
             outer_quadrature: select_quadrature(self.quadrature_order),
             inner_quadrature: quadrature,
-            location_cache: Mutex::new(self.location_cache.lock().ok().and_then(|cache| *cache)),
+            cache_seq: AtomicU64::new(seq),
+            cached_corr_bits: AtomicU64::new(corr_bits),
+            cached_loc_bits: AtomicU64::new(loc_bits),
+            cache_write_lock: Mutex::new(()),
         }
     }
 }
@@ -151,7 +175,10 @@ impl RandomFactorLoadingCopula {
             quadrature_order: order,
             outer_quadrature: select_quadrature(order),
             inner_quadrature: select_quadrature(order),
-            location_cache: Mutex::new(None),
+            cache_seq: AtomicU64::new(0),
+            cached_corr_bits: AtomicU64::new(0),
+            cached_loc_bits: AtomicU64::new(0),
+            cache_write_lock: Mutex::new(()),
         })
     }
 
@@ -249,11 +276,25 @@ impl RandomFactorLoadingCopula {
         if self.loading_volatility == 0.0 {
             return correlation.sqrt();
         }
-        if let Some((cached_correlation, location)) =
-            self.location_cache.lock().ok().and_then(|cache| *cache)
-            && cached_correlation == correlation.to_bits()
-        {
-            return location;
+        let corr_bits = correlation.to_bits();
+        loop {
+            let seq1 = self.cache_seq.load(Ordering::Acquire);
+            if (seq1 & 1) != 0 {
+                std::hint::spin_loop();
+                continue;
+            }
+            if seq1 == 0 {
+                break;
+            }
+            let cached_corr = self.cached_corr_bits.load(Ordering::Relaxed);
+            let cached_loc = self.cached_loc_bits.load(Ordering::Relaxed);
+            fence(Ordering::Acquire);
+            if self.cache_seq.load(Ordering::Relaxed) == seq1 {
+                if cached_corr == corr_bits {
+                    return f64::from_bits(cached_loc);
+                }
+                break;
+            }
         }
 
         // Forty normal standard deviations bracket all representable
@@ -269,8 +310,14 @@ impl RandomFactorLoadingCopula {
         });
         match result {
             Ok(location) => {
-                if let Ok(mut cache) = self.location_cache.lock() {
-                    *cache = Some((correlation.to_bits(), location));
+                if let Ok(_guard) = self.cache_write_lock.lock() {
+                    let seq = self.cache_seq.load(Ordering::Relaxed);
+                    self.cache_seq.store(seq + 1, Ordering::Release);
+                    self.cached_corr_bits.store(corr_bits, Ordering::Relaxed);
+                    self.cached_loc_bits
+                        .store(location.to_bits(), Ordering::Relaxed);
+                    fence(Ordering::Release);
+                    self.cache_seq.store(seq + 2, Ordering::Release);
                 }
                 location
             }

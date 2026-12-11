@@ -242,46 +242,105 @@ impl MertonModel {
             (num_paths, false)
         };
 
-        for _ in 0..n_base {
-            for z in &mut normals {
-                *z = rng.normal(0.0, 1.0)?;
-            }
-
-            let jump_data: Option<Vec<StepJumpData>> = if let Some((lambda, _, _)) = jump_params {
-                let lambda_dt = lambda * dt;
-                Some(
-                    (0..num_steps)
-                        .map(|_| {
-                            let u = rng.uniform();
-                            let base_count = poisson_inverse_cdf(lambda_dt, u)?;
-                            let anti_count =
-                                poisson_inverse_cdf(lambda_dt, (1.0 - u).min(1.0 - f64::EPSILON))?;
-                            let max_count = base_count.max(anti_count);
-                            let jump_normals: Vec<f64> = (0..max_count)
-                                .map(|_| rng.normal(0.0, 1.0))
-                                .collect::<Result<_>>()?;
-                            Ok(StepJumpData {
-                                base_count,
-                                anti_count,
-                                jump_normals,
-                            })
-                        })
-                        .collect::<Result<Vec<_>>>()?,
-                )
+        if jump_params.is_none() {
+            let exp_drift = drift_per_step.exp();
+            if gen_antithetic && exp_drift.is_finite() && drift_per_step.abs() < 50.0 {
+                for _ in 0..n_base {
+                    let mut v_base = v0;
+                    all_paths.push(v0);
+                    for anti_slot in &mut normals {
+                        let z = rng.normal(0.0, 1.0)?;
+                        let arg = diffusion * z;
+                        if arg.abs() < 50.0 {
+                            let edz = arg.exp();
+                            v_base *= exp_drift * edz;
+                            *anti_slot = exp_drift / edz;
+                        } else {
+                            v_base *= (drift_per_step + arg).exp();
+                            *anti_slot = (drift_per_step - arg).exp();
+                        }
+                        all_paths.push(v_base);
+                    }
+                    if all_paths.len() / values_per_path < num_paths {
+                        let mut v_anti = v0;
+                        all_paths.push(v0);
+                        for &anti_mult in &normals {
+                            v_anti *= anti_mult;
+                            all_paths.push(v_anti);
+                        }
+                    }
+                }
             } else {
-                None
-            };
+                for _ in 0..n_base {
+                    if gen_antithetic {
+                        for z in &mut normals {
+                            *z = rng.normal(0.0, 1.0)?;
+                        }
+                        push_path(
+                            &mut all_paths,
+                            v0,
+                            &normals,
+                            None,
+                            None,
+                            (drift_per_step, diffusion),
+                            false,
+                        );
+                        if all_paths.len() / values_per_path < num_paths {
+                            push_path(
+                                &mut all_paths,
+                                v0,
+                                &normals,
+                                None,
+                                None,
+                                (drift_per_step, diffusion),
+                                true,
+                            );
+                        }
+                    } else {
+                        let mut v = v0;
+                        all_paths.push(v0);
+                        for _ in 0..num_steps {
+                            let z = rng.normal(0.0, 1.0)?;
+                            v *= (drift_per_step + diffusion * z).exp();
+                            all_paths.push(v);
+                        }
+                    }
+                }
+            }
+        } else {
+            for _ in 0..n_base {
+                for z in &mut normals {
+                    *z = rng.normal(0.0, 1.0)?;
+                }
 
-            push_path(
-                &mut all_paths,
-                v0,
-                &normals,
-                jump_data.as_deref(),
-                jump_params,
-                (drift_per_step, diffusion),
-                false,
-            );
-            if gen_antithetic && all_paths.len() / values_per_path < num_paths {
+                let jump_data: Option<Vec<StepJumpData>> = if let Some((lambda, _, _)) = jump_params
+                {
+                    let lambda_dt = lambda * dt;
+                    Some(
+                        (0..num_steps)
+                            .map(|_| {
+                                let u = rng.uniform();
+                                let base_count = poisson_inverse_cdf(lambda_dt, u)?;
+                                let anti_count = poisson_inverse_cdf(
+                                    lambda_dt,
+                                    (1.0 - u).min(1.0 - f64::EPSILON),
+                                )?;
+                                let max_count = base_count.max(anti_count);
+                                let jump_normals: Vec<f64> = (0..max_count)
+                                    .map(|_| rng.normal(0.0, 1.0))
+                                    .collect::<Result<_>>()?;
+                                Ok(StepJumpData {
+                                    base_count,
+                                    anti_count,
+                                    jump_normals,
+                                })
+                            })
+                            .collect::<Result<Vec<_>>>()?,
+                    )
+                } else {
+                    None
+                };
+
                 push_path(
                     &mut all_paths,
                     v0,
@@ -289,8 +348,19 @@ impl MertonModel {
                     jump_data.as_deref(),
                     jump_params,
                     (drift_per_step, diffusion),
-                    true,
+                    false,
                 );
+                if gen_antithetic && all_paths.len() / values_per_path < num_paths {
+                    push_path(
+                        &mut all_paths,
+                        v0,
+                        &normals,
+                        jump_data.as_deref(),
+                        jump_params,
+                        (drift_per_step, diffusion),
+                        true,
+                    );
+                }
             }
         }
 
