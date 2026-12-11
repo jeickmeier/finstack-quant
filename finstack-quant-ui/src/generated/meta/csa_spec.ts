@@ -8,12 +8,6 @@ export default [
       {
         "base_currency": "USD",
         "calendar_id": "nyse",
-        "call_timing": {
-          "delivery_grace_days": 1,
-          "dispute_resolution_days": 2,
-          "notification_deadline_hours": 13,
-          "response_deadline_hours": 2
-        },
         "collateral_curve_id": "USD-OIS",
         "eligible_collateral": {
           "eligible": [
@@ -22,8 +16,7 @@ export default [
               "fx_haircut_addon": 0.08,
               "haircut": 0
             }
-          ],
-          "rehypothecation_allowed": false
+          ]
         },
         "id": "CSA-ACME-2024",
         "vm_params": {
@@ -100,43 +93,6 @@ export default [
     "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion.",
     "ref": "#/$defs/Currency",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency"
-  },
-  {
-    "path": "#/$defs/d_4dec937b876e39e54371",
-    "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/$defs/MarginCallTiming",
-    "description": "Margin call timing parameters.\n\nSpecifies the operational timing for margin calls including\nnotification and dispute resolution windows."
-  },
-  {
-    "path": "#/$defs/d_4dec937b876e39e54371/properties/delivery_grace_days",
-    "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/$defs/MarginCallTiming/properties/delivery_grace_days",
-    "description": "Grace period for collateral delivery (business days)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_4dec937b876e39e54371/properties/dispute_resolution_days",
-    "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/$defs/MarginCallTiming/properties/dispute_resolution_days",
-    "description": "Dispute resolution window (business days)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_4dec937b876e39e54371/properties/notification_deadline_hours",
-    "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/$defs/MarginCallTiming/properties/notification_deadline_hours",
-    "description": "Notification deadline (hours after valuation, e.g., 13:00 local time)",
-    "format": "uint8",
-    "maximum": 23,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_4dec937b876e39e54371/properties/response_deadline_hours",
-    "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/$defs/MarginCallTiming/properties/response_deadline_hours",
-    "description": "Response deadline (hours after notification)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
   },
   {
     "path": "#/$defs/d_50c1077c8fef8d296358",
@@ -2380,12 +2336,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/$defs/CollateralEligibility"
   },
   {
-    "path": "#/$defs/d_deefa6e2187761f6e2a5/properties/rehypothecation_allowed",
-    "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/$defs/EligibleCollateralSchedule/properties/rehypothecation_allowed",
-    "default": false,
-    "description": "Whether rehypothecation of posted collateral is permitted\n\nFor IM under BCBS-IOSCO rules, rehypothecation is prohibited.\nFor VM, rehypothecation may be permitted by bilateral agreement."
-  },
-  {
     "path": "#/properties/base_currency",
     "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/properties/base_currency",
     "description": "Base currency for margin calculations.\n\nAll exposures and collateral values are converted to this currency\nfor netting and comparison with thresholds.",
@@ -2396,13 +2346,6 @@ export default [
     "path": "#/properties/calendar_id",
     "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/properties/calendar_id",
     "description": "Contractual business-day calendar for calls and settlements."
-  },
-  {
-    "path": "#/properties/call_timing",
-    "source": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/properties/call_timing",
-    "description": "Margin call timing parameters.",
-    "ref": "#/$defs/MarginCallTiming",
-    "resolvedRef": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json#/$defs/MarginCallTiming"
   },
   {
     "path": "#/properties/collateral_curve_id",

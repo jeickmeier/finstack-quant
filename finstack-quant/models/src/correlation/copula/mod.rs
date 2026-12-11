@@ -30,9 +30,13 @@ mod tests;
 pub(crate) use gaussian::GaussianCopula;
 pub(crate) use multi_factor::MultiFactorCopula;
 pub(crate) use random_factor_loading::RandomFactorLoadingCopula;
+pub(crate) use spec::Copula;
 #[cfg(test)]
 pub(super) use spec::CopulaSpec;
-pub(crate) use spec::DEFAULT_QUADRATURE_ORDER;
-pub(crate) use spec::{Copula, FactorPairIntegrand};
-use spec::{default_quadrature, select_quadrature, validate_mixing_uniform};
+#[cfg(test)]
+use spec::FactorPairIntegrand;
+use spec::validate_mixing_uniform;
 pub(crate) use student_t::StudentTCopula;
+
+#[cfg(test)]
+pub(crate) mod oracle;

@@ -857,6 +857,7 @@ impl finstack_quant_core::wire::NonFiniteFields for ExplanationStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::wire::NonFiniteFields;
     use finstack_quant_statements::builder::ModelBuilder;
     use finstack_quant_statements::evaluator::Evaluator;

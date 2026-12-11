@@ -16,11 +16,6 @@ use std::fmt;
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum MarginCallType {
-    /// Initial margin posting requirement
-    ///
-    /// Collateral to be posted to cover potential future exposure.
-    InitialMargin,
-
     /// Variation margin paid by the desk
     ///
     /// Includes new collateral posted and excess collateral returned.
@@ -30,26 +25,13 @@ pub enum MarginCallType {
     ///
     /// Includes new collateral collected and return of collateral previously posted.
     VariationMarginCollect,
-
-    /// Top-up margin call
-    ///
-    /// Additional IM required due to increased exposure or threshold breach.
-    TopUp,
-
-    /// Collateral substitution request
-    ///
-    /// Request to substitute one form of eligible collateral for another.
-    Substitution,
 }
 
 impl fmt::Display for MarginCallType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MarginCallType::InitialMargin => write!(f, "initial_margin"),
             MarginCallType::VariationMarginPost => write!(f, "variation_margin_post"),
             MarginCallType::VariationMarginCollect => write!(f, "variation_margin_collect"),
-            MarginCallType::TopUp => write!(f, "top_up"),
-            MarginCallType::Substitution => write!(f, "substitution"),
         }
     }
 }
@@ -59,11 +41,8 @@ impl std::str::FromStr for MarginCallType {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "initial_margin" => Ok(MarginCallType::InitialMargin),
             "variation_margin_post" => Ok(MarginCallType::VariationMarginPost),
             "variation_margin_collect" => Ok(MarginCallType::VariationMarginCollect),
-            "top_up" => Ok(MarginCallType::TopUp),
-            "substitution" => Ok(MarginCallType::Substitution),
             other => Err(format!("Unknown margin call type: {}", other)),
         }
     }
@@ -164,7 +143,6 @@ mod tests {
 
     #[test]
     fn margin_call_type_display() {
-        assert_eq!(MarginCallType::InitialMargin.to_string(), "initial_margin");
         assert_eq!(
             MarginCallType::VariationMarginPost.to_string(),
             "variation_margin_post"
@@ -175,7 +153,13 @@ mod tests {
                 .expect("canonical margin call type"),
             MarginCallType::VariationMarginCollect
         );
-        for noncanonical in ["vm_post", "IM", "topup", "variation-margin-return"] {
+        for noncanonical in [
+            "vm_post",
+            "initial_margin",
+            "top_up",
+            "substitution",
+            "variation-margin-return",
+        ] {
             assert!(noncanonical.parse::<MarginCallType>().is_err());
         }
     }

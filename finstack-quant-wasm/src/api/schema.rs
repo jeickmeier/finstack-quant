@@ -1,7 +1,7 @@
 //! Registry-backed JSON Schema access for every `*.schema` facade namespace.
 //!
 //! Each domain crate publishes its wire contracts through a `SchemaArtifact`
-//! registry; the umbrella crate merges the eleven registries. The schemas are
+//! registry; the umbrella crate merges the fourteen registries. The schemas are
 //! rendered from those registries on demand and cached in-process, so a schema
 //! read here always describes the wire format this build accepts.
 //!

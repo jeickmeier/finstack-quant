@@ -291,10 +291,8 @@ const PROFILE = {
   bid: 99.95,
   ask: 100.05,
   avg_daily_volume: 1_000_000.0,
-  avg_trade_size: 500.0,
   spread_volatility: 0.0002,
   spread_volatility_kind: 'relative',
-  observation_days: 20,
 };
 const TRADE = {
   quantity: 50_000.0,

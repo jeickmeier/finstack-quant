@@ -184,7 +184,7 @@ fn test_rate_binding() {
     }
 
     let rate_node = NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values);
-    model.add_node(rate_node);
+    model.nodes.insert(rate_node.node_id.clone(), rate_node);
 
     // Create scenario with curve shock, then bind the rate node to the shocked curve
     let scenario = ScenarioSpec {

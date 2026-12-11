@@ -1015,11 +1015,8 @@ mod tests {
     #[test]
     fn explicit_missing_metric_never_falls_back_to_type_default() {
         let spec = CovenantSpec::with_metric(
-            crate::Covenant::new(
-                CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
-                "leverage",
-            ),
+            crate::Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 5.0 }, "leverage")
+                .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "adjusted_leverage",
         );
         let period = q(2025, 1);
@@ -1048,9 +1045,9 @@ mod tests {
         let spec = CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         );
 
@@ -1089,9 +1086,9 @@ mod tests {
         let spec = CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 1.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         );
 
@@ -1118,9 +1115,9 @@ mod tests {
         let spec = CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         );
 
@@ -1142,9 +1139,9 @@ mod tests {
         let spec = CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         );
 
@@ -1169,9 +1166,9 @@ mod tests {
         let spec = CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         );
 
@@ -1216,9 +1213,9 @@ mod tests {
         engine.add_spec(CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         ));
 
@@ -1243,17 +1240,17 @@ mod tests {
         engine.add_spec(CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         ));
         engine.add_spec(CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MinInterestCoverage { threshold: 2.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "min_interest_coverage",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "interest_coverage",
         ));
 
@@ -1311,9 +1308,9 @@ mod tests {
         let mut engine = CovenantEngine::default();
         let covenant = crate::engine::Covenant::new(
             crate::engine::CovenantType::MaxDebtToEbitda { threshold: 3.0 },
-            finstack_quant_core::dates::Tenor::quarterly(),
             "max_debt_ebitda",
-        );
+        )
+        .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly());
         let spec = CovenantSpec {
             covenant,
             metric_id: Some(crate::CovenantMetricId::from("NetDebtEbitda")),
@@ -1346,9 +1343,9 @@ mod tests {
         let spec = CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 1.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         );
         let periods = vec![q(2025, 1)];
@@ -1461,9 +1458,9 @@ mod tests {
         let spec = CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-                finstack_quant_core::dates::Tenor::quarterly(),
                 "max_debt_ebitda",
-            ),
+            )
+            .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
             "debt_to_ebitda",
         );
         let periods = vec![q(2025, 1)];

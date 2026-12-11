@@ -161,9 +161,6 @@ py_builder_setters!(PyRepoBuilder("RepoBuilder", module = "finstack_quant.valuat
     discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.discount_curve_id(value);
-    margin_spec(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "margin_spec")?;
-    } => |b| b.margin_spec_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
@@ -174,5 +171,4 @@ py_py_getters!(PyRepo("Repo", module = "finstack_quant.valuations.instruments._r
     repo_rate -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.repo_rate);
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
-    margin_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.margin_spec);
 });

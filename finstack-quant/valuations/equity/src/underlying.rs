@@ -75,17 +75,6 @@ impl EquityUnderlyingParams {
     }
 }
 
-/// Explicit stochastic model policy for path-dependent equity structures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum EquityPathModel {
-    /// Piecewise GBM calibrated to the ATM-forward total-variance term
-    /// structure. This model does not represent strike skew or smile and must
-    /// be selected explicitly as an approximation.
-    AtmTermGbm,
-}
-
 /// Market dependencies of a single-name equity vol product: discount curve,
 /// spot scalar, volatility surface keyed on spot (and `strike` when the
 /// surface lookup is strike-specific), and the optional dividend-yield scalar.

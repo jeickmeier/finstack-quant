@@ -146,7 +146,6 @@ pub fn build_fixture(
         },
         instruments,
         positions,
-        materializer: None,
     };
     BenchmarkFixture {
         name: fixture_name(kind),

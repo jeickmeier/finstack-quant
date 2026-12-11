@@ -31,7 +31,8 @@ fn model_with_periods(periods: Vec<Period>) -> FinancialModelSpec {
     );
     // A trivial node so the model is otherwise valid.
     let first = model.periods.first().expect("period").id;
-    model.add_node(
+    model.nodes.insert(
+        "revenue".into(),
         NodeSpec::new("revenue", NodeType::Value).with_values(
             [(first, AmountOrScalar::scalar(100.0))]
                 .into_iter()

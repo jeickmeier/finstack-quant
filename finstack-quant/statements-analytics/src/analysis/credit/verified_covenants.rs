@@ -859,11 +859,8 @@ mod tests {
 
         let mut engine = CovenantEngine::default();
         let ordinary = |label| {
-            Covenant::new(
-                CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-                Tenor::quarterly(),
-                label,
-            )
+            Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.0 }, label)
+                .with_test_frequency(Tenor::quarterly())
         };
         engine.add_spec(CovenantSpec::with_metric(ordinary("leverage"), "leverage"));
         let mut inactive = ordinary("inactive");
@@ -989,19 +986,13 @@ mod tests {
 
         let mut engine = CovenantEngine::default();
         engine.add_spec(CovenantSpec::with_metric(
-            Covenant::new(
-                CovenantType::MaxTotalLeverage { threshold: 4.0 },
-                Tenor::quarterly(),
-                "max_lev",
-            ),
+            Covenant::new(CovenantType::MaxTotalLeverage { threshold: 4.0 }, "max_lev")
+                .with_test_frequency(Tenor::quarterly()),
             "lev_metric",
         ));
         engine.add_spec(CovenantSpec::with_metric(
-            Covenant::new(
-                CovenantType::MinDscr { threshold: 2.0 },
-                Tenor::quarterly(),
-                "min_dscr",
-            ),
+            Covenant::new(CovenantType::MinDscr { threshold: 2.0 }, "min_dscr")
+                .with_test_frequency(Tenor::quarterly()),
             "dscr_metric",
         ));
         let spec = StatementCovenantSpec {

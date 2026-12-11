@@ -6,7 +6,7 @@ use finstack_quant_margin::schema::MarginEnvelope;
 use finstack_quant_margin::schema::{ARTIFACTS, MARGIN_SCHEMA_DESCRIPTION, MARGIN_SCHEMA_TITLE};
 use finstack_quant_margin::types::{
     CollateralAssetClass, CollateralEligibility, CsaSpec, EligibleCollateralSchedule, ImParameters,
-    MarginCall, MarginCallTiming, MaturityConstraints, OtcMarginSpec,
+    MarginCall, MaturityConstraints, OtcMarginSpec,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -324,19 +324,12 @@ fn constrained_public_margin_values_serialize_and_round_trip() {
     let schedule = EligibleCollateralSchedule {
         eligible: vec![eligibility.clone()],
         default_haircut: Some(0.25),
-        rehypothecation_allowed: false,
     };
     let im = ImParameters::for_methodology(
         finstack_quant_margin::types::ImMethodology::Simm,
         Currency::USD,
     )
     .expect("embedded margin registry should load");
-    let timing = MarginCallTiming {
-        notification_deadline_hours: 13,
-        response_deadline_hours: 2,
-        dispute_resolution_days: 1,
-        delivery_grace_days: 1,
-    };
 
     assert_round_trip(&maturity);
     assert_round_trip(&MaturityConstraints::max_maturity(10.0));
@@ -344,7 +337,6 @@ fn constrained_public_margin_values_serialize_and_round_trip() {
     assert_round_trip(&CollateralEligibility::government_bonds(0.02));
     assert_round_trip(&schedule);
     assert_round_trip(&im);
-    assert_round_trip(&timing);
 }
 
 #[test]
@@ -382,14 +374,6 @@ fn constrained_public_margin_values_fail_serialization_with_field_names() {
     .expect("embedded margin registry should load");
     im.mpor_days = 0;
     assert_serialization_rejects(&im, "mpor_days");
-
-    let timing = MarginCallTiming {
-        notification_deadline_hours: 24,
-        response_deadline_hours: 2,
-        dispute_resolution_days: 1,
-        delivery_grace_days: 1,
-    };
-    assert_serialization_rejects(&timing, "notification_deadline_hours");
 }
 
 #[test]
@@ -522,7 +506,7 @@ fn margin_schema_and_serde_reject_out_of_range_collateral_ratios() {
 }
 
 #[test]
-fn margin_schema_and_serde_reject_negative_maturity_years_and_late_notification_hour() {
+fn margin_schema_and_serde_reject_negative_maturity_years() {
     let schema = margin_schema();
     let mut negative_minimum_maturity = csa_fixture();
     negative_minimum_maturity["csa_spec"]["eligible_collateral"]["eligible"][0]["maturity_constraints"] =
@@ -530,8 +514,6 @@ fn margin_schema_and_serde_reject_negative_maturity_years_and_late_notification_
     let mut negative_maximum_maturity = csa_fixture();
     negative_maximum_maturity["csa_spec"]["eligible_collateral"]["eligible"][0]["maturity_constraints"] =
         json!({"max_remaining_years": -0.01});
-    let mut invalid_notification_hour = csa_fixture();
-    invalid_notification_hour["csa_spec"]["call_timing"]["notification_deadline_hours"] = json!(24);
 
     assert_csa_fixtures_rejected_by_schema_and_serde(
         &schema,
@@ -545,11 +527,6 @@ fn margin_schema_and_serde_reject_negative_maturity_years_and_late_notification_
                 "negative maximum maturity",
                 "max_remaining_years",
                 negative_maximum_maturity,
-            ),
-            (
-                "notification hour after 23:00",
-                "notification_deadline_hours",
-                invalid_notification_hour,
             ),
         ],
     );

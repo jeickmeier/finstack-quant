@@ -173,7 +173,8 @@ def parallel_bp_many(
     bp : float
         Additive rate basis points.
     discount_curve_id : str | None, default None
-        Optional ParCDS discount curve copied onto each operation.
+        Optional ParCDS discount curve copied onto each operation; only
+        valid with the ``"par_cds"`` family.
 
     Returns
     -------
@@ -183,8 +184,9 @@ def parallel_bp_many(
     Raises
     ------
     ValueError
-        If the curve family is unsupported (including commodity), bp is
-        non-finite, or an identifier is invalid.
+        If the curve family is unsupported (including commodity), a
+        discount curve is given with a family other than ``"par_cds"``, bp
+        is non-finite, or an identifier is invalid.
     TypeError
         If identifiers are not strings or bp is not numeric.
 

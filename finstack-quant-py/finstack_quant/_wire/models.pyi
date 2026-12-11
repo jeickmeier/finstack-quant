@@ -529,24 +529,6 @@ CalendarProbeScope: TypeAlias = Literal["earlier_clamped", "common_overlap"]
 Strike probes used for the fixed-forward-moneyness calendar check.
 """
 
-CashflowType: TypeAlias = Literal[
-    "principal",
-    "interest",
-    "commitment_fee",
-    "usage_fee",
-    "facility_fee",
-    "upfront_fee",
-    "recovery",
-    "mark_to_market",
-    "other",
-]
-"""
-Classifies captured cashflows by economic meaning.
-
-These tags are diagnostic metadata only. They do not change pricing logic by
-themselves.
-"""
-
 class CheckCoverage(TypedDict):
     """
     Coverage and financial verdict for one selected family of probes.
@@ -3057,8 +3039,8 @@ class PathPoint(TypedDict):
     """
     A single captured point along a Monte Carlo path.
 
-    Captures the process state at a specific time step, together with any
-    cashflows emitted at that step and, optionally, a payoff snapshot.
+    Captures the process state at a specific time step and, optionally, a
+    payoff snapshot.
 
     # State Vector Layout
 
@@ -3068,13 +3050,6 @@ class PathPoint(TypedDict):
     [`PathDataset::state_var_keys`].
     """
 
-    cashflows: NotRequired[list[tuple[float, float, CashflowType] | list[float | CashflowType]]]
-    """
-    Typed cashflows generated at this time step as `(time, amount, type)`.
-
-    Amounts follow the sign convention `positive = inflow`,
-    `negative = outflow`.
-    """
     payoff_value: NotRequired[float | None]
     """
     Optional payoff snapshot at this point.
@@ -6262,9 +6237,8 @@ class LiquidityProfileDict(TypedDict):
 
     - Prices (`mid`, `bid`, `ask`) are in the instrument's native currency.
     - `avg_daily_volume` is in shares/contracts per day.
-    - `avg_trade_size` is in shares/contracts per trade.
     - `spread_volatility` is the standard deviation of the relative spread
-      (spread / mid) over the observation window.
+      (spread / mid) by default; see [`SpreadVolatilityKind`].
 
     # References
 
@@ -6279,10 +6253,6 @@ class LiquidityProfileDict(TypedDict):
     """
     Average daily trading volume in shares/contracts.
     """
-    avg_trade_size: float
-    """
-    Average trade size in shares/contracts.
-    """
     bid: float
     """
     Best bid price.
@@ -6294,14 +6264,6 @@ class LiquidityProfileDict(TypedDict):
     mid: float
     """
     Mid-price (average of bid and ask).
-    """
-    observation_days: NotRequired[int]
-    """
-    Observation window in trading days for volume/spread statistics.
-
-    Defaults to 20 (one calendar month) when omitted from the wire form.
-    Used to qualify the statistical reliability of ADV and spread
-    estimates.
     """
     spread_volatility: float
     """
@@ -7830,7 +7792,6 @@ __all__ = [
     "BumpSizeConfig",
     "BumpUnits",
     "CalendarProbeScope",
-    "CashflowType",
     "CheckCoverage",
     "CheyetteRoughVolParams",
     "CirParams",

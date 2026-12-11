@@ -1,139 +1,16 @@
 //! Factor-specific detail types for P&L attribution breakdowns.
 //!
 //! This module holds the per-factor attribution detail structs: carry
-//! decomposition, curve-level breakdowns, FX pair attribution, volatility
-//! surface attribution, cross-factor interactions, model parameters, market
-//! scalars, and credit factor hierarchy decomposition.
+//! decomposition, cross-factor interactions, credit factor hierarchy
+//! decomposition, and the waterfall and sensitivity step rows.
 
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, IssuerId};
+use finstack_quant_core::types::IssuerId;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::AttributionFactor;
-
-/// Per-(curve, tenor) P&L map: keyed by `(curve_id, tenor_label)`.
-type CurveTenorPnlMap = IndexMap<(CurveId, String), Money>;
-
-/// Serde representation for `IndexMap<(CurveId, String), Money>` keyed maps.
-///
-/// JSON object keys must be strings, so the `(curve_id, tenor)` tuple is
-/// encoded as `"{curve_id}|{tenor}"` (e.g. `"USD-OIS|5Y"`). Decoding splits
-/// on the LAST `'|'` so a curve id containing `'|'` still round-trips
-/// (tenor labels never contain one). Plain derived `Serialize` on a
-/// tuple-keyed map fails at runtime with "key must be a string" (quant
-/// review M10), so these maps must go through this module.
-mod curve_tenor_key_map {
-    use super::*;
-    use serde::de::Error as _;
-    use serde::ser::SerializeMap;
-
-    pub fn serialize<S>(map: &CurveTenorPnlMap, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        let mut out = serializer.serialize_map(Some(map.len()))?;
-        for ((curve_id, tenor), value) in map {
-            out.serialize_entry(&format!("{}|{}", curve_id.as_str(), tenor), value)?;
-        }
-        out.end()
-    }
-
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<CurveTenorPnlMap, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw: IndexMap<String, Money> = IndexMap::deserialize(deserializer)?;
-        raw.into_iter()
-            .map(|(key, value)| {
-                let (curve, tenor) = key.rsplit_once('|').ok_or_else(|| {
-                    D::Error::custom(format!("expected 'curve_id|tenor' key, got {key:?}"))
-                })?;
-                Ok(((CurveId::new(curve), tenor.to_string()), value))
-            })
-            .collect()
-    }
-}
-
-/// Serde representation for `Option<IndexMap<(CurveId, String), Money>>`.
-mod opt_curve_tenor_key_map {
-    use super::*;
-
-    pub fn serialize<S>(map: &Option<CurveTenorPnlMap>, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match map {
-            Some(inner) => {
-                #[derive(Serialize)]
-                struct Wrapper<'a>(
-                    #[serde(with = "super::curve_tenor_key_map")]
-                    &'a IndexMap<(CurveId, String), Money>,
-                );
-                serializer.serialize_some(&Wrapper(inner))
-            }
-            None => serializer.serialize_none(),
-        }
-    }
-
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<CurveTenorPnlMap>, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        #[derive(Deserialize)]
-        struct Wrapper(
-            #[serde(with = "super::curve_tenor_key_map")] IndexMap<(CurveId, String), Money>,
-        );
-        let opt: Option<Wrapper> = Option::deserialize(deserializer)?;
-        Ok(opt.map(|w| w.0))
-    }
-}
-
-/// Serde representation for `IndexMap<(Currency, Currency), Money>` keyed
-/// maps: the pair is encoded as `"{from}/{to}"` (e.g. `"EUR/USD"`).
-mod currency_pair_key_map {
-    use super::*;
-    use serde::de::Error as _;
-    use serde::ser::SerializeMap;
-    use std::str::FromStr;
-
-    pub fn serialize<S>(
-        map: &IndexMap<(Currency, Currency), Money>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        let mut out = serializer.serialize_map(Some(map.len()))?;
-        for ((from, to), value) in map {
-            out.serialize_entry(&format!("{from}/{to}"), value)?;
-        }
-        out.end()
-    }
-
-    pub fn deserialize<'de, D>(
-        deserializer: D,
-    ) -> Result<IndexMap<(Currency, Currency), Money>, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw: IndexMap<String, Money> = IndexMap::deserialize(deserializer)?;
-        raw.into_iter()
-            .map(|(key, value)| {
-                let (from, to) = key.split_once('/').ok_or_else(|| {
-                    D::Error::custom(format!("expected 'FROM/TO' currency pair key, got {key:?}"))
-                })?;
-                let from = Currency::from_str(from)
-                    .map_err(|e| D::Error::custom(format!("bad currency {from:?}: {e}")))?;
-                let to = Currency::from_str(to)
-                    .map_err(|e| D::Error::custom(format!("bad currency {to:?}: {e}")))?;
-                Ok(((from, to), value))
-            })
-            .collect()
-    }
-}
 
 /// Hierarchy-level decomposition of credit P&L, opt-in via
 /// `AttributionSpec.credit_factor_model`.
@@ -223,96 +100,6 @@ pub struct LevelPnl {
     pub by_bucket: BTreeMap<String, Money>,
 }
 
-/// Detailed attribution for interest rate curves.
-///
-/// Provides aggregate and per-curve/per-tenor breakdown for discount
-/// and forward curves.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct RatesCurvesAttribution {
-    /// P&L by curve ID.
-    pub by_curve: IndexMap<CurveId, Money>,
-
-    /// P&L by (curve_id, tenor), serialized with `"{curve_id}|{tenor}"` keys.
-    #[serde(with = "curve_tenor_key_map", default)]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
-    pub by_tenor: IndexMap<(CurveId, String), Money>,
-
-    /// Total discount curves P&L.
-    pub discount_total: Money,
-
-    /// Total forward curves P&L.
-    pub forward_total: Money,
-}
-
-/// Detailed attribution for credit hazard curves.
-///
-/// Provides per-curve and per-tenor breakdown for credit spread risk.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct CreditCurvesAttribution {
-    /// P&L by curve ID.
-    pub by_curve: IndexMap<CurveId, Money>,
-
-    /// P&L by (curve_id, tenor), serialized with `"{curve_id}|{tenor}"` keys.
-    #[serde(with = "curve_tenor_key_map", default)]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
-    pub by_tenor: IndexMap<(CurveId, String), Money>,
-}
-
-/// Detailed attribution for inflation curves.
-///
-/// Provides per-curve breakdown with optional tenor detail for
-/// term-structured inflation curves.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct InflationCurvesAttribution {
-    /// P&L by curve ID.
-    pub by_curve: IndexMap<CurveId, Money>,
-
-    /// P&L by (curve_id, tenor) for term-structured inflation curves,
-    /// serialized with `"{curve_id}|{tenor}"` keys.
-    #[serde(with = "opt_curve_tenor_key_map", default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<IndexMap<String, Money>>")
-    )]
-    pub by_tenor: Option<IndexMap<(CurveId, String), Money>>,
-}
-
-/// Detailed attribution for base correlation curves.
-///
-/// Used for structured credit products (CDO tranches, synthetic credit).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct CorrelationsAttribution {
-    /// P&L by correlation curve ID.
-    pub by_curve: IndexMap<CurveId, Money>,
-}
-
-/// Detailed attribution for FX rate changes.
-///
-/// Provides per-currency-pair breakdown.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct FxAttribution {
-    /// P&L by (from_currency, to_currency) pair, serialized with
-    /// `"{FROM}/{TO}"` keys (e.g. `"EUR/USD"`).
-    #[serde(with = "currency_pair_key_map", default)]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
-    pub by_pair: IndexMap<(Currency, Currency), Money>,
-}
-
-/// Detailed attribution for implied volatility changes.
-///
-/// Provides per-surface breakdown.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct VolAttribution {
-    /// P&L by volatility surface ID.
-    pub by_surface: IndexMap<CurveId, Money>,
-}
-
 /// Detailed attribution for cross-factor interaction terms.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -323,30 +110,6 @@ pub struct CrossFactorDetail {
     /// P&L by human-readable factor-pair label.
     #[serde(default)]
     pub by_pair: IndexMap<String, Money>,
-}
-
-/// Detailed attribution for model-specific parameters.
-///
-/// Extensible structure for instrument-specific model parameters
-/// (prepayment speeds, default rates, recovery rates, etc.).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct ModelParamsAttribution {
-    /// Prepayment speed changes (for MBS/ABS).
-    pub prepayment: Option<Money>,
-
-    /// Default rate changes (for structured credit).
-    pub default_rate: Option<Money>,
-
-    /// Recovery rate changes (for credit instruments).
-    pub recovery_rate: Option<Money>,
-
-    /// Conversion ratio changes (for convertible bonds).
-    pub conversion_ratio: Option<Money>,
-
-    /// Other model-specific parameters.
-    #[serde(default)]
-    pub other: IndexMap<String, Money>,
 }
 
 /// One source-line of carry, optionally split into rates / credit components.
@@ -531,29 +294,6 @@ pub struct LevelCarry {
     /// Optional per-bucket breakdown keyed by dotted bucket path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub by_bucket: BTreeMap<String, Money>,
-}
-
-/// Detailed attribution for market scalars.
-///
-/// Includes dividends, equity/commodity prices, inflation indices, etc.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct ScalarsAttribution {
-    /// Dividend changes by equity ID.
-    #[serde(default)]
-    pub dividends: IndexMap<CurveId, Money>,
-
-    /// Inflation index changes.
-    #[serde(default)]
-    pub inflation: IndexMap<CurveId, Money>,
-
-    /// Equity price changes.
-    #[serde(default)]
-    pub equity_prices: IndexMap<CurveId, Money>,
-
-    /// Commodity price changes.
-    #[serde(default)]
-    pub commodity_prices: IndexMap<CurveId, Money>,
 }
 
 /// One sequential repricing step of a waterfall attribution.

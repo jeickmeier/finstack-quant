@@ -61,7 +61,10 @@ fn rate_model() -> FinancialModelSpec {
         .iter()
         .map(|p| (p.id, AmountOrScalar::Scalar(0.05)))
         .collect();
-    model.add_node(NodeSpec::new("Rate", NodeType::Value).with_values(values));
+    model.nodes.insert(
+        "Rate".into(),
+        NodeSpec::new("Rate", NodeType::Value).with_values(values),
+    );
     model
 }
 

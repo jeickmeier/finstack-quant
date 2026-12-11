@@ -8,7 +8,6 @@
 use crate::utils::input::js_string;
 use crate::utils::to_js_value;
 use crate::utils::wire::{js_date, js_wire};
-use finstack_quant_core::dates::Tenor;
 use finstack_quant_covenants::{Covenant, CovenantSpec, CovenantType, ThresholdSchedule};
 use wasm_bindgen::prelude::*;
 
@@ -21,7 +20,6 @@ use wasm_bindgen::prelude::*;
 /// springing condition.
 ///
 /// @param covenantType - `CovenantType` wire value, for example `{ max_debt_to_ebitda: { threshold: 4.5 } }`.
-/// @param testFrequency - `Tenor` wire object (`{ count, unit }`) recording how often the covenant is tested; it is metadata, the caller chooses each test date.
 /// @param label - Instance label; it is the report key and must be unique within an engine on a test date.
 /// @returns `Covenant` wire object.
 /// @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
@@ -32,16 +30,10 @@ pub fn covenant_new(
         unchecked_param_type = "generated.covenants.CovenantType"
     )]
     covenant_type: JsValue,
-    #[wasm_bindgen(
-        js_name = "testFrequency",
-        unchecked_param_type = "generated.covenants.Tenor"
-    )]
-    test_frequency: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] label: JsValue,
 ) -> Result<JsValue, JsValue> {
     to_js_value(&Covenant::new(
         js_wire::<CovenantType>(&covenant_type, "covenantType")?,
-        js_wire::<Tenor>(&test_frequency, "testFrequency")?,
         js_string(&label, "label")?,
     ))
 }

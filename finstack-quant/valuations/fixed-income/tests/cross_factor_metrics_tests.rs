@@ -81,7 +81,6 @@ fn cross_gamma_credit_rejects_unreplayable_hazard_curve() {
 fn cross_factor_metric_ids_round_trip_strict_parsing() {
     for id in [
         MetricId::CrossGammaRatesCredit,
-        MetricId::CrossGammaRatesVol,
         MetricId::CrossGammaSpotVol,
         MetricId::CrossGammaSpotCredit,
         MetricId::CrossGammaFxVol,

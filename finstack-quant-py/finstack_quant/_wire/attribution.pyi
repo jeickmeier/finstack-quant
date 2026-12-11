@@ -2726,16 +2726,6 @@ class EquityOptionExercise(TypedDict):
     Observed underlying level used to determine the fixed cash payoff.
     """
 
-EquityPathModel: TypeAlias = Literal["atm_term_gbm"]
-"""
-Explicit stochastic model policy for path-dependent equity structures.
-"""
-
-EquityPriceSeriesPolicy: TypeAlias = Literal["adjusted", "raw"]
-"""
-Corporate-action treatment of historical equity price observations.
-"""
-
 ExecutionPolicy: TypeAlias = Literal["parallel", "serial"]
 """
 Controls where attribution repricing work spends parallelism.
@@ -3110,7 +3100,6 @@ Timing election for the dates of the explicit FCFF projection.
 
 Function: TypeAlias = Literal[
     "lag",
-    "lead",
     "diff",
     "pct_change",
     "cum_sum",
@@ -4139,31 +4128,6 @@ ManagementFeeType: TypeAlias = Literal["senior", "subordinated", "incentive"]
 """
 Type of management fee
 """
-
-class MarginCallTiming(TypedDict):
-    """
-    Margin call timing parameters.
-
-    Specifies the operational timing for margin calls including
-    notification and dispute resolution windows.
-    """
-
-    delivery_grace_days: int
-    """
-    Grace period for collateral delivery (business days)
-    """
-    dispute_resolution_days: int
-    """
-    Dispute resolution window (business days)
-    """
-    notification_deadline_hours: int
-    """
-    Notification deadline (hours after valuation, e.g., 13:00 local time)
-    """
-    response_deadline_hours: int
-    """
-    Response deadline (hours after notification)
-    """
 
 class MarginStep(TypedDict):
     """
@@ -6005,31 +5969,6 @@ class RateSpecFixed(TypedDict):
 
     fixed: Fixed
 
-class RatesCurvesAttribution(TypedDict):
-    """
-    Detailed attribution for interest rate curves.
-
-    Provides aggregate and per-curve/per-tenor breakdown for discount
-    and forward curves.
-    """
-
-    by_curve: dict[str, Money]
-    """
-    P&L by curve ID.
-    """
-    by_tenor: NotRequired[dict[str, Money]]
-    """
-    P&L by (curve_id, tenor), serialized with `"{curve_id}|{tenor}"` keys.
-    """
-    discount_total: Money
-    """
-    Total discount curves P&L.
-    """
-    forward_total: Money
-    """
-    Total forward curves P&L.
-    """
-
 RealEstatePropertyType: TypeAlias = Literal[
     "office", "multifamily", "retail", "industrial", "hospitality", "mixed_use", "other"
 ]
@@ -6335,14 +6274,6 @@ class RepLineDict(TypedDict):
     """
 
 RepoDayCountWire: TypeAlias = Literal["act_360", "act_365f"]
-
-RepoMarginType: TypeAlias = Literal["none", "mark_to_market", "net_exposure", "triparty"]
-"""
-Repo margin type.
-
-Different margin mechanisms offer varying levels of protection
-and operational complexity.
-"""
 
 class ReserveInterestDestinationWaterfall(TypedDict):
     """
@@ -6690,30 +6621,6 @@ class SabrParametersDict(TypedDict):
     shift: NotRequired[float | None]
     """
     Optional finite displacement applied to forward and strike.
-    """
-
-class ScalarsAttribution(TypedDict):
-    """
-    Detailed attribution for market scalars.
-
-    Includes dividends, equity/commodity prices, inflation indices, etc.
-    """
-
-    commodity_prices: NotRequired[dict[str, Money]]
-    """
-    Commodity price changes.
-    """
-    dividends: NotRequired[dict[str, Money]]
-    """
-    Dividend changes by equity ID.
-    """
-    equity_prices: NotRequired[dict[str, Money]]
-    """
-    Equity price changes.
-    """
-    inflation: NotRequired[dict[str, Money]]
-    """
-    Inflation index changes.
     """
 
 class ScenarioPricingOverrides(TypedDict):
@@ -8075,18 +7982,6 @@ class VmParameters(TypedDict):
     Legacy bilateral CSAs may have non-zero thresholds.
     """
 
-class VolAttribution(TypedDict):
-    """
-    Detailed attribution for implied volatility changes.
-
-    Provides per-surface breakdown.
-    """
-
-    by_surface: dict[str, Money]
-    """
-    P&L by volatility surface ID.
-    """
-
 VolInterpolationMode: TypeAlias = Literal["vol", "total_variance"]
 """
 Interpolation contract for vol surfaces.
@@ -9432,18 +9327,6 @@ class CorporateBorrowingBaseSpecSchedule(TypedDict):
     """
     type: Literal["schedule"]
 
-class CorrelationsAttribution(TypedDict):
-    """
-    Detailed attribution for base correlation curves.
-
-    Used for structured credit products (CDO tranches, synthetic credit).
-    """
-
-    by_curve: dict[str, Money]
-    """
-    P&L by correlation curve ID.
-    """
-
 class Split(TypedDict):
     cash_fraction: DecimalWire
     """
@@ -9539,22 +9422,6 @@ class CoverageTrigger(TypedDict):
     trigger_level: float
     """
     Breach threshold, expressed as a coverage ratio (1.20 means 120%).
-    """
-
-class CreditCurvesAttribution(TypedDict):
-    """
-    Detailed attribution for credit hazard curves.
-
-    Provides per-curve and per-tenor breakdown for credit spread risk.
-    """
-
-    by_curve: dict[str, Money]
-    """
-    P&L by curve ID.
-    """
-    by_tenor: NotRequired[dict[str, Money]]
-    """
-    P&L by (curve_id, tenor), serialized with `"{curve_id}|{tenor}"` keys.
     """
 
 class CreditHierarchySpec(TypedDict):
@@ -10111,13 +9978,6 @@ class EligibleCollateralScheduleDict(TypedDict):
     """
     List of eligible collateral types with haircuts
     """
-    rehypothecation_allowed: NotRequired[bool]
-    """
-    Whether rehypothecation of posted collateral is permitted
-
-    For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-    For VM, rehypothecation may be permitted by bilateral agreement.
-    """
 
 class EndogenousHazardSpecDict(TypedDict):
     """
@@ -10546,19 +10406,6 @@ class FutureOptionTermsDict(TypedDict):
     report DV01 without inferring economics from an exchange symbol.
     """
 
-class FxAttribution(TypedDict):
-    """
-    Detailed attribution for FX rate changes.
-
-    Provides per-currency-pair breakdown.
-    """
-
-    by_pair: NotRequired[dict[str, Money]]
-    """
-    P&L by (from_currency, to_currency) pair, serialized with
-    `"{FROM}/{TO}"` keys (e.g. `"EUR/USD"`).
-    """
-
 class FxOptionDeliveryPhysical(TypedDict):
     """
     Deliverable option with a fixed native cash exchange on exercise.
@@ -10643,24 +10490,6 @@ class ImParameters(TypedDict):
 
     BCBS-IOSCO permits €50M aggregate threshold at group level.
     Many large dealers operate with zero threshold by agreement.
-    """
-
-class InflationCurvesAttribution(TypedDict):
-    """
-    Detailed attribution for inflation curves.
-
-    Provides per-curve breakdown with optional tenor detail for
-    term-structured inflation curves.
-    """
-
-    by_curve: dict[str, Money]
-    """
-    P&L by curve ID.
-    """
-    by_tenor: NotRequired[dict[str, Any] | None]
-    """
-    P&L by (curve_id, tenor) for term-structured inflation curves,
-    serialized with `"{curve_id}|{tenor}"` keys.
     """
 
 class InflationIndexDict(TypedDict):
@@ -11401,35 +11230,6 @@ class ModelConfig(TypedDict):
     Volatility surface extrapolation policy when `implied_volatility` is not set.
     """
 
-class ModelParamsAttribution(TypedDict):
-    """
-    Detailed attribution for model-specific parameters.
-
-    Extensible structure for instrument-specific model parameters
-    (prepayment speeds, default rates, recovery rates, etc.).
-    """
-
-    conversion_ratio: NotRequired[Money | None]
-    """
-    Conversion ratio changes (for convertible bonds).
-    """
-    default_rate: NotRequired[Money | None]
-    """
-    Default rate changes (for structured credit).
-    """
-    other: NotRequired[dict[str, Money]]
-    """
-    Other model-specific parameters.
-    """
-    prepayment: NotRequired[Money | None]
-    """
-    Prepayment speed changes (for MBS/ABS).
-    """
-    recovery_rate: NotRequired[Money | None]
-    """
-    Recovery rate changes (for credit instruments).
-    """
-
 class StructuredCredit1(TypedDict):
     default_spec: DefaultModelSpec
     """
@@ -11976,74 +11776,6 @@ class Recipient(TypedDict):
     weight: NotRequired[float | None]
     """
     Weight for pro-rata distribution (None = equal weight)
-    """
-
-class RepoMarginSpec(TypedDict):
-    """
-    GMRA 2011 compliant repo margin specification.
-
-    Defines margin maintenance parameters for repurchase agreements
-    following GMRA 2011 standards.
-
-    # GMRA 2011 References
-
-    - Paragraph 4: Margin Maintenance
-    - Paragraph 5: Income Payments
-    - Paragraph 8: Substitution
-    - Annex I: Margin Ratio and Haircut
-    """
-
-    call_frequency: MarginTenor
-    """
-    Tenor of margin valuation and calls.
-    """
-    eligible_substitutes: NotRequired[EligibleCollateralSchedule | None]
-    """
-    Eligible collateral for substitution (if allowed).
-    """
-    margin_call_threshold: float
-    """
-    Percentage deviation that triggers a margin call.
-
-    E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-    If the current ratio falls below `margin_ratio * (1 - threshold)`,
-    a margin call is generated.
-    """
-    margin_interest_rate: NotRequired[float | None]
-    """
-    Margin interest rate (if applicable).
-
-    Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-    """
-    margin_ratio: float
-    """
-    Margin ratio (e.g., 1.02 = 102% collateralization required).
-
-    GMRA typically expresses this as the ratio of Market Value
-    of Securities to Purchase Price.
-    """
-    margin_type: RepoMarginType
-    """
-    Type of margin mechanism.
-    """
-    pays_margin_interest: bool
-    """
-    Whether margin interest is paid on cash margin transfers.
-
-    Under GMRA, the parties may agree to pay interest on
-    cash margin transfers.
-    """
-    settlement_lag: int
-    """
-    Settlement lag for margin transfers (business days).
-
-    GMRA standard is typically same-day (0) or next-day (1).
-    """
-    substitution_allowed: bool
-    """
-    Whether collateral substitution is permitted.
-
-    GMRA Paragraph 8 governs substitution rights.
     """
 
 class ReturnContributionSpec(TypedDict):
@@ -13030,10 +12762,6 @@ class CsaSpecDict(TypedDict):
     """
     Contractual business-day calendar for calls and settlements.
     """
-    call_timing: MarginCallTiming
-    """
-    Margin call timing parameters.
-    """
     collateral_curve_id: Id
     """
     Discount curve ID for collateral valuation.
@@ -13867,10 +13595,6 @@ class PnlAttributionDict(TypedDict):
     """
     Detailed carry decomposition (theta + roll-down).
     """
-    correlations_detail: NotRequired[CorrelationsAttribution | None]
-    """
-    Detailed correlations attribution (by curve).
-    """
     correlations_pnl: Money
     """
     Base correlation curves P&L.
@@ -13885,10 +13609,6 @@ class PnlAttributionDict(TypedDict):
     credit_curves_pnl: Money
     """
     Credit hazard curves P&L.
-    """
-    credit_detail: NotRequired[CreditCurvesAttribution | None]
-    """
-    Detailed credit curves attribution (by curve and tenor).
     """
     credit_factor_detail: NotRequired[CreditFactorAttribution | None]
     """
@@ -13913,10 +13633,6 @@ class PnlAttributionDict(TypedDict):
     the metrics-based method it is the Taylor cross-gamma term, which is
     additive by construction. A positive value means factor co-movement
     added P&L beyond the sum of the isolated factor effects.
-    """
-    fx_detail: NotRequired[FxAttribution | None]
-    """
-    Detailed FX attribution (by currency pair).
     """
     fx_pnl: Money
     """
@@ -13944,10 +13660,6 @@ class PnlAttributionDict(TypedDict):
     """
     Inflation curves P&L.
     """
-    inflation_detail: NotRequired[InflationCurvesAttribution | None]
-    """
-    Detailed inflation curves attribution (by curve, optional tenor).
-    """
     mark_to_market_pnl: NotRequired[Money | None]
     """
     Pure mark-to-market change: `val_t1 − val_t0` with **no** intra-period
@@ -13970,10 +13682,6 @@ class PnlAttributionDict(TypedDict):
     meta: AttributionMeta
     """
     Attribution metadata.
-    """
-    model_params_detail: NotRequired[ModelParamsAttribution | None]
-    """
-    Detailed model parameters attribution.
     """
     model_params_pnl: Money
     """
@@ -14006,10 +13714,6 @@ class PnlAttributionDict(TypedDict):
     """
     Interest rate curves P&L.
     """
-    rates_detail: NotRequired[RatesCurvesAttribution | None]
-    """
-    Detailed rates curves attribution (by curve and tenor).
-    """
     residual: Money
     """
     Residual P&L (total - sum of attributed factors).
@@ -14020,10 +13724,6 @@ class PnlAttributionDict(TypedDict):
     or if any factor P&L value is non-finite. When `true`, `residual` and
     `meta.residual_pct` are not meaningful and downstream callers should
     treat the attribution as invalid.
-    """
-    scalars_detail: NotRequired[ScalarsAttribution | None]
-    """
-    Detailed market scalars attribution.
     """
     sensitivity_steps: NotRequired[list[SensitivityStep]]
     """
@@ -14056,10 +13756,6 @@ class PnlAttributionDict(TypedDict):
     **For a raw mark-to-market view that excludes intra-period cashflows,
     read [`Self::mark_to_market_pnl`].** That field, when present, is the
     untouched `val_t1 − val_t0` and never absorbs cash receipts.
-    """
-    vol_detail: NotRequired[VolAttribution | None]
-    """
-    Detailed volatility attribution (by surface).
     """
     vol_pnl: Money
     """
@@ -14918,13 +14614,6 @@ class RepoDict(TypedDict):
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
-    """
-    margin_spec: NotRequired[RepoMarginSpec | None]
-    """
-    Optional margin specification for mark-to-market margining.
-
-    When present, enables margin call generation, collateral valuation,
-    and margin interest calculations. See [`RepoMarginSpec`] for details.
     """
     maturity: DateWire
     """
@@ -16088,15 +15777,6 @@ class VarianceSwapDict(TypedDict):
     Contractual closing fixing immediately before the first Yang–Zhang target bar.
     Resolved exactly in the same close series as the target bars.
     """
-    price_series_policy: EquityPriceSeriesPolicy
-    """
-    Corporate-action policy applied to all historical price series.
-
-    The selected policy is declarative: input series must already conform to
-    it. `Adjusted` is appropriate for single-stock variance where splits
-    must not create artificial returns; `Raw` is explicit for official index
-    levels or contracts whose calculation agent retains raw observations.
-    """
     realized_var_method: NotRequired[RealizedVarMethod]
     """
     Method for calculating realized variance (defaults to CloseToClose)
@@ -16886,13 +16566,6 @@ class AutocallableDict(TypedDict):
     otherwise. Past fixings are evaluated deterministically (autocall,
     missed memory coupons, discrete knock-in monitoring) and only the
     remaining future observation dates are simulated.
-    """
-    path_model: EquityPathModel
-    """
-    Explicit path model selection.
-
-    `AtmTermGbm` is an ATM-term-structure approximation and does not model
-    equity strike skew; callers must opt into that limitation.
     """
     payment_dates: list[DateWire]
     """
@@ -17902,13 +17575,6 @@ class CliquetOptionDict(TypedDict):
     matching fixing here; pricing errors otherwise. Locked-in period
     returns are computed deterministically from these fixings (with local
     cap/floor applied) and only the remaining future periods are simulated.
-    """
-    path_model: EquityPathModel
-    """
-    Explicit path model selection.
-
-    `AtmTermGbm` is an ATM-term-structure approximation and does not model
-    equity strike skew; callers must opt into that limitation.
     """
     payoff_type: NotRequired[CliquetPayoffType]
     """
@@ -25740,7 +25406,6 @@ __all__ = [
     "CorporateBorrowingBaseSpec",
     "CorrelationStructure",
     "CorrelationWire",
-    "CorrelationsAttribution",
     "CouponType",
     "CoveragePlacement",
     "CoverageRules",
@@ -25751,7 +25416,6 @@ __all__ = [
     "CreditCalibrationDiagnostics",
     "CreditCarryByLevel",
     "CreditCarryDecomposition",
-    "CreditCurvesAttribution",
     "CreditDefaultSwap",
     "CreditFactorAttribution",
     "CreditFactorDetailOptions",
@@ -25812,8 +25476,6 @@ __all__ = [
     "EquityFutureOption",
     "EquityOption",
     "EquityOptionExercise",
-    "EquityPathModel",
-    "EquityPriceSeriesPolicy",
     "EquityTotalReturnFuture",
     "EquityTotalReturnSwap",
     "EquityUnderlyingParams",
@@ -25860,7 +25522,6 @@ __all__ = [
     "FutureOptionSettlement",
     "FutureOptionTerms",
     "FxAtmConvention",
-    "FxAttribution",
     "FxBarrierOption",
     "FxButterflyConvention",
     "FxConfig",
@@ -25901,7 +25562,6 @@ __all__ = [
     "IndexUnderlyingParams",
     "IndexationMethod",
     "InflationCapFloor",
-    "InflationCurvesAttribution",
     "InflationExpectedRelease",
     "InflationIndex",
     "InflationLag",
@@ -25949,7 +25609,6 @@ __all__ = [
     "MakeWholeSpec",
     "ManagementFeeType",
     "MappingRule",
-    "MarginCallTiming",
     "MarginStep",
     "MarginTenor",
     "MarketConditions",
@@ -25970,7 +25629,6 @@ __all__ = [
     "MetricId",
     "MetricPricingOverrides",
     "ModelConfig",
-    "ModelParamsAttribution",
     "ModelParamsSnapshot",
     "ModificationSpec",
     "Money",
@@ -26048,7 +25706,6 @@ __all__ = [
     "RateOptionType",
     "RateQuoteBinding",
     "RateSpec",
-    "RatesCurvesAttribution",
     "RealEstateAsset",
     "RealEstateFinancing",
     "RealEstatePropertyType",
@@ -26065,8 +25722,6 @@ __all__ = [
     "RepLine",
     "Repo",
     "RepoDayCountWire",
-    "RepoMarginSpec",
-    "RepoMarginType",
     "ReserveAccountSpec",
     "ReserveInterestDestination",
     "ReserveTarget",
@@ -26092,7 +25747,6 @@ __all__ = [
     "SabrParameterData",
     "SabrParameters",
     "ScalarTimeSeries",
-    "ScalarsAttribution",
     "ScenarioPricingOverrides",
     "ScheduleParams",
     "ScheduledFee",
@@ -26164,7 +25818,6 @@ __all__ = [
     "VarMethod",
     "VarianceSwap",
     "VmParameters",
-    "VolAttribution",
     "VolCube",
     "VolInterpolationMode",
     "VolModel",

@@ -3230,13 +3230,6 @@ export type CollateralType =
       };
     };
 /**
- * Repo margin type.
- *
- * Different margin mechanisms offer varying levels of protection
- * and operational complexity.
- */
-export type RepoMarginType = "none" | "mark_to_market" | "net_exposure" | "triparty";
-/**
  * Regional ISDA CDS schedule family.
  *
  * Exact documentation clauses stay on the instrument or quote. This enum
@@ -3346,10 +3339,6 @@ export type PayoutTiming = "at_hit" | "at_expiry";
  * Lookback option type.
  */
 export type LookbackType = "fixed_strike" | "floating_strike";
-/**
- * Corporate-action treatment of historical equity price observations.
- */
-export type EquityPriceSeriesPolicy = "adjusted" | "raw";
 /**
  * Methods for calculating realized variance from price series.
  */
@@ -3518,10 +3507,6 @@ export type FinalPayoffType =
         strike_ratio: number;
       };
     };
-/**
- * Explicit stochastic model policy for path-dependent equity structures.
- */
-export type EquityPathModel = "atm_term_gbm";
 /**
  * Cliquet payoff aggregation type.
  */
@@ -4304,7 +4289,6 @@ export type ExprNode =
  */
 export type Function =
   | "lag"
-  | "lead"
   | "diff"
   | "pct_change"
   | "cum_sum"
@@ -11382,10 +11366,6 @@ export interface CsaSpec {
    */
   calendar_id: string;
   /**
-   * Margin call timing parameters.
-   */
-  call_timing: MarginCallTiming;
-  /**
    * Discount curve ID for collateral valuation.
    *
    * Cash collateral is typically discounted at OIS/RFR rates.
@@ -11417,30 +11397,6 @@ export interface CsaSpec {
   vm_params: VmParameters;
 }
 /**
- * Margin call timing parameters.
- *
- * Specifies the operational timing for margin calls including
- * notification and dispute resolution windows.
- */
-export interface MarginCallTiming {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
-}
-/**
  * Eligible collateral schedule with haircuts.
  *
  * Defines the complete set of collateral types accepted under a CSA
@@ -11457,13 +11413,6 @@ export interface EligibleCollateralSchedule {
    * List of eligible collateral types with haircuts
    */
   eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Single collateral eligibility entry.
@@ -13189,13 +13138,6 @@ export interface Repo {
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
   /**
-   * Optional margin specification for mark-to-market margining.
-   *
-   * When present, enables margin call generation, collateral valuation,
-   * and margin interest calculations. See [`RepoMarginSpec`] for details.
-   */
-  margin_spec?: RepoMarginSpec | null;
-  /**
    * Maturity date of the repo
    */
   maturity: DateWire;
@@ -13237,73 +13179,6 @@ export interface CollateralSpec {
    * Quantity/face value of collateral
    */
   quantity: number;
-}
-/**
- * GMRA 2011 compliant repo margin specification.
- *
- * Defines margin maintenance parameters for repurchase agreements
- * following GMRA 2011 standards.
- *
- * # GMRA 2011 References
- *
- * - Paragraph 4: Margin Maintenance
- * - Paragraph 5: Income Payments
- * - Paragraph 8: Substitution
- * - Annex I: Margin Ratio and Haircut
- */
-export interface RepoMarginSpec {
-  /**
-   * Tenor of margin valuation and calls.
-   */
-  call_frequency: MarginTenor;
-  /**
-   * Eligible collateral for substitution (if allowed).
-   */
-  eligible_substitutes?: EligibleCollateralSchedule | null;
-  /**
-   * Percentage deviation that triggers a margin call.
-   *
-   * E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-   * If the current ratio falls below `margin_ratio * (1 - threshold)`,
-   * a margin call is generated.
-   */
-  margin_call_threshold: number;
-  /**
-   * Margin interest rate (if applicable).
-   *
-   * Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-   */
-  margin_interest_rate?: number | null;
-  /**
-   * Margin ratio (e.g., 1.02 = 102% collateralization required).
-   *
-   * GMRA typically expresses this as the ratio of Market Value
-   * of Securities to Purchase Price.
-   */
-  margin_ratio: number;
-  /**
-   * Type of margin mechanism.
-   */
-  margin_type: RepoMarginType;
-  /**
-   * Whether margin interest is paid on cash margin transfers.
-   *
-   * Under GMRA, the parties may agree to pay interest on
-   * cash margin transfers.
-   */
-  pays_margin_interest: boolean;
-  /**
-   * Settlement lag for margin transfers (business days).
-   *
-   * GMRA standard is typically same-day (0) or next-day (1).
-   */
-  settlement_lag: number;
-  /**
-   * Whether collateral substitution is permitted.
-   *
-   * GMRA Paragraph 8 governs substitution rights.
-   */
-  substitution_allowed: boolean;
 }
 /**
  * Credit Default Swap instrument.
@@ -14550,15 +14425,6 @@ export interface VarianceSwap {
    * Resolved exactly in the same close series as the target bars.
    */
   previous_close_date?: DateWire | null;
-  /**
-   * Corporate-action policy applied to all historical price series.
-   *
-   * The selected policy is declarative: input series must already conform to
-   * it. `Adjusted` is appropriate for single-stock variance where splits
-   * must not create artificial returns; `Raw` is explicit for official index
-   * levels or contracts whose calculation agent retains raw observations.
-   */
-  price_series_policy: EquityPriceSeriesPolicy;
   /**
    * Method for calculating realized variance (defaults to CloseToClose)
    */
@@ -16981,13 +16847,6 @@ export interface Autocallable {
    */
   past_fixings?: [DateWire, number][];
   /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: EquityPathModel;
-  /**
    * Contractual payment dates for coupons and early redemption.
    *
    * Each entry corresponds to `observation_dates` at the same index.
@@ -17090,13 +16949,6 @@ export interface CliquetOption {
    * cap/floor applied) and only the remaining future periods are simulated.
    */
   past_fixings?: [DateWire, number][];
-  /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: EquityPathModel;
   /**
    * Payoff aggregation type (default: Additive)
    */
@@ -21282,10 +21134,6 @@ export interface PnlAttribution {
    */
   carry_detail?: CarryDetail | null;
   /**
-   * Detailed correlations attribution (by curve).
-   */
-  correlations_detail?: CorrelationsAttribution | null;
-  /**
    * Base correlation curves P&L.
    */
   correlations_pnl: Money;
@@ -21300,10 +21148,6 @@ export interface PnlAttribution {
    * Credit hazard curves P&L.
    */
   credit_curves_pnl: Money;
-  /**
-   * Detailed credit curves attribution (by curve and tenor).
-   */
-  credit_detail?: CreditCurvesAttribution | null;
   /**
    * Optional credit-factor-hierarchy decomposition of `credit_curves_pnl`.
    *
@@ -21328,10 +21172,6 @@ export interface PnlAttribution {
    * added P&L beyond the sum of the isolated factor effects.
    */
   cross_factor_pnl: Money;
-  /**
-   * Detailed FX attribution (by currency pair).
-   */
-  fx_detail?: FxAttribution | null;
   /**
    * FX rate changes P&L — the **pricing-impact** component of FX moves on
    * cross-currency instruments (the FX matrix feeding into the instrument's
@@ -21359,10 +21199,6 @@ export interface PnlAttribution {
    */
   inflation_curves_pnl: Money;
   /**
-   * Detailed inflation curves attribution (by curve, optional tenor).
-   */
-  inflation_detail?: InflationCurvesAttribution | null;
-  /**
    * Pure mark-to-market change: `val_t1 − val_t0` with **no** intra-period
    * cashflow adjustment.
    *
@@ -21385,10 +21221,6 @@ export interface PnlAttribution {
    * Attribution metadata.
    */
   meta: AttributionMeta;
-  /**
-   * Detailed model parameters attribution.
-   */
-  model_params_detail?: ModelParamsAttribution | null;
   /**
    * Model parameters P&L.
    */
@@ -21421,10 +21253,6 @@ export interface PnlAttribution {
    */
   rates_curves_pnl: Money;
   /**
-   * Detailed rates curves attribution (by curve and tenor).
-   */
-  rates_detail?: RatesCurvesAttribution | null;
-  /**
    * Residual P&L (total - sum of attributed factors).
    */
   residual: Money;
@@ -21435,10 +21263,6 @@ export interface PnlAttribution {
    * treat the attribution as invalid.
    */
   result_invalid: boolean;
-  /**
-   * Detailed market scalars attribution.
-   */
-  scalars_detail?: ScalarsAttribution | null;
   /**
    * The working behind each factor of a sensitivity-based attribution, in
    * the order computed: sensitivity, observed market move, first-order
@@ -21471,10 +21295,6 @@ export interface PnlAttribution {
    * untouched `val_t1 − val_t0` and never absorbs cash receipts.
    */
   total_pnl: Money;
-  /**
-   * Detailed volatility attribution (by surface).
-   */
-  vol_detail?: VolAttribution | null;
   /**
    * Implied volatility changes P&L.
    */
@@ -21586,20 +21406,6 @@ export interface SourceLine {
   total: Money;
 }
 /**
- * Detailed attribution for base correlation curves.
- *
- * Used for structured credit products (CDO tranches, synthetic credit).
- */
-export interface CorrelationsAttribution {
-  /**
-   * P&L by correlation curve ID.
-   */
-  by_curve: {
-    [k: string]: Money;
-  };
-  [k: string]: unknown;
-}
-/**
  * Factor-cut decomposition of carry under a calibrated `CreditFactorModel`.
  * Populated only when an `AttributionSpec.credit_factor_model` was supplied.
  * Purely additive — does not modify any existing field.
@@ -21692,26 +21498,6 @@ export interface LevelCarry {
    * Aggregate carry for this level across all buckets.
    */
   total: Money;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for credit hazard curves.
- *
- * Provides per-curve and per-tenor breakdown for credit spread risk.
- */
-export interface CreditCurvesAttribution {
-  /**
-   * P&L by curve ID.
-   */
-  by_curve: {
-    [k: string]: Money;
-  };
-  /**
-   * P&L by (curve_id, tenor), serialized with `"{curve_id}|{tenor}"` keys.
-   */
-  by_tenor?: {
-    [k: string]: Money;
-  };
   [k: string]: unknown;
 }
 /**
@@ -21836,135 +21622,6 @@ export interface CrossFactorDetail {
   [k: string]: unknown;
 }
 /**
- * Detailed attribution for FX rate changes.
- *
- * Provides per-currency-pair breakdown.
- */
-export interface FxAttribution {
-  /**
-   * P&L by (from_currency, to_currency) pair, serialized with
-   * `"{FROM}/{TO}"` keys (e.g. `"EUR/USD"`).
-   */
-  by_pair?: {
-    [k: string]: Money;
-  };
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for inflation curves.
- *
- * Provides per-curve breakdown with optional tenor detail for
- * term-structured inflation curves.
- */
-export interface InflationCurvesAttribution {
-  /**
-   * P&L by curve ID.
-   */
-  by_curve: {
-    [k: string]: Money;
-  };
-  /**
-   * P&L by (curve_id, tenor) for term-structured inflation curves,
-   * serialized with `"{curve_id}|{tenor}"` keys.
-   */
-  by_tenor?: {
-    [k: string]: Money;
-  } | null;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for model-specific parameters.
- *
- * Extensible structure for instrument-specific model parameters
- * (prepayment speeds, default rates, recovery rates, etc.).
- */
-export interface ModelParamsAttribution {
-  /**
-   * Conversion ratio changes (for convertible bonds).
-   */
-  conversion_ratio?: Money | null;
-  /**
-   * Default rate changes (for structured credit).
-   */
-  default_rate?: Money | null;
-  /**
-   * Other model-specific parameters.
-   */
-  other?: {
-    [k: string]: Money;
-  };
-  /**
-   * Prepayment speed changes (for MBS/ABS).
-   */
-  prepayment?: Money | null;
-  /**
-   * Recovery rate changes (for credit instruments).
-   */
-  recovery_rate?: Money | null;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for interest rate curves.
- *
- * Provides aggregate and per-curve/per-tenor breakdown for discount
- * and forward curves.
- */
-export interface RatesCurvesAttribution {
-  /**
-   * P&L by curve ID.
-   */
-  by_curve: {
-    [k: string]: Money;
-  };
-  /**
-   * P&L by (curve_id, tenor), serialized with `"{curve_id}|{tenor}"` keys.
-   */
-  by_tenor?: {
-    [k: string]: Money;
-  };
-  /**
-   * Total discount curves P&L.
-   */
-  discount_total: Money;
-  /**
-   * Total forward curves P&L.
-   */
-  forward_total: Money;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for market scalars.
- *
- * Includes dividends, equity/commodity prices, inflation indices, etc.
- */
-export interface ScalarsAttribution {
-  /**
-   * Commodity price changes.
-   */
-  commodity_prices?: {
-    [k: string]: Money;
-  };
-  /**
-   * Dividend changes by equity ID.
-   */
-  dividends?: {
-    [k: string]: Money;
-  };
-  /**
-   * Equity price changes.
-   */
-  equity_prices?: {
-    [k: string]: Money;
-  };
-  /**
-   * Inflation index changes.
-   */
-  inflation?: {
-    [k: string]: Money;
-  };
-  [k: string]: unknown;
-}
-/**
  * The working behind one factor of a sensitivity-based (Taylor or
  * metrics-based) attribution.
  *
@@ -22084,20 +21741,6 @@ export interface SensitivityBucket {
    * Bucket tenor in years from the T₀ curve base date.
    */
   tenor_years: number;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for implied volatility changes.
- *
- * Provides per-surface breakdown.
- */
-export interface VolAttribution {
-  /**
-   * P&L by volatility surface ID.
-   */
-  by_surface: {
-    [k: string]: Money;
-  };
   [k: string]: unknown;
 }
 /**

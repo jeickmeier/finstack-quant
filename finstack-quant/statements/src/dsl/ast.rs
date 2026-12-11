@@ -238,11 +238,6 @@ impl StmtExpr {
         }
     }
 
-    /// Create a node reference.
-    pub fn node_ref(name: impl Into<NodeId>) -> Self {
-        Self::NodeRef(name.into())
-    }
-
     /// Create a binary operation.
     pub fn bin_op(op: BinOp, left: Self, right: Self) -> Self {
         Self::BinOp {
@@ -290,7 +285,7 @@ mod tests {
 
     #[test]
     fn test_node_ref() {
-        let expr = StmtExpr::node_ref("revenue");
+        let expr = StmtExpr::NodeRef("revenue".into());
         assert_eq!(expr, StmtExpr::NodeRef(NodeId::new("revenue")));
     }
 
@@ -342,7 +337,7 @@ mod tests {
     fn test_function_call() {
         let expr = StmtExpr::call(
             "lag",
-            vec![StmtExpr::node_ref("revenue"), StmtExpr::literal(1.0)],
+            vec![StmtExpr::NodeRef("revenue".into()), StmtExpr::literal(1.0)],
         );
 
         match expr {

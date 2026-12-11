@@ -393,10 +393,10 @@ export type D_6E267419468Ca4145A4A =
        */
       curve_kind: "discount" | "forward" | "par_cds" | "inflation" | "commodity";
       /**
-       * Optional explicit discount curve identifier when an operation must pair
-       * `curve_id` with a discounting curve (some forward/hazard bumps need one).
-       * If `None`, adapters apply engine default resolution; set this when multiple
-       * curves could match or you need deterministic selection.
+       * Discount curve a par-CDS bump re-bootstraps the hazard curve against.
+       * Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
+       * every other kind. If `None`, the adapter resolves the discount curve
+       * from the market; set it when several curves could match.
        */
       discount_curve_id?: DD91495Faf52C012Bbc16 | null;
       kind: "curve_parallel_bp";
@@ -448,10 +448,10 @@ export type D_6E267419468Ca4145A4A =
        */
       curve_kind: "discount" | "forward" | "par_cds" | "inflation" | "commodity";
       /**
-       * Optional explicit discount curve identifier when an operation must pair
-       * `curve_id` with a discounting curve (some forward/hazard bumps need one).
-       * If `None`, adapters apply engine default resolution; set this when multiple
-       * curves could match or you need deterministic selection.
+       * Discount curve a par-CDS bump re-bootstraps the hazard curve against.
+       * Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
+       * every other kind. If `None`, the adapter resolves the discount curve
+       * from the market; set it when several curves could match.
        */
       discount_curve_id?: DD91495Faf52C012Bbc16 | null;
       kind: "curve_node_bp";
@@ -1029,10 +1029,11 @@ export type D_6E267419468Ca4145A4A =
        */
       curve_kind: "discount" | "forward" | "par_cds" | "inflation" | "commodity";
       /**
-       * Optional discount curve for hazard-curve recalibration.
+       * Discount curve for par-CDS hazard-curve recalibration.
        *
-       * Propagated to each expanded [`OperationSpec::CurveParallelBp`].
-       * If `None`, the adapter applies heuristic resolution.
+       * Accepted only when `curve_kind` is `ParCDS`; propagated to each
+       * expanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter
+       * resolves the discount curve from the market.
        */
       discount_curve_id?: DD91495Faf52C012Bbc16 | null;
       kind: "hierarchy_curve_parallel_bp";

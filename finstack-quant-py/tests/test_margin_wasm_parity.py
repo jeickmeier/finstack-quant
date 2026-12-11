@@ -77,7 +77,6 @@ LIMITED_SCHEDULE = {
         {"asset_class": "cash", "haircut": 0.0, "fx_haircut_addon": 0.08},
         {"asset_class": "equity", "haircut": 0.15, "fx_haircut_addon": 0.08, "concentration_limit": 0.5},
     ],
-    "rehypothecation_allowed": False,
 }
 
 
@@ -230,12 +229,9 @@ def compute() -> dict[str, Any]:
             str(MarginTenor.from_name("weekly")),
         ],
         "margin_call_type": [
-            str(MarginCallType.INITIAL_MARGIN),
             str(MarginCallType.VARIATION_MARGIN_POST),
             str(MarginCallType.VARIATION_MARGIN_COLLECT),
-            str(MarginCallType.TOP_UP),
-            str(MarginCallType.SUBSTITUTION),
-            str(MarginCallType.from_name("top_up")),
+            str(MarginCallType.from_name("variation_margin_collect")),
         ],
         "collateral_asset_class": [
             str(CollateralAssetClass.CASH),

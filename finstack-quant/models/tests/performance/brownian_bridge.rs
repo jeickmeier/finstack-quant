@@ -410,7 +410,6 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
                     captured.payoff_value.map(f64::to_bits),
                     Some(payoff.to_bits())
                 );
-                assert!(captured.cashflows.is_empty());
                 if step == case.steps {
                     assert_eq!(
                         path.final_value.to_bits(),

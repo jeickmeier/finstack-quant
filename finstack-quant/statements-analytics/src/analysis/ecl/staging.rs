@@ -35,16 +35,7 @@ use finstack_quant_core::Result;
 use finstack_quant_models::credit::migration::RatingScale;
 use serde::{Deserialize, Serialize};
 
-use super::types::{Exposure, PdTermStructure, Stage};
-
-/// Cap on the horizon used for SICR lifetime-PD comparison, in years.
-///
-/// Bounds the PD-delta lookup for very long-dated exposures so the
-/// comparison stays within the range where PD curves are typically
-/// calibrated. The effective SICR horizon is
-/// `min(remaining_maturity_years, MAX_SICR_HORIZON_YEARS)` — SICR is never
-/// assessed beyond the exposure's own remaining maturity.
-pub const MAX_SICR_HORIZON_YEARS: f64 = 30.0;
+use super::types::{Exposure, Stage};
 
 /// Reason for stage assignment (audit trail).
 ///
@@ -192,7 +183,7 @@ pub struct StagingConfig {
     /// Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
     /// external credit rating downgrade as a SICR indicator).
     ///
-    /// [`classify_stage_from_curves`] fires [`StagingTrigger::RatingDowngrade`] when
+    /// Staging fires [`StagingTrigger::RatingDowngrade`] when
     /// `position(current) - position(origination) >= rating_downgrade_notches`
     /// on the configured scale (see [`Self::rating_scale_labels`]). Example:
     /// 3 means a 3-notch downgrade from origination triggers SICR. A `0`
@@ -286,112 +277,6 @@ fn rating_downgrade_notches(orig: &str, curr: &str, config: &StagingConfig) -> O
     let orig_idx = labels.iter().position(|l| l == orig)?;
     let curr_idx = labels.iter().position(|l| l == curr)?;
     (curr_idx > orig_idx).then(|| (curr_idx - orig_idx) as u32)
-}
-
-/// Classify an exposure into an IFRS 9 stage.
-///
-/// The classification waterfall evaluates triggers in priority order:
-///
-/// 1. **Stage 3 backstop**: DPD is at or above `dpd_stage3_threshold`
-///    (non-rebuttable)
-/// 2. **Stage 2 quantitative**: PD delta exceeds absolute OR relative
-///    threshold, or a rating downgrade exceeds `rating_downgrade_notches`
-///    (IFRS 9 B5.5.17(f))
-/// 3. **Stage 2 qualitative**: Any qualitative flag is active (if enabled)
-/// 4. **Stage 2 DPD backstop**: DPD is at or above `dpd_stage2_threshold`
-/// 5. **Curing**: Previous stage was higher, sufficient performing periods
-/// 6. **Default**: Stage 1 (no triggers active)
-///
-/// # Arguments
-///
-/// * `exposure` - Credit exposure with DPD, ratings, qualitative flags, and
-///   prior-stage information used by the classification waterfall.
-/// * `current_pd_source` - Reporting-date PD curves, keyed by current rating,
-///   returning decimal probabilities in `[0, 1]` over remaining maturity in
-///   years, capped at `MAX_SICR_HORIZON_YEARS` (30 years).
-/// * `origination_pd_source` - Initial-recognition PD curves, keyed by
-///   origination rating, returning cumulative decimal default probabilities
-///   from initial recognition. The comparison uses the conditional probability
-///   for the remaining window, given survival to `elapsed_years`. Retain this
-///   snapshot separately even when the rating is unchanged.
-/// * `elapsed_years` - Finite, non-negative years from initial recognition to
-///   the reporting date, on the same time basis as `origination_pd_source`.
-/// * `config` - Staging policy thresholds, backstops, and curing conditions.
-///
-/// # Returns
-///
-/// A [`StageResult`] containing the assigned stage, trigger reasons, and
-/// whether curing was applied.
-///
-/// # Errors
-///
-/// Returns a validation error for invalid elapsed time, a supplied rating
-/// absent from its respective source, or invalid origination probabilities
-/// (including zero survival to the reporting date), or an unrepresentable
-/// relative PD ratio when that trigger is enabled (including positive current
-/// PD against zero origination PD). Both PDs zero mean no increase.
-/// Propagates curve lookup
-/// errors. Stage 3 backstops do not require PD lookups. If either exposure
-/// rating is `None`, the PD-delta test is explicitly skipped; rating, DPD,
-/// qualitative, and curing triggers still apply.
-pub fn classify_stage_from_curves(
-    exposure: &Exposure,
-    current_pd_source: &PdTermStructure,
-    origination_pd_source: &PdTermStructure,
-    elapsed_years: f64,
-    config: &StagingConfig,
-) -> Result<StageResult> {
-    if !elapsed_years.is_finite() || elapsed_years < 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "elapsed_years must be finite and non-negative".into(),
-        ));
-    }
-    classify_stage_with_pds(exposure, config, || {
-        for (rating, source, snapshot) in [
-            (
-                exposure.origination_rating.as_ref(),
-                origination_pd_source,
-                "origination",
-            ),
-            (
-                exposure.current_rating.as_ref(),
-                current_pd_source,
-                "current",
-            ),
-        ] {
-            if let Some(rating) = rating
-                && !source.contains_rating(rating)
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "{snapshot} rating '{rating}' is absent from its PD source"
-                )));
-            }
-        }
-        let (Some(orig), Some(curr)) = (&exposure.origination_rating, &exposure.current_rating)
-        else {
-            return Ok(None);
-        };
-        let horizon = exposure
-            .remaining_maturity_years
-            .min(MAX_SICR_HORIZON_YEARS);
-        let end_years = elapsed_years + horizon;
-        if !end_years.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "elapsed_years plus SICR horizon must be finite".into(),
-            ));
-        }
-        let orig_start = origination_pd_source.cumulative_pd(orig, elapsed_years)?;
-        let orig_end = origination_pd_source.cumulative_pd(orig, end_years)?;
-        if !(0.0..1.0).contains(&orig_start) || !(orig_start..=1.0).contains(&orig_end) {
-            return Err(finstack_quant_core::Error::Validation(
-                "Origination PDs must be finite and non-decreasing in [0, 1], with positive survival at elapsed_years".into(),
-            ));
-        }
-        Ok(Some((
-            (orig_end - orig_start) / (1.0 - orig_start),
-            current_pd_source.cumulative_pd(curr, horizon)?,
-        )))
-    })
 }
 
 pub(super) fn classify_stage_with_pds(
@@ -568,55 +453,123 @@ pub(super) fn classify_stage_with_pds(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::ecl::types::{QualitativeFlags, RatingPdMap, RawPdCurve};
+    use crate::analysis::ecl::types::{QualitativeFlags, RawPdCurve};
     use indexmap::IndexMap;
 
-    fn make_pd_curve() -> PdTermStructure {
-        // A simple BBB curve: cumulative PD increases over time
-        PdTermStructure::Curve(
-            RawPdCurve::new(
-                "BBB",
-                vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10), (10.0, 0.20)],
-            )
-            .expect("valid BBB PD curve"),
-        )
+    /// Rating-keyed cumulative PD curves; each key is its curve's rating label.
+    type Curves = IndexMap<String, RawPdCurve>;
+
+    /// Cap on the SICR lifetime-PD comparison horizon, in years.
+    const MAX_SICR_HORIZON_YEARS: f64 = 30.0;
+
+    /// Stage an exposure from rating-keyed reporting and origination curves,
+    /// feeding the conditional origination PD over the remaining window and
+    /// the current cumulative PD to the live staging waterfall.
+    fn classify_from_curves(
+        exposure: &Exposure,
+        current: &Curves,
+        origination: &Curves,
+        elapsed_years: f64,
+        config: &StagingConfig,
+    ) -> Result<StageResult> {
+        if !elapsed_years.is_finite() || elapsed_years < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "elapsed_years must be finite and non-negative".into(),
+            ));
+        }
+        let pd = |curves: &Curves, rating: &str, t: f64| {
+            curves
+                .get(rating)
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "rating '{rating}' is absent from its PD source"
+                    ))
+                })?
+                .cumulative_pd(rating, t)
+        };
+        classify_stage_with_pds(exposure, config, || {
+            for (rating, source, snapshot) in [
+                (
+                    exposure.origination_rating.as_ref(),
+                    origination,
+                    "origination",
+                ),
+                (exposure.current_rating.as_ref(), current, "current"),
+            ] {
+                if let Some(rating) = rating
+                    && !source.contains_key(rating)
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "{snapshot} rating '{rating}' is absent from its PD source"
+                    )));
+                }
+            }
+            let (Some(orig), Some(curr)) = (&exposure.origination_rating, &exposure.current_rating)
+            else {
+                return Ok(None);
+            };
+            let horizon = exposure
+                .remaining_maturity_years
+                .min(MAX_SICR_HORIZON_YEARS);
+            let end_years = elapsed_years + horizon;
+            if !end_years.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "elapsed_years plus SICR horizon must be finite".into(),
+                ));
+            }
+            let orig_start = pd(origination, orig, elapsed_years)?;
+            let orig_end = pd(origination, orig, end_years)?;
+            if !(0.0..1.0).contains(&orig_start) || !(orig_start..=1.0).contains(&orig_end) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Origination PDs must be finite and non-decreasing in [0, 1], with positive survival at elapsed_years".into(),
+                ));
+            }
+            Ok(Some((
+                (orig_end - orig_start) / (1.0 - orig_start),
+                pd(current, curr, horizon)?,
+            )))
+        })
     }
 
-    fn make_multi_rating_curves() -> PdTermStructure {
-        PdTermStructure::ByRating(RatingPdMap::new(indexmap::IndexMap::from([
-            (
-                "A".to_string(),
-                RawPdCurve::new(
-                    "A",
-                    vec![(0.0, 0.0), (1.0, 0.005), (5.0, 0.03), (10.0, 0.06)],
+    fn curves<const N: usize>(entries: [(&str, Vec<(f64, f64)>); N]) -> Curves {
+        entries
+            .into_iter()
+            .map(|(rating, knots)| {
+                (
+                    rating.to_string(),
+                    RawPdCurve::new(rating, knots).expect("valid PD curve"),
                 )
-                .expect("valid A PD curve"),
+            })
+            .collect()
+    }
+
+    fn make_pd_curve() -> Curves {
+        // A simple BBB curve: cumulative PD increases over time
+        curves([(
+            "BBB",
+            vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10), (10.0, 0.20)],
+        )])
+    }
+
+    fn make_multi_rating_curves() -> Curves {
+        curves([
+            (
+                "A",
+                vec![(0.0, 0.0), (1.0, 0.005), (5.0, 0.03), (10.0, 0.06)],
             ),
             (
-                "BBB".to_string(),
-                RawPdCurve::new(
-                    "BBB",
-                    vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10), (10.0, 0.20)],
-                )
-                .expect("valid BBB PD curve"),
+                "BBB",
+                vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10), (10.0, 0.20)],
             ),
             (
-                "BB".to_string(),
-                RawPdCurve::new(
-                    "BB",
-                    vec![(0.0, 0.0), (1.0, 0.05), (5.0, 0.20), (10.0, 0.40)],
-                )
-                .expect("valid BB PD curve"),
+                "BB",
+                vec![(0.0, 0.0), (1.0, 0.05), (5.0, 0.20), (10.0, 0.40)],
             ),
             (
-                "B".to_string(),
-                RawPdCurve::new(
-                    "B",
-                    vec![(0.0, 0.0), (1.0, 0.08), (5.0, 0.30), (10.0, 0.55)],
-                )
-                .expect("valid B PD curve"),
+                "B",
+                vec![(0.0, 0.0), (1.0, 0.08), (5.0, 0.30), (10.0, 0.55)],
             ),
-        ])))
+        ])
     }
 
     fn base_exposure() -> Exposure {
@@ -658,7 +611,7 @@ mod tests {
         exposure.origination_rating = Some("A".to_string());
         exposure.current_rating = Some("B".to_string());
 
-        let result = classify_stage_from_curves(
+        let result = classify_from_curves(
             &exposure,
             &make_multi_rating_curves(),
             &make_multi_rating_curves(),
@@ -684,7 +637,7 @@ mod tests {
         exposure.origination_rating = Some("BBB".to_string());
         exposure.current_rating = Some("B".to_string());
 
-        let result = classify_stage_from_curves(
+        let result = classify_from_curves(
             &exposure,
             &make_multi_rating_curves(),
             &make_multi_rating_curves(),
@@ -698,7 +651,7 @@ mod tests {
         let mut upgraded = base_exposure();
         upgraded.origination_rating = Some("BB".to_string());
         upgraded.current_rating = Some("A".to_string());
-        let result = classify_stage_from_curves(
+        let result = classify_from_curves(
             &upgraded,
             &make_multi_rating_curves(),
             &make_multi_rating_curves(),
@@ -725,19 +678,11 @@ mod tests {
 
         // PD-delta comparison needs curves for the custom labels: reuse the "A"
         // and "BB" knots under the custom names.
-        let pd = PdTermStructure::ByRating(RatingPdMap::new(IndexMap::from([
-            (
-                "Strong".to_string(),
-                RawPdCurve::new("Strong", vec![(0.0, 0.0), (1.0, 0.005), (10.0, 0.06)])
-                    .expect("valid Strong PD curve"),
-            ),
-            (
-                "Weak".to_string(),
-                RawPdCurve::new("Weak", vec![(0.0, 0.0), (1.0, 0.05), (10.0, 0.40)])
-                    .expect("valid Weak PD curve"),
-            ),
-        ])));
-        let result = classify_stage_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
+        let pd = curves([
+            ("Strong", vec![(0.0, 0.0), (1.0, 0.005), (10.0, 0.06)]),
+            ("Weak", vec![(0.0, 0.0), (1.0, 0.05), (10.0, 0.40)]),
+        ]);
+        let result = classify_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
         assert!(result.triggers.iter().any(|t| matches!(
             t,
@@ -757,20 +702,20 @@ mod tests {
         exposure.current_rating = Some("BBB".to_string());
         let pd = make_multi_rating_curves();
         let mut config = downgrade_only_config(0); // threshold 0 must never fire
-        let result = classify_stage_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage1);
 
         config = downgrade_only_config(3);
         config.rating_scale_labels = Some(vec!["AAA".to_string(), "D".to_string()]);
         // Ratings absent from the configured scale: skipped.
-        let result = classify_stage_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage1);
     }
 
     #[test]
     fn staging_trigger_display_is_the_stable_reason_contract() {
         // The exact strings are consumed by host bindings (Python
-        // `classify_stage_from_curves` trigger reasons); a change here is a wire break.
+        // `classify_stage` trigger reasons); a change here is a wire break.
         let cases: Vec<(StagingTrigger, &str)> = vec![
             (
                 StagingTrigger::DpdStage3 {
@@ -847,7 +792,7 @@ mod tests {
         let config = StagingConfig::default();
         let exposure = base_exposure();
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage1);
         assert!(!result.cured);
     }
@@ -859,7 +804,7 @@ mod tests {
         let mut exposure = base_exposure();
         exposure.days_past_due = 90;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage3);
         assert!(matches!(
             result.triggers[0],
@@ -877,7 +822,7 @@ mod tests {
         let mut exposure = base_exposure();
         exposure.days_past_due = 30;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
         assert!(result.triggers.iter().any(|t| matches!(
             t,
@@ -897,7 +842,7 @@ mod tests {
         exposure.origination_rating = Some("A".to_string());
         exposure.current_rating = Some("BB".to_string());
 
-        let result = classify_stage_from_curves(&exposure, &curves, &curves, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curves, &curves, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
         assert!(
             result
@@ -914,7 +859,7 @@ mod tests {
         let mut exposure = base_exposure();
         exposure.qualitative_flags.watchlist = true;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
         assert!(
             result
@@ -934,7 +879,7 @@ mod tests {
         let mut exposure = base_exposure();
         exposure.qualitative_flags.watchlist = true;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         // With qualitative triggers disabled, watchlist alone doesn't trigger Stage 2
         assert_eq!(result.stage, Stage::Stage1);
     }
@@ -947,7 +892,7 @@ mod tests {
         exposure.previous_stage = Some(Stage::Stage2);
         exposure.consecutive_performing_periods = 3;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage1);
         assert!(result.cured);
     }
@@ -960,7 +905,7 @@ mod tests {
         exposure.previous_stage = Some(Stage::Stage2);
         exposure.consecutive_performing_periods = 2; // Need 3
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
         assert!(!result.cured);
     }
@@ -976,7 +921,7 @@ mod tests {
         // enough for Stage 3 → Stage 2 but not yet Stage 2 → Stage 1.
         exposure.consecutive_performing_periods = 12;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
         assert!(result.cured);
     }
@@ -990,7 +935,7 @@ mod tests {
         // 12 + 3 = fully cured from Stage 3 all the way to Stage 1.
         exposure.consecutive_performing_periods = 15;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage1);
         assert!(result.cured);
     }
@@ -1011,7 +956,7 @@ mod tests {
         exposure.consecutive_performing_periods = 3; // < 12 = cure_periods_stage3_to_2
         exposure.qualitative_flags.watchlist = true; // fires a Stage-2 trigger
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(
             result.stage,
             Stage::Stage3,
@@ -1031,7 +976,7 @@ mod tests {
         exposure.consecutive_performing_periods = 12; // == cure_periods_stage3_to_2
         exposure.qualitative_flags.watchlist = true;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
     }
 
@@ -1044,7 +989,7 @@ mod tests {
         let mut exposure = base_exposure();
         exposure.qualitative_flags.bankruptcy = true;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage3);
         assert!(
             result
@@ -1065,14 +1010,12 @@ mod tests {
         exposure_distressed
             .qualitative_flags
             .distressed_modification = true;
-        let r =
-            classify_stage_from_curves(&exposure_distressed, &curve, &curve, 0.0, &config).unwrap();
+        let r = classify_from_curves(&exposure_distressed, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(r.stage, Stage::Stage3);
 
         let mut exposure_forbearance = base_exposure();
         exposure_forbearance.qualitative_flags.forbearance = true;
-        let r = classify_stage_from_curves(&exposure_forbearance, &curve, &curve, 0.0, &config)
-            .unwrap();
+        let r = classify_from_curves(&exposure_forbearance, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(r.stage, Stage::Stage2);
     }
 
@@ -1088,7 +1031,7 @@ mod tests {
         let mut exposure = base_exposure();
         exposure.qualitative_flags.bankruptcy = true;
 
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         // Without DPD and with Stage-3 qualitatives disabled, the
         // obligor falls back through the Stage-2 waterfall. Bankruptcy
         // is not one of the SICR flags, so we end up at Stage 1.
@@ -1101,10 +1044,10 @@ mod tests {
         let config = StagingConfig::default();
         let mut exposure = base_exposure();
         exposure.origination_rating = Some("A".to_string());
-        assert!(classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).is_err());
+        assert!(classify_from_curves(&exposure, &curve, &curve, 0.0, &config).is_err());
         exposure.origination_rating = Some("BBB".to_string());
         exposure.current_rating = Some("A".to_string());
-        assert!(classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).is_err());
+        assert!(classify_from_curves(&exposure, &curve, &curve, 0.0, &config).is_err());
     }
 
     #[test]
@@ -1113,10 +1056,10 @@ mod tests {
         let config = StagingConfig::default();
         let mut exposure = base_exposure();
         exposure.origination_rating = None;
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage1);
         exposure.days_past_due = 30;
-        let result = classify_stage_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
     }
 
@@ -1126,11 +1069,10 @@ mod tests {
         let exposure = base_exposure();
         let config = StagingConfig::default();
         for age in [-0.1, f64::NAN, f64::INFINITY] {
-            assert!(classify_stage_from_curves(&exposure, &curve, &curve, age, &config).is_err());
+            assert!(classify_from_curves(&exposure, &curve, &curve, age, &config).is_err());
         }
-        let exhausted =
-            PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 1.0)]).unwrap());
-        assert!(classify_stage_from_curves(&exposure, &curve, &exhausted, 1.0, &config).is_err());
+        let exhausted = curves([("BBB", vec![(0.0, 0.0), (1.0, 1.0)])]);
+        assert!(classify_from_curves(&exposure, &curve, &exhausted, 1.0, &config).is_err());
     }
 
     #[test]
@@ -1184,30 +1126,22 @@ mod tests {
 
     #[test]
     fn rating_pd_map_fires_pd_delta_across_ratings() {
-        let map = PdTermStructure::ByRating(RatingPdMap::new(IndexMap::from([
+        let map = curves([
             (
-                "A".to_string(),
-                RawPdCurve::new(
-                    "A",
-                    vec![(0.0, 0.0), (1.0, 0.005), (5.0, 0.03), (10.0, 0.06)],
-                )
-                .unwrap(),
+                "A",
+                vec![(0.0, 0.0), (1.0, 0.005), (5.0, 0.03), (10.0, 0.06)],
             ),
             (
-                "BB".to_string(),
-                RawPdCurve::new(
-                    "BB",
-                    vec![(0.0, 0.0), (1.0, 0.05), (5.0, 0.20), (10.0, 0.40)],
-                )
-                .unwrap(),
+                "BB",
+                vec![(0.0, 0.0), (1.0, 0.05), (5.0, 0.20), (10.0, 0.40)],
             ),
-        ])));
+        ]);
         let config = StagingConfig::default();
         let mut exposure = base_exposure();
         exposure.origination_rating = Some("A".to_string());
         exposure.current_rating = Some("BB".to_string());
 
-        let result = classify_stage_from_curves(&exposure, &map, &map, 0.0, &config).unwrap();
+        let result = classify_from_curves(&exposure, &map, &map, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
         assert!(
             result

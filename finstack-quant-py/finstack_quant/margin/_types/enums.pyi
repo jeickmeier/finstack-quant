@@ -299,27 +299,21 @@ class MarginTenor(_FactoryOnly):
 
 class MarginCallType(_FactoryOnly):
     """
-    Kind of margin call (initial margin, VM post/collect, top-up, substitution).
+    Direction of a variation-margin call: paid (post) or received (collect).
 
     This is the ``call_type`` column of ``VmCalculator.generate_margin_calls``.
     :meth:`from_name` parses the lower-case wire label and ``str()`` renders it.
 
     Examples
     --------
-    >>> MarginCallType.INITIAL_MARGIN
-    MarginCallType.INITIAL_MARGIN
+    >>> MarginCallType.VARIATION_MARGIN_POST
+    MarginCallType.VARIATION_MARGIN_POST
     """
 
-    INITIAL_MARGIN: MarginCallType
-    """Initial margin posting requirement."""
     VARIATION_MARGIN_POST: MarginCallType
     """Variation margin paid by the desk, including collateral returned."""
     VARIATION_MARGIN_COLLECT: MarginCallType
     """Variation margin received by the desk, including collateral returned to it."""
-    TOP_UP: MarginCallType
-    """Margin call that posts additional collateral to restore the threshold."""
-    SUBSTITUTION: MarginCallType
-    """Collateral substitution request."""
 
     @classmethod
     def from_name(cls, name: str) -> MarginCallType:
@@ -329,9 +323,8 @@ class MarginCallType(_FactoryOnly):
         Parameters
         ----------
         name : str
-            ``"initial_margin"``, ``"variation_margin_post"``,
-            ``"variation_margin_collect"``, ``"top_up"`` or
-            ``"substitution"``. Other spellings are rejected.
+            ``"variation_margin_post"`` or ``"variation_margin_collect"``.
+            Other spellings are rejected.
 
         Returns
         -------
@@ -345,8 +338,8 @@ class MarginCallType(_FactoryOnly):
 
         Examples
         --------
-        >>> MarginCallType.from_name("top_up")
-        MarginCallType.TOP_UP
+        >>> MarginCallType.from_name("variation_margin_collect")
+        MarginCallType.VARIATION_MARGIN_COLLECT
         """
         ...
 

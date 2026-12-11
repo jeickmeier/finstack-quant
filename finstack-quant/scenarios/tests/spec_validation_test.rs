@@ -208,7 +208,7 @@ fn operation_validate_rejects_curve_node_and_binding_shape_errors() {
     let empty_tenor = OperationSpec::CurveNodeBp {
         curve_kind: CurveKind::Discount,
         curve_id: "USD_SOFR".into(),
-        discount_curve_id: Some("USD_OIS".into()),
+        discount_curve_id: None,
         nodes: vec![("   ".into(), 5.0)],
         match_mode: TenorMatchMode::Interpolate,
     };
@@ -354,7 +354,7 @@ fn scenario_validate_accepts_mixed_valid_operations() {
             OperationSpec::CurveNodeBp {
                 curve_kind: CurveKind::Discount,
                 curve_id: "USD_SOFR".into(),
-                discount_curve_id: Some("USD_OIS".into()),
+                discount_curve_id: None,
                 nodes: vec![("2Y".into(), 10.0), ("10Y".into(), -5.0)],
                 match_mode: TenorMatchMode::Interpolate,
             },
@@ -523,4 +523,58 @@ fn time_roll_forward_constructor_matches_the_serde_defaults() {
             roll_mode: TimeRollMode::CalendarDays,
         }
     );
+}
+
+#[test]
+fn operation_validate_rejects_discount_curve_for_non_par_cds_bumps() {
+    let target = HierarchyTarget {
+        path: vec!["Rates".into(), "USD".into()],
+        tag_filter: None,
+    };
+    for kind in [
+        CurveKind::Discount,
+        CurveKind::Forward,
+        CurveKind::Inflation,
+    ] {
+        let operations = [
+            OperationSpec::CurveParallelBp {
+                curve_kind: kind,
+                curve_id: "USD_SOFR".into(),
+                discount_curve_id: Some("USD_OIS".into()),
+                bp: 10.0,
+            },
+            OperationSpec::CurveNodeBp {
+                curve_kind: kind,
+                curve_id: "USD_SOFR".into(),
+                discount_curve_id: Some("USD_OIS".into()),
+                nodes: vec![("2Y".into(), 10.0)],
+                match_mode: TenorMatchMode::Interpolate,
+            },
+            OperationSpec::HierarchyCurveParallelBp {
+                curve_kind: kind,
+                target: target.clone(),
+                bp: 10.0,
+                discount_curve_id: Some("USD_OIS".into()),
+            },
+        ];
+        for operation in operations {
+            let error = operation
+                .validate()
+                .expect_err("a discount curve on a non-par-CDS bump is inert");
+            assert!(
+                error
+                    .to_string()
+                    .contains("discount_curve_id applies only to par_cds"),
+                "{kind:?}: {error}"
+            );
+        }
+    }
+    OperationSpec::CurveParallelBp {
+        curve_kind: CurveKind::ParCDS,
+        curve_id: "ACME-HZD".into(),
+        discount_curve_id: Some("USD_OIS".into()),
+        bp: 10.0,
+    }
+    .validate()
+    .expect("par-CDS bumps re-bootstrap against the named discount curve");
 }

@@ -138,7 +138,7 @@ a submodule.
 | Variance | `run_variance`, `variance_bridge`, `VarianceConfig`, `VarianceReport`, `VarianceRow`, `BridgeChart`, `BridgeStep` |
 | Credit | `capital_structure_summary`, `CapitalStructureSummary`, `CapitalStructureSummaryConfig`, `CapitalStructureTranche`, `DebtInstrumentKind`, `MaturityWallBucket`, `evaluate_credit_context`, `CreditContextReport`, `assess_statement_covenants`, `forecast_statement_covenants` |
 | Checks | `three_statement_checks`, `credit_underwriting_checks`, `lbo_model_checks`, `ThreeStatementMapping`, `CreditMapping`, `FormulaCheckSpec`, `render_check_report_text`, `render_check_report_html`, plus reconciliation / consistency / credit check types |
-| ECL | `EclConfig`, `CeclEngine`, `CeclConfig`, `classify_stage`, `compute_ecl`, `compute_ecl_weighted`, `classify_stage_from_curves`, `compute_ecl_from_curve`, `compute_ecl_weighted_from_curves`, `StagingConfig`, `PdTermStructure` |
+| ECL | `EclConfig`, `CeclEngine`, `CeclConfig`, `classify_stage`, `compute_ecl`, `compute_ecl_weighted`, `compute_ecl_from_curve`, `StagingConfig`, `PdTermStructure` |
 | Comps | `PeerSet`, `PeerFilter`, `PeerStats`, `compute_multiple`, `regression_fair_value`, `score_relative_value`, `percentile_rank`, `z_score`, `relative_value_report`, `RelativeValueReport`, `RelativeValueReportConfig`, `RelativeValueCompany`, `RelativeValueMultiple`, `RelativeValueDimension`, `RelativeValuePoint`, `DimensionExclusion`, `CompositeExclusion` |
 | Goal seek | `goal_seek` |
 | Backtesting | `backtest_forecast`, `ForecastMetrics` |
@@ -208,22 +208,18 @@ chart of accounts: `three_statement_checks(ThreeStatementMapping)`,
 `finstack_quant_statements::checks::CheckSuite`, ready for
 `Evaluator::with_checks`.
 
-**ECL.** IFRS 9 staging (`classify_stage` from scalar PDs, `classify_stage_from_curves` from PD term structures, `StagingConfig`, `StagingTrigger`), measurement (`compute_ecl` / `compute_ecl_weighted` from cumulative-PD schedules, `compute_ecl_from_curve` / `compute_ecl_weighted_from_curves` with an `EclConfig`)
+**ECL.** IFRS 9 staging (`classify_stage` from current and origination lifetime PDs, `StagingConfig`, `StagingTrigger`), measurement (`compute_ecl` / `compute_ecl_weighted` from cumulative-PD schedules, `compute_ecl_from_curve` with an `EclConfig`)
 and CECL (`CeclEngine`, `CeclMethodology`), with single-exposure and weighted
 paths. Stage 2/3 DPD
 backstops fire at `days_past_due >= 30` / `>= 90` (bank / CECL alignment);
 the display contract is `dpd_stage2 (dpd=30 >= 30)` /
 `dpd_stage3 (dpd=90 >= 90)`. `Exposure` priced EAD is
 `drawn + undrawn × ccf` via models `EadCalculator::new` (`undrawn` default `0.0`,
-`ccf` default `0.75` / `DEFAULT_REVOLVER_CCF`). `RatingPdMap` is a
-rating-keyed map of `RawPdCurve` values; a supplied rating missing from its PD source is an error. If either exposure
-rating is `None`, the PD-delta test is explicitly skipped. `EclConfig`, `StagingConfig` and
+`ccf` default `0.75` / `DEFAULT_REVOLVER_CCF`). `EclConfig`, `StagingConfig` and
 `CeclConfig` defaults come from the embedded `ecl_policy.v1.json` registry.
-`classify_stage_from_curves(exposure, current_pd_source, origination_pd_source, elapsed_years, config)`
-compares reporting-date risk with the initial-recognition conditional PD over
-the same remaining window, given survival to finite non-negative
-`elapsed_years`, even when the rating label is unchanged; supply each exposure's own
-initial-recognition snapshot as `origination_pd_source`. Weighted
+`classify_stage(exposure, current_pd, origination_pd, config)` compares the
+reporting-date lifetime PD with the initial-recognition PD over the same
+remaining window, even when the rating label is unchanged. Weighted
 IFRS 9 and CECL calculations define scenario IDs, weights, and LGD overrides
 only in the `MacroScenario` values paired with `pd_sources`; configuration
 objects contain calculation policy and no duplicate scenario list.

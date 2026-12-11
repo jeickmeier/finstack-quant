@@ -3034,20 +3034,6 @@ export interface MaturityConstraints {
   min_remaining_years?: number | null;
 }
 /**
- * Detailed attribution for base correlation curves.
- *
- * Used for structured credit products (CDO tranches, synthetic credit).
- */
-export interface CorrelationsAttribution {
-  /**
-   * P&L by correlation curve ID.
-   */
-  by_curve: {
-    [k: string]: Money;
-  };
-  [k: string]: unknown;
-}
-/**
  * Per-factor breakdown of credit carry.
  */
 export interface CreditCarryByLevel {
@@ -3140,26 +3126,6 @@ export interface CreditCarryDecomposition {
    * Sum of rates components across split source lines, minus funding cost.
    */
   rates_carry_total: Money;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for credit hazard curves.
- *
- * Provides per-curve and per-tenor breakdown for credit spread risk.
- */
-export interface CreditCurvesAttribution {
-  /**
-   * P&L by curve ID.
-   */
-  by_curve: {
-    [k: string]: Money;
-  };
-  /**
-   * P&L by (curve_id, tenor), serialized with `"{curve_id}|{tenor}"` keys.
-   */
-  by_tenor?: {
-    [k: string]: Money;
-  };
   [k: string]: unknown;
 }
 /**
@@ -3389,10 +3355,6 @@ export interface CsaSpec {
    */
   calendar_id: string;
   /**
-   * Margin call timing parameters.
-   */
-  call_timing: MarginCallTiming;
-  /**
    * Discount curve ID for collateral valuation.
    *
    * Cash collateral is typically discounted at OIS/RFR rates.
@@ -3424,30 +3386,6 @@ export interface CsaSpec {
   vm_params: VmParameters;
 }
 /**
- * Margin call timing parameters.
- *
- * Specifies the operational timing for margin calls including
- * notification and dispute resolution windows.
- */
-export interface MarginCallTiming {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
-}
-/**
  * Eligible collateral schedule with haircuts.
  *
  * Defines the complete set of collateral types accepted under a CSA
@@ -3464,13 +3402,6 @@ export interface EligibleCollateralSchedule {
    * List of eligible collateral types with haircuts
    */
   eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Initial margin parameters.
@@ -4835,21 +4766,6 @@ export interface FrtbUnmappedPosition {
   [k: string]: unknown;
 }
 /**
- * Detailed attribution for FX rate changes.
- *
- * Provides per-currency-pair breakdown.
- */
-export interface FxAttribution {
-  /**
-   * P&L by (from_currency, to_currency) pair, serialized with
-   * `"{FROM}/{TO}"` keys (e.g. `"EUR/USD"`).
-   */
-  by_pair?: {
-    [k: string]: Money;
-  };
-  [k: string]: unknown;
-}
-/**
  * FX pair identifier using base/quote currency ordering.
  */
 export interface FxPair {
@@ -5106,28 +5022,6 @@ export interface ImCollateralResult {
    * Absolute transfers strictly below MTA are zero; equality triggers transfer.
    */
   transfer: Money;
-}
-/**
- * Detailed attribution for inflation curves.
- *
- * Provides per-curve breakdown with optional tenor detail for
- * term-structured inflation curves.
- */
-export interface InflationCurvesAttribution {
-  /**
-   * P&L by curve ID.
-   */
-  by_curve: {
-    [k: string]: Money;
-  };
-  /**
-   * P&L by (curve_id, tenor) for term-structured inflation curves,
-   * serialized with `"{curve_id}|{tenor}"` keys.
-   */
-  by_tenor?: {
-    [k: string]: Money;
-  } | null;
-  [k: string]: unknown;
 }
 /**
  * One unique, content-addressed instrument artifact.
@@ -5415,27 +5309,6 @@ export interface NonPercentageMaterializedPositionWire {
   unit: NonPercentagePositionUnitWire;
 }
 /**
- * Producer and compiler version stamps for reproducibility.
- */
-export interface MaterializerInfo {
-  /**
-   * Optional version of the artifact compiler used by the producer.
-   */
-  compiler_version?: string | null;
-  /**
-   * Finstack version targeted by the compiled artifacts.
-   */
-  finstack_version: string;
-  /**
-   * Stable producer implementation name.
-   */
-  producer: string;
-  /**
-   * Version of the producer that assembled the bundle.
-   */
-  producer_version: string;
-}
-/**
  * An isolated risk calculation failed after the canonical model admitted PV.
  *
  * The failed batch publishes none of its measures. Values already supplied
@@ -5498,37 +5371,6 @@ export interface MetricSeriesEntry {
    * Signed portfolio sum on this series point's reported basis.
    */
   total: number;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for model-specific parameters.
- *
- * Extensible structure for instrument-specific model parameters
- * (prepayment speeds, default rates, recovery rates, etc.).
- */
-export interface ModelParamsAttribution {
-  /**
-   * Conversion ratio changes (for convertible bonds).
-   */
-  conversion_ratio?: Money | null;
-  /**
-   * Default rate changes (for structured credit).
-   */
-  default_rate?: Money | null;
-  /**
-   * Other model-specific parameters.
-   */
-  other?: {
-    [k: string]: Money;
-  };
-  /**
-   * Prepayment speed changes (for MBS/ABS).
-   */
-  prepayment?: Money | null;
-  /**
-   * Recovery rate changes (for credit instruments).
-   */
-  recovery_rate?: Money | null;
   [k: string]: unknown;
 }
 /**
@@ -5671,10 +5513,6 @@ export interface PnlAttribution {
    */
   carry_detail?: CarryDetail | null;
   /**
-   * Detailed correlations attribution (by curve).
-   */
-  correlations_detail?: CorrelationsAttribution | null;
-  /**
    * Base correlation curves P&L.
    */
   correlations_pnl: Money;
@@ -5689,10 +5527,6 @@ export interface PnlAttribution {
    * Credit hazard curves P&L.
    */
   credit_curves_pnl: Money;
-  /**
-   * Detailed credit curves attribution (by curve and tenor).
-   */
-  credit_detail?: CreditCurvesAttribution | null;
   /**
    * Optional credit-factor-hierarchy decomposition of `credit_curves_pnl`.
    *
@@ -5717,10 +5551,6 @@ export interface PnlAttribution {
    * added P&L beyond the sum of the isolated factor effects.
    */
   cross_factor_pnl: Money;
-  /**
-   * Detailed FX attribution (by currency pair).
-   */
-  fx_detail?: FxAttribution | null;
   /**
    * FX rate changes P&L — the **pricing-impact** component of FX moves on
    * cross-currency instruments (the FX matrix feeding into the instrument's
@@ -5748,10 +5578,6 @@ export interface PnlAttribution {
    */
   inflation_curves_pnl: Money;
   /**
-   * Detailed inflation curves attribution (by curve, optional tenor).
-   */
-  inflation_detail?: InflationCurvesAttribution | null;
-  /**
    * Pure mark-to-market change: `val_t1 − val_t0` with **no** intra-period
    * cashflow adjustment.
    *
@@ -5774,10 +5600,6 @@ export interface PnlAttribution {
    * Attribution metadata.
    */
   meta: AttributionMeta;
-  /**
-   * Detailed model parameters attribution.
-   */
-  model_params_detail?: ModelParamsAttribution | null;
   /**
    * Model parameters P&L.
    */
@@ -5810,10 +5632,6 @@ export interface PnlAttribution {
    */
   rates_curves_pnl: Money;
   /**
-   * Detailed rates curves attribution (by curve and tenor).
-   */
-  rates_detail?: RatesCurvesAttribution | null;
-  /**
    * Residual P&L (total - sum of attributed factors).
    */
   residual: Money;
@@ -5824,10 +5642,6 @@ export interface PnlAttribution {
    * treat the attribution as invalid.
    */
   result_invalid: boolean;
-  /**
-   * Detailed market scalars attribution.
-   */
-  scalars_detail?: ScalarsAttribution | null;
   /**
    * The working behind each factor of a sensitivity-based attribution, in
    * the order computed: sensitivity, observed market move, first-order
@@ -5861,10 +5675,6 @@ export interface PnlAttribution {
    */
   total_pnl: Money;
   /**
-   * Detailed volatility attribution (by surface).
-   */
-  vol_detail?: VolAttribution | null;
-  /**
    * Implied volatility changes P&L.
    */
   vol_pnl: Money;
@@ -5881,67 +5691,6 @@ export interface PnlAttribution {
    * payloads written before this field existed.
    */
   waterfall_steps?: WaterfallStep[];
-}
-/**
- * Detailed attribution for interest rate curves.
- *
- * Provides aggregate and per-curve/per-tenor breakdown for discount
- * and forward curves.
- */
-export interface RatesCurvesAttribution {
-  /**
-   * P&L by curve ID.
-   */
-  by_curve: {
-    [k: string]: Money;
-  };
-  /**
-   * P&L by (curve_id, tenor), serialized with `"{curve_id}|{tenor}"` keys.
-   */
-  by_tenor?: {
-    [k: string]: Money;
-  };
-  /**
-   * Total discount curves P&L.
-   */
-  discount_total: Money;
-  /**
-   * Total forward curves P&L.
-   */
-  forward_total: Money;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for market scalars.
- *
- * Includes dividends, equity/commodity prices, inflation indices, etc.
- */
-export interface ScalarsAttribution {
-  /**
-   * Commodity price changes.
-   */
-  commodity_prices?: {
-    [k: string]: Money;
-  };
-  /**
-   * Dividend changes by equity ID.
-   */
-  dividends?: {
-    [k: string]: Money;
-  };
-  /**
-   * Equity price changes.
-   */
-  equity_prices?: {
-    [k: string]: Money;
-  };
-  /**
-   * Inflation index changes.
-   */
-  inflation?: {
-    [k: string]: Money;
-  };
-  [k: string]: unknown;
 }
 /**
  * The working behind one factor of a sensitivity-based (Taylor or
@@ -6063,20 +5812,6 @@ export interface SensitivityBucket {
    * Bucket tenor in years from the T₀ curve base date.
    */
   tenor_years: number;
-  [k: string]: unknown;
-}
-/**
- * Detailed attribution for implied volatility changes.
- *
- * Provides per-surface breakdown.
- */
-export interface VolAttribution {
-  /**
-   * P&L by volatility surface ID.
-   */
-  by_surface: {
-    [k: string]: Money;
-  };
   [k: string]: unknown;
 }
 /**
@@ -6513,10 +6248,6 @@ export interface PortfolioMaterializationEnvelope {
    * Unique strict instrument envelopes referenced by positions.
    */
   instruments: InstrumentArtifact[];
-  /**
-   * Optional producer and compiler version provenance.
-   */
-  materializer?: MaterializerInfo | null;
   /**
    * Portfolio fields that do not contain runtime instrument trait objects.
    */

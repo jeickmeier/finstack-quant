@@ -846,6 +846,7 @@ fn allocate_class_apr(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::dates::build_periods;
     use finstack_quant_statements::capital_structure::{
         CapitalStructureCashflows, CashflowBreakdown, PaymentClassSpec, WaterfallSpec,

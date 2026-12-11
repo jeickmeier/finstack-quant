@@ -33,12 +33,13 @@ pub struct SpringingCondition {
 pub struct Covenant {
     /// Type of covenant (leverage, coverage, etc.)
     pub covenant_type: CovenantType,
-    /// How frequently the covenant is tested.
+    /// Nominal test frequency, when the agreement records one.
     ///
     /// Descriptive metadata only: the engine does **not** enforce this
     /// schedule. Callers control test dates by choosing when to invoke
     /// [`super::CovenantEngine::evaluate`].
-    pub test_frequency: finstack_quant_core::dates::Tenor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_frequency: Option<finstack_quant_core::dates::Tenor>,
     /// Optional cure period in days before default
     pub cure_period_days: Option<i32>,
     /// Actions taken if covenant is breached
@@ -63,14 +64,10 @@ impl Covenant {
     ///
     /// `label` is the covenant's identity in reports, breaches and waivers;
     /// two covenants of the same type must carry different labels.
-    pub fn new(
-        covenant_type: CovenantType,
-        test_frequency: finstack_quant_core::dates::Tenor,
-        label: impl Into<String>,
-    ) -> Self {
+    pub fn new(covenant_type: CovenantType, label: impl Into<String>) -> Self {
         Self {
             covenant_type,
-            test_frequency,
+            test_frequency: None,
             cure_period_days: Some(30),
             consequences: Vec::new(),
             is_active: true,
@@ -78,6 +75,22 @@ impl Covenant {
             springing_condition: None,
             label: label.into(),
         }
+    }
+
+    /// Record the agreement's nominal test frequency.
+    ///
+    /// # Arguments
+    ///
+    /// * `test_frequency` - How often the agreement tests the covenant (for
+    ///   example quarterly). Descriptive metadata: the engine does not
+    ///   schedule or enforce it.
+    #[must_use]
+    pub fn with_test_frequency(
+        mut self,
+        test_frequency: finstack_quant_core::dates::Tenor,
+    ) -> Self {
+        self.test_frequency = Some(test_frequency);
+        self
     }
 
     /// Set cure period (days before breach becomes default)
@@ -510,7 +523,12 @@ pub enum CovenantConsequence {
     },
     /// Block distributions to equity holders
     BlockDistributions,
-    /// Require additional collateral
+    /// Require additional collateral.
+    ///
+    /// Record-only: applying it records the consequence (and its
+    /// `description`) on the period's applied consequences, but the
+    /// capital-structure runtime makes no mechanical change — no collateral
+    /// balance, haircut or cash movement is modelled.
     RequireCollateral {
         /// Description of collateral requirement
         description: String,
@@ -638,9 +656,9 @@ impl CovenantSpec {
     ///
     /// let covenant = Covenant::new(
     ///     CovenantType::MaxNetDebtToEbitda { threshold: 4.0 },
-    ///     Tenor::quarterly(),
     ///     "net_leverage",
-    /// );
+    /// )
+    /// .with_test_frequency(Tenor::quarterly());
     /// let spec = CovenantSpec::new(covenant);
     /// assert!(spec.metric_id.is_none());
     /// assert_eq!(spec.denominator_metric_id.as_ref().map(|id| id.as_str()), Some("ebitda"));

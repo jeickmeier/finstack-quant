@@ -636,7 +636,7 @@ Source: [credit-factor schema](../../INVARIANTS.md#8-credit-factor-model-schema-
 | W02 | The Rust wire root and schema reject unknown root fields; the marker identifies the exact contract. | [0047] | Accepted |
 | W03 | Preserve the v1 schema file and published URI independently of Rust ownership moves. | [0047] | Accepted |
 | W04 | Plain deserialization does not establish full semantic validity; consumers validate the current state, or use a validating loader, before financial use and after relevant mutation. | [0041], [0047] | Accepted; consumer enforcement remains open |
-| W05 | Python/WASM JSON loaders and calibration entry points retain semantic validation. Ordinary from_json and resource-limited from_slice_strict have distinct loading/reporting contracts. | [0047], [0041], [0005] | Accepted |
+| W05 | Python/WASM JSON loaders and calibration entry points retain semantic validation through from_json (the unused resource-limited from_slice_strict loader was removed 2026-12-10). | [0047], [0041], [0005] | Accepted |
 | W06 | Authorized development root changes replace v1 in place, propagate to all consumers/artifacts and retain no compatibility branch or alternate marker; final-release policy remains separate. | [0004], [0012], [0047] | Accepted |
 | W07 | Only explicitly open nested types omitting both Rust/schema closed-object restrictions accept new keys without a root version bump. | [0047] | Accepted |
 | W08 | CreditCalibrationDiagnostics accepts and discards unknown keys; known fields retain requiredness and meaning, including computational fold_ups. New fields affecting computation require coordinated semantic changes. | [0047] | Accepted; fold_ups validation coverage remains open |

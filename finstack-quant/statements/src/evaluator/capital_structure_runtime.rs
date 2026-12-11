@@ -754,6 +754,8 @@ fn evaluate_and_enforce_covenants(
                             None => candidate,
                         });
                     }
+                    // Record-only: recorded above as an applied consequence,
+                    // with no mechanical effect on the capital structure.
                     CovenantConsequence::RequireCollateral { .. } => {}
                 }
             }

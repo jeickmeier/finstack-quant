@@ -137,8 +137,8 @@ pub mod vol_index_future;
 /// Exchange-listed options on volatility-index futures.
 pub mod vol_index_future_option;
 
+pub use underlying::EquityUnderlyingParams;
 pub(crate) use underlying::equity_vol_dependencies;
-pub use underlying::{EquityPathModel, EquityUnderlyingParams};
 
 mod family;
 

@@ -170,7 +170,6 @@ mod tests {
             Date::from_calendar_date(2029, Month::June, 15).expect("valid date"),
         );
         assert!(swap.margin_spec().is_none());
-        assert!(!swap.has_margin());
 
         let sens = swap
             .simm_sensitivities(&flat_usd_market(start), start)

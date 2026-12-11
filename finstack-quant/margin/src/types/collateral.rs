@@ -371,13 +371,6 @@ pub struct EligibleCollateralSchedule {
     )]
     #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0, max = 1.0)))]
     pub default_haircut: Option<f64>,
-
-    /// Whether rehypothecation of posted collateral is permitted
-    ///
-    /// For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-    /// For VM, rehypothecation may be permitted by bilateral agreement.
-    #[serde(default)]
-    pub rehypothecation_allowed: bool,
 }
 
 impl Default for EligibleCollateralSchedule {
@@ -385,7 +378,6 @@ impl Default for EligibleCollateralSchedule {
         Self {
             eligible: vec![CollateralEligibility::cash()],
             default_haircut: None,
-            rehypothecation_allowed: false,
         }
     }
 }
@@ -614,7 +606,6 @@ mod tests {
         assert!(schedule.is_eligible(&CollateralAssetClass::Cash));
         assert!(schedule.is_eligible(&CollateralAssetClass::GovernmentBonds));
         assert!(!schedule.is_eligible(&CollateralAssetClass::Equity));
-        assert!(!schedule.rehypothecation_allowed);
     }
 
     #[test]
@@ -625,7 +616,6 @@ mod tests {
                 CollateralEligibility::corporate_bonds(0.04, "BBB"),
             ],
             default_haircut: None,
-            rehypothecation_allowed: false,
         };
 
         let allocations = vec![
@@ -644,7 +634,6 @@ mod tests {
                 CollateralEligibility::corporate_bonds(0.04, "BBB"),
             ],
             default_haircut: None,
-            rehypothecation_allowed: false,
         };
 
         let allocations = vec![

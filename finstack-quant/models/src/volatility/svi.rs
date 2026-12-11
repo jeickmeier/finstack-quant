@@ -326,51 +326,6 @@ impl SviParams {
         let t1 = 1.0 - k * wp / (2.0 * w);
         t1 * t1 - 0.25 * wp * wp * (1.0 / w + 0.25) + 0.5 * wpp
     }
-
-    /// Scan Durrleman's `g(k)` over `[k_lo, k_hi]` on `n` evenly spaced points
-    /// and return the location and value of the most negative violation, or
-    /// `None` when `g(k) ≥ -tol` everywhere on the grid.
-    ///
-    /// This is the full butterfly-arbitrage test that [`Self::validate`]'s
-    /// necessary conditions deliberately omit; it is cheap for SVI because
-    /// `w`, `w′`, `w″` are closed-form.
-    ///
-    /// # Arguments
-    ///
-    /// * `k_lo`, `k_hi` — log-moneyness scan range (should extend beyond the
-    ///   quoted strikes; ±1 beyond the calibrated wings is customary)
-    /// * `n` — number of grid points (≥ 2)
-    /// * `tol` — non-negativity slack; small positive values absorb floating-
-    ///   point noise near a tangent zero of `g`
-    #[must_use]
-    pub fn butterfly_violation(
-        &self,
-        k_lo: f64,
-        k_hi: f64,
-        n: usize,
-        tol: f64,
-    ) -> Option<(f64, f64)> {
-        // `k_hi <= k_lo` also rejects NaN bounds (any comparison with NaN is
-        // false, so a NaN bound falls through to the scan producing no
-        // violations — but `partial_cmp` makes the empty/invalid-range intent
-        // explicit and clippy-clean).
-        if n < 2 || k_hi.partial_cmp(&k_lo) != Some(std::cmp::Ordering::Greater) {
-            return None;
-        }
-        let mut worst: Option<(f64, f64)> = None;
-        let step = (k_hi - k_lo) / (n - 1) as f64;
-        for i in 0..n {
-            let k = k_lo + step * i as f64;
-            let g = self.durrleman_g(k);
-            if g < -tol {
-                match worst {
-                    Some((_, wg)) if g >= wg => {}
-                    _ => worst = Some((k, g)),
-                }
-            }
-        }
-        worst
-    }
 }
 
 /// Calibrate SVI parameters to market-implied volatilities at a single expiry.
@@ -1009,12 +964,14 @@ mod tests {
         steep
             .validate()
             .expect("necessary conditions hold for the steep slice");
-        let violation = steep.butterfly_violation(-1.5, 1.5, 201, 1e-10);
-        assert!(
-            violation.is_some(),
-            "steep slice must be flagged by the Durrleman scan"
-        );
-        let (k, g) = violation.expect("violation");
+        let scan = |params: &SviParams| {
+            (0..=200)
+                .map(|i| -1.5 + 0.015 * f64::from(i))
+                .map(|k| (k, params.durrleman_g(k)))
+                .filter(|&(_, g)| g < -1e-10)
+                .min_by(|left, right| left.1.total_cmp(&right.1))
+        };
+        let (k, g) = scan(&steep).expect("steep slice must be flagged by the Durrleman scan");
         assert!(
             g < 0.0 && (0.0..1.0).contains(&k),
             "call-wing violation expected, got k={k}, g={g}"
@@ -1028,7 +985,7 @@ mod tests {
             m: 0.1,
             sigma: 0.25,
         };
-        assert!(mild.butterfly_violation(-1.5, 1.5, 201, 1e-10).is_none());
+        assert!(scan(&mild).is_none());
     }
 
     #[test]

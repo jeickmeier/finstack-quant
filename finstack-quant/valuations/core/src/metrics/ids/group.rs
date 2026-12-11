@@ -177,7 +177,6 @@ impl MetricGroup {
                 MetricId::InflationConvexity,
                 MetricId::CsGamma,
                 MetricId::CrossGammaRatesCredit,
-                MetricId::CrossGammaRatesVol,
                 MetricId::CrossGammaSpotVol,
                 MetricId::CrossGammaSpotCredit,
                 MetricId::CrossGammaFxVol,

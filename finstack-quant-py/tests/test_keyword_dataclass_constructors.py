@@ -195,7 +195,6 @@ CASES: dict[str, Any] = {
         bid=99.95,
         ask=100.05,
         avg_daily_volume=1_000_000.0,
-        avg_trade_size=500.0,
         spread_volatility=0.0002,
     ),
     "LiquidityProfile.full": lambda: LiquidityProfile(
@@ -204,10 +203,8 @@ CASES: dict[str, Any] = {
         bid=99.95,
         ask=100.05,
         avg_daily_volume=1_000_000.0,
-        avg_trade_size=500.0,
         spread_volatility=0.0002,
         spread_volatility_kind="absolute",
-        observation_days=60,
     ),
     "RecoveryClaim.min": lambda: RecoveryClaim(
         id="SEN", seniority="secured", priority=1, principal=100.0, accrued=0.0, penalties=0.0, collateral_haircut=0.0

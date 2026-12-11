@@ -111,11 +111,8 @@ label_enum!(
     module = "finstack_quant.margin._types.enums",
     from_name(name) => name.parse::<fm::types::MarginCallType>().map_err(crate::errors::value_error),
     {
-        INITIAL_MARGIN => InitialMargin,
         VARIATION_MARGIN_POST => VariationMarginPost,
         VARIATION_MARGIN_COLLECT => VariationMarginCollect,
-        TOP_UP => TopUp,
-        SUBSTITUTION => Substitution,
     }
 );
 

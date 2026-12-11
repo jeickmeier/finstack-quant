@@ -567,7 +567,6 @@ mod tests {
                     geometric.reset();
                     for (step, spot) in spots.into_iter().enumerate() {
                         let mut paired_state = create_state(step, spot);
-                        paired_state.add_cashflow(0.5, 17.0);
                         let mut arithmetic_state = paired_state.clone();
                         let mut geometric_state = paired_state.clone();
                         pair.on_event(&mut paired_state).expect("paired event");
@@ -580,8 +579,6 @@ mod tests {
                         assert_eq!(paired_state.step, step);
                         assert_eq!(paired_state.time.to_bits(), (step as f64 * 0.1).to_bits());
                         assert_eq!(paired_state.spot(), Some(spot));
-                        assert_eq!(paired_state.cashflows(), arithmetic_state.cashflows());
-                        assert_eq!(paired_state.cashflows(), geometric_state.cashflows());
                         for (actual, expected) in [
                             (
                                 pair.value(Currency::USD).expect("paired target"),

@@ -134,10 +134,10 @@ pub enum OperationSpec {
         curve_kind: CurveKind,
         /// Curve identifier.
         curve_id: CurveId,
-        /// Optional explicit discount curve identifier when an operation must pair
-        /// `curve_id` with a discounting curve (some forward/hazard bumps need one).
-        /// If `None`, adapters apply engine default resolution; set this when multiple
-        /// curves could match or you need deterministic selection.
+        /// Discount curve a par-CDS bump re-bootstraps the hazard curve against.
+        /// Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
+        /// every other kind. If `None`, the adapter resolves the discount curve
+        /// from the market; set it when several curves could match.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
         /// Additive rate shift in basis points.
@@ -172,10 +172,10 @@ pub enum OperationSpec {
         curve_kind: CurveKind,
         /// Curve identifier.
         curve_id: CurveId,
-        /// Optional explicit discount curve identifier when an operation must pair
-        /// `curve_id` with a discounting curve (some forward/hazard bumps need one).
-        /// If `None`, adapters apply engine default resolution; set this when multiple
-        /// curves could match or you need deterministic selection.
+        /// Discount curve a par-CDS bump re-bootstraps the hazard curve against.
+        /// Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
+        /// every other kind. If `None`, the adapter resolves the discount curve
+        /// from the market; set it when several curves could match.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
         /// Vector of `(tenor, shift)` pairs where shift is in rate basis points.
@@ -558,10 +558,11 @@ pub enum OperationSpec {
         target: HierarchyTarget,
         /// Additive rate shift in basis points.
         bp: f64,
-        /// Optional discount curve for hazard-curve recalibration.
+        /// Discount curve for par-CDS hazard-curve recalibration.
         ///
-        /// Propagated to each expanded [`OperationSpec::CurveParallelBp`].
-        /// If `None`, the adapter applies heuristic resolution.
+        /// Accepted only when `curve_kind` is `ParCDS`; propagated to each
+        /// expanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter
+        /// resolves the discount curve from the market.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
     },

@@ -353,7 +353,6 @@
     "notional",
     "observation_dates",
     "past_fixings",
-    "path_model",
     "payment_dates",
     "scenario_pricing_overrides",
     "spot_id",
@@ -1050,7 +1049,6 @@
     "principal_exchange"
   ],
   "CashflowSpec": [],
-  "CashflowType": [],
   "CatchUpMode": [],
   "CccBucketRule": ["carry_at_market_value", "threshold_pct"],
   "CcpMethodology": [],
@@ -1296,7 +1294,6 @@
     "metric_pricing_overrides",
     "notional",
     "past_fixings",
-    "path_model",
     "payoff_type",
     "reset_dates",
     "scenario_pricing_overrides",
@@ -1792,7 +1789,6 @@
   "CorrelationScenario": [],
   "CorrelationStructure": ["structure"],
   "CorrelationWire": [],
-  "CorrelationsAttribution": ["by_curve"],
   "CosConfig": ["initial_l", "initial_terms", "price_abs_tol"],
   "CouponLegSpec": ["kind"],
   "CouponType": ["split"],
@@ -1997,7 +1993,6 @@
     "run_id"
   ],
   "CreditConversionFactor": ["ccf"],
-  "CreditCurvesAttribution": ["by_curve", "by_tenor"],
   "CreditDefaultSwap": [
     "attributes",
     "convention",
@@ -2138,7 +2133,6 @@
   "CsaSpec": [
     "base_currency",
     "calendar_id",
-    "call_timing",
     "collateral_curve_id",
     "eligible_collateral",
     "id",
@@ -2476,7 +2470,7 @@
     "max_days_past_due",
     "max_maturity"
   ],
-  "EligibleCollateralSchedule": ["default_haircut", "eligible", "rehypothecation_allowed"],
+  "EligibleCollateralSchedule": ["default_haircut", "eligible"],
   "EndogenousHazardSpec": ["base_hazard_rate", "base_leverage", "leverage_hazard_map"],
   "EnhancedMonteCarloResult": ["draw_option_cost", "mc_result", "path_results"],
   "Entity": ["id", "meta", "name", "tags"],
@@ -2586,8 +2580,6 @@
     "vol_surface_id"
   ],
   "EquityOptionExercise": ["date", "exercised", "settlement_date", "spot"],
-  "EquityPathModel": [],
-  "EquityPriceSeriesPolicy": [],
   "EquityTotalReturnFuture": [
     "accrued_distributions_id",
     "accrued_funding_id",
@@ -3172,7 +3164,6 @@
     "underlying_price_change_per_bp"
   ],
   "FxAtmConvention": [],
-  "FxAttribution": ["by_pair"],
   "FxBarrierOption": [
     "attributes",
     "barrier",
@@ -3737,7 +3728,6 @@
     "validation_tolerance",
     "weighting_scheme"
   ],
-  "InflationCurvesAttribution": ["by_curve", "by_tenor"],
   "InflationExpectedRelease": ["expected_release", "known_on", "reference_month"],
   "InflationIndex": [
     "currency",
@@ -4065,11 +4055,9 @@
   "LiquidityProfile": [
     "ask",
     "avg_daily_volume",
-    "avg_trade_size",
     "bid",
     "instrument_id",
     "mid",
-    "observation_days",
     "spread_volatility",
     "spread_volatility_kind"
   ],
@@ -4189,12 +4177,6 @@
     "mtm_trigger",
     "settlement_date",
     "threshold"
-  ],
-  "MarginCallTiming": [
-    "delivery_grace_days",
-    "dispute_resolution_days",
-    "notification_deadline_hours",
-    "response_deadline_hours"
   ],
   "MarginCallType": [],
   "MarginConstants": [
@@ -4318,7 +4300,6 @@
     "quantity",
     "unit"
   ],
-  "MaterializerInfo": ["compiler_version", "finstack_version", "producer", "producer_version"],
   "MaturityConstraints": ["max_remaining_years", "min_remaining_years"],
   "MaturityWallBucket": ["amount", "share_of_debt", "year"],
   "McConfig": [
@@ -4489,13 +4470,6 @@
   ],
   "ModelEdit": ["edit"],
   "ModelKey": [],
-  "ModelParamsAttribution": [
-    "conversion_ratio",
-    "default_rate",
-    "other",
-    "prepayment",
-    "recovery_rate"
-  ],
   "ModelParamsSnapshot": [],
   "ModificationSpec": ["rate_reduction_bp", "share_of_delinquent", "term_extension_months"],
   "Money": ["amount", "currency"],
@@ -4825,7 +4799,7 @@
   ],
   "PartialCalibrationStepFields": [],
   "PathDataset": ["num_paths_total", "paths", "process_params", "sampling_method"],
-  "PathPoint": ["cashflows", "payoff_value", "state", "step", "time"],
+  "PathPoint": ["payoff_value", "state", "step", "time"],
   "PathResult": ["cashflows", "draw_option_cost", "path_data", "pv"],
   "PathSamplingMethod": [],
   "PathShockMode": [],
@@ -4984,34 +4958,26 @@
   "PnlAttribution": [
     "carry",
     "carry_detail",
-    "correlations_detail",
     "correlations_pnl",
     "credit_carry_decomposition",
     "credit_curves_pnl",
-    "credit_detail",
     "credit_factor_detail",
     "cross_factor_detail",
     "cross_factor_pnl",
-    "fx_detail",
     "fx_pnl",
     "fx_translation_pnl",
     "inflation_curves_pnl",
-    "inflation_detail",
     "mark_to_market_pnl",
     "market_scalars_pnl",
     "meta",
-    "model_params_detail",
     "model_params_pnl",
     "pv_t0",
     "pv_t1",
     "rates_curves_pnl",
-    "rates_detail",
     "residual",
     "result_invalid",
-    "scalars_detail",
     "sensitivity_steps",
     "total_pnl",
-    "vol_detail",
     "vol_pnl",
     "waterfall_steps"
   ],
@@ -5148,13 +5114,7 @@
     "total_segregated_im",
     "total_variation_margin"
   ],
-  "PortfolioMaterializationEnvelope": [
-    "instruments",
-    "materializer",
-    "portfolio",
-    "positions",
-    "schema"
-  ],
+  "PortfolioMaterializationEnvelope": ["instruments", "portfolio", "positions", "schema"],
   "PortfolioMaterializationResult": ["portfolio", "report"],
   "PortfolioMaterializationSchema": [],
   "PortfolioMetrics": [
@@ -5547,16 +5507,13 @@
   "RateShockCurveKind": [],
   "RateSpec": [],
   "RatesCurveKind": [],
-  "RatesCurvesAttribution": ["by_curve", "by_tenor", "discount_total", "forward_total"],
   "RatesStepConventions": ["curve_day_count", "ois_compounding"],
   "RatingFactorTable": ["agency", "default_factor", "factors", "methodology"],
   "RatingLevel": ["min_score", "name", "score"],
   "RatingPath": ["horizon", "scale", "transitions"],
   "RatingPaths": ["paths"],
-  "RatingPdMap": ["curves"],
   "RatingScale": ["default_state", "index_map", "labels"],
   "RatingScaleEntry": ["id", "scale", "source"],
-  "RawPdCurve": ["knots", "rating"],
   "RealEstateAsset": [
     "acquisition_costs",
     "appraisal_value",
@@ -5787,7 +5744,6 @@
     "haircut",
     "id",
     "instrument_pricing_overrides",
-    "margin_spec",
     "maturity",
     "metric_pricing_overrides",
     "repo_rate",
@@ -5795,18 +5751,6 @@
     "start_date"
   ],
   "RepoDayCountWire": [],
-  "RepoMarginSpec": [
-    "call_frequency",
-    "eligible_substitutes",
-    "margin_call_threshold",
-    "margin_interest_rate",
-    "margin_ratio",
-    "margin_type",
-    "pays_margin_interest",
-    "settlement_lag",
-    "substitution_allowed"
-  ],
-  "RepoMarginType": [],
   "RequestedMetrics": ["metrics", "mode"],
   "ReserveAccountSpec": ["covers_principal_at_final", "release_excess", "replenish", "target"],
   "ReserveInterestDestination": ["kind"],
@@ -6031,7 +5975,6 @@
   "SabrParameterData": ["alpha", "beta", "nu", "rho", "shift"],
   "SabrParameters": ["alpha", "beta", "nu", "rho", "shift"],
   "ScalarTimeSeries": ["currency", "extrapolation", "id", "interpolation", "observations"],
-  "ScalarsAttribution": ["commodity_prices", "dividends", "equity_prices", "inflation"],
   "ScenarioAttributionView": [
     "contract_pnl",
     "mark_pnl",
@@ -6971,7 +6914,6 @@
     "observation_frequency",
     "open_series_id",
     "previous_close_date",
-    "price_series_policy",
     "realized_var_method",
     "scenario_pricing_overrides",
     "settlement_date",
@@ -7006,7 +6948,6 @@
     "threshold",
     "unrounded_call"
   ],
-  "VolAttribution": ["by_surface"],
   "VolCube": [
     "expiries",
     "expiry_clock",

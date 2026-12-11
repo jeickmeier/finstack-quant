@@ -23,13 +23,12 @@ struct CoverageManifest {
 #[serde(deny_unknown_fields)]
 struct CoverageEntry {
     tag: String,
-    /// `Type.field: NestedType` naming the field whose type lacks `PartialEq`;
-    /// absent exactly when `InstrumentJson::semantic_eq` compares the type.
-    #[serde(default)]
-    partial_eq_blocker: Option<String>,
     required_keys: Vec<String>,
     no_market_dependencies: bool,
-    rationale: String,
+    /// Why the instrument reads no market data; required exactly when
+    /// `no_market_dependencies` is true.
+    #[serde(default)]
+    rationale: Option<String>,
 }
 
 fn coverage_manifest_path() -> PathBuf {
@@ -56,13 +55,6 @@ fn fixture_path(entry: &CoverageEntry) -> PathBuf {
         .join("tests")
         .join("instruments")
         .join(fixture_relative(&entry.tag))
-}
-
-fn fixture_envelope(entry: &CoverageEntry) -> InstrumentEnvelope {
-    let path = fixture_path(entry);
-    let bytes = fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-    serde_json::from_slice(&bytes)
-        .unwrap_or_else(|error| panic!("decode {}: {error}", path.display()))
 }
 
 fn dependencies_are_empty(
@@ -279,58 +271,19 @@ fn registry_manifest_and_fixtures_are_consistent() {
 
     let mut entries = BTreeMap::new();
     let mut declared_fixtures = BTreeSet::new();
-    let mut no_partial_eq_rationales = BTreeSet::new();
     for entry in &manifest.instrument {
         assert!(
             entries.insert(entry.tag.as_str(), entry).is_none(),
             "duplicate manifest entry for {}",
             entry.tag
         );
-        assert!(
-            !entry.rationale.trim().is_empty(),
-            "{} must document its persistence policy",
-            entry.tag
-        );
-        let typed_equality = fixture_envelope(entry)
-            .instrument
-            .semantic_eq(&fixture_envelope(entry).instrument);
-        if let Some(blocker) = entry.partial_eq_blocker.as_deref() {
-            let (field, blocker_type) = blocker.split_once(':').unwrap_or_else(|| {
-                panic!("{} blocker must use `Type.field: NestedType`", entry.tag)
-            });
-            assert!(
-                field.contains('.')
-                    && blocker_type
-                        .trim()
-                        .chars()
-                        .next()
-                        .is_some_and(char::is_uppercase),
-                "{} blocker must name a concrete Rust field and type",
-                entry.tag
-            );
-            assert!(
-                entry.rationale.contains(blocker) && entry.rationale.contains("lacks PartialEq"),
-                "{} rationale must name its declared concrete blocker {blocker:?}",
-                entry.tag
-            );
-            assert!(
-                !entry
-                    .rationale
-                    .contains("canonical byte stability remains independently enforced")
-                    && !entry.rationale.contains("All persisted"),
-                "{} rationale still uses the rejected copy template",
-                entry.tag
-            );
-            assert!(
-                no_partial_eq_rationales.insert(entry.rationale.as_str()),
-                "{} duplicates another no-PartialEq rationale",
-                entry.tag
-            );
-        }
         assert_eq!(
-            entry.partial_eq_blocker.is_none(),
-            typed_equality.is_some(),
-            "{}: partial_eq_blocker must be set exactly when the Rust type lacks PartialEq",
+            entry
+                .rationale
+                .as_deref()
+                .is_some_and(|rationale| !rationale.trim().is_empty()),
+            entry.no_market_dependencies,
+            "{}: a rationale is required exactly when no_market_dependencies is true",
             entry.tag
         );
         assert!(
@@ -482,16 +435,6 @@ fn every_registered_instrument_satisfies_persistence_contract() {
                 first_canonical, second_canonical,
                 "{tag}: canonical bytes changed after strict decode"
             );
-
-            if let Some(equal) = first_envelope
-                .instrument
-                .semantic_eq(&second_envelope.instrument)
-            {
-                assert!(
-                    equal,
-                    "{tag}: concrete typed PartialEq detected a semantic round-trip change"
-                );
-            }
 
             let dependencies = first_runtime
                 .market_dependencies()

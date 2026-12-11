@@ -448,12 +448,13 @@ fn test_american_call_tree_path_prices_above_european() {
         option_type: finstack_quant_models::types::OptionType::Call,
     };
     params.dividend_yield = q;
-    let tree_european = finstack_quant_models::trees::binomial_tree::BinomialTree::new(
-        51,
-        finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer,
-    )
-    .price_european(&params)
-    .expect("European lattice")
+    let tree_european = finstack_quant_models::trees::binomial_tree::BinomialTree::new(51)
+        .price_at_nodes(
+            &params,
+            finstack_quant_models::trees::binomial_tree::LatticeExercise::Bermudan(&[]),
+            &[],
+        )
+        .expect("European lattice")
         * european.quantity;
     assert!(american_pv.amount() >= tree_european);
     assert!((tree_european - european_pv.amount()).abs() < 0.01 * european.quantity);

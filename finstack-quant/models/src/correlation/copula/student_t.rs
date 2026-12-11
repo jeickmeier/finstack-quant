@@ -43,9 +43,8 @@
 //! `[Z, W]` so the semi-analytic engine prices the true shared-W t-copula:
 //! - Outer integral over W ~ Gamma(ν/2, ν/2) using Gauss-Laguerre quadrature
 //! - Inner Gaussian integration over Z conditional on W
-//! - [`Copula::integrate_fn`] passes `[z, w]` to the integrand and
-//!   [`Copula::conditional_default_prob`] dispatches a 2-length realization
-//!   to the (Z, W)-conditional `Φ((c·√W − √ρ·Z)/√(1−ρ))`
+//! - [`Copula::conditional_default_prob`] dispatches a 2-length `[z, w]`
+//!   realization to the (Z, W)-conditional `Φ((c·√W − √ρ·Z)/√(1−ρ))`
 //!
 //! Conditional independence across names holds only given **both** Z and W.
 //! Conditioning on the t-variate `M = Z/√W` alone (a 1-factor quadrature)
@@ -60,16 +59,13 @@
 //! - Correlation-dependent credit valuation: `docs/REFERENCES.md#hull-predescu-white-2005`
 //!
 
-use super::{Copula, DEFAULT_QUADRATURE_ORDER};
+use super::Copula;
 use finstack_quant_core::math::distributions::chi_squared_quantile;
+use finstack_quant_core::math::special_functions::student_t_cdf;
 #[cfg(test)]
 use finstack_quant_core::math::special_functions::student_t_inv_cdf;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_core::math::{
-    integration::GaussHermiteQuadrature, special_functions::student_t_cdf,
-};
 use nalgebra::{DMatrix, SymmetricEigen};
-use std::sync::{Arc, OnceLock};
 
 /// The trait's scalar diagnostics use NaN for an invalid or unresolved CDF.
 fn t_cdf_or_nan(x: f64, nu: f64) -> f64 {
@@ -91,36 +87,10 @@ fn t_cdf_or_nan(x: f64, nu: f64) -> f64 {
 ///
 /// - `docs/REFERENCES.md#demarta-mcneil-2005-t-copula` `docs/REFERENCES.md#mcneil-frey-embrechts-qrm`
 /// - `docs/REFERENCES.md#hull-predescu-white-2005`
+#[derive(Clone, Debug)]
 pub struct StudentTCopula {
     /// Degrees of freedom (ν > 2 required for finite variance)
     degrees_of_freedom: f64,
-    /// Laguerre order for the common scale integral.
-    mixing_order: u8,
-    /// Cached inner quadrature for Gaussian integration given W (Arc for cheap clone)
-    inner_quadrature: Arc<GaussHermiteQuadrature>,
-    /// Cached Gauss-Laguerre quadrature nodes and weights for Gamma(ν/2, ν/2)
-    gamma_quadrature: OnceLock<finstack_quant_core::Result<Vec<(f64, f64)>>>,
-}
-
-impl Clone for StudentTCopula {
-    fn clone(&self) -> Self {
-        Self {
-            degrees_of_freedom: self.degrees_of_freedom,
-            mixing_order: self.mixing_order,
-            inner_quadrature: Arc::clone(&self.inner_quadrature),
-            gamma_quadrature: self.gamma_quadrature.clone(),
-        }
-    }
-}
-
-impl std::fmt::Debug for StudentTCopula {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StudentTCopula")
-            .field("degrees_of_freedom", &self.degrees_of_freedom)
-            .field("normal_order", &self.inner_quadrature.get_points().len())
-            .field("mixing_order", &self.mixing_order)
-            .finish()
-    }
 }
 
 impl StudentTCopula {
@@ -131,7 +101,7 @@ impl StudentTCopula {
     ///
     /// # Returns
     ///
-    /// A Student-t copula using the default quadrature order.
+    /// A Student-t copula with `df` degrees of freedom.
     ///
     /// # Errors
     /// Returns [`crate::correlation::Error::InvalidStudentTDegreesOfFreedom`] if `df` is nonfinite or outside `(2, 1e8]`.
@@ -147,46 +117,10 @@ impl StudentTCopula {
     /// assert!(lambda > 0.0);
     /// ```
     pub fn new(df: f64) -> crate::correlation::Result<Self> {
-        Self::with_quadrature(df, DEFAULT_QUADRATURE_ORDER, DEFAULT_QUADRATURE_ORDER)
-    }
-
-    /// Prepare a Student-t law with selected fixed quadrature orders for Rust callbacks.
-    ///
-    /// # Arguments
-    ///
-    /// * `df` - Common Student-t degrees of freedom in `(2, 1e8]`.
-    /// * `normal_order` - Hermite order for the common standard normal: 5, 7, 10, 15 or 20.
-    /// * `mixing_order` - Generalized Laguerre order for the independent chi-squared scale, in 10 through 64.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for unsupported parameters. The mixing rule is built and
-    /// checked only when a factor expectation is requested.
-    pub fn with_quadrature(
-        df: f64,
-        normal_order: u8,
-        mixing_order: u8,
-    ) -> crate::correlation::Result<Self> {
         super::spec::validate_student_t_degrees_of_freedom(df)?;
-        if !(MIN_LAGUERRE_ORDER..=MAX_LAGUERRE_ORDER).contains(&usize::from(mixing_order)) {
-            return Err(finstack_quant_core::Error::Validation(
-                "Student-t mixing order must be in 10..=64".into(),
-            )
-            .into());
-        }
         Ok(Self {
             degrees_of_freedom: df,
-            mixing_order,
-            inner_quadrature: Arc::new(GaussHermiteQuadrature::new(usize::from(normal_order))?),
-            gamma_quadrature: OnceLock::new(),
         })
-    }
-
-    fn scale_rule(&self) -> finstack_quant_core::Result<&[(f64, f64)]> {
-        self.gamma_quadrature
-            .get_or_init(|| Self::mixing_quadrature(self.degrees_of_freedom, self.mixing_order))
-            .as_deref()
-            .map_err(Clone::clone)
     }
 
     /// Compute quadrature for W ~ Gamma(ν/2, ν/2) integration.
@@ -293,7 +227,7 @@ impl Copula for StudentTCopula {
         // Two accepted shapes:
         //
         // * `[z, w]` — the canonical 2-factor realization produced by
-        //   `integrate_fn` (Gaussian Z plus shared mixing W). Dispatches the
+        //   factor quadrature (Gaussian Z plus shared mixing W). Dispatches the
         //   exact (Z, W)-conditional so the quadrature engine prices the same
         //   shared-W model the per-name MC samples.
         // * `[m]` — the t-distributed systematic factor M = Z/√W with W
@@ -400,37 +334,6 @@ impl Copula for StudentTCopula {
         crate::gaussian::norm_cdf_or_nan(conditional_threshold)
     }
 
-    fn integrate_fn(
-        &self,
-        f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-    ) -> finstack_quant_core::Result<f64> {
-        self.try_integrate_pair(&|state| Ok((f(state)?, 0.0)))
-            .map(|pair| pair.0)
-    }
-
-    fn try_integrate_pair(
-        &self,
-        f: &super::FactorPairIntegrand<'_>,
-    ) -> finstack_quant_core::Result<(f64, f64)> {
-        let mut first = NeumaierAccumulator::new();
-        let mut second = NeumaierAccumulator::new();
-        let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
-        for &(scale, scale_weight) in self.scale_rule()? {
-            for (&z, &hermite_weight) in self
-                .inner_quadrature
-                .get_points()
-                .iter()
-                .zip(self.inner_quadrature.get_weights())
-            {
-                let (a, b) = f(&[std::f64::consts::SQRT_2 * z, scale])?;
-                let weight = (hermite_weight * inv_sqrt_pi) * scale_weight;
-                first.add(weight * a)?;
-                second.add(weight * b)?;
-            }
-        }
-        Ok((first.get_total()?, second.get_total()?))
-    }
-
     fn sample_mixing(&self, u01: f64) -> finstack_quant_core::Result<f64> {
         // Variance-mixture representation of the multivariate t-copula:
         // every name shares W = χ²(ν)/ν. Inverse-CDF sampling from a single
@@ -498,29 +401,17 @@ impl Copula for StudentTCopula {
 
 #[cfg(test)]
 mod tests {
+    use super::super::oracle;
     use super::*;
     use finstack_quant_core::math::special_functions::norm_cdf;
     use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
 
     #[test]
-    fn selected_mixing_orders_validate_before_build_and_preserve_large_finite_values() {
+    fn mixing_orders_and_degrees_of_freedom_validate() {
         for bad_order in [0, 9, 65] {
-            assert!(StudentTCopula::with_quadrature(4.0, 20, bad_order).is_err());
+            assert!(StudentTCopula::mixing_quadrature(4.0, bad_order).is_err());
         }
-        assert!(StudentTCopula::with_quadrature(4.0, 6, 32).is_err());
         assert!(StudentTCopula::new(1e8_f64.next_up()).is_err());
-        let law = StudentTCopula::with_quadrature(4.0, 10, 32).expect("selected orders");
-        assert!(law.gamma_quadrature.get().is_none());
-        let count = std::cell::Cell::new(0);
-        let result = law
-            .try_integrate_pair(&|_| {
-                count.set(count.get() + 1);
-                Ok((1.0e308, -1.0e308))
-            })
-            .expect("normalized weights preserve a large representable expectation");
-        assert_eq!(count.get(), 320);
-        assert!((result.0 / 1.0e308 - 1.0).abs() < 1e-12);
-        assert!((result.1 / 1.0e308 + 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -708,9 +599,10 @@ mod tests {
             let threshold = student_t_inv_cdf(pd, df).expect("valid Student-t inputs");
             let correlation = 0.30;
 
-            let integrated_prob = copula
-                .integrate_fn(&|z| Ok(copula.conditional_default_prob(threshold, z, correlation)))
-                .unwrap();
+            let integrated_prob = oracle::student_t(copula.degrees_of_freedom, &|z| {
+                Ok(copula.conditional_default_prob(threshold, z, correlation))
+            })
+            .unwrap();
 
             assert!(
                 (integrated_prob - pd).abs() < 0.005,
@@ -731,9 +623,10 @@ mod tests {
             let threshold = student_t_inv_cdf(pd, 5.0).expect("valid Student-t inputs");
             let correlation = 0.30;
 
-            let integrated_prob = copula
-                .integrate_fn(&|z| Ok(copula.conditional_default_prob(threshold, z, correlation)))
-                .unwrap();
+            let integrated_prob = oracle::student_t(copula.degrees_of_freedom, &|z| {
+                Ok(copula.conditional_default_prob(threshold, z, correlation))
+            })
+            .unwrap();
 
             assert!(
                 (integrated_prob - pd).abs() < 0.005,
@@ -820,9 +713,10 @@ mod tests {
     fn test_gamma_quadrature_properties() {
         for df in [2.01, 4.0, 5.0, 10.0, 20.0, 200.0, 500.0, 1000.0, 1e8] {
             let copula = StudentTCopula::new(df).expect("valid df");
-            let points = copula.scale_rule().expect("checked scale rule");
+            let points = StudentTCopula::mixing_quadrature(copula.degrees_of_freedom, 20)
+                .expect("checked scale rule");
 
-            for &(x, w) in points {
+            for &(x, w) in &points {
                 assert!(x > 0.0, "Quadrature node must be positive, got {}", x);
                 assert!(
                     w >= 0.0,
@@ -863,35 +757,31 @@ mod tests {
         let rho = 0.30;
         let pd = 0.05;
         let threshold = standard_normal_inv_cdf(pd).expect("valid probability");
-        let gaussian_joint = gaussian
-            .integrate_fn(&|factors| {
-                Ok(gaussian
+        let gaussian_joint = oracle::normals(1, 20, &|factors| {
+            Ok(gaussian
+                .conditional_default_prob(threshold, factors, rho)
+                .powi(2))
+        })
+        .unwrap();
+        for df in [200.0, 500.0, 1000.0, 10_000.0] {
+            let copula = StudentTCopula::new(df).expect("valid df");
+            let threshold = student_t_inv_cdf(pd, df).expect("valid Student-t inputs");
+            let marginal = oracle::student_t(df, &|factors| {
+                Ok(copula.conditional_default_prob(threshold, factors, rho))
+            })
+            .unwrap();
+            let joint = oracle::student_t(df, &|factors| {
+                Ok(copula
                     .conditional_default_prob(threshold, factors, rho)
                     .powi(2))
             })
             .unwrap();
-        for df in [200.0, 500.0, 1000.0, 10_000.0] {
-            let copula = StudentTCopula::new(df).expect("valid df");
-            let threshold = student_t_inv_cdf(pd, df).expect("valid Student-t inputs");
-            let marginal = copula
-                .integrate_fn(&|factors| {
-                    Ok(copula.conditional_default_prob(threshold, factors, rho))
-                })
-                .unwrap();
-            let joint = copula
-                .integrate_fn(&|factors| {
-                    Ok(copula
-                        .conditional_default_prob(threshold, factors, rho)
-                        .powi(2))
-                })
-                .unwrap();
             assert!((marginal - pd).abs() < 1e-6, "df={df}: PD={marginal}");
             assert!(
                 (joint - gaussian_joint).abs() < 5e-4,
                 "df={df}: joint={joint}, Gaussian={gaussian_joint}"
             );
-            let pair = copula
-                .try_integrate_pair(&|factors| Ok((1.0, factors[1])))
+            let pair = oracle::student_t_pair(df, 20, &|factors| Ok((1.0, factors[1])))
                 .expect("finite Gamma moments");
             assert!((pair.0 - 1.0).abs() < 1e-12);
             assert!((pair.1 - 1.0).abs() < 1e-12);
@@ -970,8 +860,7 @@ mod tests {
     ///
     ///   P(A₁ ≤ c, A₂ ≤ c) = E_{Z,W}[ P(default | Z, W)² ]
     ///
-    /// Quadrature computes the right-hand side via `integrate_fn` (now over
-    /// `[z, w]`); MC simulates pairs via `latent_variable` with a shared
+    /// Quadrature computes the right-hand side over `[z, w]`; MC simulates pairs via `latent_variable` with a shared
     /// (Z, W) and independent ε₁, ε₂. A 1-factor quadrature
     /// (conditioning on M = Z/√W alone) understates this joint probability
     /// and fails the tolerance.
@@ -987,12 +876,11 @@ mod tests {
         let threshold = student_t_inv_cdf(pd, nu).expect("valid Student-t inputs");
         let rho = 0.30;
 
-        let quad_joint = copula
-            .integrate_fn(&|factors| {
-                let p = copula.conditional_default_prob(threshold, factors, rho);
-                Ok(p * p)
-            })
-            .unwrap();
+        let quad_joint = oracle::student_t(nu, &|factors| {
+            let p = copula.conditional_default_prob(threshold, factors, rho);
+            Ok(p * p)
+        })
+        .unwrap();
 
         let mut rng = PhiloxRng::new(31337);
         let trials = 2_000_000usize;
@@ -1093,19 +981,22 @@ mod tests {
         let threshold = student_t_inv_cdf(pd, nu).expect("valid Student-t inputs");
         let correlation = 0.30;
 
-        // Default-order copula (20 generalized Laguerre nodes).
-        let copula_default = StudentTCopula::new(nu).expect("valid df");
-
-        // High-order reference: 64-node Gamma mixing rule (MAX_LAGUERRE_ORDER).
-        let copula_ref = StudentTCopula::with_quadrature(nu, 20, 64).expect("valid orders");
-
-        let integrate = |c: &StudentTCopula| {
-            c.integrate_fn(&|z| Ok(c.conditional_default_prob(threshold, z, correlation)))
-                .unwrap()
+        let copula = StudentTCopula::new(nu).expect("valid df");
+        // Default order (20 generalized Laguerre nodes) against the 64-node
+        // reference rule (MAX_LAGUERRE_ORDER).
+        let integrate = |mixing_order: u8| {
+            oracle::student_t_pair(nu, mixing_order, &|z| {
+                Ok((
+                    copula.conditional_default_prob(threshold, z, correlation),
+                    0.0,
+                ))
+            })
+            .unwrap()
+            .0
         };
 
-        let result_default = integrate(&copula_default);
-        let result_ref = integrate(&copula_ref);
+        let result_default = integrate(20);
+        let result_ref = integrate(64);
 
         assert!(
             (result_ref - pd).abs() < 0.005,

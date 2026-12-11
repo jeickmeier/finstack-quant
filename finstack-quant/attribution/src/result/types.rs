@@ -311,7 +311,6 @@ impl AttributionMethod {
                 MetricId::IrConvexity,
                 MetricId::Volga,
                 MetricId::CrossGammaRatesCredit,
-                MetricId::CrossGammaRatesVol,
                 MetricId::CrossGammaSpotVol,
                 MetricId::CrossGammaSpotCredit,
                 MetricId::CrossGammaFxVol,

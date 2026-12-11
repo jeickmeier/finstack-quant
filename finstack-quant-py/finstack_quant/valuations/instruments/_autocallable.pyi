@@ -520,21 +520,6 @@ class Autocallable(_FactoryOnly):
         ...
 
     @property
-    def path_model(self) -> dict[str, object] | str:
-        """Read the contract's path model.
-
-        Returns
-        -------
-        dict[str, object] | str
-            Explicit path model selection. AtmTermGbm is an ATM-term-structure approximation and does not model equity strike skew; callers must opt into that limitation.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def div_yield_id(self) -> str | None:
         """Read the contract's div yield id.
 
@@ -935,26 +920,6 @@ class AutocallableBuilder(_FactoryOnly):
         ----------
         value : str
             Volatility surface ID for option pricing
-
-        Returns
-        -------
-        AutocallableBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def path_model(self, value: dict[str, object] | str) -> AutocallableBuilder:
-        """Set the contract's path model.
-
-        Parameters
-        ----------
-        value : dict[str, object] | str
-            Explicit path model selection. AtmTermGbm is an ATM-term-structure approximation and does not model equity strike skew; callers must opt into that limitation.
 
         Returns
         -------

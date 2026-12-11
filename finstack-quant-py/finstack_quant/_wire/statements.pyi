@@ -1011,7 +1011,12 @@ class RequireCollateral(TypedDict):
 
 class CovenantConsequenceRequireCollateral(TypedDict):
     """
-    Require additional collateral
+    Require additional collateral.
+
+    Record-only: applying it records the consequence (and its
+    `description`) on the period's applied consequences, but the
+    capital-structure runtime makes no mechanical change — no collateral
+    balance, haircut or cash movement is modelled.
     """
 
     require_collateral: RequireCollateral
@@ -2404,31 +2409,6 @@ class MakeWholeSpec(TypedDict):
     spread_bp: float
     """
     Spread over the reference curve in basis points (e.g., 50.0 = T+50bps).
-    """
-
-class MarginCallTiming(TypedDict):
-    """
-    Margin call timing parameters.
-
-    Specifies the operational timing for margin calls including
-    notification and dispute resolution windows.
-    """
-
-    delivery_grace_days: int
-    """
-    Grace period for collateral delivery (business days)
-    """
-    dispute_resolution_days: int
-    """
-    Dispute resolution window (business days)
-    """
-    notification_deadline_hours: int
-    """
-    Notification deadline (hours after valuation, e.g., 13:00 local time)
-    """
-    response_deadline_hours: int
-    """
-    Response deadline (hours after notification)
     """
 
 class MarginStep(TypedDict):
@@ -6194,13 +6174,6 @@ class EligibleCollateralScheduleDict(TypedDict):
     """
     List of eligible collateral types with haircuts
     """
-    rehypothecation_allowed: NotRequired[bool]
-    """
-    Whether rehypothecation of posted collateral is permitted
-
-    For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-    For VM, rehypothecation may be permitted by bilateral agreement.
-    """
 
 class EndogenousHazardSpecDict(TypedDict):
     """
@@ -8381,9 +8354,9 @@ class CovenantDict(TypedDict):
     """
     Optional activation condition for springing covenants.
     """
-    test_frequency: Tenor
+    test_frequency: NotRequired[Tenor | None]
     """
-    How frequently the covenant is tested.
+    Nominal test frequency, when the agreement records one.
 
     Descriptive metadata only: the engine does **not** enforce this
     schedule. Callers control test dates by choosing when to invoke
@@ -8506,10 +8479,6 @@ class CsaSpecDict(TypedDict):
     calendar_id: str
     """
     Contractual business-day calendar for calls and settlements.
-    """
-    call_timing: MarginCallTiming
-    """
-    Margin call timing parameters.
     """
     collateral_curve_id: Id
     """
@@ -11530,7 +11499,6 @@ __all__ = [
     "LoanCallSchedule",
     "LoanCallType",
     "MakeWholeSpec",
-    "MarginCallTiming",
     "MarginStep",
     "MarginTenor",
     "MarketQuoteOverrides",

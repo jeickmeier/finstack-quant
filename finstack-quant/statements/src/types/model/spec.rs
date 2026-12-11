@@ -535,14 +535,6 @@ impl FinancialModelSpec {
         finstack_quant_core::canonical::content_hash(self)
     }
 
-    /// Add a node to the model.
-    ///
-    /// # Arguments
-    /// * `node` - Fully configured [`NodeSpec`](crate::types::NodeSpec)
-    pub fn add_node(&mut self, node: NodeSpec) {
-        self.nodes.insert(node.node_id.clone(), node);
-    }
-
     /// Get a mutable reference to a node by ID.
     ///
     /// # Arguments

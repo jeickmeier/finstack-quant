@@ -172,44 +172,6 @@ impl NelsonSiegelModel {
         }
     }
 
-    /// Primary curvature loading `beta2`.
-    #[must_use]
-    pub const fn beta2(&self) -> f64 {
-        match self.0 {
-            RawNelsonSiegelModel::Ns { beta2, .. } | RawNelsonSiegelModel::Nss { beta2, .. } => {
-                beta2
-            }
-        }
-    }
-
-    /// Secondary curvature loading `beta3` (`None` for NS).
-    #[must_use]
-    pub const fn beta3(&self) -> Option<f64> {
-        match self.0 {
-            RawNelsonSiegelModel::Ns { .. } => None,
-            RawNelsonSiegelModel::Nss { beta3, .. } => Some(beta3),
-        }
-    }
-
-    /// Primary decay horizon (`tau` for NS, `tau1` for NSS).
-    #[must_use]
-    pub const fn tau1(&self) -> f64 {
-        match self.0 {
-            RawNelsonSiegelModel::Ns { tau, .. } | RawNelsonSiegelModel::Nss { tau1: tau, .. } => {
-                tau
-            }
-        }
-    }
-
-    /// Secondary decay horizon `tau2` (`None` for NS).
-    #[must_use]
-    pub const fn tau2(&self) -> Option<f64> {
-        match self.0 {
-            RawNelsonSiegelModel::Ns { .. } => None,
-            RawNelsonSiegelModel::Nss { tau2, .. } => Some(tau2),
-        }
-    }
-
     /// Convert parameters to a flat vector for optimizer consumption.
     #[must_use]
     pub fn to_params_vec(&self) -> Vec<f64> {

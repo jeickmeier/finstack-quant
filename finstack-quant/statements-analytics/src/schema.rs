@@ -22,7 +22,7 @@ use serde_json::Value;
 const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
     ExternalSchemaDefinition::new::<FinancialModelSpec>(
         "FinancialModelSpec",
-        "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
+        finstack_quant_statements::statements_schema_id!("financial_model_spec.schema.json"),
     ),
     ExternalSchemaDefinition::new::<InstrumentJson>(
         "InstrumentJson",
@@ -30,11 +30,11 @@ const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
     ),
     ExternalSchemaDefinition::new::<NormalizationConfig>(
         "NormalizationConfig",
-        "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json",
+        finstack_quant_statements::statements_schema_id!("normalization_config.schema.json"),
     ),
     ExternalSchemaDefinition::new::<StatementResult>(
         "StatementResult",
-        "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
+        finstack_quant_statements::statements_schema_id!("statement_result.schema.json"),
     ),
     ExternalSchemaDefinition::new::<ValuationResult>(
         "ValuationResult",
@@ -76,21 +76,21 @@ use crate::{
     analysis::LboExitBridge, analysis::LboFunding, analysis::LboFundingResult,
     analysis::LboRequest, analysis::LboResult, analysis::LeverageRangeCheck,
     analysis::LiquidityRunwayCheck, analysis::PeerFilter, analysis::PeerSet, analysis::PeerStats,
-    analysis::RatingPdMap, analysis::RecoveryEvidence, analysis::RecoveryWaterfallReport,
-    analysis::RecoveryWaterfallSpec, analysis::RegressionResult, analysis::RelativeValueReport,
-    analysis::RelativeValueReportConfig, analysis::RelativeValueResult, analysis::ScenarioDiff,
-    analysis::ScenarioResults, analysis::ScenarioSet, analysis::ScoringDimension,
-    analysis::SensitivityResult, analysis::StageResult, analysis::StagingConfig,
-    analysis::StatementCovenantAssessment, analysis::StatementCovenantForecast,
-    analysis::StatementCovenantSpec, analysis::StatementScoringMapping,
-    analysis::StatementValuationCut, analysis::TerminalFcffBasis, analysis::TornadoEntry,
-    analysis::TrendCheck, analysis::VarianceConfig, analysis::WaccInputs,
-    analysis::WeightedEclResult, analysis::WeightedImpairedEclResult,
-    analysis::WorkingCapitalConsistency, extensions::CorkscrewConfig, extensions::CorkscrewReport,
-    extensions::ScorecardConfig, extensions::ScorecardReport,
-    templates::cash_tax::LeveragedTaxNodes, templates::cash_tax::LeveragedTaxSpec,
-    templates::real_estate::LeaseSpec, templates::real_estate::ManagementFeeSpec,
-    templates::real_estate::PropertyTemplateNodes, templates::working_capital::WorkingCapitalNodes,
+    analysis::RecoveryEvidence, analysis::RecoveryWaterfallReport, analysis::RecoveryWaterfallSpec,
+    analysis::RegressionResult, analysis::RelativeValueReport, analysis::RelativeValueReportConfig,
+    analysis::RelativeValueResult, analysis::ScenarioDiff, analysis::ScenarioResults,
+    analysis::ScenarioSet, analysis::ScoringDimension, analysis::SensitivityResult,
+    analysis::StageResult, analysis::StagingConfig, analysis::StatementCovenantAssessment,
+    analysis::StatementCovenantForecast, analysis::StatementCovenantSpec,
+    analysis::StatementScoringMapping, analysis::StatementValuationCut,
+    analysis::TerminalFcffBasis, analysis::TornadoEntry, analysis::TrendCheck,
+    analysis::VarianceConfig, analysis::WaccInputs, analysis::WeightedEclResult,
+    analysis::WeightedImpairedEclResult, analysis::WorkingCapitalConsistency,
+    extensions::CorkscrewConfig, extensions::CorkscrewReport, extensions::ScorecardConfig,
+    extensions::ScorecardReport, templates::cash_tax::LeveragedTaxNodes,
+    templates::cash_tax::LeveragedTaxSpec, templates::real_estate::LeaseSpec,
+    templates::real_estate::ManagementFeeSpec, templates::real_estate::PropertyTemplateNodes,
+    templates::working_capital::WorkingCapitalNodes,
     templates::working_capital::WorkingCapitalSpec,
 };
 
@@ -638,14 +638,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "property_template_nodes",
         Output,
         "Standard node ids for a full property operating statement template."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        RatingPdMap,
-        "statements_analytics",
-        "rating_pd_map",
-        Component,
-        "Rating-keyed map of cumulative PD curves."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(

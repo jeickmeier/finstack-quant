@@ -39,7 +39,10 @@ pub struct CovenantReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headroom_raw: Option<f64>,
 
-    /// Audit stamp: numeric mode, rounding context, and FX policy in force.
+    /// Audit stamp: numeric mode and rounding context of the configuration in
+    /// force. Engine reports echo the engine's
+    /// [`CovenantEngine::with_config`](crate::CovenantEngine::with_config)
+    /// configuration; hand-built reports carry the default configuration.
     #[serde(default)]
     pub meta: finstack_quant_core::config::ResultsMeta,
 }

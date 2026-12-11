@@ -469,7 +469,10 @@ fn test_namespace_listing() {
     let mut registry = Registry::new();
     registry.load_from_json_str(json).unwrap();
 
-    let test_metrics: Vec<_> = registry.namespace("test").collect();
+    let test_metrics: Vec<_> = registry
+        .metric_ids()
+        .filter(|id| id.starts_with("test."))
+        .collect();
     assert_eq!(test_metrics.len(), 2);
 }
 

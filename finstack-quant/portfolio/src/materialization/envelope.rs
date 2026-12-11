@@ -37,9 +37,6 @@ pub struct PortfolioMaterializationEnvelope {
     pub instruments: Vec<InstrumentArtifact>,
     /// Positions in the order required by the reconstructed portfolio.
     pub positions: Vec<MaterializedPosition>,
-    /// Optional producer and compiler version provenance.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub materializer: Option<MaterializerInfo>,
 }
 
 /// Portfolio fields shared by every materialized position.
@@ -342,20 +339,4 @@ impl Serialize for MaterializedPosition {
             .map_err(serde::ser::Error::custom)?
             .serialize(serializer)
     }
-}
-
-/// Producer and compiler version stamps for reproducibility.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct MaterializerInfo {
-    /// Stable producer implementation name.
-    pub producer: String,
-    /// Version of the producer that assembled the bundle.
-    pub producer_version: String,
-    /// Optional version of the artifact compiler used by the producer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compiler_version: Option<String>,
-    /// Finstack version targeted by the compiled artifacts.
-    pub finstack_version: String,
 }

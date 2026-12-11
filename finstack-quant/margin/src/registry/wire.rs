@@ -3,7 +3,7 @@
 //! Every type below is a deserialization target for an embedded registry JSON
 //! file.
 
-use super::{ClearedSettlementDefaults, ImDefaults, ScheduleBucketBoundaries, TimingDefaults};
+use super::{ClearedSettlementDefaults, ImDefaults, ScheduleBucketBoundaries};
 use crate::types::MaturityConstraints;
 use serde::Deserialize;
 use serde_json::Value;
@@ -67,7 +67,6 @@ pub(super) struct AssetClassDefault {
 pub(super) struct CollateralScheduleRecord {
     pub(super) eligible: Vec<CollateralEligibilityRecord>,
     pub(super) default_haircut: Option<f64>,
-    pub(super) rehypothecation_allowed: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,7 +83,7 @@ pub(super) struct CollateralEligibilityRecord {
     pub(super) concentration_limit: Option<f64>,
 }
 
-// Defaults (VM/IM thresholds, timing, settlement)
+// Defaults (VM/IM thresholds, settlement)
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -99,7 +98,6 @@ pub(super) struct DefaultsFile {
 pub(super) struct DefaultsRecord {
     pub(super) vm: VmDefaultsRecord,
     pub(super) im: ImDefaults,
-    pub(super) timing: TimingDefaults,
     pub(super) cleared_settlement: ClearedSettlementDefaults,
 }
 

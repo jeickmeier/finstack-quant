@@ -397,7 +397,6 @@ def build_cliquet_option() -> dict[str, Any]:
                     "discount_curve_id": "USD-OIS",
                     "spot_id": "SPX-SPOT",
                     "vol_surface_id": "SPX-CLIQUET-VOL-QL",
-                    "path_model": "atm_term_gbm",
                     "div_yield_id": "SPX-DIVYIELD",
                     "initial_level": None,
                     "past_fixings": [],

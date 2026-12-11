@@ -597,6 +597,7 @@ impl SensitivityResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
 
     fn result_with_one_scenario() -> SensitivityResult {
         let period = PeriodId::quarter(2025, 1).expect("valid period fixture");

@@ -6,15 +6,13 @@
 //! - [`Stage`] -- IFRS 9 impairment stage classification
 //! - [`Exposure`] -- a single credit exposure at a reporting date
 //! - [`QualitativeFlags`] -- qualitative SICR triggers
-//! - [`PdTermStructure`] -- concrete PD curve source enum (`RawPdCurve` or `RatingPdMap`)
+//! - [`PdTermStructure`] -- concrete PD curve source (a [`RawPdCurve`])
 //! - [`RawPdCurve`] -- user-supplied PD term structure with linear interpolation
-//! - [`RatingPdMap`] -- rating-keyed map of [`RawPdCurve`] values
 
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, Interpolator, LinearStrategy};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::credit::lgd::{CreditConversionFactor, EadCalculator};
-use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Basel IRB standardized credit-conversion factor for revolving facilities
@@ -440,8 +438,7 @@ impl Exposure {
 
 /// Concrete PD term structure source for IFRS 9 and CECL calculations.
 ///
-/// Wraps either a single rating-labelled [`RawPdCurve`] or a rating-keyed
-/// [`RatingPdMap`].
+/// Wraps a single rating-labelled [`RawPdCurve`].
 ///
 /// # Contract
 ///
@@ -453,19 +450,11 @@ impl Exposure {
 pub enum PdTermStructure {
     /// Single rating-labelled cumulative PD curve.
     Curve(RawPdCurve),
-    /// Rating-keyed map of cumulative PD curves.
-    ByRating(RatingPdMap),
 }
 
 impl From<RawPdCurve> for PdTermStructure {
     fn from(curve: RawPdCurve) -> Self {
         Self::Curve(curve)
-    }
-}
-
-impl From<RatingPdMap> for PdTermStructure {
-    fn from(map: RatingPdMap) -> Self {
-        Self::ByRating(map)
     }
 }
 
@@ -487,20 +476,6 @@ impl PdTermStructure {
     pub fn cumulative_pd(&self, rating: &str, t: f64) -> Result<f64> {
         match self {
             Self::Curve(curve) => curve.cumulative_pd(rating, t),
-            Self::ByRating(map) => map.cumulative_pd(rating, t),
-        }
-    }
-
-    /// Returns `true` when this source has a curve for `rating`.
-    ///
-    /// # Arguments
-    ///
-    /// * `rating` - Rating label to test for membership on this source.
-    #[must_use]
-    pub fn contains_rating(&self, rating: &str) -> bool {
-        match self {
-            Self::Curve(curve) => curve.contains_rating(rating),
-            Self::ByRating(map) => map.contains_rating(rating),
         }
     }
 
@@ -513,7 +488,6 @@ impl PdTermStructure {
     pub fn knots(&self, rating: &str) -> Option<&[(f64, f64)]> {
         match self {
             Self::Curve(curve) => curve.knots(rating),
-            Self::ByRating(map) => map.knots(rating),
         }
     }
 
@@ -720,124 +694,6 @@ impl RawPdCurve {
     pub fn knots(&self, rating: &str) -> Option<&[(f64, f64)]> {
         (rating == self.rating).then_some(&self.knots)
     }
-
-    /// Returns `true` when `rating` matches this curve's rating label.
-    ///
-    /// # Arguments
-    ///
-    /// * `rating` - Rating label to test.
-    #[must_use]
-    pub fn contains_rating(&self, rating: &str) -> bool {
-        rating == self.rating
-    }
-
-    /// Marginal (forward) PD for `(t1, t2]` conditional on survival to `t1`.
-    ///
-    /// # Arguments
-    ///
-    /// * `rating` - Rating label expected to match this curve's rating.
-    /// * `t1` - Interval start time in years.
-    /// * `t2` - Interval end time in years.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] if `rating` does not match or times are non-finite.
-    pub fn marginal_pd(&self, rating: &str, t1: f64, t2: f64) -> Result<f64> {
-        marginal_pd_from_cumulative(
-            self.cumulative_pd(rating, t1)?,
-            self.cumulative_pd(rating, t2)?,
-        )
-    }
-}
-
-/// Rating-keyed map of cumulative PD curves.
-///
-/// Wrappable in [`PdTermStructure::ByRating`] to look up [`Self::curves`] with
-/// the requested rating label. Use this when SICR and ECL need distinct
-/// origination and current rating curves. A supplied rating absent from the
-/// map is an error for both staging and ECL lookup.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct RatingPdMap {
-    /// Cumulative PD curves keyed by the rating label
-    /// [`PdTermStructure::cumulative_pd`] looks up. Lookup uses the map
-    /// key; the curve's own rating label need not match the key.
-    pub curves: IndexMap<String, RawPdCurve>,
-}
-
-impl RatingPdMap {
-    /// Create a rating-keyed PD map.
-    ///
-    /// # Arguments
-    ///
-    /// * `curves` - Cumulative PD curves keyed by rating label. Each key
-    ///   is the rating used by [`PdTermStructure::cumulative_pd`]. An
-    ///   empty map is valid; every lookup then reports a missing rating.
-    #[must_use]
-    pub fn new(curves: IndexMap<String, RawPdCurve>) -> Self {
-        Self { curves }
-    }
-
-    /// Cumulative probability of default by horizon `t` (in years) for `rating`.
-    ///
-    /// # Arguments
-    ///
-    /// * `rating` - Rating key to look up in [`Self::curves`].
-    /// * `t` - Horizon in years; must be finite.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] if `rating` is missing or `t` is non-finite.
-    pub fn cumulative_pd(&self, rating: &str, t: f64) -> Result<f64> {
-        let curve = self.curves.get(rating).ok_or_else(|| {
-            Error::Validation(format!("RatingPdMap has no curve for rating '{rating}'"))
-        })?;
-        if !t.is_finite() {
-            return Err(Error::Validation(format!(
-                "RatingPdMap: horizon t must be finite (got {t})"
-            )));
-        }
-        curve.interp.interp(t)
-    }
-
-    /// Return published curve knots for `rating`, if present in [`Self::curves`].
-    ///
-    /// # Arguments
-    ///
-    /// * `rating` - Rating key to look up.
-    #[must_use]
-    pub fn knots(&self, rating: &str) -> Option<&[(f64, f64)]> {
-        self.curves.get(rating).map(|curve| curve.knots.as_slice())
-    }
-
-    /// Returns `true` when [`Self::curves`] contains `rating`.
-    ///
-    /// # Arguments
-    ///
-    /// * `rating` - Rating key to test.
-    #[must_use]
-    pub fn contains_rating(&self, rating: &str) -> bool {
-        self.curves.contains_key(rating)
-    }
-
-    /// Marginal (forward) PD for `(t1, t2]` conditional on survival to `t1`.
-    ///
-    /// # Arguments
-    ///
-    /// * `rating` - Rating key to look up in [`Self::curves`].
-    /// * `t1` - Interval start time in years.
-    /// * `t2` - Interval end time in years.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] if `rating` is missing or times are non-finite.
-    pub fn marginal_pd(&self, rating: &str, t1: f64, t2: f64) -> Result<f64> {
-        marginal_pd_from_cumulative(
-            self.cumulative_pd(rating, t1)?,
-            self.cumulative_pd(rating, t2)?,
-        )
-    }
 }
 
 #[cfg(test)]
@@ -1028,18 +884,6 @@ mod tests {
     }
 
     #[test]
-    fn test_rating_pd_map_lookup() {
-        let map = RatingPdMap::new(IndexMap::from([(
-            "BBB".to_string(),
-            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)]).unwrap(),
-        )]));
-        assert!(map.contains_rating("BBB"));
-        assert!(!map.contains_rating("A"));
-        assert!((map.cumulative_pd("BBB", 1.0).unwrap() - 0.02).abs() < 1e-12);
-        assert!(map.cumulative_pd("A", 1.0).is_err());
-    }
-
-    #[test]
     fn test_ead_schedule_flat_extrapolation_matches_expected_curve() {
         let exposure = Exposure {
             id: "EAD-SCHED".to_string(),
@@ -1079,9 +923,10 @@ mod tests {
     }
 
     #[test]
-    fn test_raw_pd_curve_marginal_pd() {
-        let curve = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.05)]).ok();
-        let curve = curve.as_ref().unwrap();
+    fn test_pd_term_structure_marginal_pd() {
+        let curve = PdTermStructure::Curve(
+            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.05)]).unwrap(),
+        );
         // Marginal PD from 0 to 1: cumulative goes from 0 to 0.02
         // survival(0) = 1.0, survival(1) = 0.98
         // marginal = 1 - 0.98/1.0 = 0.02
@@ -1099,7 +944,9 @@ mod tests {
     fn test_marginal_pd_absorbing_state() {
         // Curve hits full default at t=1. Marginal PD for any subsequent
         // interval must be 0 (already defaulted), not 1 (double-counting).
-        let curve = RawPdCurve::new("DEFAULT", vec![(0.0, 0.0), (1.0, 1.0), (2.0, 1.0)]).unwrap();
+        let curve = PdTermStructure::Curve(
+            RawPdCurve::new("DEFAULT", vec![(0.0, 0.0), (1.0, 1.0), (2.0, 1.0)]).unwrap(),
+        );
         assert_eq!(curve.marginal_pd("DEFAULT", 1.0, 2.0).unwrap(), 0.0);
         assert_eq!(curve.marginal_pd("DEFAULT", 1.5, 2.0).unwrap(), 0.0);
     }

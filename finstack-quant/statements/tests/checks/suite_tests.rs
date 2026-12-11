@@ -12,7 +12,7 @@ use finstack_quant_statements::checks::{
     BuiltinCheckSpec, CheckCategory, CheckSuite, CheckSuiteSpec, FormulaCheckMode,
     FormulaCheckSpec, PeriodScope, Severity,
 };
-use finstack_quant_statements::evaluator::Evaluator;
+use finstack_quant_statements::evaluator::{Evaluator, ResultCell};
 use finstack_quant_statements::types::{AmountOrScalar, ForecastMethod, ForecastSpec, NodeId};
 use indexmap::indexmap;
 
@@ -305,7 +305,7 @@ fn run_model_uses_supplied_results_without_recomputation() {
         model_builder.build().unwrap()
     };
     let mut supplied = Evaluator::new().evaluate(&model).unwrap();
-    supplied.set_scalar("revenue", q(1), -1.0).unwrap();
+    supplied.set_cell("revenue", q(1), ResultCell::scalar(-1.0).unwrap());
 
     let report = positive_revenue_suite()
         .run_model(

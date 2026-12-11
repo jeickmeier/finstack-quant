@@ -461,7 +461,7 @@ fn test_dcf_uses_as_of_for_valuation_date_and_auto_net_debt() {
         remainder,
         AmountOrScalar::Amount(Money::from((60_000_i64, Currency::USD))),
     )]));
-    model.add_node(node);
+    model.nodes.insert(node.node_id.clone(), node);
     assert!(
         evaluate_dcf(&model, &request, None)
             .unwrap_err()

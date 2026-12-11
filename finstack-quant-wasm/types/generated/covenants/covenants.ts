@@ -369,13 +369,13 @@ export interface Covenant {
    */
   springing_condition?: SpringingCondition | null;
   /**
-   * How frequently the covenant is tested.
+   * Nominal test frequency, when the agreement records one.
    *
    * Descriptive metadata only: the engine does **not** enforce this
    * schedule. Callers control test dates by choosing when to invoke
    * [`super::CovenantEngine::evaluate`].
    */
-  test_frequency: Tenor;
+  test_frequency?: Tenor | null;
 }
 /**
  * Optional activation condition for springing covenants.
@@ -697,7 +697,10 @@ export interface CovenantReport {
    */
   headroom_raw?: number | null;
   /**
-   * Audit stamp: numeric mode, rounding context, and FX policy in force.
+   * Audit stamp: numeric mode and rounding context of the configuration in
+   * force. Engine reports echo the engine's
+   * [`CovenantEngine::with_config`](crate::CovenantEngine::with_config)
+   * configuration; hand-built reports carry the default configuration.
    */
   meta?: ResultsMeta;
   /**

@@ -1,7 +1,7 @@
 //! Execution, configuration, and diagnostics for Monte Carlo pricing.
 //!
 use super::*;
-use crate::monte_carlo::paths::{CashflowType, ProcessParams};
+use crate::monte_carlo::paths::ProcessParams;
 use crate::monte_carlo::results::MonteCarloResult;
 use crate::monte_carlo::traits::{
     Discretization, PathState, Payoff, RandomStream, StochasticProcess,
@@ -197,42 +197,6 @@ impl Payoff for CapturedValuePayoff {
     fn reset(&mut self) {
         self.value = None;
     }
-}
-
-#[derive(Clone)]
-struct InitialCashflowPayoff {
-    value: f64,
-}
-
-impl Payoff for InitialCashflowPayoff {
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if state.step == 0 {
-            state.add_cashflow(state.time, self.value);
-        }
-        Ok(())
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::new(self.value, currency)
-    }
-
-    fn reset(&mut self) {}
-}
-
-#[derive(Clone, Default)]
-struct RecurringCashflowPayoff;
-
-impl Payoff for RecurringCashflowPayoff {
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        state.add_typed_cashflow(state.time, state.step as f64 + 1.0, CashflowType::Interest);
-        Ok(())
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Ok(Money::from((0_i64, currency)))
-    }
-
-    fn reset(&mut self) {}
 }
 
 #[test]
@@ -1123,8 +1087,25 @@ fn test_price_rejects_parallel_auto_stop_configuration() {
     }
 }
 
+#[derive(Clone)]
+struct ConstantPayoff {
+    value: f64,
+}
+
+impl Payoff for ConstantPayoff {
+    fn on_event(&mut self, _state: &mut PathState) -> finstack_quant_core::Result<()> {
+        Ok(())
+    }
+
+    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
+        Money::new(self.value, currency)
+    }
+
+    fn reset(&mut self) {}
+}
+
 #[test]
-fn test_price_with_capture_captures_initial_event_cashflows_and_payoff() {
+fn test_price_with_capture_captures_initial_payoff_snapshot() {
     let engine = McEngine::new(McEngineConfig {
         num_paths: 2,
         time_grid: TimeGrid::uniform(1.0, 1).expect("grid should build"),
@@ -1142,7 +1123,7 @@ fn test_price_with_capture_captures_initial_event_cashflows_and_payoff() {
                 process: &DummyProcess,
                 disc: &DummyDisc,
                 initial_state: &[100.0],
-                payoff: &InitialCashflowPayoff { value: 7.0 },
+                payoff: &ConstantPayoff { value: 7.0 },
                 currency: Currency::USD,
                 discount_factor: 1.0,
             },
@@ -1157,57 +1138,6 @@ fn test_price_with_capture_captures_initial_event_cashflows_and_payoff() {
         .expect("captured path should exist");
     let initial_point = path.initial_point().expect("initial point should exist");
     assert_eq!(initial_point.payoff_value, Some(7.0));
-    assert_eq!(
-        initial_point.cashflows,
-        vec![(0.0, 7.0, CashflowType::Other)]
-    );
-}
-
-#[test]
-fn test_price_with_capture_preserves_cashflows_across_multiple_timesteps() {
-    let engine = McEngine::new(McEngineConfig {
-        num_paths: 2,
-        time_grid: TimeGrid::uniform(1.0, 2).expect("grid should build"),
-        target_ci_half_width: None,
-        use_parallel: false,
-        chunk_size: None,
-        path_capture: PathCaptureConfig::all(),
-        antithetic: false,
-    });
-
-    let result = engine
-        .price_with_capture(
-            crate::monte_carlo::engine::McPricingInputs {
-                rng: &DummyRng,
-                process: &DummyProcess,
-                disc: &DummyDisc,
-                initial_state: &[100.0],
-                payoff: &RecurringCashflowPayoff,
-                currency: Currency::USD,
-                discount_factor: 1.0,
-            },
-            ProcessParams::new("test"),
-        )
-        .expect("captured pricing should succeed");
-
-    let path = result
-        .paths
-        .as_ref()
-        .and_then(|dataset| dataset.paths.first())
-        .expect("captured path should exist");
-    assert_eq!(path.points.len(), 3);
-    assert_eq!(
-        path.points[0].cashflows,
-        vec![(0.0, 1.0, CashflowType::Interest)]
-    );
-    assert_eq!(
-        path.points[1].cashflows,
-        vec![(0.5, 2.0, CashflowType::Interest)]
-    );
-    assert_eq!(
-        path.points[2].cashflows,
-        vec![(1.0, 3.0, CashflowType::Interest)]
-    );
 }
 
 #[test]

@@ -7,17 +7,10 @@ use super::spec::{
 };
 use crate::credit::calibration::{BucketWeighting, PanelFrequency, PanelSpace};
 use crate::{FactorId, FactorModelConfig};
-use finstack_quant_core::contract::{
-    ContractDescriptor, ContractError, LoadLimits, ValidationReport,
-};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IssuerId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Persistence contract for [`CreditFactorModel`].
-const CREDIT_FACTOR_MODEL_CONTRACT: ContractDescriptor =
-    ContractDescriptor::new("finstack_quant.credit_factor_model");
 
 /// Sole supported credit-factor-model contract marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -368,41 +361,10 @@ impl CreditFactorModel {
             .collect()
     }
 
-    /// Load and validate a persisted credit-factor-model artifact.
-    ///
-    /// This entry point fuses bounded JSON deserialization, explicit schema
-    /// enforcement, and [`Self::validate`] so callers cannot accidentally use
-    /// an unchecked artifact.
-    ///
-    /// # Arguments
-    ///
-    /// * `bytes` - Complete UTF-8 JSON encoding of a credit factor model.
-    /// * `limits` - Resource policy bounding input size, JSON depth, and
-    ///   retained diagnostics.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ContractError`] for malformed JSON, resource-limit failures,
-    /// missing, malformed, or unsupported schema markers, invalid artifact
-    /// shape, or failed internal-consistency validation.
-    pub fn from_slice_strict(
-        bytes: &[u8],
-        limits: &LoadLimits,
-    ) -> Result<(Self, ValidationReport), ContractError> {
-        let model: Self = CREDIT_FACTOR_MODEL_CONTRACT.decode(bytes, limits)?;
-        model
-            .validate()
-            .map_err(|error| CREDIT_FACTOR_MODEL_CONTRACT.semantic_error(error, limits))?;
-        Ok((model, ValidationReport::default()))
-    }
-
     /// Deserialize and validate a credit-factor-model artifact from JSON.
     ///
     /// Runs the serde shape checks (including the exact `schema` marker and
-    /// `deny_unknown_fields`) and then [`Self::validate`]. Use
-    /// [`Self::from_slice_strict`] instead when loading an untrusted
-    /// persisted artifact that needs resource limits and a structured
-    /// diagnostics report.
+    /// `deny_unknown_fields`) and then [`Self::validate`].
     ///
     /// # Arguments
     ///

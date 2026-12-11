@@ -564,7 +564,10 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
         sigma: 0.1,
     };
     truth.validate().expect("necessary SVI conditions");
-    assert!(truth.butterfly_violation(-1.5, 1.5, 201, 1e-10).is_some());
+    assert!(
+        (0..=200).any(|i| truth.durrleman_g(-1.5 + 0.015 * f64::from(i)) < -1e-10),
+        "the truth slice must violate Durrleman's condition"
+    );
     let strikes: Vec<_> = [-0.5_f64, -0.3, -0.1, 0.0, 0.1, 0.2, 0.3, 0.5]
         .iter()
         .map(|k| SPOT * k.exp())

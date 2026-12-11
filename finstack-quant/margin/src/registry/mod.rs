@@ -30,5 +30,5 @@ pub(crate) use loader::{embedded_registry, margin_registry_from_config};
 pub(crate) use simm_validation::validate_simm_params;
 pub(crate) use types::{
     AssetClassDefault, CcpParams, ClearedSettlementDefaults, ImDefaults, MarginRegistry,
-    ScheduleBucketBoundaries, ScheduleImSchedule, SimmParams, TimingDefaults,
+    ScheduleBucketBoundaries, ScheduleImSchedule, SimmParams,
 };

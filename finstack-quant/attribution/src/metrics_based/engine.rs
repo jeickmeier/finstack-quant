@@ -173,7 +173,6 @@ pub fn attribute_pnl_metrics_based(
                 "vega"
                     | "volga"
                     | "cross_gamma_spot_vol"
-                    | "cross_gamma_rates_vol"
                     | "cross_gamma_credit_vol"
                     | "cross_gamma_fx_vol"
             )

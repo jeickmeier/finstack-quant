@@ -308,8 +308,6 @@ macro_rules! for_all_functions {
 for_all_functions! {
     /// Previous N values (shift down).
     Lag => ("lag", false),
-    /// Next N values (shift up).
-    Lead => ("lead", false),
     /// First/lagged difference with step N (default 1).
     Diff => ("diff", false),
     /// Percentage change over step N (default 1).

@@ -248,7 +248,6 @@ pub(super) fn parse_collateral_schedules(
         let schedule = EligibleCollateralSchedule {
             eligible,
             default_haircut: entry.record.default_haircut,
-            rehypothecation_allowed: entry.record.rehypothecation_allowed,
         };
         for id in entry.ids {
             if schedules.insert(id.clone(), schedule.clone()).is_some() {
@@ -286,7 +285,6 @@ pub(super) fn parse_defaults(value: Option<&Value>) -> Result<MarginDefaults> {
     Ok(MarginDefaults {
         vm,
         im: file.defaults.im,
-        timing: file.defaults.timing,
         cleared_settlement: file.defaults.cleared_settlement,
     })
 }

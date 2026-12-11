@@ -625,41 +625,7 @@ class ImParameters(TypedDict):
     Many large dealers operate with zero threshold by agreement.
     """
 
-class MarginCallTiming(TypedDict):
-    """
-    Margin call timing parameters.
-
-    Specifies the operational timing for margin calls including
-    notification and dispute resolution windows.
-    """
-
-    delivery_grace_days: int
-    """
-    Grace period for collateral delivery (business days)
-    """
-    dispute_resolution_days: int
-    """
-    Dispute resolution window (business days)
-    """
-    notification_deadline_hours: int
-    """
-    Notification deadline (hours after valuation, e.g., 13:00 local time)
-    """
-    response_deadline_hours: int
-    """
-    Response deadline (hours after notification)
-    """
-
-MarginCallType: TypeAlias = (
-    _host_MarginCallType
-    | Literal[
-        "initial_margin",
-        "variation_margin_post",
-        "variation_margin_collect",
-        "top_up",
-        "substitution",
-    ]
-)
+MarginCallType: TypeAlias = _host_MarginCallType | Literal["variation_margin_post", "variation_margin_collect"]
 """
 Type of margin call.
 
@@ -829,14 +795,6 @@ Finite JSON number that is strictly greater than zero.
 
 This type is used by serde field adapters so runtime deserialization and
 generated schemas enforce the same positive-number contract.
-"""
-
-RepoMarginType: TypeAlias = Literal["none", "mark_to_market", "net_exposure", "triparty"]
-"""
-Repo margin type.
-
-Different margin mechanisms offer varying levels of protection
-and operational complexity.
 """
 
 RoundingMode: TypeAlias = (
@@ -1396,13 +1354,6 @@ class EligibleCollateralScheduleDict(TypedDict):
     """
     List of eligible collateral types with haircuts
     """
-    rehypothecation_allowed: NotRequired[bool]
-    """
-    Whether rehypothecation of posted collateral is permitted
-
-    For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-    For VM, rehypothecation may be permitted by bilateral agreement.
-    """
 
 class FrtbSensitivitiesDict(TypedDict):
     """
@@ -1637,64 +1588,6 @@ class MvaInterval(TypedDict):
     years: float
     """
     Year fraction of this interval on ACT/365 Fixed.
-    """
-
-class RepoMarginSpec(TypedDict):
-    """
-    GMRA 2011 compliant repo margin specification.
-    """
-
-    call_frequency: MarginTenor
-    """
-    Tenor of margin valuation and calls.
-    """
-    eligible_substitutes: NotRequired[EligibleCollateralSchedule | None]
-    """
-    Eligible collateral for substitution (if allowed).
-    """
-    margin_call_threshold: float
-    """
-    Percentage deviation that triggers a margin call.
-
-    E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-    If the current ratio falls below `margin_ratio * (1 - threshold)`,
-    a margin call is generated.
-    """
-    margin_interest_rate: NotRequired[float | None]
-    """
-    Margin interest rate (if applicable).
-
-    Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-    """
-    margin_ratio: float
-    """
-    Margin ratio (e.g., 1.02 = 102% collateralization required).
-
-    GMRA typically expresses this as the ratio of Market Value
-    of Securities to Purchase Price.
-    """
-    margin_type: RepoMarginType
-    """
-    Type of margin mechanism.
-    """
-    pays_margin_interest: bool
-    """
-    Whether margin interest is paid on cash margin transfers.
-
-    Under GMRA, the parties may agree to pay interest on
-    cash margin transfers.
-    """
-    settlement_lag: int
-    """
-    Settlement lag for margin transfers (business days).
-
-    GMRA standard is typically same-day (0) or next-day (1).
-    """
-    substitution_allowed: bool
-    """
-    Whether collateral substitution is permitted.
-
-    GMRA Paragraph 8 governs substitution rights.
     """
 
 class RoundingContext(TypedDict):
@@ -1965,10 +1858,6 @@ class CsaSpecDict(TypedDict):
     calendar_id: str
     """
     Contractual business-day calendar for calls and settlements.
-    """
-    call_timing: MarginCallTiming
-    """
-    Margin call timing parameters.
     """
     collateral_curve_id: Id
     """
@@ -2571,7 +2460,6 @@ __all__ = [
     "ImProjectionSpec",
     "ImResult",
     "MarginCall",
-    "MarginCallTiming",
     "MarginCallType",
     "MarginConstants",
     "MarginEnvelope",
@@ -2587,8 +2475,6 @@ __all__ = [
     "NettingSetId",
     "OtcMarginSpec",
     "PositiveF64Wire",
-    "RepoMarginSpec",
-    "RepoMarginType",
     "ResultsMeta",
     "RoundingContext",
     "RoundingMode",

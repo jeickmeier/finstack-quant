@@ -14,7 +14,6 @@ from finstack_quant.valuations.instruments._pricing import MetricPricingOverride
 from finstack_quant._wire.valuations import (
     CollateralSpec,
     InstrumentPricingOverrides,
-    RepoMarginSpec,
     ScenarioPricingOverrides,
 )
 
@@ -659,21 +658,6 @@ class Repo(_FactoryOnly):
         """
         ...
 
-    @property
-    def margin_spec(self) -> object | None:
-        """Read the contract's margin spec.
-
-        Returns
-        -------
-        object | None
-            Optional margin specification for mark-to-market margining. When present, enables margin call generation, collateral valuation, and margin interest calculations. See RepoMarginSpec for details.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
 class RepoBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -910,26 +894,6 @@ class RepoBuilder(_FactoryOnly):
         ----------
         value : str
             Discount curve identifier for valuation
-
-        Returns
-        -------
-        RepoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def margin_spec(self, value: RepoMarginSpec | None) -> RepoBuilder:
-        """Set the contract's margin spec.
-
-        Parameters
-        ----------
-        value : RepoMarginSpec | None
-            Optional margin specification for mark-to-market margining. When present, enables margin call generation, collateral valuation, and margin interest calculations. See RepoMarginSpec for details.
 
         Returns
         -------

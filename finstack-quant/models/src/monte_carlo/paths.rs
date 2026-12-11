@@ -10,7 +10,6 @@
 //! - `time` values are year fractions.
 //! - `final_value` and per-point `payoff_value` are in the same numeric units as
 //!   the priced payoff amount.
-//! - Cashflow amounts use the sign convention `positive = inflow`, `negative = outflow`.
 //! - Captured datasets may contain every path or only a sampled subset.
 
 use std::collections::BTreeMap;
@@ -19,38 +18,10 @@ use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
-/// Classifies captured cashflows by economic meaning.
-///
-/// These tags are diagnostic metadata only. They do not change pricing logic by
-/// themselves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum CashflowType {
-    /// Principal deployment (draws) or repayment
-    Principal,
-    /// Interest payment on drawn amounts
-    Interest,
-    /// Commitment fee on undrawn amounts
-    CommitmentFee,
-    /// Usage fee on drawn amounts
-    UsageFee,
-    /// Facility fee on total commitment
-    FacilityFee,
-    /// One-time upfront fee
-    UpfrontFee,
-    /// Recovery proceeds on default
-    Recovery,
-    /// Mark-to-market P&L at timestep
-    MarkToMarket,
-    /// Other/generic cashflow
-    Other,
-}
-
 /// A single captured point along a Monte Carlo path.
 ///
-/// Captures the process state at a specific time step, together with any
-/// cashflows emitted at that step and, optionally, a payoff snapshot.
+/// Captures the process state at a specific time step and, optionally, a
+/// payoff snapshot.
 ///
 /// # State Vector Layout
 ///
@@ -75,23 +46,16 @@ pub struct PathPoint {
     /// uses the payoff's native amount units and is not additionally discounted
     /// inside `PathPoint`.
     pub payoff_value: Option<f64>,
-    /// Typed cashflows generated at this time step as `(time, amount, type)`.
-    ///
-    /// Amounts follow the sign convention `positive = inflow`,
-    /// `negative = outflow`.
-    #[serde(default)]
-    pub cashflows: Vec<(f64, f64, CashflowType)>,
 }
 
 impl PathPoint {
-    /// Create a path point with no state entries or cashflows.
+    /// Create a path point with no state entries.
     pub fn new(step: usize, time: f64) -> Self {
         Self {
             step,
             time,
             state: SmallVec::new(),
             payoff_value: None,
-            cashflows: Vec::new(),
         }
     }
 
@@ -102,62 +66,12 @@ impl PathPoint {
             time,
             state,
             payoff_value: None,
-            cashflows: Vec::new(),
         }
     }
 
     /// Store a payoff snapshot for this point.
     pub fn set_payoff(&mut self, value: f64) {
         self.payoff_value = Some(value);
-    }
-
-    /// Add a generic cashflow to this point.
-    ///
-    /// # Arguments
-    /// * `time` - Cashflow time in years.
-    /// * `amount` - Cashflow amount (`positive = inflow`, `negative = outflow`).
-    pub fn add_cashflow(&mut self, time: f64, amount: f64) {
-        self.cashflows.push((time, amount, CashflowType::Other));
-    }
-
-    /// Add a typed cashflow to this point.
-    ///
-    /// # Arguments
-    /// * `time` - Cashflow time in years.
-    /// * `amount` - Cashflow amount (`positive = inflow`, `negative = outflow`).
-    /// * `cf_type` - Economic category for the cashflow.
-    pub fn add_typed_cashflow(&mut self, time: f64, amount: f64, cf_type: CashflowType) {
-        self.cashflows.push((time, amount, cf_type));
-    }
-
-    /// Get all cashflows at this point.
-    pub fn get_cashflows(&self) -> &[(f64, f64, CashflowType)] {
-        &self.cashflows
-    }
-
-    /// Get cashflows by type.
-    ///
-    /// Returns (time, amount) pairs for all cashflows matching the given type.
-    pub fn get_cashflows_by_type(&self, cf_type: CashflowType) -> Vec<(f64, f64)> {
-        self.cashflows
-            .iter()
-            .filter(|(_, _, t)| *t == cf_type)
-            .map(|(time, amount, _)| (*time, *amount))
-            .collect()
-    }
-
-    /// Get total cashflow amount at this timestep.
-    pub fn total_cashflow(&self) -> f64 {
-        self.cashflows.iter().map(|(_, amt, _)| amt).sum()
-    }
-
-    /// Get total cashflow amount by type.
-    pub fn total_cashflow_by_type(&self, cf_type: CashflowType) -> f64 {
-        self.cashflows
-            .iter()
-            .filter(|(_, _, t)| *t == cf_type)
-            .map(|(_, amt, _)| amt)
-            .sum()
     }
 }
 
@@ -221,33 +135,6 @@ impl SimulatedPath {
     /// Get the initial point.
     pub fn initial_point(&self) -> Option<&PathPoint> {
         self.points.first()
-    }
-
-    fn extract_cf<T, F>(&self, f: F) -> Vec<T>
-    where
-        F: Fn(&(f64, f64, CashflowType)) -> T,
-    {
-        self.points
-            .iter()
-            .flat_map(|p| p.cashflows.iter())
-            .map(f)
-            .collect()
-    }
-
-    /// Extract all cashflows from the path.
-    ///
-    /// Returns all `(time, amount)` pairs in path order using the same sign
-    /// convention as [`PathPoint::cashflows`].
-    pub fn extract_cashflows(&self) -> Vec<(f64, f64)> {
-        self.extract_cf(|&(t, a, _)| (t, a))
-    }
-
-    /// Extract cashflow amounts in path order.
-    ///
-    /// This is primarily used for IRR-style calculations that only need the
-    /// amount series and not the timestamps.
-    pub fn extract_cashflow_amounts(&self) -> Vec<f64> {
-        self.extract_cf(|&(_, a, _)| a)
     }
 }
 
@@ -460,12 +347,11 @@ mod tests {
 
     #[test]
     fn test_path_point_creation() {
-        let mut point = PathPoint::new(0, 0.0);
+        let point = PathPoint::new(0, 0.0);
         assert_eq!(point.step, 0);
         assert_eq!(point.time, 0.0);
         assert!(point.state.is_empty());
         assert!(point.payoff_value.is_none());
-        assert!(point.cashflows.is_empty());
 
         let mut state = SmallVec::new();
         state.push(100.0); // spot
@@ -474,29 +360,6 @@ mod tests {
 
         point_with_state.set_payoff(42.5);
         assert_eq!(point_with_state.payoff_value, Some(42.5));
-
-        point.add_cashflow(0.25, 1000.0);
-        point.add_cashflow(0.25, 500.0);
-        assert_eq!(point.cashflows.len(), 2);
-        assert_eq!(
-            point.get_cashflows()[0],
-            (0.25, 1000.0, CashflowType::Other)
-        );
-        assert_eq!(point.get_cashflows()[1], (0.25, 500.0, CashflowType::Other));
-        assert_eq!(point.total_cashflow(), 1500.0);
-
-        let mut point2 = PathPoint::new(1, 0.5);
-        point2.add_typed_cashflow(0.5, 100.0, CashflowType::Interest);
-        point2.add_typed_cashflow(0.5, 50.0, CashflowType::Principal);
-        assert_eq!(
-            point2.get_cashflows_by_type(CashflowType::Principal).len(),
-            1
-        );
-        assert_eq!(
-            point2.get_cashflows_by_type(CashflowType::Interest).len(),
-            1
-        );
-        assert_eq!(point2.total_cashflow_by_type(CashflowType::Interest), 100.0);
     }
 
     #[test]
@@ -535,34 +398,6 @@ mod tests {
 
         path.set_final_value(5.0);
         assert_eq!(path.final_value, 5.0);
-    }
-
-    #[test]
-    fn test_simulated_path_cashflows() {
-        let mut path = SimulatedPath::with_capacity(1, 10);
-
-        let mut point1 = PathPoint::new(0, 0.0);
-        point1.add_cashflow(0.0, -100.0); // Initial outflow
-        path.add_point(point1);
-
-        let mut point2 = PathPoint::new(1, 0.25);
-        point2.add_cashflow(0.25, 5.0); // Interest payment
-        point2.add_cashflow(0.25, 2.0); // Fee payment
-        path.add_point(point2);
-
-        let mut point3 = PathPoint::new(2, 0.50);
-        point3.add_cashflow(0.50, 5.0); // Interest payment
-        path.add_point(point3);
-
-        let all_cashflows = path.extract_cashflows();
-        assert_eq!(all_cashflows.len(), 4);
-        assert_eq!(all_cashflows[0], (0.0, -100.0));
-        assert_eq!(all_cashflows[1], (0.25, 5.0));
-        assert_eq!(all_cashflows[2], (0.25, 2.0));
-        assert_eq!(all_cashflows[3], (0.50, 5.0));
-
-        let amounts = path.extract_cashflow_amounts();
-        assert_eq!(amounts, vec![-100.0, 5.0, 2.0, 5.0]);
     }
 
     #[test]

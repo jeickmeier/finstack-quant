@@ -257,15 +257,12 @@ impl McEngine {
         draw_uniform_if_needed(rng, payoff, &mut path_state);
         payoff.on_event(&mut path_state)?;
 
-        // Initialize simulated path after the initial event so step-0 payoff and
-        // cashflow state are captured consistently.
+        // Initialize simulated path after the initial event so the step-0 payoff
+        // snapshot is captured consistently.
         let num_steps = self.config.time_grid.num_steps() + 1; // +1 for initial point
         let mut simulated_path = SimulatedPath::with_capacity(path_id, num_steps);
         let initial_state_vec = SmallVec::from_slice(state);
         let mut initial_point = PathPoint::with_state(0, 0.0, initial_state_vec);
-        path_state.drain_cashflows(|time, amount, cf_type| {
-            initial_point.add_typed_cashflow(time, amount, cf_type);
-        });
         if self.config.path_capture.capture_payoffs {
             let payoff_money = payoff.value(currency)?;
             initial_point.set_payoff(payoff_money.amount());
@@ -289,10 +286,6 @@ impl McEngine {
             let state_vec = SmallVec::from_slice(state);
             let mut point =
                 PathPoint::with_state(step + 1, self.config.time_grid.time(step + 1), state_vec);
-
-            path_state.drain_cashflows(|time, amount, cf_type| {
-                point.add_typed_cashflow(time, amount, cf_type);
-            });
 
             if self.config.path_capture.capture_payoffs {
                 // Undiscounted intermediate payoff.

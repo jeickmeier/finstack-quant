@@ -76,17 +76,14 @@ fn engine(window_start: Date) -> CovenantEngine {
     let coverage = CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MinInterestCoverage { threshold: 3.0 },
-            Tenor::quarterly(),
             COVERAGE,
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         "coverage",
     );
     let leverage = CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 3.5 },
-            Tenor::quarterly(),
-            LEVERAGE,
-        ),
+        Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 3.5 }, LEVERAGE)
+            .with_test_frequency(Tenor::quarterly()),
         "leverage",
     );
     let mut engine = CovenantEngine::default();

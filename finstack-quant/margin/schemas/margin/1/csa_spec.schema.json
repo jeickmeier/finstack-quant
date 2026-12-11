@@ -123,11 +123,6 @@
             "$ref": "#/$defs/CollateralEligibility"
           },
           "type": "array"
-        },
-        "rehypothecation_allowed": {
-          "default": false,
-          "description": "Whether rehypothecation of posted collateral is permitted\n\nFor IM under BCBS-IOSCO rules, rehypothecation is prohibited.\nFor VM, rehypothecation may be permitted by bilateral agreement.",
-          "type": "boolean"
         }
       },
       "required": [
@@ -193,47 +188,6 @@
         "threshold",
         "mta",
         "segregated"
-      ],
-      "type": "object"
-    },
-    "MarginCallTiming": {
-      "additionalProperties": false,
-      "description": "Margin call timing parameters.\n\nSpecifies the operational timing for margin calls including\nnotification and dispute resolution windows.",
-      "properties": {
-        "delivery_grace_days": {
-          "description": "Grace period for collateral delivery (business days)",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "dispute_resolution_days": {
-          "description": "Dispute resolution window (business days)",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "notification_deadline_hours": {
-          "description": "Notification deadline (hours after valuation, e.g., 13:00 local time)",
-          "format": "uint8",
-          "maximum": 23,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "response_deadline_hours": {
-          "description": "Response deadline (hours after notification)",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "notification_deadline_hours",
-        "response_deadline_hours",
-        "dispute_resolution_days",
-        "delivery_grace_days"
       ],
       "type": "object"
     },
@@ -339,12 +293,6 @@
     {
       "base_currency": "USD",
       "calendar_id": "nyse",
-      "call_timing": {
-        "delivery_grace_days": 1,
-        "dispute_resolution_days": 2,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "USD-OIS",
       "eligible_collateral": {
         "eligible": [
@@ -353,8 +301,7 @@
             "fx_haircut_addon": 0.08,
             "haircut": 0.0
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "CSA-ACME-2024",
       "vm_params": {
@@ -387,10 +334,6 @@
     "calendar_id": {
       "description": "Contractual business-day calendar for calls and settlements.",
       "type": "string"
-    },
-    "call_timing": {
-      "$ref": "#/$defs/MarginCallTiming",
-      "description": "Margin call timing parameters."
     },
     "collateral_curve_id": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -426,7 +369,6 @@
     "calendar_id",
     "vm_params",
     "eligible_collateral",
-    "call_timing",
     "collateral_curve_id"
   ],
   "title": "CsaSpec",

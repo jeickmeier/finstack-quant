@@ -181,8 +181,8 @@
   {
    "py": "curve_node_bp",
    "args": [
-    "forward",
-    "USD-SOFR",
+    "par_cds",
+    "ACME-HZD",
     [
      [
       "2Y",
@@ -194,8 +194,8 @@
    ],
    "expected": {
     "kind": "curve_node_bp",
-    "curve_kind": "forward",
-    "curve_id": "USD-SOFR",
+    "curve_kind": "par_cds",
+    "curve_id": "ACME-HZD",
     "discount_curve_id": "USD-OIS",
     "nodes": [
      [

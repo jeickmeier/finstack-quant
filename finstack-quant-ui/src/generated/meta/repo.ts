@@ -191,59 +191,6 @@ export default [
     "description": "Apply the closed-form LHP conditional default probability uniformly to\nevery name. This is the `N → ∞` limit of [`Self::PerName`] — an\nacceptable, faster approximation only for genuinely granular pools."
   },
   {
-    "path": "#/$defs/d_0b497c64b6555b9cec33",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass",
-    "description": "Collateral asset classes per BCBS-IOSCO standards.\n\nAsset classes determine baseline haircuts and eligibility criteria.\nThe BCBS-IOSCO framework specifies minimum haircuts by asset class.\n\n# Reference\n\nBCBS-IOSCO \"Margin requirements for non-centrally cleared derivatives\" (2020)\nAnnex A: Standardized haircut schedule `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`"
-  },
-  {
-    "path": "#/$defs/d_0b497c64b6555b9cec33/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/0",
-    "const": "cash",
-    "description": "Cash in eligible currency"
-  },
-  {
-    "path": "#/$defs/d_0b497c64b6555b9cec33/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/1",
-    "const": "government_bonds",
-    "description": "Sovereign government bonds accepted as collateral."
-  },
-  {
-    "path": "#/$defs/d_0b497c64b6555b9cec33/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/2",
-    "const": "agency_bonds",
-    "description": "Debt issued or guaranteed by eligible agencies."
-  },
-  {
-    "path": "#/$defs/d_0b497c64b6555b9cec33/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/3",
-    "const": "covered_bonds",
-    "description": "Covered bonds meeting the applicable eligibility criteria."
-  },
-  {
-    "path": "#/$defs/d_0b497c64b6555b9cec33/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/4",
-    "const": "corporate_bonds",
-    "description": "Investment-grade corporate bonds accepted under the CSA."
-  },
-  {
-    "path": "#/$defs/d_0b497c64b6555b9cec33/oneOf/5",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/5",
-    "const": "equity",
-    "description": "Eligible listed equity collateral."
-  },
-  {
-    "path": "#/$defs/d_0b497c64b6555b9cec33/oneOf/6",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/6",
-    "const": "gold",
-    "description": "Eligible gold collateral."
-  },
-  {
-    "path": "#/$defs/d_0b497c64b6555b9cec33/oneOf/7",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/7",
-    "const": "mutual_funds",
-    "description": "Eligible mutual funds or exchange-traded funds."
-  },
-  {
     "path": "#/$defs/d_18f3ba1ec18ab2be13b2",
     "source": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#",
     "description": "Exact decimal encoded as a JSON string.",
@@ -389,35 +336,6 @@ export default [
     "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion.",
     "ref": "#/$defs/Currency",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency"
-  },
-  {
-    "path": "#/$defs/d_52f3de7bf3f05f795977",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginType",
-    "description": "Repo margin type.\n\nDifferent margin mechanisms offer varying levels of protection\nand operational complexity."
-  },
-  {
-    "path": "#/$defs/d_52f3de7bf3f05f795977/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginType/oneOf/0",
-    "const": "none",
-    "description": "No margining - fixed haircut only.\n\nSimplest approach where the haircut at inception is the only\nprotection mechanism. No margin calls during the life of the repo."
-  },
-  {
-    "path": "#/$defs/d_52f3de7bf3f05f795977/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginType/oneOf/1",
-    "const": "mark_to_market",
-    "description": "Mark-to-market margining with daily/periodic calls.\n\nCollateral is revalued periodically and margin calls are made\nwhen the coverage ratio falls below the margin ratio."
-  },
-  {
-    "path": "#/$defs/d_52f3de7bf3f05f795977/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginType/oneOf/2",
-    "const": "net_exposure",
-    "description": "Net exposure margining across a netting set.\n\nMultiple repos with the same counterparty are netted and\nmargin is calculated on the net position."
-  },
-  {
-    "path": "#/$defs/d_52f3de7bf3f05f795977/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginType/oneOf/3",
-    "const": "triparty",
-    "description": "Tri-party repo managed by a third-party agent.\n\nA tri-party agent (e.g., Bank of New York Mellon, J.P. Morgan)\nmanages collateral allocation, substitution, and margin calls."
   },
   {
     "path": "#/$defs/d_572ad1befb7d94914652",
@@ -693,27 +611,6 @@ export default [
     "description": "Simple interest (no compounding): r = (1/DF - 1) / t\n\nUsed for money market instruments with maturity < 1 year, including:\n- Interbank deposits\n- T-bills and commercial paper\n- SOFR, SONIA, €STR fixings\n\nTypically paired with ACT/360 (USD, EUR) or ACT/365F (GBP) day counts."
   },
   {
-    "path": "#/$defs/d_769dd4a1b38991719f61",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MaturityConstraints",
-    "description": "Maturity constraints for eligible collateral.\n\nSome CSAs restrict collateral based on remaining maturity to limit\nduration risk in the collateral portfolio."
-  },
-  {
-    "path": "#/$defs/d_769dd4a1b38991719f61/properties/max_remaining_years",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MaturityConstraints/properties/max_remaining_years",
-    "default": null,
-    "description": "Maximum remaining years to maturity (if any)",
-    "format": "double",
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_769dd4a1b38991719f61/properties/min_remaining_years",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MaturityConstraints/properties/min_remaining_years",
-    "default": null,
-    "description": "Minimum remaining years to maturity (if any)",
-    "format": "double",
-    "minimum": 0
-  },
-  {
     "path": "#/$defs/d_7dd9bdea4c4382f447f9",
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/Tenor",
     "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```"
@@ -822,21 +719,6 @@ export default [
     "description": "Instrument-owned pricing inputs.",
     "ref": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_911098148b688bb268ba/properties/margin_spec",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/Repo/properties/margin_spec",
-    "description": "Optional margin specification for mark-to-market margining.\n\nWhen present, enables margin call generation, collateral valuation,\nand margin interest calculations. See [`RepoMarginSpec`] for details."
-  },
-  {
-    "path": "#/$defs/d_911098148b688bb268ba/properties/margin_spec/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/Repo/properties/margin_spec/anyOf/0",
-    "ref": "#/$defs/RepoMarginSpec",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec"
-  },
-  {
-    "path": "#/$defs/d_911098148b688bb268ba/properties/margin_spec/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/Repo/properties/margin_spec/anyOf/1"
   },
   {
     "path": "#/$defs/d_911098148b688bb268ba/properties/maturity",
@@ -2079,36 +1961,6 @@ export default [
     "format": "double"
   },
   {
-    "path": "#/$defs/d_b32008096bd7f5db3ef6",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/EligibleCollateralSchedule",
-    "description": "Eligible collateral schedule with haircuts.\n\nDefines the complete set of collateral types accepted under a CSA\nor margin agreement, along with associated haircuts and constraints.\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CollateralEligibility, EligibleCollateralSchedule};\n\n// Start from a standard schedule (BCBS-IOSCO compliant)\nlet schedule = EligibleCollateralSchedule::bcbs_standard()?;\n# let _ = schedule;\n# Ok::<(), finstack_quant_core::Error>(())\n```"
-  },
-  {
-    "path": "#/$defs/d_b32008096bd7f5db3ef6/properties/default_haircut",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/EligibleCollateralSchedule/properties/default_haircut",
-    "description": "Default haircut for unlisted collateral (if accepted)\n\nIf None, only explicitly listed collateral types are accepted.",
-    "format": "double",
-    "maximum": 1,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_b32008096bd7f5db3ef6/properties/eligible",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/EligibleCollateralSchedule/properties/eligible",
-    "description": "List of eligible collateral types with haircuts"
-  },
-  {
-    "path": "#/$defs/d_b32008096bd7f5db3ef6/properties/eligible/items",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/EligibleCollateralSchedule/properties/eligible/items",
-    "ref": "#/$defs/CollateralEligibility",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility"
-  },
-  {
-    "path": "#/$defs/d_b32008096bd7f5db3ef6/properties/rehypothecation_allowed",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/EligibleCollateralSchedule/properties/rehypothecation_allowed",
-    "default": false,
-    "description": "Whether rehypothecation of posted collateral is permitted\n\nFor IM under BCBS-IOSCO rules, rehypothecation is prohibited.\nFor VM, rehypothecation may be permitted by bilateral agreement."
-  },
-  {
     "path": "#/$defs/d_b556bbeb1ecf96c44c5a",
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/Currency",
     "description": "ISO 4217 currency enumeration"
@@ -3210,63 +3062,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig"
   },
   {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility",
-    "description": "Single collateral eligibility entry.\n\nDefines eligibility criteria and haircut for a specific type of collateral."
-  },
-  {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/asset_class",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility/properties/asset_class",
-    "description": "Asset class",
-    "ref": "#/$defs/CollateralAssetClass",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass"
-  },
-  {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/concentration_limit",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility/properties/concentration_limit",
-    "description": "Concentration limit as fraction of total collateral (optional)\n\nE.g., 0.30 means max 30% of collateral can be this type.",
-    "format": "double",
-    "maximum": 1,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/fx_haircut_addon",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility/properties/fx_haircut_addon",
-    "default": 0,
-    "description": "Additional FX haircut for currency mismatch (decimal)\n\nApplied when collateral currency differs from settlement currency.",
-    "format": "double",
-    "maximum": 1,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/haircut",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility/properties/haircut",
-    "description": "Haircut as decimal (e.g., 0.02 = 2%)",
-    "format": "double",
-    "maximum": 1,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/maturity_constraints",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility/properties/maturity_constraints",
-    "description": "Remaining maturity constraints"
-  },
-  {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/maturity_constraints/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility/properties/maturity_constraints/anyOf/0",
-    "ref": "#/$defs/MaturityConstraints",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MaturityConstraints"
-  },
-  {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/maturity_constraints/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility/properties/maturity_constraints/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/min_rating",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralEligibility/properties/min_rating",
-    "description": "Minimum credit rating requirement (e.g., \"A-\", \"BBB\")\n\nIf None, no rating constraint applies."
-  },
-  {
     "path": "#/$defs/d_c57d9a07d1506e686bce",
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/repo"
   },
@@ -3341,75 +3136,6 @@ export default [
     "description": "Which valuation parameter to solve for.",
     "ref": "#/$defs/BreakevenTarget",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/BreakevenTarget"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec",
-    "description": "GMRA 2011 compliant repo margin specification.\n\nDefines margin maintenance parameters for repurchase agreements\nfollowing GMRA 2011 standards.\n\n# Example\n\n```\nuse finstack_quant_margin::types::{EligibleCollateralSchedule, MarginTenor, RepoMarginSpec, RepoMarginType};\n\nlet margin_spec = RepoMarginSpec {\n    margin_type: RepoMarginType::MarkToMarket,\n    margin_ratio: 1.02,           // 2% over-collateralization\n    margin_call_threshold: 0.01,  // 1% deviation triggers call\n    call_frequency: MarginTenor::Daily,\n    settlement_lag: 1,\n    pays_margin_interest: true,\n    margin_interest_rate: Some(0.05),\n    substitution_allowed: true,\n    eligible_substitutes: Some(EligibleCollateralSchedule::us_treasuries()?),\n};\n# Ok::<(), finstack_quant_core::Error>(())\n```\n\n# GMRA 2011 References\n\n- Paragraph 4: Margin Maintenance\n- Paragraph 5: Income Payments\n- Paragraph 8: Substitution\n- Annex I: Margin Ratio and Haircut"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/call_frequency",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/call_frequency",
-    "description": "Tenor of margin valuation and calls.",
-    "ref": "#/$defs/MarginTenor",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MarginTenor"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/eligible_substitutes",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/eligible_substitutes",
-    "description": "Eligible collateral for substitution (if allowed)."
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/eligible_substitutes/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/eligible_substitutes/anyOf/0",
-    "ref": "#/$defs/EligibleCollateralSchedule",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/EligibleCollateralSchedule"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/eligible_substitutes/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/eligible_substitutes/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/margin_call_threshold",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/margin_call_threshold",
-    "description": "Percentage deviation that triggers a margin call.\n\nE.g., 0.01 = 1% deviation from margin ratio triggers a call.\nIf the current ratio falls below `margin_ratio * (1 - threshold)`,\na margin call is generated.",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/margin_interest_rate",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/margin_interest_rate",
-    "description": "Margin interest rate (if applicable).\n\nTypically tied to overnight rates (Fed Funds, SONIA, ESTR).",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/margin_ratio",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/margin_ratio",
-    "description": "Margin ratio (e.g., 1.02 = 102% collateralization required).\n\nGMRA typically expresses this as the ratio of Market Value\nof Securities to Purchase Price.",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/margin_type",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/margin_type",
-    "description": "Type of margin mechanism.",
-    "ref": "#/$defs/RepoMarginType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginType"
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/pays_margin_interest",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/pays_margin_interest",
-    "description": "Whether margin interest is paid on cash margin transfers.\n\nUnder GMRA, the parties may agree to pay interest on\ncash margin transfers."
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/settlement_lag",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/settlement_lag",
-    "description": "Settlement lag for margin transfers (business days).\n\nGMRA standard is typically same-day (0) or next-day (1).",
-    "format": "uint32",
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_deef56e3a9e2f83fbb27/properties/substitution_allowed",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoMarginSpec/properties/substitution_allowed",
-    "description": "Whether collateral substitution is permitted.\n\nGMRA Paragraph 8 governs substitution rights."
   },
   {
     "path": "#/$defs/d_e49387f97c0f9d510642",
@@ -3493,35 +3219,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/BreakevenMode/oneOf/1",
     "const": "iterative",
     "description": "Brent root-find with a full reprice at the horizon date.\n\nCaptures convexity *and* the horizon change in sensitivity. Not\nsupported for [`BreakevenTarget::BaseCorrelation`], nor for\ncredit-curve instruments under `ZSpread`/`Oas` — see\n[`BreakevenTarget`] and the calculator docs for why."
-  },
-  {
-    "path": "#/$defs/d_f6d18e3949c44944cec9",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MarginTenor",
-    "description": "Margin call frequency.\n\nDetermines how often margin calls are made and collateral is exchanged.\nIndustry standard for OTC derivatives is daily under BCBS-IOSCO rules."
-  },
-  {
-    "path": "#/$defs/d_f6d18e3949c44944cec9/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MarginTenor/oneOf/0",
-    "const": "daily",
-    "description": "Daily margin calls (standard for OTC derivatives post-2016)"
-  },
-  {
-    "path": "#/$defs/d_f6d18e3949c44944cec9/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MarginTenor/oneOf/1",
-    "const": "weekly",
-    "description": "Weekly margin calls (pre-regulatory period)"
-  },
-  {
-    "path": "#/$defs/d_f6d18e3949c44944cec9/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MarginTenor/oneOf/2",
-    "const": "monthly",
-    "description": "Monthly margin calls (pre-regulatory period)"
-  },
-  {
-    "path": "#/$defs/d_f6d18e3949c44944cec9/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/MarginTenor/oneOf/3",
-    "const": "on_demand",
-    "description": "On-demand margin calls (used for repos and some bilateral agreements)"
   },
   {
     "path": "#/$defs/d_f80c8a31d359e1cb5dd4",

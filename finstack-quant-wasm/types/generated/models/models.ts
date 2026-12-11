@@ -128,22 +128,6 @@ export type BucketWeighting = "equal" | "dts";
  */
 export type BumpUnits = "rate_bp" | "percent" | "fraction" | "factor";
 /**
- * Classifies captured cashflows by economic meaning.
- *
- * These tags are diagnostic metadata only. They do not change pricing logic by
- * themselves.
- */
-export type CashflowType =
-  | "principal"
-  | "interest"
-  | "commitment_fee"
-  | "usage_fee"
-  | "facility_fee"
-  | "upfront_fee"
-  | "recovery"
-  | "mark_to_market"
-  | "other";
-/**
  * Finite JSON number in the closed interval `[0, 1]`.
  */
 export type ClosedUnitIntervalF64Wire = number;
@@ -4318,9 +4302,8 @@ export interface LeverageImpact {
  *
  * - Prices (`mid`, `bid`, `ask`) are in the instrument's native currency.
  * - `avg_daily_volume` is in shares/contracts per day.
- * - `avg_trade_size` is in shares/contracts per trade.
  * - `spread_volatility` is the standard deviation of the relative spread
- *   (spread / mid) over the observation window.
+ *   (spread / mid) by default; see [`SpreadVolatilityKind`].
  *
  * # References
  *
@@ -4336,10 +4319,6 @@ export interface LiquidityProfile {
    */
   avg_daily_volume: number;
   /**
-   * Average trade size in shares/contracts.
-   */
-  avg_trade_size: number;
-  /**
    * Best bid price.
    */
   bid: number;
@@ -4351,14 +4330,6 @@ export interface LiquidityProfile {
    * Mid-price (average of bid and ask).
    */
   mid: number;
-  /**
-   * Observation window in trading days for volume/spread statistics.
-   *
-   * Defaults to 20 (one calendar month) when omitted from the wire form.
-   * Used to qualify the statistical reliability of ADV and spread
-   * estimates.
-   */
-  observation_days?: number;
   /**
    * Standard deviation of the bid-ask spread.
    *
@@ -4918,8 +4889,8 @@ export interface SimulatedPath {
 /**
  * A single captured point along a Monte Carlo path.
  *
- * Captures the process state at a specific time step, together with any
- * cashflows emitted at that step and, optionally, a payoff snapshot.
+ * Captures the process state at a specific time step and, optionally, a
+ * payoff snapshot.
  *
  * # State Vector Layout
  *
@@ -4929,13 +4900,6 @@ export interface SimulatedPath {
  * [`PathDataset::state_var_keys`].
  */
 export interface PathPoint {
-  /**
-   * Typed cashflows generated at this time step as `(time, amount, type)`.
-   *
-   * Amounts follow the sign convention `positive = inflow`,
-   * `negative = outflow`.
-   */
-  cashflows?: [number, number, CashflowType][];
   /**
    * Optional payoff snapshot at this point.
    *

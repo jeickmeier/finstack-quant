@@ -232,24 +232,6 @@ pub struct LboExitBridge {
 }
 
 impl LboFundingResult {
-    /// Allocate proceeds to common equity using this entry funding bridge.
-    ///
-    /// # Arguments
-    /// * `enterprise_value` - Nonnegative exit EV in entry transaction currency.
-    /// * `net_debt` - Signed debt less cash on the same exit date and currency.
-    /// * `other_claims` - Signed nondebt claims ahead of common equity on that date.
-    ///
-    /// # Errors
-    /// Rejects mismatched currency, negative EV and unrepresentable results.
-    pub fn allocate_exit(
-        &self,
-        enterprise_value: Money,
-        net_debt: Money,
-        other_claims: Money,
-    ) -> Result<LboExitBridge> {
-        self.allocate_exit_with_schedule(enterprise_value, net_debt, other_claims, None, &[])
-    }
-
     fn allocate_exit_with_schedule(
         &self,
         enterprise_value: Money,

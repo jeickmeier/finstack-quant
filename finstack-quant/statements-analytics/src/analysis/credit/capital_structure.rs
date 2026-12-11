@@ -633,11 +633,10 @@ struct GatheredTranche<'a> {
 /// };
 /// use finstack_quant_statements::types::FinancialStatementInstrument;
 /// use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-/// use finstack_quant_statements::evaluator::StatementResult;
+/// use finstack_quant_statements::evaluator::{ResultCell, StatementResult};
 /// use finstack_quant_statements_analytics::analysis::{
 ///     capital_structure_summary, CapitalStructureSummaryConfig,
 /// };
-/// use indexmap::IndexMap;
 /// use time::macros::date;
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -670,10 +669,9 @@ struct GatheredTranche<'a> {
 /// );
 /// let mut results = StatementResult::new();
 /// results.cs_cashflows = Some(cashflows);
-/// results.set_series(
-///     "ebitda",
-///     quarters.iter().map(|id| (*id, 50.0)).collect::<IndexMap<_, _>>(),
-/// )?;
+/// for id in &quarters {
+///     results.set_cell("ebitda", *id, ResultCell::scalar(50.0)?);
+/// }
 ///
 /// let summary = capital_structure_summary(
 ///     &results,
@@ -1766,6 +1764,7 @@ fn share(part: Money, total: Money) -> Result<Option<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::dates::{Period, PeriodKind, build_periods};
     use finstack_quant_statements::capital_structure::{
         CashflowBreakdown, PaymentClassSpec, WaterfallSpec,

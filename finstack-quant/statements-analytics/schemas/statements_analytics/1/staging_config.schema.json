@@ -54,7 +54,7 @@
     },
     "rating_downgrade_notches": {
       "default": 3,
-      "description": "Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):\nexternal credit rating downgrade as a SICR indicator).\n\n[`classify_stage_from_curves`] fires [`StagingTrigger::RatingDowngrade`] when\n`position(current) - position(origination) >= rating_downgrade_notches`\non the configured scale (see [`Self::rating_scale_labels`]). Example:\n3 means a 3-notch downgrade from origination triggers SICR. A `0`\nthreshold disables the trigger entirely.",
+      "description": "Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):\nexternal credit rating downgrade as a SICR indicator).\n\nStaging fires [`StagingTrigger::RatingDowngrade`] when\n`position(current) - position(origination) >= rating_downgrade_notches`\non the configured scale (see [`Self::rating_scale_labels`]). Example:\n3 means a 3-notch downgrade from origination triggers SICR. A `0`\nthreshold disables the trigger entirely.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"

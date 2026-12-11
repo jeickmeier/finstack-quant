@@ -590,7 +590,6 @@ def variance_swap(index: int, suffix: str = "") -> tuple[VarianceSwap, str]:
         .observation_frequency("1D")
         .observation_calendar_id("USNY")
         .realized_var_method("close_to_close")
-        .price_series_policy("adjusted")
         .instrument_pricing_overrides({"market_quotes": {"implied_volatility": 0.20}})
         .side(side)
         .discount_curve_id("USD-OIS")

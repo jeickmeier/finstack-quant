@@ -5887,13 +5887,13 @@ export interface Covenant {
    */
   springing_condition?: SpringingCondition | null;
   /**
-   * How frequently the covenant is tested.
+   * Nominal test frequency, when the agreement records one.
    *
    * Descriptive metadata only: the engine does **not** enforce this
    * schedule. Callers control test dates by choosing when to invoke
    * [`super::CovenantEngine::evaluate`].
    */
-  test_frequency: Tenor;
+  test_frequency?: Tenor | null;
 }
 /**
  * Optional activation condition for springing covenants.
@@ -7560,10 +7560,6 @@ export interface CsaSpec {
    */
   calendar_id: string;
   /**
-   * Margin call timing parameters.
-   */
-  call_timing: MarginCallTiming;
-  /**
    * Discount curve ID for collateral valuation.
    *
    * Cash collateral is typically discounted at OIS/RFR rates.
@@ -7595,30 +7591,6 @@ export interface CsaSpec {
   vm_params: VmParameters;
 }
 /**
- * Margin call timing parameters.
- *
- * Specifies the operational timing for margin calls including
- * notification and dispute resolution windows.
- */
-export interface MarginCallTiming {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
-}
-/**
  * Eligible collateral schedule with haircuts.
  *
  * Defines the complete set of collateral types accepted under a CSA
@@ -7635,13 +7607,6 @@ export interface EligibleCollateralSchedule {
    * List of eligible collateral types with haircuts
    */
   eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Single collateral eligibility entry.

@@ -2036,10 +2036,6 @@ export type FinalPayoffType =
       };
     };
 /**
- * Explicit stochastic model policy for path-dependent equity structures.
- */
-export type EquityPathModel = "atm_term_gbm";
-/**
  * Inequality sense of an inclusive barrier touch.
  *
  * At a contractually eligible observation `x` of barrier `H` (finite, same
@@ -2801,13 +2797,6 @@ export type CollateralType =
       };
     };
 /**
- * Repo margin type.
- *
- * Different margin mechanisms offer varying levels of protection
- * and operational complexity.
- */
-export type RepoMarginType = "none" | "mark_to_market" | "net_exposure" | "triparty";
-/**
  * Regional ISDA CDS schedule family.
  *
  * Exact documentation clauses stay on the instrument or quote. This enum
@@ -2885,10 +2874,6 @@ export type CdsOptionStrike =
  * Lookback option type.
  */
 export type LookbackType = "fixed_strike" | "floating_strike";
-/**
- * Corporate-action treatment of historical equity price observations.
- */
-export type EquityPriceSeriesPolicy = "adjusted" | "raw";
 /**
  * Methods for calculating realized variance from price series.
  */
@@ -3747,7 +3732,6 @@ export type ExprNode =
  */
 export type Function =
   | "lag"
-  | "lead"
   | "diff"
   | "pct_change"
   | "cum_sum"
@@ -3836,22 +3820,6 @@ export type FxConversionPolicy = "cashflow_date" | "period_end";
  * How the holder leaves the bond on a [`BondWorkoutRow`]'s date.
  */
 export type WorkoutExitKind = "call" | "put" | "maturity";
-/**
- * Classifies captured cashflows by economic meaning.
- *
- * These tags are diagnostic metadata only. They do not change pricing logic by
- * themselves.
- */
-export type CashflowType =
-  | "principal"
-  | "interest"
-  | "commitment_fee"
-  | "usage_fee"
-  | "facility_fee"
-  | "upfront_fee"
-  | "recovery"
-  | "mark_to_market"
-  | "other";
 /**
  * Simplified funding leg specification for [`CmsSwap::from_schedule`].
  */
@@ -8967,13 +8935,6 @@ export interface Autocallable {
    */
   past_fixings?: [DateWire, number][];
   /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: EquityPathModel;
-  /**
    * Contractual payment dates for coupons and early redemption.
    *
    * Each entry corresponds to `observation_dates` at the same index.
@@ -10008,10 +9969,6 @@ export interface CsaSpec {
    */
   calendar_id: string;
   /**
-   * Margin call timing parameters.
-   */
-  call_timing: MarginCallTiming;
-  /**
    * Discount curve ID for collateral valuation.
    *
    * Cash collateral is typically discounted at OIS/RFR rates.
@@ -10043,30 +10000,6 @@ export interface CsaSpec {
   vm_params: VmParameters;
 }
 /**
- * Margin call timing parameters.
- *
- * Specifies the operational timing for margin calls including
- * notification and dispute resolution windows.
- */
-export interface MarginCallTiming {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
-}
-/**
  * Eligible collateral schedule with haircuts.
  *
  * Defines the complete set of collateral types accepted under a CSA
@@ -10083,13 +10016,6 @@ export interface EligibleCollateralSchedule {
    * List of eligible collateral types with haircuts
    */
   eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Single collateral eligibility entry.
@@ -11750,13 +11676,6 @@ export interface Repo {
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
   /**
-   * Optional margin specification for mark-to-market margining.
-   *
-   * When present, enables margin call generation, collateral valuation,
-   * and margin interest calculations. See [`RepoMarginSpec`] for details.
-   */
-  margin_spec?: RepoMarginSpec | null;
-  /**
    * Maturity date of the repo
    */
   maturity: DateWire;
@@ -11798,73 +11717,6 @@ export interface CollateralSpec {
    * Quantity/face value of collateral
    */
   quantity: number;
-}
-/**
- * GMRA 2011 compliant repo margin specification.
- *
- * Defines margin maintenance parameters for repurchase agreements
- * following GMRA 2011 standards.
- *
- * # GMRA 2011 References
- *
- * - Paragraph 4: Margin Maintenance
- * - Paragraph 5: Income Payments
- * - Paragraph 8: Substitution
- * - Annex I: Margin Ratio and Haircut
- */
-export interface RepoMarginSpec {
-  /**
-   * Tenor of margin valuation and calls.
-   */
-  call_frequency: MarginTenor;
-  /**
-   * Eligible collateral for substitution (if allowed).
-   */
-  eligible_substitutes?: EligibleCollateralSchedule | null;
-  /**
-   * Percentage deviation that triggers a margin call.
-   *
-   * E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-   * If the current ratio falls below `margin_ratio * (1 - threshold)`,
-   * a margin call is generated.
-   */
-  margin_call_threshold: number;
-  /**
-   * Margin interest rate (if applicable).
-   *
-   * Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-   */
-  margin_interest_rate?: number | null;
-  /**
-   * Margin ratio (e.g., 1.02 = 102% collateralization required).
-   *
-   * GMRA typically expresses this as the ratio of Market Value
-   * of Securities to Purchase Price.
-   */
-  margin_ratio: number;
-  /**
-   * Type of margin mechanism.
-   */
-  margin_type: RepoMarginType;
-  /**
-   * Whether margin interest is paid on cash margin transfers.
-   *
-   * Under GMRA, the parties may agree to pay interest on
-   * cash margin transfers.
-   */
-  pays_margin_interest: boolean;
-  /**
-   * Settlement lag for margin transfers (business days).
-   *
-   * GMRA standard is typically same-day (0) or next-day (1).
-   */
-  settlement_lag: number;
-  /**
-   * Whether collateral substitution is permitted.
-   *
-   * GMRA Paragraph 8 governs substitution rights.
-   */
-  substitution_allowed: boolean;
 }
 /**
  * Credit Default Swap instrument.
@@ -12991,15 +12843,6 @@ export interface VarianceSwap {
    * Resolved exactly in the same close series as the target bars.
    */
   previous_close_date?: DateWire | null;
-  /**
-   * Corporate-action policy applied to all historical price series.
-   *
-   * The selected policy is declarative: input series must already conform to
-   * it. `Adjusted` is appropriate for single-stock variance where splits
-   * must not create artificial returns; `Raw` is explicit for official index
-   * levels or contracts whose calculation agent retains raw observations.
-   */
-  price_series_policy: EquityPriceSeriesPolicy;
   /**
    * Method for calculating realized variance (defaults to CloseToClose)
    */
@@ -15391,13 +15234,6 @@ export interface CliquetOption {
    * cap/floor applied) and only the remaining future periods are simulated.
    */
   past_fixings?: [DateWire, number][];
-  /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: EquityPathModel;
   /**
    * Payoff aggregation type (default: Additive)
    */
@@ -20247,8 +20083,8 @@ export interface SimulatedPath {
 /**
  * A single captured point along a Monte Carlo path.
  *
- * Captures the process state at a specific time step, together with any
- * cashflows emitted at that step and, optionally, a payoff snapshot.
+ * Captures the process state at a specific time step and, optionally, a
+ * payoff snapshot.
  *
  * # State Vector Layout
  *
@@ -20258,13 +20094,6 @@ export interface SimulatedPath {
  * [`PathDataset::state_var_keys`].
  */
 export interface PathPoint {
-  /**
-   * Typed cashflows generated at this time step as `(time, amount, type)`.
-   *
-   * Amounts follow the sign convention `positive = inflow`,
-   * `negative = outflow`.
-   */
-  cashflows?: [number, number, CashflowType][];
   /**
    * Optional payoff snapshot at this point.
    *

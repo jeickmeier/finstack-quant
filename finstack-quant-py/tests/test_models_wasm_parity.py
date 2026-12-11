@@ -271,10 +271,8 @@ PROFILE = {
     "bid": 99.95,
     "ask": 100.05,
     "avg_daily_volume": 1_000_000.0,
-    "avg_trade_size": 500.0,
     "spread_volatility": 0.0002,
     "spread_volatility_kind": "relative",
-    "observation_days": 20,
 }
 TENORS = [1.0, 2.0, 5.0, 10.0]
 YIELDS = [
@@ -325,10 +323,8 @@ def _profile() -> liquidity.LiquidityProfile:
         bid=PROFILE["bid"],
         ask=PROFILE["ask"],
         avg_daily_volume=PROFILE["avg_daily_volume"],
-        avg_trade_size=PROFILE["avg_trade_size"],
         spread_volatility=PROFILE["spread_volatility"],
         spread_volatility_kind=PROFILE["spread_volatility_kind"],
-        observation_days=PROFILE["observation_days"],
     )
 
 

@@ -207,9 +207,6 @@ getters!(JsRepo, "Repo", |i| {
     /// Read the contract's discount curve id.
     /// @returns Discount curve identifier for valuation
     discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
-    /// Read the contract's margin spec.
-    /// @returns Optional margin specification for mark-to-market margining. When present, enables margin call generation, collateral valuation, and margin interest calculations. See RepoMarginSpec for details.
-    margin_spec as marginSpec: "NonNullable<generated.valuations.Repo['margin_spec']> | null" => json(i.margin_spec),
 });
 common_getters!(JsRepo, "Repo");
 to_builder_method!(
@@ -283,11 +280,6 @@ setters!(JsRepoBuilder, "RepoBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     discount_curve_id as discountCurveId: "string" => id,
-    /// Set the contract's margin spec.
-    /// @param value - Optional margin specification for mark-to-market margining. When present, enables margin call generation, collateral valuation, and margin interest calculations. See RepoMarginSpec for details.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    margin_spec as marginSpec: "NonNullable<generated.valuations.Repo['margin_spec']> | null" => opt_wire via margin_spec_opt,
 });
 common_setters!(JsRepoBuilder, "RepoBuilder");
 

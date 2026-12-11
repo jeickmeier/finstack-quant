@@ -1030,7 +1030,7 @@ export type DownturnMethod =
  *   cycle-average LGD that pins the effective LGD regardless of `base`.
  *   Because the pin would silently discard a scenario `lgd_override`,
  *   combining `ThroughTheCycle` with any scenario override is a validation
- *   error (see [`compute_ecl_weighted_from_curves`]).
+ *   error (see [`crate::analysis::compute_ecl_weighted`]).
  * - [`LgdType::Downturn`]: `LGD_eff = EclConfig::downturn_lgd.adjust(base)`,
  *   applied via [`DownturnLgd::adjust`] on top of `base` (so a scenario
  *   `lgd_override` sets the base and the downturn stress is layered on top
@@ -3702,13 +3702,13 @@ export interface Covenant {
    */
   springing_condition?: SpringingCondition | null;
   /**
-   * How frequently the covenant is tested.
+   * Nominal test frequency, when the agreement records one.
    *
    * Descriptive metadata only: the engine does **not** enforce this
    * schedule. Callers control test dates by choosing when to invoke
    * [`super::CovenantEngine::evaluate`].
    */
-  test_frequency: Tenor;
+  test_frequency?: Tenor | null;
 }
 /**
  * Optional activation condition for springing covenants.
@@ -3800,7 +3800,10 @@ export interface CovenantReport {
    */
   headroom_raw?: number | null;
   /**
-   * Audit stamp: numeric mode, rounding context, and FX policy in force.
+   * Audit stamp: numeric mode and rounding context of the configuration in
+   * force. Engine reports echo the engine's
+   * [`CovenantEngine::with_config`](crate::CovenantEngine::with_config)
+   * configuration; hand-built reports carry the default configuration.
    */
   meta?: ResultsMeta;
   /**
@@ -6390,44 +6393,6 @@ export interface RentRollOutputNodes {
   vacancy_loss_node: string;
 }
 /**
- * Rating-keyed map of cumulative PD curves.
- */
-export interface RatingPdMap {
-  /**
-   * Cumulative PD curves keyed by the rating label
-   * [`PdTermStructure::cumulative_pd`] looks up. Lookup uses the map
-   * key; the curve's own rating label need not match the key.
-   */
-  curves: {
-    [k: string]: RawPdCurve;
-  };
-}
-/**
- * Raw user-supplied PD term structure with linear interpolation.
- *
- * Use this when you have a discrete set of cumulative PD observations
- * (e.g., from internal rating model output) rather than a parametric
- * hazard curve or transition matrix.
- *
- * # Interpolation
- *
- * - Knots must be sorted by time and monotonically increasing in PD.
- * - For `t` before the first knot, cumulative PD is 0.
- * - For `t` after the last knot, cumulative PD is flat-extrapolated.
- * - Between knots, linear interpolation is applied.
- *
- * # Deserialization
- *
- * Deserialization is validating: JSON inputs go through the same invariant
- * checks as [`RawPdCurve::new`] (first knot at `(0.0, 0.0)`, strictly
- * increasing times, monotone PDs in `[0, 1]`) and unknown fields are
- * rejected.
- */
-export interface RawPdCurve {
-  knots: [number, number][];
-  rating: string;
-}
-/**
  * Recovery allocation results for a single valuation case.
  */
 export interface RecoveryCaseResult {
@@ -7370,7 +7335,7 @@ export interface StagingConfig {
    * Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
    * external credit rating downgrade as a SICR indicator).
    *
-   * [`classify_stage_from_curves`] fires [`StagingTrigger::RatingDowngrade`] when
+   * Staging fires [`StagingTrigger::RatingDowngrade`] when
    * `position(current) - position(origination) >= rating_downgrade_notches`
    * on the configured scale (see [`Self::rating_scale_labels`]). Example:
    * 3 means a 3-notch downgrade from origination triggers SICR. A `0`

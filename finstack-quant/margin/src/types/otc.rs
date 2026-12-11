@@ -215,7 +215,6 @@ impl OtcMarginSpec {
                     .to_im_params(ImMethodology::ClearingHouse, currency)?,
             ),
             eligible_collateral,
-            call_timing: registry.defaults.timing.ccp.clone(),
             collateral_curve_id: finstack_quant_core::types::CurveId::new(format!(
                 "{}-OIS",
                 currency

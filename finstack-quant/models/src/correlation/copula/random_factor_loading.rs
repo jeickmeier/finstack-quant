@@ -49,9 +49,8 @@
 //! - Random recovery and random-factor-loading extensions: `docs/REFERENCES.md#andersen-sidenius-2005-rfl`
 //!
 
-use super::{Copula, DEFAULT_QUADRATURE_ORDER, select_quadrature};
+use super::Copula;
 use finstack_quant_core::math::{
-    integration::GaussHermiteQuadrature,
     solver::BrentSolver,
     special_functions::{norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf},
 };
@@ -75,7 +74,6 @@ const CDF_CLIP: f64 = 10.0;
 /// - Effective loading is clamped to [0, 1], with exact boundary conditionals
 /// - The normal location is calibrated to the actual clipped second moment
 /// - CDF arguments are clipped to prevent overflow
-/// - Quadrature is cached for performance
 ///
 /// # References
 ///
@@ -83,12 +81,6 @@ const CDF_CLIP: f64 = 10.0;
 pub struct RandomFactorLoadingCopula {
     /// Volatility of the factor loading, clamped to [0, 0.5]
     loading_volatility: f64,
-    /// Quadrature order for integration
-    quadrature_order: u8,
-    /// Cached quadrature for outer integration (loading shock η)
-    outer_quadrature: GaussHermiteQuadrature,
-    /// Cached quadrature for inner integration (market factor Z)
-    inner_quadrature: GaussHermiteQuadrature,
     /// Last correlation/location pair, reused across conditional evaluations.
     /// The bounded cache avoids repeated calibration inside quadrature loops.
     location_cache: Mutex<Option<(u64, f64)>>,
@@ -96,12 +88,8 @@ pub struct RandomFactorLoadingCopula {
 
 impl Clone for RandomFactorLoadingCopula {
     fn clone(&self) -> Self {
-        let quadrature = select_quadrature(self.quadrature_order);
         Self {
             loading_volatility: self.loading_volatility,
-            quadrature_order: self.quadrature_order,
-            outer_quadrature: select_quadrature(self.quadrature_order),
-            inner_quadrature: quadrature,
             location_cache: Mutex::new(self.location_cache.lock().ok().and_then(|cache| *cache)),
         }
     }
@@ -111,7 +99,6 @@ impl std::fmt::Debug for RandomFactorLoadingCopula {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RandomFactorLoadingCopula")
             .field("loading_volatility", &self.loading_volatility)
-            .field("quadrature_order", &self.quadrature_order)
             .finish()
     }
 }
@@ -125,7 +112,7 @@ impl RandomFactorLoadingCopula {
     ///
     /// # Returns
     ///
-    /// An RFL copula using the default quadrature order.
+    /// An RFL copula with the given loading volatility.
     ///
     /// # Errors
     ///
@@ -145,12 +132,8 @@ impl RandomFactorLoadingCopula {
     /// ```
     pub fn new(loading_vol: f64) -> crate::correlation::Result<Self> {
         super::spec::validate_rfl_loading_volatility(loading_vol)?;
-        let order = DEFAULT_QUADRATURE_ORDER;
         Ok(Self {
             loading_volatility: loading_vol,
-            quadrature_order: order,
-            outer_quadrature: select_quadrature(order),
-            inner_quadrature: select_quadrature(order),
             location_cache: Mutex::new(None),
         })
     }
@@ -345,15 +328,6 @@ impl Copula for RandomFactorLoadingCopula {
         self.conditional_default_prob(default_threshold, &[systematic, mixing], correlation)
     }
 
-    fn integrate_fn(
-        &self,
-        f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-    ) -> finstack_quant_core::Result<f64> {
-        // Double integral: outer over loading shock η, inner over market Z
-        self.outer_quadrature
-            .integrate(|eta| self.inner_quadrature.integrate(|z| f(&[z, eta])))
-    }
-
     fn latent_variable(
         &self,
         systematic: f64,
@@ -497,11 +471,10 @@ mod tests {
         let correlation = 0.30;
 
         // E[P(default|Z,η)] should equal P(default)
-        let integrated_prob = copula
-            .integrate_fn(&|factors| {
-                Ok(copula.conditional_default_prob(threshold, factors, correlation))
-            })
-            .unwrap();
+        let integrated_prob = super::super::oracle::normals(2, 20, &|factors| {
+            Ok(copula.conditional_default_prob(threshold, factors, correlation))
+        })
+        .unwrap();
 
         assert!(
             (integrated_prob - pd).abs() < 0.01,

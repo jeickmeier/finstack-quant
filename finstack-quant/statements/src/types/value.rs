@@ -59,11 +59,6 @@ impl AmountOrScalar {
         matches!(self, Self::Amount(_))
     }
 
-    /// Check if this is a unitless scalar.
-    pub fn is_scalar(&self) -> bool {
-        matches!(self, Self::Scalar(_))
-    }
-
     /// Get the Money value if this is an amount.
     ///
     /// # Returns
@@ -158,7 +153,7 @@ mod tests {
     fn test_scalar_value() {
         let scalar = AmountOrScalar::scalar(0.15);
         assert_eq!(scalar.value(), 0.15);
-        assert!(scalar.is_scalar());
+        assert!(!scalar.is_amount());
         assert!(!scalar.is_amount());
         assert_eq!(scalar.currency(), None);
     }
@@ -169,7 +164,7 @@ mod tests {
             AmountOrScalar::amount(1_000_000.0, Currency::USD).expect("valid amount fixture");
         assert_eq!(amount.value(), 1_000_000.0);
         assert!(amount.is_amount());
-        assert!(!amount.is_scalar());
+        assert!(amount.is_amount());
         assert_eq!(amount.currency(), Some(Currency::USD));
     }
 
@@ -177,7 +172,7 @@ mod tests {
     fn test_from_f64() {
         let scalar: AmountOrScalar = 42.0.into();
         assert_eq!(scalar.value(), 42.0);
-        assert!(scalar.is_scalar());
+        assert!(!scalar.is_amount());
     }
 
     #[test]

@@ -198,11 +198,6 @@ impl MetricId {
     /// Measures how rate sensitivity changes when credit spreads move.
     pub const CrossGammaRatesCredit: Self = Self(Cow::Borrowed("cross_gamma_rates_credit"));
 
-    /// Cross-gamma between interest rates and implied volatility.
-    ///
-    /// Mixed second derivative: ∂²V / (∂r × ∂σ).
-    pub const CrossGammaRatesVol: Self = Self(Cow::Borrowed("cross_gamma_rates_vol"));
-
     /// Cross-gamma between spot price and implied volatility.
     ///
     /// Mixed second derivative ∂²V / (∂S × ∂σ), normalised to

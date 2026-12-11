@@ -3293,7 +3293,6 @@ export interface CovenantsNamespace {
    * springing condition.
    *
    * @param covenantType - `CovenantType` wire value, for example `{ max_debt_to_ebitda: { threshold: 4.5 } }`.
-   * @param testFrequency - `Tenor` wire object (`{ count, unit }`) recording how often the covenant is tested; it is metadata, the caller chooses each test date.
    * @param label - Instance label; it is the report key and must be unique within an engine on a test date.
    * @returns `Covenant` wire object.
    * @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
@@ -4817,7 +4816,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::spread` and the Python property
    * `LiquidityProfile.spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `ask - bid`, in price units.
    *
    * @example
@@ -4830,10 +4829,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileSpread(profile)); // 1
    * ```
@@ -4850,7 +4847,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::relative_spread` and the Python
    * property `LiquidityProfile.relative_spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `(ask - bid) / mid`, as a decimal fraction of the mid price.
    *
    * @example
@@ -4863,10 +4860,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileRelativeSpread(profile)); // 0.01
    * ```
@@ -4884,7 +4879,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::half_spread` and the Python property
    * `LiquidityProfile.half_spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `0.5 * (ask - bid)`, in price units.
    *
    * @example
@@ -4897,10 +4892,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileHalfSpread(profile)); // 0.5
    * ```
@@ -4920,7 +4913,7 @@ export interface ModelsLiquidityNamespace {
    * `"absolute"` one divides it by `mid`. Twin of the Rust
    * `LiquidityProfile::relative_spread_volatility` and the Python property
    * `LiquidityProfile.relative_spread_volatility`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns The spread standard deviation as a decimal fraction of the mid price.
    *
    * @example
@@ -4933,10 +4926,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileRelativeSpreadVolatility(profile)); // 0.0005
    * ```
@@ -4967,10 +4958,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * const params = { quantity: 10_000, horizon_days: 2, daily_volatility: 0.02, profile };
    * console.log(models.liquidity.tradeParamsEffectiveReferencePrice(params)); // 100
@@ -12297,14 +12286,15 @@ export interface ScenariosNamespace {
    * @param curveKind - Canonical discount, forward, par_cds or inflation family label.
    * @param curveIds - Ordered array of curve identifiers; empty input returns an empty array.
    * @param bp - Additive rate basis points.
-   * @param discountCurveId - Optional ParCDS discount curve copied onto every operation.
+   * @param discountCurveId - Optional ParCDS discount curve copied onto every operation; only
+   * valid with the par_cds family.
    * @returns An array of operations preserving identifier order.
    *
    * # Errors
    *
    * Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an
-   * unknown curve family, the commodity family (commodity curves take percentage shocks) or a
-   * non-finite bp.
+   * unknown curve family, the commodity family (commodity curves take percentage shocks), a
+   * discount curve with a family other than par_cds, or a non-finite bp.
    */
   readonly parallelBpMany: typeof wasm.parallelBpMany;
   /**

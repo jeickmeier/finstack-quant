@@ -263,8 +263,7 @@ export type SimmRiskClass =
  * Classifies the nature of a margin call for proper processing
  * and accounting treatment.
  */
-export type MarginCallType =
-  "initial_margin" | "variation_margin_post" | "variation_margin_collect" | "top_up" | "substitution";
+export type MarginCallType = "variation_margin_post" | "variation_margin_collect";
 /**
  * OTC derivative margin specifications including CSA terms, thresholds, and collateral eligibility. Covers ISDA CSA, BCBS-IOSCO regulatory margin, and CCP clearing requirements.
  */
@@ -342,13 +341,6 @@ export type SimmCreditSector =
  * Typed value of the required margin schema marker.
  */
 export type MarginSchema = "finstack_quant.margin/1";
-/**
- * Repo margin type.
- *
- * Different margin mechanisms offer varying levels of protection
- * and operational complexity.
- */
-export type RepoMarginType = "none" | "mark_to_market" | "net_exposure" | "triparty";
 /**
  * SA-CCR asset class for add-on computation.
  *
@@ -539,10 +531,6 @@ export interface CsaSpec {
    */
   calendar_id: string;
   /**
-   * Margin call timing parameters.
-   */
-  call_timing: MarginCallTiming;
-  /**
    * Discount curve ID for collateral valuation.
    *
    * Cash collateral is typically discounted at OIS/RFR rates.
@@ -574,30 +562,6 @@ export interface CsaSpec {
   vm_params: VmParameters;
 }
 /**
- * Margin call timing parameters.
- *
- * Specifies the operational timing for margin calls including
- * notification and dispute resolution windows.
- */
-export interface MarginCallTiming {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
-}
-/**
  * Eligible collateral schedule with haircuts.
  *
  * Defines the complete set of collateral types accepted under a CSA
@@ -614,13 +578,6 @@ export interface EligibleCollateralSchedule {
    * List of eligible collateral types with haircuts
    */
   eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Initial margin parameters.
@@ -1783,63 +1740,6 @@ export interface MvaResult {
    * Expected funding cost in reporting currency per calculation horizon.
    */
   mva: number;
-}
-/**
- * GMRA 2011 compliant repo margin specification.
- */
-export interface RepoMarginSpec {
-  /**
-   * Tenor of margin valuation and calls.
-   */
-  call_frequency: MarginTenor;
-  /**
-   * Eligible collateral for substitution (if allowed).
-   */
-  eligible_substitutes?: EligibleCollateralSchedule | null;
-  /**
-   * Percentage deviation that triggers a margin call.
-   *
-   * E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-   * If the current ratio falls below `margin_ratio * (1 - threshold)`,
-   * a margin call is generated.
-   */
-  margin_call_threshold: number;
-  /**
-   * Margin interest rate (if applicable).
-   *
-   * Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-   */
-  margin_interest_rate?: number | null;
-  /**
-   * Margin ratio (e.g., 1.02 = 102% collateralization required).
-   *
-   * GMRA typically expresses this as the ratio of Market Value
-   * of Securities to Purchase Price.
-   */
-  margin_ratio: number;
-  /**
-   * Type of margin mechanism.
-   */
-  margin_type: RepoMarginType;
-  /**
-   * Whether margin interest is paid on cash margin transfers.
-   *
-   * Under GMRA, the parties may agree to pay interest on
-   * cash margin transfers.
-   */
-  pays_margin_interest: boolean;
-  /**
-   * Settlement lag for margin transfers (business days).
-   *
-   * GMRA standard is typically same-day (0) or next-day (1).
-   */
-  settlement_lag: number;
-  /**
-   * Whether collateral substitution is permitted.
-   *
-   * GMRA Paragraph 8 governs substitution rights.
-   */
-  substitution_allowed: boolean;
 }
 /**
  * Netting set configuration for SA-CCR.

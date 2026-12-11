@@ -78,9 +78,7 @@ pub struct EclScenario {
 /// Compute probability-weighted ECL for an exposure from cumulative-PD schedules.
 ///
 /// This is the canonical measurement entry point for hosts that hold one
-/// cumulative-PD schedule per macro scenario. The rating-keyed term-structure
-/// path with a full [`super::engine::EclConfig`] is
-/// [`super::engine::compute_ecl_weighted_from_curves`].
+/// cumulative-PD schedule per macro scenario.
 ///
 /// The exposure's own `ead`, `undrawn`, `ccf`, `lgd`, `eir`,
 /// `remaining_maturity_years` and `ead_schedule` drive the calculation, so the

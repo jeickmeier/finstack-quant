@@ -67,7 +67,12 @@ class RequireCollateral(TypedDict):
 
 class CovenantConsequenceRequireCollateral(TypedDict):
     """
-    Require additional collateral
+    Require additional collateral.
+
+    Record-only: applying it records the consequence (and its
+    `description`) on the period's applied consequences, but the
+    capital-structure runtime makes no mechanical change — no collateral
+    balance, haircut or cash movement is modelled.
     """
 
     require_collateral: RequireCollateral
@@ -869,9 +874,9 @@ class CovenantDict(TypedDict):
     """
     Optional activation condition for springing covenants.
     """
-    test_frequency: Tenor
+    test_frequency: NotRequired[Tenor | None]
     """
-    How frequently the covenant is tested.
+    Nominal test frequency, when the agreement records one.
 
     Descriptive metadata only: the engine does **not** enforce this
     schedule. Callers control test dates by choosing when to invoke
@@ -1060,7 +1065,10 @@ class CovenantReportDict(TypedDict):
     """
     meta: NotRequired[ResultsMeta]
     """
-    Audit stamp: numeric mode, rounding context, and FX policy in force.
+    Audit stamp: numeric mode and rounding context of the configuration in
+    force. Engine reports echo the engine's
+    [`CovenantEngine::with_config`](crate::CovenantEngine::with_config)
+    configuration; hand-built reports carry the default configuration.
     """
     passed: bool
     """

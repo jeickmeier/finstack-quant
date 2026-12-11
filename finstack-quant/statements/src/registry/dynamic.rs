@@ -324,34 +324,6 @@ impl Registry {
         self.metrics.contains_key(qualified_id)
     }
 
-    /// List all metrics in a namespace.
-    ///
-    /// Returns an iterator over (qualified_id, metric).
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use finstack_quant_statements::registry::Registry;
-    ///
-    /// # fn main() -> finstack_quant_statements::Result<()> {
-    /// let mut registry = Registry::new();
-    /// registry.load_builtins()?;
-    ///
-    /// let fin_metrics: Vec<_> = registry.namespace("fin").collect();
-    /// assert!(fin_metrics.len() > 0);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn namespace<'a>(
-        &'a self,
-        namespace: &'a str,
-    ) -> impl Iterator<Item = (&'a str, &'a StoredMetric)> + 'a {
-        self.metrics
-            .iter()
-            .filter(move |(_id, m)| m.namespace == namespace)
-            .map(|(id, m)| (id.as_str(), m))
-    }
-
     /// Qualified identifiers of the current metrics in registration order.
     pub fn metric_ids(&self) -> impl Iterator<Item = &str> + '_ {
         self.metrics.keys().map(String::as_str)

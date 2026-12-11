@@ -494,21 +494,23 @@ class CalibrationEnvelope:
 
         Returns
         -------
-        dict[str, Any]
-            Quote payload keyed by quote-set name.
+        list[dict[str, Any]]
+            Flat list of serde-shaped market datums (quotes, fixings and other
+            observations) in envelope order.
         """
 
     @property
-    def prior_market(self) -> dict[str, Any] | None:
+    def prior_market(self) -> list[dict[str, Any]]:
         """
-        Prior market payload, or None.
+        Prior market objects (curves, surfaces and other already-built inputs).
 
         This property does not raise.
 
         Returns
         -------
-        dict[str, Any] | None
-            Prior market payload, or None.
+        list[dict[str, Any]]
+            Serde-shaped prior market objects in envelope order; an empty list
+            when the envelope carries none.
         """
 
     def content_hash(self) -> str:

@@ -1359,24 +1359,6 @@ class CashflowSpecFixed(TypedDict):
 
     fixed: FixedCouponSpec
 
-CashflowType: TypeAlias = Literal[
-    "principal",
-    "interest",
-    "commitment_fee",
-    "usage_fee",
-    "facility_fee",
-    "upfront_fee",
-    "recovery",
-    "mark_to_market",
-    "other",
-]
-"""
-Classifies captured cashflows by economic meaning.
-
-These tags are diagnostic metadata only. They do not change pricing logic by
-themselves.
-"""
-
 CatchUpMode: TypeAlias = Literal["full", "partial"]
 """
 Catch-up mode for GP profit sharing.
@@ -2591,16 +2573,6 @@ class EquityOptionExercise(TypedDict):
     Observed underlying level used to determine the fixed cash payoff.
     """
 
-EquityPathModel: TypeAlias = Literal["atm_term_gbm"]
-"""
-Explicit stochastic model policy for path-dependent equity structures.
-"""
-
-EquityPriceSeriesPolicy: TypeAlias = Literal["adjusted", "raw"]
-"""
-Corporate-action treatment of historical equity price observations.
-"""
-
 ErrorKind: TypeAlias = Literal["not_found", "validation", "computation"]
 """
 Coarse classification of an [`Error`] for host-language exception mapping.
@@ -2856,7 +2828,6 @@ Timing election for the dates of the explicit FCFF projection.
 
 Function: TypeAlias = Literal[
     "lag",
-    "lead",
     "diff",
     "pct_change",
     "cum_sum",
@@ -3652,31 +3623,6 @@ ManagementFeeType: TypeAlias = Literal["senior", "subordinated", "incentive"]
 """
 Type of management fee
 """
-
-class MarginCallTiming(TypedDict):
-    """
-    Margin call timing parameters.
-
-    Specifies the operational timing for margin calls including
-    notification and dispute resolution windows.
-    """
-
-    delivery_grace_days: int
-    """
-    Grace period for collateral delivery (business days)
-    """
-    dispute_resolution_days: int
-    """
-    Dispute resolution window (business days)
-    """
-    notification_deadline_hours: int
-    """
-    Notification deadline (hours after valuation, e.g., 13:00 local time)
-    """
-    response_deadline_hours: int
-    """
-    Response deadline (hours after notification)
-    """
 
 class MarginStep(TypedDict):
     """
@@ -4624,8 +4570,8 @@ class PathPoint(TypedDict):
     """
     A single captured point along a Monte Carlo path.
 
-    Captures the process state at a specific time step, together with any
-    cashflows emitted at that step and, optionally, a payoff snapshot.
+    Captures the process state at a specific time step and, optionally, a
+    payoff snapshot.
 
     # State Vector Layout
 
@@ -4635,13 +4581,6 @@ class PathPoint(TypedDict):
     [`PathDataset::state_var_keys`].
     """
 
-    cashflows: NotRequired[list[tuple[float, float, CashflowType] | list[float | CashflowType]]]
-    """
-    Typed cashflows generated at this time step as `(time, amount, type)`.
-
-    Amounts follow the sign convention `positive = inflow`,
-    `negative = outflow`.
-    """
     payoff_value: NotRequired[float | None]
     """
     Optional payoff snapshot at this point.
@@ -5895,14 +5834,6 @@ class RepLineDict(TypedDict):
     """
 
 RepoDayCountWire: TypeAlias = Literal["act_360", "act_365f"]
-
-RepoMarginType: TypeAlias = Literal["none", "mark_to_market", "net_exposure", "triparty"]
-"""
-Repo margin type.
-
-Different margin mechanisms offer varying levels of protection
-and operational complexity.
-"""
 
 class ReserveInterestDestinationWaterfall(TypedDict):
     """
@@ -9980,13 +9911,6 @@ class EligibleCollateralScheduleDict(TypedDict):
     """
     List of eligible collateral types with haircuts
     """
-    rehypothecation_allowed: NotRequired[bool]
-    """
-    Whether rehypothecation of posted collateral is permitted
-
-    For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-    For VM, rehypothecation may be permitted by bilateral agreement.
-    """
 
 class EndogenousHazardSpecDict(TypedDict):
     """
@@ -11931,74 +11855,6 @@ class Recipient(TypedDict):
     Weight for pro-rata distribution (None = equal weight)
     """
 
-class RepoMarginSpec(TypedDict):
-    """
-    GMRA 2011 compliant repo margin specification.
-
-    Defines margin maintenance parameters for repurchase agreements
-    following GMRA 2011 standards.
-
-    # GMRA 2011 References
-
-    - Paragraph 4: Margin Maintenance
-    - Paragraph 5: Income Payments
-    - Paragraph 8: Substitution
-    - Annex I: Margin Ratio and Haircut
-    """
-
-    call_frequency: MarginTenor
-    """
-    Tenor of margin valuation and calls.
-    """
-    eligible_substitutes: NotRequired[EligibleCollateralSchedule | None]
-    """
-    Eligible collateral for substitution (if allowed).
-    """
-    margin_call_threshold: float
-    """
-    Percentage deviation that triggers a margin call.
-
-    E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-    If the current ratio falls below `margin_ratio * (1 - threshold)`,
-    a margin call is generated.
-    """
-    margin_interest_rate: NotRequired[float | None]
-    """
-    Margin interest rate (if applicable).
-
-    Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-    """
-    margin_ratio: float
-    """
-    Margin ratio (e.g., 1.02 = 102% collateralization required).
-
-    GMRA typically expresses this as the ratio of Market Value
-    of Securities to Purchase Price.
-    """
-    margin_type: RepoMarginType
-    """
-    Type of margin mechanism.
-    """
-    pays_margin_interest: bool
-    """
-    Whether margin interest is paid on cash margin transfers.
-
-    Under GMRA, the parties may agree to pay interest on
-    cash margin transfers.
-    """
-    settlement_lag: int
-    """
-    Settlement lag for margin transfers (business days).
-
-    GMRA standard is typically same-day (0) or next-day (1).
-    """
-    substitution_allowed: bool
-    """
-    Whether collateral substitution is permitted.
-
-    GMRA Paragraph 8 governs substitution rights.
-    """
-
 class ReturnFloorSpec(TypedDict):
     """
     Guaranteed minimum-return call protection on a bond or loan.
@@ -13176,10 +13032,6 @@ class CsaSpecDict(TypedDict):
     calendar_id: str
     """
     Contractual business-day calendar for calls and settlements.
-    """
-    call_timing: MarginCallTiming
-    """
-    Margin call timing parameters.
     """
     collateral_curve_id: Id
     """
@@ -15122,13 +14974,6 @@ class RepoDict(TypedDict):
     """
     Instrument-owned pricing inputs.
     """
-    margin_spec: NotRequired[RepoMarginSpec | None]
-    """
-    Optional margin specification for mark-to-market margining.
-
-    When present, enables margin call generation, collateral valuation,
-    and margin interest calculations. See [`RepoMarginSpec`] for details.
-    """
     maturity: DateWire
     """
     Maturity date of the repo
@@ -16387,15 +16232,6 @@ class VarianceSwapDict(TypedDict):
     Contractual closing fixing immediately before the first Yang–Zhang target bar.
     Resolved exactly in the same close series as the target bars.
     """
-    price_series_policy: EquityPriceSeriesPolicy
-    """
-    Corporate-action policy applied to all historical price series.
-
-    The selected policy is declarative: input series must already conform to
-    it. `Adjusted` is appropriate for single-stock variance where splits
-    must not create artificial returns; `Raw` is explicit for official index
-    levels or contracts whose calculation agent retains raw observations.
-    """
     realized_var_method: NotRequired[RealizedVarMethod]
     """
     Method for calculating realized variance (defaults to CloseToClose)
@@ -17130,13 +16966,6 @@ class AutocallableDict(TypedDict):
     otherwise. Past fixings are evaluated deterministically (autocall,
     missed memory coupons, discrete knock-in monitoring) and only the
     remaining future observation dates are simulated.
-    """
-    path_model: EquityPathModel
-    """
-    Explicit path model selection.
-
-    `AtmTermGbm` is an ATM-term-structure approximation and does not model
-    equity strike skew; callers must opt into that limitation.
     """
     payment_dates: list[DateWire]
     """
@@ -18165,13 +17994,6 @@ class CliquetOptionDict(TypedDict):
     matching fixing here; pricing errors otherwise. Locked-in period
     returns are computed deterministically from these fixings (with local
     cap/floor applied) and only the remaining future periods are simulated.
-    """
-    path_model: EquityPathModel
-    """
-    Explicit path model selection.
-
-    `AtmTermGbm` is an ATM-term-structure approximation and does not model
-    equity strike skew; callers must opt into that limitation.
     """
     payoff_type: NotRequired[CliquetPayoffType]
     """
@@ -25561,7 +25383,6 @@ __all__ = [
     "CashflowRepresentation",
     "CashflowRow",
     "CashflowSpec",
-    "CashflowType",
     "CatchUpMode",
     "CccBucketRule",
     "CdsConvention",
@@ -25694,8 +25515,6 @@ __all__ = [
     "EquityMetricsFieldUnits",
     "EquityOption",
     "EquityOptionExercise",
-    "EquityPathModel",
-    "EquityPriceSeriesPolicy",
     "EquityTotalReturnFuture",
     "EquityTotalReturnSwap",
     "EquityUnderlyingParams",
@@ -25805,7 +25624,6 @@ __all__ = [
     "LossRecognition",
     "MakeWholeSpec",
     "ManagementFeeType",
-    "MarginCallTiming",
     "MarginStep",
     "MarginTenor",
     "MarketConditions",
@@ -25932,8 +25750,6 @@ __all__ = [
     "RepLine",
     "Repo",
     "RepoDayCountWire",
-    "RepoMarginSpec",
-    "RepoMarginType",
     "ReserveAccountSpec",
     "ReserveInterestDestination",
     "ReserveTarget",

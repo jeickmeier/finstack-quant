@@ -701,7 +701,7 @@ fn credit_assessment_period_index(
 /// # Examples
 ///
 /// ```rust
-/// # use finstack_quant_statements::evaluator::StatementResult;
+/// # use finstack_quant_statements::evaluator::{ResultCell, StatementResult};
 /// # use finstack_quant_core::dates::{Period, PeriodCalendar, PeriodId, PeriodPlan};
 /// # use finstack_quant_statements_analytics::analysis::{credit_assessment, CreditAssessmentConfig};
 /// let q4 = PeriodId::quarter(2025, 4)?;
@@ -713,7 +713,7 @@ fn credit_assessment_period_index(
 ///     is_actual: false,
 /// };
 /// results.periods = Some(PeriodPlan::new(PeriodCalendar::Gregorian, vec![period])?);
-/// results.set_scalar("total_debt", q4, 300.0)?;
+/// results.set_cell("total_debt", q4, ResultCell::scalar(300.0)?);
 /// let cfg = CreditAssessmentConfig::standard();
 /// let assessment = credit_assessment(&results, q4, &cfg)?;
 /// assert_eq!(assessment.period, "2025Q4");
@@ -922,6 +922,7 @@ impl CreditAssessment {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::dates::PeriodKind;
 
     /// Record every period a node has a value in as a result period; only the

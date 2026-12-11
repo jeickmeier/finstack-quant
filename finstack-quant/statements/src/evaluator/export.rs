@@ -238,7 +238,7 @@ mod tests {
                 currency: Currency::USD,
             },
         );
-        results.set_scalar("margin", month(3), 0.0).expect("finite");
+        results.set_cell("margin", month(3), ResultCell::scalar(0.0).expect("finite"));
         results.set_cell(
             "margin",
             month(4),
@@ -394,9 +394,11 @@ mod tests {
         results.periods =
             Some(finstack_quant_core::dates::build_periods("2025M03..M05", None).expect("plan"));
         for index in [5, 3, 4] {
-            results
-                .set_scalar("x", month(index), f64::from(index))
-                .expect("finite");
+            results.set_cell(
+                "x",
+                month(index),
+                ResultCell::scalar(f64::from(index)).expect("finite"),
+            );
         }
         assert_eq!(
             floats(&results.to_table_wide().expect("wide"), "x"),

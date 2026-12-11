@@ -107,7 +107,6 @@ def test_kyle_cost_and_trajectory_reject_invalid_risk_inputs(field: str, invalid
         bid=99.0,
         ask=101.0,
         avg_daily_volume=1_000_000.0,
-        avg_trade_size=100.0,
         spread_volatility=0.001,
     )
     volatility = invalid if field == "daily_volatility" else 0.02

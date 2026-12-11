@@ -33,7 +33,6 @@
 //!   Discrete Barrier Options." *Mathematical Finance*, 7(4), 325-349. `docs/REFERENCES.md#glasserman-2004-monte-carlo` `docs/REFERENCES.md#broadie-glasserman-kou-1997`
 //! - Haug, E. G. (2007). *The Complete Guide to Option Pricing Formulas*, Section 4.17. `docs/REFERENCES.md#haug-2007-option-formulas`
 
-use crate::EquityPathModel;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -119,11 +118,6 @@ pub struct Autocallable {
     pub spot_id: PriceId,
     /// Volatility surface ID for option pricing
     pub vol_surface_id: CurveId,
-    /// Explicit path model selection.
-    ///
-    /// `AtmTermGbm` is an ATM-term-structure approximation and does not model
-    /// equity strike skew; callers must opt into that limitation.
-    pub path_model: EquityPathModel,
     /// Optional dividend-yield scalar ID.
     ///
     /// `Some(id)`: lookup MUST succeed (a missing or non-unitless scalar
@@ -388,7 +382,6 @@ impl Autocallable {
             .discount_curve_id(CurveId::new("USD-OIS"))
             .spot_id("SPX-SPOT".into())
             .vol_surface_id(CurveId::new("SPX-VOL"))
-            .path_model(crate::EquityPathModel::AtmTermGbm)
             .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
             .attributes(Attributes::new())
             .build()
@@ -530,7 +523,6 @@ mod validation_tests {
             .discount_curve_id(CurveId::new("USD-OIS"))
             .spot_id("SPX-SPOT".into())
             .vol_surface_id(CurveId::new("SPX-VOL"))
-            .path_model(crate::EquityPathModel::AtmTermGbm)
             .div_yield_id_opt(None)
             .attributes(Attributes::new())
     }
@@ -643,17 +635,6 @@ mod validation_tests {
     fn builder_rejects_non_positive_cap_level() {
         let result = base_builder().cap_level(0.0).build();
         assert!(result.is_err(), "non-positive cap_level must be rejected");
-    }
-
-    #[test]
-    fn serde_requires_explicit_path_model() {
-        let option = base_builder().build().expect("valid autocallable");
-        let mut value = serde_json::to_value(option).expect("serialize");
-        value.as_object_mut().expect("object").remove("path_model");
-
-        let error = serde_json::from_value::<Autocallable>(value)
-            .expect_err("missing path model must fail");
-        assert!(error.to_string().contains("path_model"));
     }
 
     #[test]

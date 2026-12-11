@@ -168,8 +168,8 @@ pub mod credit_derivatives {
 /// Equity instruments and equity derivatives.
 pub mod equity {
     pub use finstack_quant_valuations_equity::{
-        EquityPathModel, EquityUnderlyingParams, autocallable, cliquet_option, dcf_equity,
-        equity_future, equity_future_option, equity_option, equity_total_return_future, equity_trs,
+        EquityUnderlyingParams, autocallable, cliquet_option, dcf_equity, equity_future,
+        equity_future_option, equity_option, equity_total_return_future, equity_trs,
         private_markets_fund, spot, variance_swap, vol_index_future, vol_index_future_option,
     };
 

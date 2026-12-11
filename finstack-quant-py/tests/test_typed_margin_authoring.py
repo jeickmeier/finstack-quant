@@ -24,7 +24,7 @@ from finstack_quant.valuations.instruments import InterestRateSwap
     [
         (ImMethodology.SIMM, "SIMM", "simm"),
         (MarginTenor.DAILY, "DAILY", "daily"),
-        (MarginCallType.INITIAL_MARGIN, "INITIAL_MARGIN", "initial_margin"),
+        (MarginCallType.VARIATION_MARGIN_POST, "VARIATION_MARGIN_POST", "variation_margin_post"),
         (CollateralAssetClass.CASH, "CASH", "cash"),
     ],
 )

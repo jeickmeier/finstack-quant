@@ -749,6 +749,7 @@ fn extract_metric_value(results: &StatementResult, node_id: &str, period: Period
 mod tests {
     use super::*;
     use crate::analysis::scenarios::types::ParameterSpec;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::PeriodId;
     use finstack_quant_core::money::Money;

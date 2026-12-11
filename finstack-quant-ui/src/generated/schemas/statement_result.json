@@ -1148,7 +1148,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Require additional collateral",
+          "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled.",
           "properties": {
             "require_collateral": {
               "additionalProperties": false,

@@ -24,7 +24,7 @@ fn test_model_spec_add_node() {
     );
 
     let node = NodeSpec::new("revenue", NodeType::Value);
-    model.add_node(node);
+    model.nodes.insert(node.node_id.clone(), node);
 
     assert_eq!(model.nodes.len(), 1);
     assert!(model.has_node("revenue"));
@@ -48,7 +48,7 @@ fn test_model_spec_get_node_mut() {
     );
 
     let node = NodeSpec::new("revenue", NodeType::Value);
-    model.add_node(node);
+    model.nodes.insert(node.node_id.clone(), node);
 
     // Get mutable reference and modify
     if let Some(node_mut) = model.get_node_mut("revenue") {
@@ -79,7 +79,7 @@ fn test_model_spec_get_node_immutable() {
     );
 
     let node = NodeSpec::new("revenue", NodeType::Value).with_name("Revenue");
-    model.add_node(node);
+    model.nodes.insert(node.node_id.clone(), node);
 
     let node_ref = model.get_node("revenue");
     assert!(node_ref.is_some());
@@ -106,7 +106,7 @@ fn test_model_spec_has_node() {
     assert!(!model.has_node("revenue"));
 
     let node = NodeSpec::new("revenue", NodeType::Value);
-    model.add_node(node);
+    model.nodes.insert(node.node_id.clone(), node);
 
     assert!(model.has_node("revenue"));
     assert!(!model.has_node("cogs"));
@@ -563,7 +563,9 @@ fn test_financial_model_nodes_keyed_by_node_id() {
         )
         .expect("valid period plan"),
     );
-    model.add_node(NodeSpec::new("revenue", NodeType::Value));
+    model
+        .nodes
+        .insert("revenue".into(), NodeSpec::new("revenue", NodeType::Value));
 
     // nodes map is keyed by NodeId
     let key = NodeId::from("revenue");

@@ -14239,7 +14239,6 @@ export type Id249 = string;
  */
 export type Function =
   | "lag"
-  | "lead"
   | "diff"
   | "pct_change"
   | "cum_sum"
@@ -15369,20 +15368,6 @@ export type DynamicRecoveryModel =
       };
     };
 /**
- * Explicit stochastic model policy for path-dependent equity structures.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "EquityPathModel".
- */
-export type EquityPathModel = "atm_term_gbm";
-/**
- * Corporate-action treatment of historical equity price observations.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "EquityPriceSeriesPolicy".
- */
-export type EquityPriceSeriesPolicy = "adjusted" | "raw";
-/**
  * Exercise schedule convention for option models.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
@@ -16250,16 +16235,6 @@ export type RecipientType =
  * via the `definition` "RepoDayCountWire".
  */
 export type RepoDayCountWire = "act_360" | "act_365f";
-/**
- * Repo margin type.
- *
- * Different margin mechanisms offer varying levels of protection
- * and operational complexity.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "RepoMarginType".
- */
-export type RepoMarginType = "none" | "mark_to_market" | "net_exposure" | "triparty";
 /**
  * Where the interest earned on the deal reserve account is paid.
  *
@@ -17651,8 +17626,6 @@ export interface SharedDefs {
   EquityFutureOption?: EquityFutureOption;
   EquityOption?: EquityOption;
   EquityOptionExercise?: EquityOptionExercise;
-  EquityPathModel?: EquityPathModel;
-  EquityPriceSeriesPolicy?: EquityPriceSeriesPolicy;
   EquityTotalReturnFuture?: EquityTotalReturnFuture;
   EquityTotalReturnSwap?: EquityTotalReturnSwap;
   EquityUnderlyingParams?: EquityUnderlyingParams1;
@@ -17738,7 +17711,6 @@ export interface SharedDefs {
   LossRecognition?: LossRecognition;
   MakeWholeSpec?: MakeWholeSpec;
   ManagementFeeType?: ManagementFeeType;
-  MarginCallTiming?: MarginCallTiming1;
   MarginStep?: MarginStep;
   MarginTenor?: MarginTenor;
   MarketConditions?: MarketConditions1;
@@ -17818,8 +17790,6 @@ export interface SharedDefs {
   RepLine?: RepLine;
   Repo?: Repo;
   RepoDayCountWire?: RepoDayCountWire;
-  RepoMarginSpec?: RepoMarginSpec;
-  RepoMarginType?: RepoMarginType;
   ReserveAccountSpec?: ReserveAccountSpec;
   ReserveInterestDestination?: ReserveInterestDestination;
   ReserveTarget?: ReserveTarget;
@@ -31148,13 +31118,6 @@ export interface Autocallable {
    */
   past_fixings?: [Date1, number][];
   /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: "atm_term_gbm";
-  /**
    * Contractual payment dates for coupons and early redemption.
    *
    * Each entry corresponds to `observation_dates` at the same index.
@@ -34295,7 +34258,6 @@ export interface CsaSpec {
    * Contractual business-day calendar for calls and settlements.
    */
   calendar_id: string;
-  call_timing: MarginCallTiming;
   collateral_curve_id: Id54;
   eligible_collateral: EligibleCollateralSchedule;
   /**
@@ -34310,27 +34272,6 @@ export interface CsaSpec {
    */
   im_params?: ImParameters | null;
   vm_params: VmParameters;
-}
-/**
- * Margin call timing parameters.
- */
-export interface MarginCallTiming {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
 }
 /**
  * Eligible collateral schedule.
@@ -34348,13 +34289,6 @@ export interface EligibleCollateralSchedule {
    * List of eligible collateral types with haircuts
    */
   eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Single collateral eligibility entry.
@@ -40443,13 +40377,6 @@ export interface Repo {
   haircut: number;
   id: Id96;
   instrument_pricing_overrides?: InstrumentPricingOverrides28;
-  /**
-   * Optional margin specification for mark-to-market margining.
-   *
-   * When present, enables margin call generation, collateral valuation,
-   * and margin interest calculations. See [`RepoMarginSpec`] for details.
-   */
-  margin_spec?: RepoMarginSpec | null;
   maturity: Date87;
   metric_pricing_overrides?: MetricPricingOverrides28;
   repo_rate: Decimal31;
@@ -40678,134 +40605,6 @@ export interface CollateralSpec {
 export interface InstrumentPricingOverrides28 {
   market_quotes?: DB0A5Fc543381Da6A5722;
   model_config?: D_572Ad1Befb7D94914652;
-}
-/**
- * GMRA 2011 compliant repo margin specification.
- *
- * Defines margin maintenance parameters for repurchase agreements
- * following GMRA 2011 standards.
- *
- * # Example
- *
- * ```
- * use finstack_quant_margin::types::{EligibleCollateralSchedule, MarginTenor, RepoMarginSpec, RepoMarginType};
- *
- * let margin_spec = RepoMarginSpec {
- *     margin_type: RepoMarginType::MarkToMarket,
- *     margin_ratio: 1.02,           // 2% over-collateralization
- *     margin_call_threshold: 0.01,  // 1% deviation triggers call
- *     call_frequency: MarginTenor::Daily,
- *     settlement_lag: 1,
- *     pays_margin_interest: true,
- *     margin_interest_rate: Some(0.05),
- *     substitution_allowed: true,
- *     eligible_substitutes: Some(EligibleCollateralSchedule::us_treasuries()?),
- * };
- * # Ok::<(), finstack_quant_core::Error>(())
- * ```
- *
- * # GMRA 2011 References
- *
- * - Paragraph 4: Margin Maintenance
- * - Paragraph 5: Income Payments
- * - Paragraph 8: Substitution
- * - Annex I: Margin Ratio and Haircut
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "RepoMarginSpec".
- */
-export interface RepoMarginSpec {
-  /**
-   * Tenor of margin valuation and calls.
-   */
-  call_frequency: "daily" | "weekly" | "monthly" | "on_demand";
-  /**
-   * Eligible collateral for substitution (if allowed).
-   */
-  eligible_substitutes?: EligibleCollateralSchedule1 | null;
-  /**
-   * Percentage deviation that triggers a margin call.
-   *
-   * E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-   * If the current ratio falls below `margin_ratio * (1 - threshold)`,
-   * a margin call is generated.
-   */
-  margin_call_threshold: number;
-  /**
-   * Margin interest rate (if applicable).
-   *
-   * Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-   */
-  margin_interest_rate?: number | null;
-  /**
-   * Margin ratio (e.g., 1.02 = 102% collateralization required).
-   *
-   * GMRA typically expresses this as the ratio of Market Value
-   * of Securities to Purchase Price.
-   */
-  margin_ratio: number;
-  /**
-   * Type of margin mechanism.
-   */
-  margin_type: "none" | "mark_to_market" | "net_exposure" | "triparty";
-  /**
-   * Whether margin interest is paid on cash margin transfers.
-   *
-   * Under GMRA, the parties may agree to pay interest on
-   * cash margin transfers.
-   */
-  pays_margin_interest: boolean;
-  /**
-   * Settlement lag for margin transfers (business days).
-   *
-   * GMRA standard is typically same-day (0) or next-day (1).
-   */
-  settlement_lag: number;
-  /**
-   * Whether collateral substitution is permitted.
-   *
-   * GMRA Paragraph 8 governs substitution rights.
-   */
-  substitution_allowed: boolean;
-}
-/**
- * Eligible collateral schedule with haircuts.
- *
- * Defines the complete set of collateral types accepted under a CSA
- * or margin agreement, along with associated haircuts and constraints.
- *
- * # Example
- *
- * ```
- * use finstack_quant_margin::types::{CollateralEligibility, EligibleCollateralSchedule};
- *
- * // Start from a standard schedule (BCBS-IOSCO compliant)
- * let schedule = EligibleCollateralSchedule::bcbs_standard()?;
- * # let _ = schedule;
- * # Ok::<(), finstack_quant_core::Error>(())
- * ```
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "EligibleCollateralSchedule".
- */
-export interface EligibleCollateralSchedule1 {
-  /**
-   * Default haircut for unlisted collateral (if accepted)
-   *
-   * If None, only explicitly listed collateral types are accepted.
-   */
-  default_haircut?: number | null;
-  /**
-   * List of eligible collateral types with haircuts
-   */
-  eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Metric-time pricing configuration.
@@ -43136,15 +42935,6 @@ export interface VarianceSwap {
    * Resolved exactly in the same close series as the target bars.
    */
   previous_close_date?: Date1 | null;
-  /**
-   * Corporate-action policy applied to all historical price series.
-   *
-   * The selected policy is declarative: input series must already conform to
-   * it. `Adjusted` is appropriate for single-stock variance where splits
-   * must not create artificial returns; `Raw` is explicit for official index
-   * levels or contracts whose calculation agent retains raw observations.
-   */
-  price_series_policy: "adjusted" | "raw";
   /**
    * Method for calculating realized variance (defaults to CloseToClose)
    */
@@ -49887,13 +49677,6 @@ export interface CliquetOption {
    * cap/floor applied) and only the remaining future periods are simulated.
    */
   past_fixings?: [Date1, number][];
-  /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: "atm_term_gbm";
   /**
    * Payoff aggregation type (default: Additive)
    */
@@ -59620,7 +59403,7 @@ export interface CreditParams1 {
  * # Example
  *
  * ```
- * use finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, MarginCallTiming, ImMethodology, MarginTenor};
+ * use finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, ImMethodology, MarginTenor};
  * use finstack_quant_core::currency::Currency;
  * use finstack_quant_core::money::Money;
  *
@@ -59631,7 +59414,6 @@ export interface CreditParams1 {
  *     vm_params: VmParameters::regulatory_standard(Currency::USD)?,
  *     im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),
  *     eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,
- *     call_timing: MarginCallTiming::regulatory_standard()?,
  *     collateral_curve_id: "USD-OIS".into(),
  *     calendar_id: "usny".into(),
  * };
@@ -59648,7 +59430,6 @@ export interface CsaSpec1 {
    * Contractual business-day calendar for calls and settlements.
    */
   calendar_id: string;
-  call_timing: MarginCallTiming;
   collateral_curve_id: Id54;
   eligible_collateral: EligibleCollateralSchedule;
   /**
@@ -59735,6 +59516,38 @@ export interface EligibilityRule1 {
    * Collateral maturing after this date is ineligible.
    */
   max_maturity?: Date1 | null;
+}
+/**
+ * Eligible collateral schedule with haircuts.
+ *
+ * Defines the complete set of collateral types accepted under a CSA
+ * or margin agreement, along with associated haircuts and constraints.
+ *
+ * # Example
+ *
+ * ```
+ * use finstack_quant_margin::types::{CollateralEligibility, EligibleCollateralSchedule};
+ *
+ * // Start from a standard schedule (BCBS-IOSCO compliant)
+ * let schedule = EligibleCollateralSchedule::bcbs_standard()?;
+ * # let _ = schedule;
+ * # Ok::<(), finstack_quant_core::Error>(())
+ * ```
+ *
+ * This interface was referenced by `SharedDefs`'s JSON-Schema
+ * via the `definition` "EligibleCollateralSchedule".
+ */
+export interface EligibleCollateralSchedule1 {
+  /**
+   * Default haircut for unlisted collateral (if accepted)
+   *
+   * If None, only explicitly listed collateral types are accepted.
+   */
+  default_haircut?: number | null;
+  /**
+   * List of eligible collateral types with haircuts
+   */
+  eligible: CollateralEligibility[];
 }
 /**
  * Structured equity bridge for converting Enterprise Value to Equity Value.
@@ -60227,33 +60040,6 @@ export interface ListedFutureTerms7 {
    * Optional official final settlement price, in price points.
    */
   settlement_price?: number | null;
-}
-/**
- * Margin call timing parameters.
- *
- * Specifies the operational timing for margin calls including
- * notification and dispute resolution windows.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "MarginCallTiming".
- */
-export interface MarginCallTiming1 {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
 }
 /**
  * Market conditions that affect prepayment behavior.

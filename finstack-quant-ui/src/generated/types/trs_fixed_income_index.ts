@@ -1305,7 +1305,6 @@ export interface D_72Bebdd64B882Acecf70 {
    * Contractual business-day calendar for calls and settlements.
    */
   calendar_id: string;
-  call_timing: D_503F723B17F0C04Aff30;
   collateral_curve_id: Id3;
   eligible_collateral: DA3C7E8A7D8Ac959E6C3D;
   /**
@@ -1320,27 +1319,6 @@ export interface D_72Bebdd64B882Acecf70 {
    */
   im_params?: D_16219Cd83Aea7D546C03 | null;
   vm_params: DB3867D24415E3Fb4E481;
-}
-/**
- * Margin call timing parameters.
- */
-export interface D_503F723B17F0C04Aff30 {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
 }
 /**
  * Eligible collateral schedule.
@@ -1358,13 +1336,6 @@ export interface DA3C7E8A7D8Ac959E6C3D {
    * List of eligible collateral types with haircuts
    */
   eligible: D_6C21Eb710465Cd65057E[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Single collateral eligibility entry.

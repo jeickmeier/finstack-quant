@@ -593,27 +593,6 @@ class CsaSpec(_FactoryOnly):
         ...
 
     @property
-    def call_timing(self) -> dict[str, int]:
-        """
-        Margin-call timing terms.
-
-        Returns
-        -------
-        dict[str, int]
-            Keys ``notification_deadline_hours``, ``response_deadline_hours``, ``dispute_resolution_days``, ``delivery_grace_days``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-
-        Examples
-        --------
-        >>> sorted(CsaSpec.usd_regulatory().call_timing)[:2]
-        ['delivery_grace_days', 'dispute_resolution_days']
-        """
-        ...
-
-    @property
     def requires_im(self) -> bool:
         """
         Whether this CSA requires initial margin.
@@ -891,26 +870,6 @@ class CsaSpecBuilder(_FactoryOnly):
         """
         ...
 
-    def call_timing(self, value: dict[str, int]) -> CsaSpecBuilder:
-        """Set the agreement's call timing.
-
-        Parameters
-        ----------
-        value : dict[str, int]
-            Hour and business-day fields for the canonical margin call and dispute windows.
-
-        Returns
-        -------
-        CsaSpecBuilder
-            Active builder carrying the specified terms.
-
-        Raises
-        ------
-        ValueError
-            If the supplied term is malformed or the builder was consumed.
-        """
-        ...
-
 class EligibleCollateralSchedule(_FactoryOnly):
     """
     Eligible collateral schedule with haircuts.
@@ -955,8 +914,8 @@ class EligibleCollateralSchedule(_FactoryOnly):
         Examples
         --------
         >>> schedule = EligibleCollateralSchedule.cash_only()
-        >>> (schedule.eligible_count, schedule.rehypothecation_allowed)
-        (1, False)
+        >>> schedule.eligible_count
+        1
         """
         ...
 
@@ -1088,27 +1047,6 @@ class EligibleCollateralSchedule(_FactoryOnly):
         Examples
         --------
         >>> isinstance(EligibleCollateralSchedule.cash_only().to_json(), str)
-        True
-        """
-        ...
-
-    @property
-    def rehypothecation_allowed(self) -> bool:
-        """
-        Whether rehypothecation is allowed.
-
-        Returns
-        -------
-        bool
-            Rehypothecation flag.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-
-        Examples
-        --------
-        >>> isinstance(EligibleCollateralSchedule.cash_only().rehypothecation_allowed, bool)
         True
         """
         ...

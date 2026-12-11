@@ -385,7 +385,10 @@ pub fn financial_model() -> FinancialModelSpec {
             AmountOrScalar::Scalar(1_000_000.0 * (1.0 + i as f64 * 0.05)),
         );
     }
-    model.add_node(NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values));
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values),
+    );
 
     let mut cogs_values = IndexMap::new();
     for (i, period) in periods.iter().enumerate() {
@@ -394,13 +397,19 @@ pub fn financial_model() -> FinancialModelSpec {
             AmountOrScalar::Scalar(600_000.0 * (1.0 + i as f64 * 0.04)),
         );
     }
-    model.add_node(NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values));
+    model.nodes.insert(
+        "COGS".into(),
+        NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values),
+    );
 
     let mut rate_values = IndexMap::new();
     for period in &periods {
         rate_values.insert(period.id, AmountOrScalar::Scalar(0.045));
     }
-    model.add_node(NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values));
+    model.nodes.insert(
+        "InterestRate".into(),
+        NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values),
+    );
 
     model
 }

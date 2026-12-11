@@ -120,7 +120,7 @@ pub use calendar::calendars_generated::WEEKENDS_ONLY;
 mod schedule;
 
 pub use schedule::builder::ScheduleBuilder;
-pub use schedule::spec::{NominalReference, ScheduleSpec};
+pub use schedule::spec::ScheduleSpec;
 pub use schedule::types::{GridMode, Schedule, StubKind};
 
 mod imm;

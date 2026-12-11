@@ -1,15 +1,8 @@
 //! Versioned persistence envelope for factor-model configuration.
 
-use finstack_quant_core::contract::{
-    ContractDescriptor, ContractError, LoadLimits, ValidationReport,
-};
 use serde::{Deserialize, Serialize};
 
 use crate::FactorModelConfig;
-
-/// Persistence contract for [`FactorModelConfigEnvelope`].
-pub(crate) const FACTOR_MODEL_CONFIG_CONTRACT: ContractDescriptor =
-    ContractDescriptor::new("finstack_quant.factor_model_config");
 
 /// Exact schema marker accepted by [`FactorModelConfigEnvelope`].
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
@@ -48,40 +41,5 @@ impl FactorModelConfigEnvelope {
             schema: FactorModelConfigSchema::CURRENT,
             config,
         }
-    }
-
-    /// Compute the versioned SHA-256 hash of this envelope's canonical JSON.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the configuration contains a non-finite number or
-    /// cannot be serialized to the core canonical JSON representation.
-    pub fn content_hash(&self) -> finstack_quant_core::Result<String> {
-        finstack_quant_core::canonical::content_hash(self)
-    }
-
-    /// Load and validate a persisted factor-model configuration envelope.
-    ///
-    /// # Arguments
-    ///
-    /// * `bytes` - Complete UTF-8 JSON encoding of a factor-model envelope.
-    /// * `limits` - Resource policy bounding input size, JSON depth, and
-    ///   retained diagnostics.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ContractError`] for malformed JSON, resource-limit failures,
-    /// missing, malformed, or unsupported schema markers, invalid envelope
-    /// shape, or factor-universe validation failures.
-    pub fn from_slice_strict(
-        bytes: &[u8],
-        limits: &LoadLimits,
-    ) -> Result<(FactorModelConfig, ValidationReport), ContractError> {
-        let envelope: Self = FACTOR_MODEL_CONFIG_CONTRACT.decode(bytes, limits)?;
-        envelope
-            .config
-            .validate()
-            .map_err(|error| FACTOR_MODEL_CONFIG_CONTRACT.semantic_error(error, limits))?;
-        Ok((envelope.config, ValidationReport::default()))
     }
 }

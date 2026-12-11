@@ -372,7 +372,14 @@ export interface D_73E2A3D0B082Dde59923 {
    * Optional activation condition for springing covenants.
    */
   springing_condition?: DA9069F9359594Ad82F56 | null;
-  test_frequency: DAfd0C826962E4F0C27Cd;
+  /**
+   * Nominal test frequency, when the agreement records one.
+   *
+   * Descriptive metadata only: the engine does **not** enforce this
+   * schedule. Callers control test dates by choosing when to invoke
+   * [`super::CovenantEngine::evaluate`].
+   */
+  test_frequency?: DAfd0C826962E4F0C27Cd | null;
 }
 /**
  * Optional activation condition for springing covenants.
@@ -395,11 +402,28 @@ export interface DA9069F9359594Ad82F56 {
       };
 }
 /**
- * How frequently the covenant is tested.
+ * A parsed tenor representing a time period.
  *
- * Descriptive metadata only: the engine does **not** enforce this
- * schedule. Callers control test dates by choosing when to invoke
- * [`super::CovenantEngine::evaluate`].
+ * Tenors are commonly used in financial markets to specify maturities,
+ * payment frequencies, and rate fixing periods.
+ *
+ * # Examples
+ *
+ * ```rust
+ * use finstack_quant_core::dates::{Tenor, TenorUnit};
+ * # fn main() -> finstack_quant_core::Result<()> {
+ *
+ * let tenor = Tenor::new(3, TenorUnit::Months).expect("valid tenor fixture");
+ * assert_eq!(tenor.count(), 3);
+ * assert_eq!(tenor.unit(), TenorUnit::Months);
+ *
+ * // Parse from string
+ * let parsed = Tenor::parse("6M")?;
+ * assert_eq!(parsed.count(), 6);
+ * assert_eq!(parsed.unit(), TenorUnit::Months);
+ * # Ok(())
+ * # }
+ * ```
  */
 export interface DAfd0C826962E4F0C27Cd {
   /**

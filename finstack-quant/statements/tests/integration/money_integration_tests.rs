@@ -686,7 +686,7 @@ fn test_amount_or_scalar_from_money() {
     let aos: AmountOrScalar = money.into();
 
     assert!(aos.is_amount());
-    assert!(!aos.is_scalar());
+    assert!(aos.is_amount());
     assert_eq!(aos.value(), 500.0);
     assert_eq!(aos.currency(), Some(Currency::EUR));
 }

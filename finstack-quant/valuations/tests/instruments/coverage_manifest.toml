@@ -2,480 +2,378 @@ schema_version = 1
 
 [[instrument]]
 tag = "bond"
-partial_eq_blocker = "Bond.cashflow_spec: CashflowSpec"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "Bond.cashflow_spec: CashflowSpec lacks PartialEq across its coupon and amortization specification graph."
 
 [[instrument]]
 tag = "convertible_bond"
-partial_eq_blocker = "ConvertibleBond.conversion: ConversionSpec"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "ConvertibleBond.conversion: ConversionSpec lacks PartialEq across conversion-price and reset terms."
 
 [[instrument]]
 tag = "inflation_linked_bond"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted inflation_linked_bond spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "term_loan"
-partial_eq_blocker = "TermLoan.rate: RateSpec"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "TermLoan.rate: RateSpec lacks PartialEq across fixed, floating, and PIK rate variants."
 
 [[instrument]]
 tag = "revolving_credit"
-partial_eq_blocker = "RevolvingCredit.rate: RateSpec"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "RevolvingCredit.rate: RateSpec lacks PartialEq across index and fallback terms."
 
 [[instrument]]
 tag = "asset_backed_facility"
-partial_eq_blocker = "AssetBackedFacility.collateral: AssetPool"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "AssetBackedFacility.collateral: AssetPool lacks PartialEq across instrument collateral and behavior specs."
 
 [[instrument]]
 tag = "bond_future"
-partial_eq_blocker = "BondFuture.contract_specs: BondFutureSpecs"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "BondFuture.contract_specs: BondFutureSpecs lacks PartialEq across exchange conversion-factor conventions."
 
 [[instrument]]
 tag = "agency_mbs_passthrough"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted agency_mbs_passthrough spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "agency_tba"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted agency_tba spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "agency_cmo"
-partial_eq_blocker = "AgencyCmo.waterfall: CmoWaterfall"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "AgencyCmo.waterfall: CmoWaterfall lacks PartialEq across ordered tranche-allocation rules."
 
 [[instrument]]
 tag = "dollar_roll"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted dollar_roll spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "interest_rate_swap"
-partial_eq_blocker = "InterestRateSwap.fixed_leg: FixedLegSpec"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "InterestRateSwap.fixed_leg: FixedLegSpec lacks PartialEq across schedule and coupon conventions."
 
 [[instrument]]
 tag = "basis_swap"
-partial_eq_blocker = "BasisSwap.primary_leg: FloatLegSpec"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "BasisSwap.primary_leg: FloatLegSpec lacks PartialEq across floating-leg schedule conventions."
 
 [[instrument]]
 tag = "xccy_swap"
-partial_eq_blocker = "XccySwap.leg1: XccySwapLeg"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "XccySwap.leg1: XccySwapLeg lacks PartialEq across currency-leg rate and exchange terms."
 
 [[instrument]]
 tag = "inflation_swap"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted inflation_swap spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "yoy_inflation_swap"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted yoy_inflation_swap spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "inflation_cap_floor"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted inflation_cap_floor spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "forward_rate_agreement"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted forward_rate_agreement spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "swaption"
-partial_eq_blocker = "Swaption.underlying_fixed_leg: FixedLegSpec"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "Swaption.underlying_fixed_leg: FixedLegSpec lacks PartialEq across the underlying swap schedule."
 
 [[instrument]]
 tag = "bermudan_swaption"
-partial_eq_blocker = "BermudanSwaption.exercise_schedule: BermudanSchedule"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "BermudanSwaption.exercise_schedule: BermudanSchedule lacks PartialEq across exercise dates and notice rules."
 
 [[instrument]]
 tag = "interest_rate_future"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted interest_rate_future spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "cap_floor"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted cap_floor spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "cms_swap"
-partial_eq_blocker = "CmsSwap.funding_leg: FundingLeg"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "CmsSwap.funding_leg: FundingLeg lacks PartialEq across fixed-or-floating funding variants."
 
 [[instrument]]
 tag = "cms_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted cms_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "interest_rate_future_option"
 required_keys = ["id", "terms"]
 no_market_dependencies = false
-rationale = "The complete persisted interest_rate_future_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "equity_future_option"
 required_keys = ["id", "terms"]
 no_market_dependencies = false
-rationale = "The complete persisted equity_future_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "volatility_index_future_option"
 required_keys = ["id", "terms"]
 no_market_dependencies = false
-rationale = "The complete persisted volatility_index_future_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_future_option"
 required_keys = ["id", "terms"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_future_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "commodity_future_option"
 required_keys = ["id", "terms"]
 no_market_dependencies = false
-rationale = "The complete persisted commodity_future_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "deposit"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted deposit spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "repo"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted repo spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "credit_default_swap"
-partial_eq_blocker = "CreditDefaultSwap.premium_leg: PremiumLegSpec"
 required_keys = ["include_valuation_date_cashflows", "id"]
 no_market_dependencies = false
-rationale = "CreditDefaultSwap.premium_leg: PremiumLegSpec lacks PartialEq across accrual-on-default conventions."
 
 [[instrument]]
 tag = "cds_index"
-partial_eq_blocker = "CdsIndex.premium_leg: PremiumLegSpec"
 required_keys = ["include_valuation_date_cashflows", "id"]
 no_market_dependencies = false
-rationale = "CdsIndex.premium_leg: PremiumLegSpec lacks PartialEq across index premium schedule conventions."
 
 [[instrument]]
 tag = "cds_tranche"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted cds_tranche spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "cds_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted cds_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "equity"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted equity spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "equity_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted equity_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "asian_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted asian_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "barrier_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted barrier_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "lookback_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted lookback_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "variance_swap"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted variance_swap spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "commodity_future"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted commodity_future spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_future"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_future spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "equity_future"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted equity_future spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "equity_total_return_future"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted equity_total_return_future spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "volatility_index_future"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted volatility_index_future spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_spot"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_spot spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_swap"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_swap spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_forward"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_forward spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "ndf"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted ndf spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_digital_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_digital_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_touch_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_touch_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_barrier_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_barrier_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "fx_variance_swap"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted fx_variance_swap spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "quanto_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted quanto_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "commodity_spot_option"
-partial_eq_blocker = "CommoditySpotOption.underlying: CommodityUnderlyingParams"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "CommoditySpotOption.underlying: CommodityUnderlyingParams lacks PartialEq across unit, currency, and market identifiers."
 
 [[instrument]]
 tag = "commodity_asian_option"
-partial_eq_blocker = "CommodityAsianOption.underlying: CommodityUnderlyingParams"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "CommodityAsianOption.underlying: CommodityUnderlyingParams lacks PartialEq across unit, currency, and market identifiers."
 
 [[instrument]]
 tag = "commodity_forward"
-partial_eq_blocker = "CommodityForward.underlying: CommodityUnderlyingParams"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "CommodityForward.underlying: CommodityUnderlyingParams lacks PartialEq across unit, currency, and market identifiers."
 
 [[instrument]]
 tag = "commodity_swap"
-partial_eq_blocker = "CommoditySwap.underlying: CommodityUnderlyingParams"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "CommoditySwap.underlying: CommodityUnderlyingParams lacks PartialEq across unit, currency, and market identifiers."
 
 [[instrument]]
 tag = "commodity_swaption"
-partial_eq_blocker = "CommoditySwaption.underlying: CommodityUnderlyingParams"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "CommoditySwaption.underlying: CommodityUnderlyingParams lacks PartialEq across unit, currency, and market identifiers."
 
 [[instrument]]
 tag = "commodity_spread_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted commodity_spread_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "autocallable"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted autocallable spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "cliquet_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted cliquet_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "range_accrual"
-partial_eq_blocker = "RangeAccrual.terms: RangeAccrualTerms"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "RangeAccrual.terms: RangeAccrualTerms lacks PartialEq across optional FX conversion terms."
 
 [[instrument]]
 tag = "tarn"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted tarn spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "snowball"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted snowball spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "cms_spread_option"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted cms_spread_option spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "callable_range_accrual"
-partial_eq_blocker = "CallableRangeAccrual.range_accrual: RangeAccrualTerms"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "CallableRangeAccrual.range_accrual: RangeAccrualTerms lacks PartialEq because its optional QuantoSpec has no equality contract."
 
 [[instrument]]
 tag = "trs_equity"
-partial_eq_blocker = "EquityTotalReturnSwap.underlying: EquityUnderlyingParams"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "EquityTotalReturnSwap.underlying: EquityUnderlyingParams lacks PartialEq across spot and dividend identifiers."
 
 [[instrument]]
 tag = "trs_fixed_income_index"
-partial_eq_blocker = "FiIndexTotalReturnSwap.underlying: IndexUnderlyingParams"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "FiIndexTotalReturnSwap.underlying: IndexUnderlyingParams lacks PartialEq across index price and currency identifiers."
 
 [[instrument]]
 tag = "structured_credit"
-partial_eq_blocker = "StructuredCredit.pool: AssetPool"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "StructuredCredit.pool: AssetPool lacks PartialEq across heterogeneous collateral assets and runtime-calibrated assumptions."
 
 [[instrument]]
 tag = "structured_credit_tranche"
-partial_eq_blocker = "StructuredCreditTranche.deal: StructuredCredit"
 required_keys = ["id", "deal", "tranche_id"]
 no_market_dependencies = false
-rationale = "StructuredCreditTranche.deal: StructuredCredit lacks PartialEq for its embedded waterfall, collateral and assumptions."
 
 [[instrument]]
 tag = "basket"
-partial_eq_blocker = "Basket.constituents: Vec<BasketConstituent>"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "Basket.constituents: Vec<BasketConstituent> lacks PartialEq because constituent references may contain nested instrument envelopes."
 
 [[instrument]]
 tag = "private_markets_fund"
 required_keys = ["id"]
 no_market_dependencies = false
-rationale = "The complete persisted private_markets_fund spec implements PartialEq; registry coverage compares the concrete Rust values."
 
 [[instrument]]
 tag = "real_estate_asset"
@@ -485,21 +383,17 @@ rationale = "Direct-capitalization / DCF valuation runs off the asset's own cap 
 
 [[instrument]]
 tag = "levered_real_estate_equity"
-partial_eq_blocker = "LeveredRealEstateEquity.financing: Vec<InstrumentJson>"
 required_keys = ["id"]
 no_market_dependencies = true
-rationale = "LeveredRealEstateEquity.financing: Vec<InstrumentJson> lacks PartialEq. Levered equity is derived from the underlying asset valuation and debt terms, so it loads no market curve."
+rationale = "Levered equity is derived from the underlying asset valuation and debt terms, so it loads no market curve."
 
 [[instrument]]
 tag = "discounted_cash_flow"
-partial_eq_blocker = "DiscountedCashFlow.terminal_value: TerminalValueSpec"
 required_keys = ["id"]
 no_market_dependencies = true
-rationale = "DiscountedCashFlow.terminal_value: TerminalValueSpec lacks PartialEq across perpetuity-growth and exit-multiple variants. DCF also discounts at its own WACC (rate sensitivity bumps the risk-free component inside the WACC), so it loads no market curve."
+rationale = "DCF discounts at its own WACC (rate sensitivity bumps the risk-free component inside the WACC), so it loads no market curve."
 
 [[instrument]]
 tag = "composite"
-partial_eq_blocker = "CompositeSpec.legs: Vec<CompositeLegSpec>"
 required_keys = ["spec", "state"]
 no_market_dependencies = false
-rationale = "CompositeSpec.legs: Vec<CompositeLegSpec> lacks PartialEq because its embedded InstrumentJson definitions do not share a complete equality contract."

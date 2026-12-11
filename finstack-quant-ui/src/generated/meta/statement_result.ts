@@ -1174,7 +1174,7 @@ export default [
   {
     "path": "#/$defs/d_73b7135c993587c8a042/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/4",
-    "description": "Require additional collateral"
+    "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled."
   },
   {
     "path": "#/$defs/d_73b7135c993587c8a042/oneOf/4/properties/require_collateral",

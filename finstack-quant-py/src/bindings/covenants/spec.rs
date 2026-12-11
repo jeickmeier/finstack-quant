@@ -290,7 +290,7 @@ wire_methods!(
 );
 py_getters!(PyCovenant("Covenant", module = "finstack_quant.covenants._spec") |s| {
     covenant_type -> PyCovenantType = PyCovenantType::from_inner(s.inner.covenant_type.clone());
-    test_frequency -> PyTenor = PyTenor::from_inner(s.inner.test_frequency);
+    test_frequency -> Option<PyTenor> = s.inner.test_frequency.map(PyTenor::from_inner);
     cure_period_days -> Option<i32> = s.inner.cure_period_days;
     consequences -> Vec<PyCovenantConsequence> = s
         .inner
@@ -315,17 +315,19 @@ serde_repr!(PyCovenant, "Covenant");
 impl PyCovenant {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.__init__")]
     #[new]
-    #[pyo3(text_signature = "(covenant_type, test_frequency, label)")]
-    fn new(
-        covenant_type: PyRef<'_, PyCovenantType>,
-        test_frequency: &Bound<'_, PyAny>,
-        label: String,
-    ) -> PyResult<Self> {
-        Ok(Self::from_inner(Covenant::new(
-            covenant_type.inner.clone(),
-            extract_tenor(test_frequency)?,
-            label,
-        )))
+    #[pyo3(text_signature = "(covenant_type, label)")]
+    fn new(covenant_type: PyRef<'_, PyCovenantType>, label: String) -> Self {
+        Self::from_inner(Covenant::new(covenant_type.inner.clone(), label))
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.with_test_frequency")]
+    #[pyo3(signature = (test_frequency), text_signature = "(test_frequency)")]
+    fn with_test_frequency(&self, test_frequency: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self::from_inner(
+            self.inner
+                .clone()
+                .with_test_frequency(extract_tenor(test_frequency)?),
+        ))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.with_cure_period")]

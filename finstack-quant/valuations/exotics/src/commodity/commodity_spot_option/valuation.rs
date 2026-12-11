@@ -6,9 +6,7 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::trees::binomial_tree::{
-    BinomialTree, DividendPhase, LatticeExercise, TreeType,
-};
+use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
 use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations_core::impl_instrument_base;
@@ -155,20 +153,13 @@ impl Instrument for CommoditySpotOption {
                     time_to_expiry: inputs.t,
                     option_type: self.option_type,
                 };
-                let rights: Vec<_> = nodes
-                    .into_iter()
-                    .map(|step| (step, DividendPhase::Ex))
-                    .collect();
+                let rights: Vec<_> = nodes.into_iter().collect();
                 let exercise = if self.exercise_style == ExerciseStyle::American {
                     LatticeExercise::American
                 } else {
                     LatticeExercise::Bermudan(&rights)
                 };
-                BinomialTree::new(steps, TreeType::LeisenReimer).price_at_nodes(
-                    &params,
-                    exercise,
-                    &[],
-                )?
+                BinomialTree::new(steps).price_at_nodes(&params, exercise, &[])?
             }
         };
 

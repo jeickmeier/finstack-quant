@@ -85,12 +85,10 @@ containing `{}`; step 9 replaces it with the generated schema.
 ## 7. Persistence manifest
 
 Add an `[[instrument]]` entry to `tests/instruments/coverage_manifest.toml`:
-`tag`, `required_keys`, `no_market_dependencies` and a `rationale`. Its fixture
-is `json_examples/<tag>.json`, which step 9 writes. When the type does not
-implement `PartialEq`, name the field that blocks it in `partial_eq_blocker`
-(`Type.field: NestedType`); the rationale must quote it. When it does, leave
-`partial_eq_blocker` out: `InstrumentJson::semantic_eq` then compares the
-round-tripped values automatically.
+`tag`, `required_keys` and `no_market_dependencies`, plus a `rationale`
+explaining why no market data is read when `no_market_dependencies = true`. Its
+fixture is `json_examples/<tag>.json`, which step 9 writes; the round trip is
+checked on canonical bytes.
 
 `registry_coverage.rs` checks the manifest, the registry and the fixture
 directory against each other and enforces this grammar.

@@ -433,13 +433,6 @@ mod tests {
             0.0
         }
 
-        fn integrate_fn(
-            &self,
-            _f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-        ) -> finstack_quant_core::Result<f64> {
-            Ok(0.0)
-        }
-
         fn sample_mixing(&self, _u01: f64) -> Result<f64> {
             Err(finstack_quant_core::Error::Validation(
                 "mixing inversion failed".into(),

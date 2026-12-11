@@ -10,9 +10,9 @@ fn date(y: i32, m: u8, d: u8) -> Date {
 fn nan_springing_metric_is_rejected() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "springing_leverage",
     )
+    .with_test_frequency(Tenor::quarterly())
     .with_springing_condition(SpringingCondition {
         metric_id: "revolver_utilization".into(),
         test: ThresholdTest::Minimum(0.35),
@@ -36,9 +36,9 @@ fn springing_condition_still_gates_on_finite_metrics() {
     let build = |utilization: f64| {
         let covenant = Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-            Tenor::quarterly(),
             "springing_leverage",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_springing_condition(SpringingCondition {
             metric_id: "revolver_utilization".into(),
             test: ThresholdTest::Minimum(0.35),
@@ -67,9 +67,9 @@ fn springing_condition_still_gates_on_finite_metrics() {
 fn max_leverage_passes_when_below_threshold() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -85,9 +85,9 @@ fn max_leverage_passes_when_below_threshold() {
 fn max_leverage_breaches_when_above_threshold() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -102,9 +102,9 @@ fn max_leverage_breaches_when_above_threshold() {
 fn negative_ratio_treated_as_breach() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -118,9 +118,9 @@ fn negative_ratio_treated_as_breach() {
 fn min_coverage_passes_when_above_threshold() {
     let covenant = Covenant::new(
         CovenantType::MinInterestCoverage { threshold: 2.0 },
-        Tenor::quarterly(),
         "min_interest_coverage",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "interest_coverage");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -134,9 +134,9 @@ fn min_coverage_passes_when_above_threshold() {
 fn min_coverage_breaches_when_below_threshold() {
     let covenant = Covenant::new(
         CovenantType::MinInterestCoverage { threshold: 2.0 },
-        Tenor::quarterly(),
         "min_interest_coverage",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "interest_coverage");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -150,9 +150,9 @@ fn min_coverage_breaches_when_below_threshold() {
 fn inactive_covenant_auto_passes() {
     let mut covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     covenant.is_active = false;
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
@@ -167,9 +167,9 @@ fn inactive_covenant_auto_passes() {
 fn full_waiver_skips_evaluation() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -190,9 +190,9 @@ fn full_waiver_skips_evaluation() {
 fn amended_threshold_waiver_overrides_static() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -214,9 +214,9 @@ fn amended_threshold_waiver_overrides_static() {
 fn headroom_positive_when_passing_max_covenant() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -232,9 +232,9 @@ fn headroom_positive_when_passing_max_covenant() {
 fn headroom_negative_when_breaching_max_covenant() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -250,14 +250,14 @@ fn headroom_negative_when_breaching_max_covenant() {
 fn duplicate_instance_keys_rejected() {
     let cov1 = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let cov2 = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec1 = CovenantSpec::with_metric(cov1, "debt_to_ebitda");
     let spec2 = CovenantSpec::with_metric(cov2, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
@@ -270,16 +270,10 @@ fn duplicate_instance_keys_rejected() {
 
 #[test]
 fn labeled_covenants_coexist() {
-    let cov1 = Covenant::new(
-        CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
-        "senior",
-    );
-    let cov2 = Covenant::new(
-        CovenantType::MaxDebtToEbitda { threshold: 6.0 },
-        Tenor::quarterly(),
-        "total",
-    );
+    let cov1 = Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "senior")
+        .with_test_frequency(Tenor::quarterly());
+    let cov2 = Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 6.0 }, "total")
+        .with_test_frequency(Tenor::quarterly());
     let spec1 = CovenantSpec::with_metric(cov1, "debt_to_ebitda");
     let spec2 = CovenantSpec::with_metric(cov2, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
@@ -343,9 +337,9 @@ fn headroom_for_nan_inputs_returns_nan() {
 fn evaluate_and_track_records_breach() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
@@ -363,9 +357,9 @@ fn evaluate_and_track_records_breach() {
 fn evaluate_and_track_cures_on_recovery() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
     )
+    .with_test_frequency(Tenor::quarterly())
     .with_cure_period(Some(90));
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
@@ -387,9 +381,9 @@ fn evaluate_and_track_cures_on_recovery() {
 fn validate_rejects_negative_cure_period() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
     )
+    .with_test_frequency(Tenor::quarterly())
     .with_cure_period(Some(-1));
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
@@ -401,9 +395,9 @@ fn validate_rejects_negative_cure_period() {
 fn validate_rejects_overlapping_windows() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
     let mut engine = CovenantEngine::default();
     engine.add_window(CovenantWindow {
@@ -456,10 +450,39 @@ fn covenant_type_bound_kind() {
 
 #[test]
 fn label_is_stored_on_covenant() {
-    let cov = Covenant::new(
-        CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
-        "senior",
-    );
+    let cov = Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "senior")
+        .with_test_frequency(Tenor::quarterly());
     assert_eq!(cov.label, "senior");
+}
+
+#[test]
+fn reports_echo_the_engine_configuration_in_force() {
+    use finstack_quant_core::config::{FinstackConfig, RoundingMode, results_meta};
+
+    let covenant = Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "leverage")
+        .with_test_frequency(Tenor::quarterly());
+    let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.2)]);
+    let mut config = FinstackConfig::default();
+    config.rounding.mode = Some(RoundingMode::TowardZero);
+    assert_ne!(
+        results_meta(&config),
+        results_meta(&FinstackConfig::default())
+    );
+
+    let mut engine = CovenantEngine::default().with_config(config.clone());
+    engine.add_spec(CovenantSpec::with_metric(covenant, "debt_to_ebitda"));
+    let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
+    assert_eq!(reports["leverage"].meta, results_meta(&config));
+    assert_eq!(
+        reports["leverage"].meta.rounding.mode,
+        Some(RoundingMode::TowardZero)
+    );
+
+    let default_reports = CovenantEngine::new(engine.specs.clone())
+        .evaluate(&metrics, date(2024, 3, 31))
+        .unwrap();
+    assert_eq!(
+        default_reports["leverage"].meta,
+        results_meta(&FinstackConfig::default())
+    );
 }

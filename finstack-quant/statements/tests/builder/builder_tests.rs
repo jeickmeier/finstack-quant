@@ -597,7 +597,7 @@ fn test_amount_or_scalar_from_conversions() {
 
     // Test From<f64>
     let scalar: AmountOrScalar = 42.0.into();
-    assert!(scalar.is_scalar());
+    assert!(!scalar.is_amount());
     assert_eq!(scalar.value(), 42.0);
 
     // Test From<Money>

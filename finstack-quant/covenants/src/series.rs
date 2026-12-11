@@ -215,11 +215,8 @@ impl ModelTimeSeries for DatedMetricSeries {
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
 /// let spec = CovenantSpec::with_metric(
-///     Covenant::new(
-///         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-///         Tenor::quarterly(),
-///         "max_leverage",
-///     ),
+///     Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "max_leverage")
+///         .with_test_frequency(Tenor::quarterly()),
 ///     "debt_to_ebitda",
 /// );
 /// let row = |month, day, leverage: f64| -> finstack_quant_core::Result<DatedMetrics> {
@@ -376,9 +373,9 @@ mod tests {
         CovenantSpec::with_metric(
             Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-                Tenor::quarterly(),
                 "max_leverage",
-            ),
+            )
+            .with_test_frequency(Tenor::quarterly()),
             "debt_to_ebitda",
         )
     }

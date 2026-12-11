@@ -1754,9 +1754,17 @@ export default [
   {
     "path": "#/$defs/d_2e07e955e4a0b9f2dffc/properties/test_frequency",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Covenant/properties/test_frequency",
-    "description": "How frequently the covenant is tested.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`].",
+    "description": "Nominal test frequency, when the agreement records one.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`]."
+  },
+  {
+    "path": "#/$defs/d_2e07e955e4a0b9f2dffc/properties/test_frequency/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Covenant/properties/test_frequency/anyOf/0",
     "ref": "#/$defs/Tenor",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Tenor"
+  },
+  {
+    "path": "#/$defs/d_2e07e955e4a0b9f2dffc/properties/test_frequency/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Covenant/properties/test_frequency/anyOf/1"
   },
   {
     "path": "#/$defs/d_3052df5b35858ebfa2a0",
@@ -3623,12 +3631,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EligibleCollateralSchedule/properties/eligible/items",
     "ref": "#/$defs/CollateralEligibility",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/CollateralEligibility"
-  },
-  {
-    "path": "#/$defs/d_48f4b86e28c13dd60c6d/properties/rehypothecation_allowed",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EligibleCollateralSchedule/properties/rehypothecation_allowed",
-    "default": false,
-    "description": "Whether rehypothecation of posted collateral is permitted\n\nFor IM under BCBS-IOSCO rules, rehypothecation is prohibited.\nFor VM, rehypothecation may be permitted by bilateral agreement."
   },
   {
     "path": "#/$defs/d_4910c56c185343dd68e0",
@@ -8503,43 +8505,6 @@ export default [
     "format": "double"
   },
   {
-    "path": "#/$defs/d_acc9d81464188cf6dba2",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/MarginCallTiming",
-    "description": "Margin call timing parameters.\n\nSpecifies the operational timing for margin calls including\nnotification and dispute resolution windows."
-  },
-  {
-    "path": "#/$defs/d_acc9d81464188cf6dba2/properties/delivery_grace_days",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/MarginCallTiming/properties/delivery_grace_days",
-    "description": "Grace period for collateral delivery (business days)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_acc9d81464188cf6dba2/properties/dispute_resolution_days",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/MarginCallTiming/properties/dispute_resolution_days",
-    "description": "Dispute resolution window (business days)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_acc9d81464188cf6dba2/properties/notification_deadline_hours",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/MarginCallTiming/properties/notification_deadline_hours",
-    "description": "Notification deadline (hours after valuation, e.g., 13:00 local time)",
-    "format": "uint8",
-    "maximum": 23,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_acc9d81464188cf6dba2/properties/response_deadline_hours",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/MarginCallTiming/properties/response_deadline_hours",
-    "description": "Response deadline (hours after notification)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
-  },
-  {
     "path": "#/$defs/d_aeafbf1d83fdf928e123",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/LeverageHazardMap",
     "description": "Map from leverage to hazard rate."
@@ -10400,7 +10365,7 @@ export default [
   {
     "path": "#/$defs/d_de83378e11511156843b/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/CovenantConsequence/oneOf/4",
-    "description": "Require additional collateral"
+    "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled."
   },
   {
     "path": "#/$defs/d_de83378e11511156843b/oneOf/4/properties/require_collateral",
@@ -11327,7 +11292,7 @@ export default [
   {
     "path": "#/$defs/d_fedf13c6253774f430cb",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/CsaSpec",
-    "description": "Credit Support Annex specification (ISDA standard).\n\nThe CSA governs the exchange of collateral between counterparties\nfor OTC derivatives. This specification captures all key commercial\nterms needed for margin calculation and management.\n\n# ISDA Documentation\n\nThis type represents terms from:\n- ISDA 2016 Credit Support Annex for Variation Margin (VM CSA)\n- ISDA 2018 Credit Support Annex for Initial Margin (IM CSA)\n\n# References\n\n- ISDA 2016 VM CSA: `docs/REFERENCES.md#isda-vm-csa-2016`\n- ISDA 2018 IM CSA: `docs/REFERENCES.md#isda-im-csa-2018`\n- BCBS-IOSCO uncleared margin framework: `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, MarginCallTiming, ImMethodology, MarginTenor};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet csa = CsaSpec {\n    id: \"USD-CSA-2024\".to_string(),\n    base_currency: Currency::USD,\n    vm_params: VmParameters::regulatory_standard(Currency::USD)?,\n    im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),\n    eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,\n    call_timing: MarginCallTiming::regulatory_standard()?,\n    collateral_curve_id: \"USD-OIS\".into(),\n    calendar_id: \"usny\".into(),\n};\n# Ok(())\n# }\n```"
+    "description": "Credit Support Annex specification (ISDA standard).\n\nThe CSA governs the exchange of collateral between counterparties\nfor OTC derivatives. This specification captures all key commercial\nterms needed for margin calculation and management.\n\n# ISDA Documentation\n\nThis type represents terms from:\n- ISDA 2016 Credit Support Annex for Variation Margin (VM CSA)\n- ISDA 2018 Credit Support Annex for Initial Margin (IM CSA)\n\n# References\n\n- ISDA 2016 VM CSA: `docs/REFERENCES.md#isda-vm-csa-2016`\n- ISDA 2018 IM CSA: `docs/REFERENCES.md#isda-im-csa-2018`\n- BCBS-IOSCO uncleared margin framework: `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, ImMethodology, MarginTenor};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet csa = CsaSpec {\n    id: \"USD-CSA-2024\".to_string(),\n    base_currency: Currency::USD,\n    vm_params: VmParameters::regulatory_standard(Currency::USD)?,\n    im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),\n    eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,\n    collateral_curve_id: \"USD-OIS\".into(),\n    calendar_id: \"usny\".into(),\n};\n# Ok(())\n# }\n```"
   },
   {
     "path": "#/$defs/d_fedf13c6253774f430cb/properties/base_currency",
@@ -11340,13 +11305,6 @@ export default [
     "path": "#/$defs/d_fedf13c6253774f430cb/properties/calendar_id",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/CsaSpec/properties/calendar_id",
     "description": "Contractual business-day calendar for calls and settlements."
-  },
-  {
-    "path": "#/$defs/d_fedf13c6253774f430cb/properties/call_timing",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/CsaSpec/properties/call_timing",
-    "description": "Margin call timing parameters.",
-    "ref": "#/$defs/MarginCallTiming",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/MarginCallTiming"
   },
   {
     "path": "#/$defs/d_fedf13c6253774f430cb/properties/collateral_curve_id",

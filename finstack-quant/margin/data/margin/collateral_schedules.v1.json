@@ -27,8 +27,7 @@
             "fx_haircut_addon": 0.08
           }
         ],
-        "default_haircut": null,
-        "rehypothecation_allowed": false
+        "default_haircut": null
       }
     },
     {
@@ -62,8 +61,7 @@
             "fx_haircut_addon": 0.08
           }
         ],
-        "default_haircut": null,
-        "rehypothecation_allowed": false
+        "default_haircut": null
       }
     },
     {
@@ -95,8 +93,7 @@
             "fx_haircut_addon": 0.0
           }
         ],
-        "default_haircut": null,
-        "rehypothecation_allowed": true
+        "default_haircut": null
       }
     }
   ]

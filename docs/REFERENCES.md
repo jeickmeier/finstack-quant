@@ -3152,8 +3152,8 @@ and implementation and validation evidence.
 ### IFRS 9 Impairment
 
 - IFRS Foundation. *IFRS 9 Financial Instruments*, Section 5.5. Expected-credit-
-  loss staging and measurement used by `classify_stage_from_curves` and
-  `compute_ecl_weighted_from_curves`.
+  loss staging and measurement used by `classify_stage` and
+  `compute_ecl_weighted`.
 
 <a id="asc-326-cecl"></a>
 

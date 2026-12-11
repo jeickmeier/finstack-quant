@@ -1,7 +1,7 @@
 # MODELS-NUMERICAL-001: CRR and strike-centered Leisen–Reimer construction
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
+- Implementation status: Observed in the owning paths identified below. 2026-12-10: the unused CRR tree type, `TreeType` selector and the `price_european` / `price_bermudan` wrappers were removed (dead-code audit); `BinomialTree` is Leisen–Reimer only and European/Bermudan pricing goes through `price_at_nodes`.
 - Validation status: Source and caller paths inspected. Independent Decimal finite-lattice sums, backward recursions and limit checks were executed. Production pricing, risk and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 

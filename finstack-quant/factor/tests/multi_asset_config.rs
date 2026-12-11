@@ -1,6 +1,5 @@
 //! Regression coverage for multi-asset factor model configuration.
 
-use finstack_quant_core::contract::{ContractError, LoadLimits};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::types::CurveId;
@@ -12,7 +11,7 @@ use finstack_quant_factor::{
 };
 
 #[test]
-fn factor_model_config_envelope_strict_loader_enforces_schema_and_validation() {
+fn factor_model_config_envelope_requires_its_schema_marker() {
     let config = FactorModelConfig {
         factors: Vec::new(),
         covariance: FactorCovarianceMatrix::new(Vec::new(), Vec::new())
@@ -25,35 +24,24 @@ fn factor_model_config_envelope_strict_loader_enforces_schema_and_validation() {
     };
     let envelope = FactorModelConfigEnvelope::new(config);
     let bytes = serde_json::to_vec(&envelope).expect("serialize envelope");
-    let (loaded, report) =
-        FactorModelConfigEnvelope::from_slice_strict(&bytes, &LoadLimits::default())
-            .expect("valid envelope");
-    assert!(loaded.factors.is_empty());
-    assert!(report.diagnostics.is_empty());
+    let loaded: FactorModelConfigEnvelope = serde_json::from_slice(&bytes).expect("valid envelope");
+    loaded.config.validate().expect("valid config");
+    assert!(loaded.config.factors.is_empty());
 
-    let bare = serde_json::to_value(&loaded).expect("serialize bare config");
-    let error = FactorModelConfigEnvelope::from_slice_strict(
-        &serde_json::to_vec(&bare).expect("serialize fixture"),
-        &LoadLimits::default(),
-    )
-    .expect_err("strict loading requires schema");
-    let ContractError::Report(report) = error else {
-        panic!("expected structured report");
-    };
-    assert_eq!(report.diagnostics[0].code, "contract/version-missing");
+    let bare = serde_json::to_value(&loaded.config).expect("serialize bare config");
+    assert!(
+        serde_json::from_value::<FactorModelConfigEnvelope>(bare).is_err(),
+        "the envelope requires its schema marker"
+    );
 
     for schema in [
         "finstack_quant.factor_model_config/0",
         "finstack_quant.factor_model_config/2",
         "finstack_quant.factor_model_config/not-a-version",
     ] {
-        let value = serde_json::json!({"schema": schema, "config": loaded});
+        let value = serde_json::json!({"schema": schema, "config": loaded.config});
         assert!(
-            FactorModelConfigEnvelope::from_slice_strict(
-                &serde_json::to_vec(&value).expect("serialize fixture"),
-                &LoadLimits::default(),
-            )
-            .is_err(),
+            serde_json::from_value::<FactorModelConfigEnvelope>(value).is_err(),
             "{schema} must fail"
         );
     }

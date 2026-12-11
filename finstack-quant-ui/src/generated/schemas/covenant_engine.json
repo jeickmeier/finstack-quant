@@ -674,13 +674,19 @@
           "description": "Optional activation condition for springing covenants."
         },
         "test_frequency": {
-          "$ref": "#/$defs/d_afd0c826962e4f0c27cd",
-          "description": "How frequently the covenant is tested.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`]."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_afd0c826962e4f0c27cd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Nominal test frequency, when the agreement records one.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`]."
         }
       },
       "required": [
         "covenant_type",
-        "test_frequency",
         "consequences",
         "is_active",
         "scope",
@@ -799,7 +805,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Require additional collateral",
+          "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled.",
           "properties": {
             "require_collateral": {
               "additionalProperties": false,

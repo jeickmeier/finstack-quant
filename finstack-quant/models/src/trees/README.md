@@ -26,7 +26,7 @@ only through the instrument pricers.
 | Path | Contents |
 |------|----------|
 | [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `tree_df` / `tree_rate_from_df` / `tree_to_continuous`, evolution parameters, the crate-internal recombining engine |
-| [`binomial_tree.rs`](binomial_tree.rs) | `BinomialTree` (CRR, Leisen-Reimer) plus American/European/Bermudan entry points |
+| [`binomial_tree.rs`](binomial_tree.rs) | `BinomialTree` (Leisen-Reimer) with `price_american` and the node-level `price_at_nodes` |
 | [`short_rate_tree/`](short_rate_tree/) | `ShortRateTree`: Ho-Lee, Black-Derman-Toy, Black-Karasinski |
 | [`hull_white_tree.rs`](hull_white_tree.rs) | `HullWhiteTree`: 1-factor trinomial in auxiliary x-space |
 | [`two_factor_rates_credit/`](two_factor_rates_credit/) | `RatesCreditTree`: correlated rate + hazard 2D lattice (`calibration.rs`, `sampling.rs`, `pricing.rs`) |
@@ -54,7 +54,7 @@ trait over the trees.
 |------|-----------------------------|
 | `ShortRateTree` | `price(oas_bp, oas_compounding, &valuator)` |
 | `RatesCreditTree` | `price_with_node_coupons(oas_bp, &valuator, &node_coupons)` |
-| `BinomialTree` | `price_european` / `price_american` / `price_bermudan` (option payoffs built in) |
+| `BinomialTree` | `price_american` / `price_at_nodes` (option payoffs built in) |
 
 Calibrated trees price over the horizon they were calibrated to. `oas_bp` is
 the option-adjusted spread in basis points (continuously compounded); pass
@@ -78,16 +78,12 @@ lattice is O(N³) in time and O(N²) in memory.
 
 ## Binomial trees
 
-Two variants share the `price_recombining_tree` engine:
-
-| Variant | `TreeType` | Convergence | Notes |
-|---------|-----------|-------------|-------|
-| Cox-Ross-Rubinstein | `CRR` | O(1/N) | `u = exp(σ√dt)`, `d = 1/u` via `EvolutionParams::equity_crr` |
-| Leisen-Reimer | `LeisenReimer` | O(1/N²) | Peizer-Pratt inversion; use odd step counts |
+`BinomialTree` is a Leisen-Reimer lattice (Peizer-Pratt inversion, O(1/N²)
+convergence, odd step counts) on the shared `price_recombining_tree` engine.
 
 ```rust
 use finstack_quant_valuations::instruments::{OptionMarketParams, OptionType};
-use finstack_quant_models::trees::binomial_tree::BinomialTree;
+use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
 
 let params = OptionMarketParams { spot: 100.0, strike: // spot
     100.0, rate: // strike
@@ -98,19 +94,20 @@ let params = OptionMarketParams { spot: 100.0, strike: // spot
     OptionType::Put };
 
 // Leisen–Reimer takes the specified positive odd count.
-let tree = BinomialTree::new(201, finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer);
+let tree = BinomialTree::new(201);
 assert_eq!(tree.steps, 201);
 
 let american = tree.price_american(&params, &[])?;
-let european = tree.price_european(&params)?;
+let european = tree.price_at_nodes(&params, LatticeExercise::Bermudan(&[]), &[])?;
 assert!(american >= european - 1e-9); // early exercise never destroys value
 # Ok::<(), finstack_quant_core::Error>(())
 ```
 
-`BinomialTree::new(steps, finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer)` requires a positive odd step count and exact event nodes. Additional entry points:
-`price_bermudan(&params, &exercise_times, &dividends)`; both `price_american`
-and `price_bermudan` take a cash-dividend schedule `&[(time_in_years, amount)]`
-(empty for none).
+`BinomialTree::new(steps)` requires a positive odd step count and exact event nodes.
+`price_american` takes a cash-dividend schedule `&[(time_in_years, amount)]`
+(empty for none); `price_at_nodes(&params, exercise, &dividends)` takes
+prepared lattice nodes, where `LatticeExercise::Bermudan(&nodes)` lists the
+ex-dividend exercise nodes (an empty slice is European).
 Greeks are finite differences owned by
 the instrument pricers, not the lattice.
 
@@ -309,8 +306,8 @@ model as `None`.
 
 | Instrument | Model | Location |
 |------------|-------|----------|
-| American / Bermudan equity options | `BinomialTree::new` with `TreeType::LeisenReimer` | `instruments/equity/equity_option/pricing/black.rs` |
-| Commodity options | `BinomialTree::new` with `TreeType::LeisenReimer` | `instruments/commodity/commodity_spot_option/types.rs` |
+| American / Bermudan equity options | `BinomialTree::new` (Leisen-Reimer) | `instruments/equity/equity_option/pricing/black.rs` |
+| Commodity options | `BinomialTree::new` (Leisen-Reimer) | `instruments/commodity/commodity_spot_option/types.rs` |
 | Callable / putable bonds | `ShortRateTree`, `RatesCreditTree`, `HullWhiteTree` | `instruments/fixed_income/bond/pricing/tree/` |
 | Term loans | `ShortRateTree`, `RatesCreditTree` | `instruments/fixed_income/term_loan/pricing/tree_engine.rs` |
 | Bermudan swaptions | `HullWhiteTree::calibrate` | `instruments/rates/swaption/` |

@@ -8,7 +8,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId, PriceId};
 use finstack_quant_core::{Error, Result};
-use finstack_quant_margin::types::RepoMarginSpec;
 use finstack_quant_valuations_core::instruments::Instrument;
 use rust_decimal::Decimal;
 
@@ -185,12 +184,6 @@ pub struct Repo {
     pub calendar_id: Option<CalendarId>,
     /// Discount curve identifier for valuation
     pub discount_curve_id: CurveId,
-    /// Optional margin specification for mark-to-market margining.
-    ///
-    /// When present, enables margin call generation, collateral valuation,
-    /// and margin interest calculations. See [`RepoMarginSpec`] for details.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub margin_spec: Option<RepoMarginSpec>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -346,7 +339,6 @@ impl Repo {
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(cal_id))
             .discount_curve_id(discount_curve_id.into())
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
     }
@@ -376,7 +368,6 @@ impl Repo {
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(defaults.calendar_id.into()))
             .discount_curve_id(discount_curve_id.into())
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
     }
@@ -406,7 +397,6 @@ impl Repo {
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(defaults.calendar_id.into()))
             .discount_curve_id(discount_curve_id.into())
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
     }
@@ -545,7 +535,9 @@ impl Repo {
         Money::from_model_value(interest, self.cash_amount.currency())
     }
 
-    /// Calculate total repayment amount (principal + interest).
+    /// Calculate total repayment amount (principal + interest over the
+    /// business-day adjusted term), the amount the cash lender receives at
+    /// the adjusted maturity.
     pub fn total_repayment(&self) -> Result<Money> {
         let interest = self.interest_amount()?;
         self.cash_amount.checked_add(interest)
@@ -659,9 +651,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
         let (adj_start, adj_maturity) = self.adjusted_dates()?;
 
         let cash_outflow = Money::new(-self.cash_amount.amount(), self.cash_amount.currency())?;
-        let total_repayment = self
-            .cash_amount
-            .checked_add(self.interest_between(adj_start, adj_maturity)?)?;
+        let total_repayment = self.total_repayment()?;
         let interest = total_repayment.checked_sub(self.cash_amount)?;
         let flows = vec![
             {
@@ -839,7 +829,6 @@ mod tests {
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
             .expect("Builder should succeed");
@@ -918,7 +907,6 @@ mod tests {
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(None) // No calendar - should cause error
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build();
 
@@ -951,7 +939,6 @@ mod tests {
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("NONEXISTENT_CALENDAR".into()))
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build();
         assert!(result.is_err(), "Unknown calendar should error");
@@ -996,7 +983,6 @@ mod tests {
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
             .expect("Weekend repo should build");
@@ -1014,7 +1000,6 @@ mod tests {
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
             .expect("Adjusted repo should build");

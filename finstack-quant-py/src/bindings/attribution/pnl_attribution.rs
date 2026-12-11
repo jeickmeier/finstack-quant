@@ -71,15 +71,7 @@ serde_getters!(
             waterfall_steps = &s.inner.waterfall_steps;
             sensitivity_steps = &s.inner.sensitivity_steps;
             carry_detail = &s.inner.carry_detail;
-            rates_detail = &s.inner.rates_detail;
-            credit_detail = &s.inner.credit_detail;
-            inflation_detail = &s.inner.inflation_detail;
-            correlations_detail = &s.inner.correlations_detail;
-            fx_detail = &s.inner.fx_detail;
-            vol_detail = &s.inner.vol_detail;
             cross_factor_detail = &s.inner.cross_factor_detail;
-            model_params_detail = &s.inner.model_params_detail;
-            scalars_detail = &s.inner.scalars_detail;
             credit_factor_detail = &s.inner.credit_factor_detail;
             credit_carry_decomposition = &s.inner.credit_carry_decomposition;
         }

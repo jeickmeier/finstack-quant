@@ -365,7 +365,7 @@ fn test_rate_binding_missing_curve() {
         values.insert(period.id, AmountOrScalar::Scalar(0.05));
     }
     let node = NodeSpec::new("InterestRate", NodeType::Value).with_values(values);
-    model.add_node(node);
+    model.nodes.insert(node.node_id.clone(), node);
 
     let scenario = ScenarioSpec {
         id: "test".into(),

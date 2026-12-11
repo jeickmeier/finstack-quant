@@ -218,7 +218,7 @@ export default [
       },
       "version": "0.11.0"
     },
-    "description": "Audit stamp: numeric mode, rounding context, and FX policy in force.",
+    "description": "Audit stamp: numeric mode and rounding context of the configuration in\nforce. Engine reports echo the engine's\n[`CovenantEngine::with_config`](crate::CovenantEngine::with_config)\nconfiguration; hand-built reports carry the default configuration.",
     "ref": "#/$defs/ResultsMeta",
     "resolvedRef": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json#/$defs/ResultsMeta"
   },

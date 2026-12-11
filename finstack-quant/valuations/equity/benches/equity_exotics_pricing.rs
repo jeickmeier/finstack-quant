@@ -18,7 +18,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::pricer::ModelKey;
-use finstack_quant_valuations_equity::EquityPathModel;
 use finstack_quant_valuations_equity::autocallable::Autocallable;
 use finstack_quant_valuations_equity::cliquet_option::CliquetOption;
 use finstack_quant_valuations_test_support::volatility as volatility_support;
@@ -181,7 +180,6 @@ fn autocallable_note(mc_paths: usize) -> Autocallable {
         discount_curve_id: CurveId::new("USD-OIS"),
         spot_id: "SPOT".into(),
         vol_surface_id: CurveId::new("SPOT_VOL"),
-        path_model: EquityPathModel::AtmTermGbm,
         div_yield_id: Some(PriceId::new("SPOT_DIV")),
         initial_level: None,
         past_fixings: vec![],
@@ -201,7 +199,6 @@ fn bench_autocallable_mc(c: &mut Criterion) {
         let market = create_mc_market(as_of, 100.0, 0.25, 0.05);
         let note = autocallable_note(paths as usize);
         assert_eq!(note.default_model(), ModelKey::MonteCarloGBM);
-        assert!(matches!(note.path_model, EquityPathModel::AtmTermGbm));
         assert_eq!(
             note.instrument_pricing_overrides.model_config.mc_paths,
             Some(paths as usize)
@@ -258,7 +255,6 @@ fn make_cliquet(as_of: Date, n_resets: usize) -> CliquetOption {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .spot_id("SPOT".into())
         .vol_surface_id(CurveId::new("SPOT_VOL"))
-        .path_model(EquityPathModel::AtmTermGbm)
         .div_yield_id_opt(Some(PriceId::new("SPOT_DIV")))
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
@@ -277,7 +273,6 @@ fn bench_cliquet_option_mc(c: &mut Criterion) {
             let market = create_mc_market(as_of, 100.0, 0.25, 0.05);
             let option = make_cliquet(as_of, n_resets);
             assert_eq!(option.default_model(), ModelKey::MonteCarloGBM);
-            assert!(matches!(option.path_model, EquityPathModel::AtmTermGbm));
             assert_eq!(option.reset_dates.len(), n_resets);
             support::bench(
                 b,

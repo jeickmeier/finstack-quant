@@ -667,7 +667,9 @@ def test_covenants_series_polars_and_arrow_inputs() -> None:
         engine.evaluate_series(arrow_metrics.to_reader()).to_dict() == engine.evaluate_series(arrow_metrics).to_dict()
     )
 
-    spec = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "3M", "max_leverage"), "debt_to_ebitda")
+    spec = CovenantSpec(
+        Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_leverage").with_test_frequency("3M"), "debt_to_ebitda"
+    )
     fc_pl = pl.DataFrame({"d": [dt.date(2026, 3, 31), dt.date(2026, 6, 30)], "debt_to_ebitda": [4.0, 5.0]})
     assert forecast_covenant(spec, fc_pl).breach_probability == pytest.approx([0.0, 1.0])
     assert forecast_covenant(spec, fc_pl.to_arrow(), date_col="d").breach_probability == pytest.approx([0.0, 1.0])

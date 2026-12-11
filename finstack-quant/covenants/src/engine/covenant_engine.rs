@@ -66,6 +66,11 @@ pub struct CovenantEngine {
     /// Active waivers and amendments
     #[serde(default)]
     pub waivers: Vec<CovenantWaiver>,
+    /// Configuration in force for evaluation, echoed on every report's `meta`.
+    /// Not part of the wire form; set with [`Self::with_config`].
+    #[serde(skip)]
+    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    config: finstack_quant_core::config::FinstackConfig,
 }
 
 impl Default for CovenantEngine {
@@ -87,7 +92,21 @@ impl CovenantEngine {
             breach_history: Vec::new(),
             windows: Vec::new(),
             waivers: Vec::new(),
+            config: finstack_quant_core::config::FinstackConfig::default(),
         }
+    }
+
+    /// Evaluate under `config`, stamping its numeric and rounding context on
+    /// every report's `meta`.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Configuration in force for this engine's evaluations; the
+    ///   default configuration applies when this is not called.
+    #[must_use]
+    pub fn with_config(mut self, config: finstack_quant_core::config::FinstackConfig) -> Self {
+        self.config = config;
+        self
     }
 
     /// Build a covenant engine from the specifications of a validated template.
@@ -346,6 +365,17 @@ impl CovenantEngine {
     }
 
     fn assess_spec_at(
+        &self,
+        spec: &CovenantSpec,
+        context: &dyn CovenantMetricSource,
+        test_date: Date,
+    ) -> finstack_quant_core::Result<(CovenantAssessmentState, CovenantReport)> {
+        let (state, mut report) = self.assess_spec_unstamped(spec, context, test_date)?;
+        report.meta = finstack_quant_core::config::results_meta(&self.config);
+        Ok((state, report))
+    }
+
+    fn assess_spec_unstamped(
         &self,
         spec: &CovenantSpec,
         context: &dyn CovenantMetricSource,

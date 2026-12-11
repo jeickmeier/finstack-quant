@@ -127,7 +127,8 @@ fn node_sources_record_value_formula_forecast_and_where_mask() {
         )
         .expect("valid period plan"),
     );
-    model.add_node(
+    model.nodes.insert(
+        "revenue".into(),
         NodeSpec::new("revenue", NodeType::Mixed)
             .with_values(IndexMap::from([(q(1), AmountOrScalar::scalar(100.0))]))
             .with_forecast(ForecastSpec::growth(0.10))
@@ -135,7 +136,7 @@ fn node_sources_record_value_formula_forecast_and_where_mask() {
     );
     let mut masked = NodeSpec::new("masked", NodeType::Calculated).with_formula("42");
     masked.where_text = Some("1 == 0".to_string());
-    model.add_node(masked);
+    model.nodes.insert(masked.node_id.clone(), masked);
 
     let results = Evaluator::new().evaluate(&model).expect("evaluation");
 
@@ -278,7 +279,8 @@ fn as_of_hides_a_dated_observation_outside_the_actuals_range() {
         if let Some(date) = q2_available_on {
             availability.insert(q2, date);
         }
-        model.add_node(
+        model.nodes.insert(
+            "revenue".into(),
             NodeSpec::new("revenue", NodeType::Mixed)
                 .with_values(IndexMap::from([
                     (q1, AmountOrScalar::scalar(100.0)),
@@ -326,7 +328,8 @@ fn as_of_hides_future_actual_values() {
         PeriodId::quarter(2025, 2).expect("valid period fixture"),
         AmountOrScalar::scalar(999.0),
     );
-    model.add_node(
+    model.nodes.insert(
+        "revenue".into(),
         NodeSpec::new("revenue", NodeType::Mixed)
             .with_values(values)
             .with_availability_dates(IndexMap::from([

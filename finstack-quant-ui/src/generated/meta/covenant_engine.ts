@@ -528,9 +528,17 @@ export default [
   {
     "path": "#/$defs/d_73e2a3d0b082dde59923/properties/test_frequency",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/Covenant/properties/test_frequency",
-    "description": "How frequently the covenant is tested.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`].",
+    "description": "Nominal test frequency, when the agreement records one.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`]."
+  },
+  {
+    "path": "#/$defs/d_73e2a3d0b082dde59923/properties/test_frequency/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/Covenant/properties/test_frequency/anyOf/0",
     "ref": "#/$defs/Tenor",
     "resolvedRef": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/Tenor"
+  },
+  {
+    "path": "#/$defs/d_73e2a3d0b082dde59923/properties/test_frequency/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/Covenant/properties/test_frequency/anyOf/1"
   },
   {
     "path": "#/$defs/d_88381bbea720043b178a",
@@ -624,7 +632,7 @@ export default [
   {
     "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantConsequence/oneOf/4",
-    "description": "Require additional collateral"
+    "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled."
   },
   {
     "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/4/properties/require_collateral",

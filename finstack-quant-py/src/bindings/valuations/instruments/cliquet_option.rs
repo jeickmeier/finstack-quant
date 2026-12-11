@@ -4,7 +4,6 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::cliquet_option::{
     CliquetOption, CliquetOptionBuilder,
@@ -81,9 +80,6 @@ py_builder_setters!(PyCliquetOptionBuilder("CliquetOptionBuilder", module = "fin
     vol_surface_id(value: &str) {
         let value = value.into();
     } => |b| b.vol_surface_id(value);
-    path_model(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "path_model")?;
-    } => |b| b.path_model(value);
     div_yield_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.div_yield_id_opt(value);
@@ -102,6 +98,5 @@ py_builder_setters!(PyCliquetOptionBuilder("CliquetOptionBuilder", module = "fin
 py_py_getters!(PyCliquetOption("CliquetOption", module = "finstack_quant.valuations.instruments._cliquet_option") |s, py, 'py| {
     reset_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.reset_dates);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
-    path_model -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.path_model);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
 });

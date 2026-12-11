@@ -57,7 +57,6 @@ const PRICING = new Set([
   "vol_shift",
   "vol_type",
   "vol_model",
-  "path_model",
   "sabr_params",
   "margin_spec",
 ]);

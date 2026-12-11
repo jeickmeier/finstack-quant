@@ -9,7 +9,7 @@ use crate::calculators::im::schedule::ScheduleAssetClass;
 use crate::calculators::{ImResult, VmResult};
 use crate::regulatory::frtb::{FrtbRiskClass, FrtbSbaResult, FrtbSensitivities};
 use crate::regulatory::sa_ccr::{EadResult, SaCcrNettingSetConfig, SaCcrTrade};
-use crate::types::{ConcentrationBreach, ImCollateralResult, RepoMarginSpec};
+use crate::types::{ConcentrationBreach, ImCollateralResult};
 use crate::types::{CsaSpec, MarginCall, OtcMarginSpec};
 #[cfg(feature = "json-schema")]
 use crate::{
@@ -91,11 +91,10 @@ impl MarginEnvelope {
 
 /// The canonical CSA specification every margin CSA example describes.
 ///
-/// The VM parameters, eligible-collateral schedule and call timing come from
-/// their documented defaults rather than invented numbers.
+/// The VM parameters and eligible-collateral schedule come from their
+/// documented defaults rather than invented numbers.
 #[cfg(feature = "json-schema")]
 fn example_csa_spec() -> finstack_quant_core::Result<CsaSpec> {
-    let registry = crate::registry::embedded_registry()?;
     Ok(CsaSpec {
         id: "CSA-ACME-2024".to_string(),
         base_currency: finstack_quant_core::currency::Currency::USD,
@@ -105,7 +104,6 @@ fn example_csa_spec() -> finstack_quant_core::Result<CsaSpec> {
         )?,
         im_params: None,
         eligible_collateral: Default::default(),
-        call_timing: registry.defaults.timing._standard.clone(),
         collateral_curve_id: "USD-OIS".into(),
     })
 }
@@ -390,19 +388,6 @@ mod examples {
         )?)
     }
 
-    pub(super) fn repo_margin_spec() -> Result<Vec<Value>> {
-        example_from_json::<crate::types::RepoMarginSpec>(json!({
-            "margin_type": "mark_to_market",
-            "margin_ratio": 1.02,
-            "margin_call_threshold": 0.01,
-            "call_frequency": "daily",
-            "settlement_lag": 1,
-            "pays_margin_interest": true,
-            "margin_interest_rate": 0.0525,
-            "substitution_allowed": false
-        }))
-    }
-
     pub(super) fn schedule_asset_class() -> Result<Vec<Value>> {
         example(&crate::calculators::im::schedule::ScheduleAssetClass::InterestRate)
     }
@@ -657,15 +642,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Result of an MVA computation."
     )
     .with_examples(examples::mva_result)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
-        RepoMarginSpec,
-        "margin",
-        "repo_margin_spec",
-        Input,
-        "GMRA 2011 compliant repo margin specification."
-    )
-    .with_examples(examples::repo_margin_spec)
     .with_packager(package_margin_schema),
     finstack_quant_core::schema_artifact!(
         SaCcrNettingSetConfig,

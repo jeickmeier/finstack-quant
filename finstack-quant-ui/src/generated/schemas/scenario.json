@@ -1628,7 +1628,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Optional explicit discount curve identifier when an operation must pair\n`curve_id` with a discounting curve (some forward/hazard bumps need one).\nIf `None`, adapters apply engine default resolution; set this when multiple\ncurves could match or you need deterministic selection."
+              "description": "Discount curve a par-CDS bump re-bootstraps the hazard curve against.\nAccepted only when `curve_kind` is `ParCDS`; validation rejects it for\nevery other kind. If `None`, the adapter resolves the discount curve\nfrom the market; set it when several curves could match."
             },
             "kind": {
               "const": "curve_parallel_bp",
@@ -1664,7 +1664,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Optional explicit discount curve identifier when an operation must pair\n`curve_id` with a discounting curve (some forward/hazard bumps need one).\nIf `None`, adapters apply engine default resolution; set this when multiple\ncurves could match or you need deterministic selection."
+              "description": "Discount curve a par-CDS bump re-bootstraps the hazard curve against.\nAccepted only when `curve_kind` is `ParCDS`; validation rejects it for\nevery other kind. If `None`, the adapter resolves the discount curve\nfrom the market; set it when several curves could match."
             },
             "kind": {
               "const": "curve_node_bp",
@@ -2185,7 +2185,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Optional discount curve for hazard-curve recalibration.\n\nPropagated to each expanded [`OperationSpec::CurveParallelBp`].\nIf `None`, the adapter applies heuristic resolution."
+              "description": "Discount curve for par-CDS hazard-curve recalibration.\n\nAccepted only when `curve_kind` is `ParCDS`; propagated to each\nexpanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter\nresolves the discount curve from the market."
             },
             "kind": {
               "const": "hierarchy_curve_parallel_bp",

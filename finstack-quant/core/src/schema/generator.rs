@@ -349,22 +349,28 @@ fn sync_outputs(
 /// Version stamped into every generated schema index.
 pub const SCHEMA_INDEX_VERSION: u64 = 1;
 
-/// Build the schema index document for one crate's registry.
+/// Build the schema index document for one crate's registry from its
+/// rendered schemas.
 ///
 /// Rows are sorted by artifact path, so the document is stable regardless of
-/// registration order.
+/// registration order. The caller supplies each artifact's rendered document,
+/// so a corpus that is already rendered and cached is not generated again.
 ///
 /// # Arguments
 ///
-/// * `artifacts` - Complete registry for the owning crate.
+/// * `rendered` - Each registry entry paired with its generated schema
+///   document; byte counts are taken from the deterministic pretty rendering.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Internal`] if an artifact cannot be generated or rendered.
-pub fn build_schema_index(artifacts: &[SchemaArtifact]) -> Result<Value> {
+/// Returns [`Error::Validation`] if two artifacts share a relative path, or
+/// [`Error::Internal`] if a document cannot be rendered.
+pub fn build_schema_index<'a>(
+    rendered: impl IntoIterator<Item = (&'a SchemaArtifact, &'a Value)>,
+) -> Result<Value> {
     let mut rows = BTreeMap::new();
-    for artifact in artifacts {
-        let row = schema_index_row(artifact, &artifact.generate()?)?;
+    for (artifact, document) in rendered {
+        let row = schema_index_row(artifact, document)?;
         if rows
             .insert(artifact.relative_path, Value::Object(row))
             .is_some()

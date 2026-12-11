@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
-      "bytes": 7761,
+      "bytes": 7766,
       "kind": "input",
       "path": "schemas/statements_analytics/1/ecl_config.schema.json",
       "summary": "Configuration for ECL calculation.",
@@ -559,15 +559,6 @@
       "type_name": "PropertyTemplateNodes"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/rating_pd_map.schema.json",
-      "bytes": 2120,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/rating_pd_map.schema.json",
-      "summary": "Rating-keyed map of cumulative PD curves.",
-      "title": "RatingPdMap",
-      "type_name": "RatingPdMap"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_evidence.schema.json",
       "bytes": 22302,
       "kind": "input",
@@ -704,7 +695,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/staging_config.schema.json",
-      "bytes": 4267,
+      "bytes": 4244,
       "kind": "input",
       "path": "schemas/statements_analytics/1/staging_config.schema.json",
       "summary": "Configuration for IFRS 9 stage classification.",
@@ -713,7 +704,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
-      "bytes": 65308,
+      "bytes": 65846,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
       "summary": "Effective covenant terms and available evidence by dated period.",
@@ -722,7 +713,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
-      "bytes": 67855,
+      "bytes": 68393,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
       "summary": "Qualified forecast, breach evidence and per-period coverage.",

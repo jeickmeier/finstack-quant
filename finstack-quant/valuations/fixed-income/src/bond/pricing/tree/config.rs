@@ -248,25 +248,6 @@ pub(crate) struct TreePricerConfig {
     /// Recommended: 100 for trading, 200+ for risk reports.
     pub tree_steps: usize,
 
-    /// Convergence tolerance for iterative solvers (OAS root finding).
-    ///
-    /// Default: `1e-6` (0.01 bp precision on OAS).
-    /// Tighter tolerances increase iterations but improve precision.
-    pub tolerance: f64,
-
-    /// Maximum iterations for root finding algorithms.
-    ///
-    /// The OAS solver uses Brent's method which typically converges
-    /// in 10-20 iterations. The cap prevents infinite loops on
-    /// pathological inputs.
-    pub max_iterations: usize,
-
-    /// Initial bracket size (in basis points) for the OAS root solver.
-    ///
-    /// Wider brackets handle distressed/high-spread bonds but may
-    /// slow convergence for tight spreads. Default: 1000 bp.
-    pub initial_bracket_size_bp: Option<f64>,
-
     /// Short-rate model for the pricing tree.
     ///
     /// - `HoLee` (private default): Uses the existing `ShortRateTree` path.
@@ -292,9 +273,6 @@ impl Default for TreePricerConfig {
     fn default() -> Self {
         Self {
             tree_steps: 200,
-            tolerance: 1e-6,
-            max_iterations: 50,
-            initial_bracket_size_bp: Some(1000.0),
             tree_model: TreeModelChoice::default(),
             tree_discount_curve_id: None,
             oas_quote_compounding: Compounding::Continuous,
@@ -514,9 +492,6 @@ fn tree_config_with_model(bond: &Bond, tree_model: TreeModelChoice) -> TreePrice
     };
     TreePricerConfig {
         tree_steps: model.tree_steps.unwrap_or(100),
-        tolerance: 1e-6,
-        max_iterations: 50,
-        initial_bracket_size_bp: Some(1000.0),
         tree_model,
         tree_discount_curve_id: model.tree_discount_curve_id.clone(),
         oas_quote_compounding: model.oas_quote_compounding,

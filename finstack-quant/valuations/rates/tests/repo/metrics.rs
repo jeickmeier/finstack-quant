@@ -498,7 +498,6 @@ fn test_metric_date_handling_uses_adjusted_dates() {
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
         .discount_curve_id(CurveId::from("USD-OIS"))
-        .margin_spec_opt(None)
         .attributes(Attributes::default())
         .build()
         .expect("Weekend repo should build");
@@ -519,7 +518,6 @@ fn test_metric_date_handling_uses_adjusted_dates() {
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
         .discount_curve_id(CurveId::from("USD-OIS"))
-        .margin_spec_opt(None)
         .attributes(Attributes::default())
         .build()
         .expect("Adjusted repo should build");

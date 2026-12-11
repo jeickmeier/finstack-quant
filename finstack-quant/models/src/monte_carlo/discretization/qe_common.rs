@@ -16,14 +16,6 @@ use finstack_quant_core::math::special_functions::log_norm_cdf;
 #[cfg(test)]
 use finstack_quant_core::math::special_functions::norm_cdf;
 
-/// Threshold on `|κ·Δt|` used for the Heston spot leg's integrated-variance
-/// approximation. The conditional CIR moments use `expm1` without truncating
-/// their immigration contribution. Chosen so that
-/// the quadratic remainder `(κ·Δt)²/2` is below one part in 1e16 (≈ f64
-/// epsilon) while still being loose enough to trigger for daily steps at
-/// small κ.
-pub(crate) const KAPPA_DT_EXPANSION_EPS: f64 = 1e-8;
-
 /// Validate a user-supplied ψ_c switch threshold.
 ///
 /// Andersen (2008, §3.2.4) requires ψ_c ∈ \[1, 2\]: Case A's

@@ -14,7 +14,7 @@ mod report;
 
 pub use cache::InstrumentArtifactCache;
 pub use envelope::{
-    InstrumentArtifact, MaterializedPosition, MaterializerInfo, PortfolioHeader,
-    PortfolioMaterializationEnvelope, PortfolioMaterializationSchema,
+    InstrumentArtifact, MaterializedPosition, PortfolioHeader, PortfolioMaterializationEnvelope,
+    PortfolioMaterializationSchema,
 };
 pub use report::{MaterializationPhases, MaterializationReport};

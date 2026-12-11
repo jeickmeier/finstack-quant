@@ -118,15 +118,7 @@
               }
             }
           },
-          "rates_detail": null,
-          "credit_detail": null,
-          "inflation_detail": null,
-          "correlations_detail": null,
-          "fx_detail": null,
-          "vol_detail": null,
           "cross_factor_detail": null,
-          "model_params_detail": null,
-          "scalars_detail": null,
           "meta": {
             "method": "parallel",
             "t0": "2025-01-01",
@@ -435,15 +427,7 @@
               }
             }
           },
-          "rates_detail": null,
-          "credit_detail": null,
-          "inflation_detail": null,
-          "correlations_detail": null,
-          "fx_detail": null,
-          "vol_detail": null,
           "cross_factor_detail": null,
-          "model_params_detail": null,
-          "scalars_detail": null,
           "meta": {
             "method": "parallel",
             "t0": "2025-01-01",
@@ -750,15 +734,7 @@
               }
             }
           },
-          "rates_detail": null,
-          "credit_detail": null,
-          "inflation_detail": null,
-          "correlations_detail": null,
-          "fx_detail": null,
-          "vol_detail": null,
           "cross_factor_detail": null,
-          "model_params_detail": null,
-          "scalars_detail": null,
           "sensitivity_steps": [
             {
               "factor": "Rates:USD-OIS",
@@ -1184,15 +1160,7 @@
               }
             }
           },
-          "rates_detail": null,
-          "credit_detail": null,
-          "inflation_detail": null,
-          "correlations_detail": null,
-          "fx_detail": null,
-          "vol_detail": null,
           "cross_factor_detail": null,
-          "model_params_detail": null,
-          "scalars_detail": null,
           "sensitivity_steps": [
             {
               "factor": "Rates:USD-OIS",

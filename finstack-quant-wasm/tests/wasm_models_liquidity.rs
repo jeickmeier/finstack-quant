@@ -78,10 +78,8 @@ fn almgren_chriss_model_preserves_fields_and_price_scaling() {
             "bid": mid * 0.999,
             "ask": mid * 1.001,
             "avg_daily_volume": 1_000_000,
-            "avg_trade_size": 1,
             "spread_volatility": 0,
             "spread_volatility_kind": "relative",
-            "observation_days": 20,
         });
         let calibrated = JsAlmgrenChrissModel::from_profile(
             JsValue::from_str(&profile.to_string()),

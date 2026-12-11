@@ -3,7 +3,8 @@
 //! Provides the core ECL computation functions:
 //!
 //! - [`compute_ecl_from_curve`] -- single exposure, single scenario
-//! - [`compute_ecl_weighted_from_curves`] -- single exposure, probability-weighted across scenarios
+//! - `measure_weighted` -- single exposure, probability-weighted across
+//!   scenarios, behind [`crate::analysis::compute_ecl_weighted`]
 //!
 //! # ECL Formula
 //!
@@ -84,7 +85,7 @@ pub struct MacroScenario {
 ///   cycle-average LGD that pins the effective LGD regardless of `base`.
 ///   Because the pin would silently discard a scenario `lgd_override`,
 ///   combining `ThroughTheCycle` with any scenario override is a validation
-///   error (see [`compute_ecl_weighted_from_curves`]).
+///   error (see [`crate::analysis::compute_ecl_weighted`]).
 /// - [`LgdType::Downturn`]: `LGD_eff = EclConfig::downturn_lgd.adjust(base)`,
 ///   applied via [`DownturnLgd::adjust`] on top of `base` (so a scenario
 ///   `lgd_override` sets the base and the downturn stress is layered on top
@@ -124,9 +125,9 @@ pub enum LgdType {
 ///
 /// Controls time bucket granularity and LGD methodology. Stage classification
 /// takes its own [`StagingConfig`](crate::analysis::StagingConfig) through
-/// [`classify_stage_from_curves`](crate::analysis::classify_stage_from_curves).
-/// Probability-weighted scenarios are supplied once, alongside their PD sources
-/// to [`compute_ecl_weighted_from_curves`].
+/// [`classify_stage`](crate::analysis::classify_stage). Probability-weighted
+/// scenarios are supplied once, alongside their PD schedules, to
+/// [`compute_ecl_weighted`](crate::analysis::compute_ecl_weighted).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -613,8 +614,9 @@ pub fn compute_ecl_from_curve(
 /// * `stage` - Assigned IFRS 9 stage used by every scenario calculation.
 /// * `pd_sources` - Non-empty pairs defining each scenario exactly once:
 ///   its ID, probability weight, optional decimal LGD override in `[0, 1]`,
-///   and reporting-date PD curve. Weights must be finite, non-negative, and
-///   sum to 1 within `1e-6`.
+///   and reporting-date PD curve (`None` when the scenario's evidence is
+///   missing, which leaves the weighted total absent). Weights must be
+///   finite, non-negative, and sum to 1 within `1e-6`.
 /// * `config` - Integration bucket width in years and LGD methodology.
 ///
 /// # LGD methodology interaction
@@ -639,58 +641,9 @@ pub fn compute_ecl_from_curve(
 /// if scenario weights or LGD overrides are invalid, or if `config.lgd_type ==
 /// `[`LgdType::ThroughTheCycle`] and any scenario sets `lgd_override`.
 ///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_statements_analytics::analysis::{
-///     compute_ecl_weighted_from_curves, EclConfig, Exposure, MacroScenario, PdTermStructure,
-///     QualitativeFlags, RawPdCurve, Stage,
-/// };
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let exposure = Exposure {
-///     id: "loan-1".to_string(),
-///     segments: vec![],
-///     ead: 100_000.0,
-///     eir: 0.05,
-///     remaining_maturity_years: 1.0,
-///     lgd: 0.40,
-///     days_past_due: 0,
-///     current_rating: Some("BBB".to_string()),
-///     origination_rating: Some("BBB".to_string()),
-///     qualitative_flags: QualitativeFlags::default(),
-///     consecutive_performing_periods: 0,
-///     previous_stage: None,
-///     ead_schedule: None,
-///     undrawn: 0.0,
-///     ccf: 0.75,
-/// };
-/// let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?);
-/// let scenario = MacroScenario { id: "base".to_string(), weight: finstack_quant_core::wire::DecimalWire("1.0".parse()?), lgd_override: None };
-/// let pd_sources = vec![(&scenario, &pd_curve)];
-///
-/// let result = compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &EclConfig::default())?;
-/// assert_eq!(result.scenario_breakdown.len(), 1);
-/// # Ok(())
-/// # }
-/// ```
-///
 /// # References
 ///
 /// - IFRS 9 B5.5.42 -- Probability-weighted scenarios. `docs/REFERENCES.md#ifrs-9-impairment`
-pub fn compute_ecl_weighted_from_curves(
-    exposure: &Exposure,
-    stage: Stage,
-    pd_sources: &[(&MacroScenario, &PdTermStructure)],
-    config: &EclConfig,
-) -> Result<WeightedEclResult> {
-    let available = pd_sources
-        .iter()
-        .map(|&(scenario, source)| (scenario, Some(source)))
-        .collect::<Vec<_>>();
-    measure_weighted(exposure, stage, &available, config)
-}
-
 pub(super) fn measure_weighted(
     exposure: &Exposure,
     stage: Stage,
@@ -840,8 +793,46 @@ pub(super) fn validate_finite_ecl(ecl: f64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::ecl::staging::{StageResult, classify_stage_from_curves};
+    use crate::analysis::ecl::staging::StageResult;
     use crate::analysis::ecl::types::{QualitativeFlags, RawPdCurve};
+
+    /// Probability-weighted ECL with every scenario's PD source present.
+    fn compute_ecl_weighted_from_curves(
+        exposure: &Exposure,
+        stage: Stage,
+        pd_sources: &[(&MacroScenario, &PdTermStructure)],
+        config: &EclConfig,
+    ) -> Result<WeightedEclResult> {
+        let available = pd_sources
+            .iter()
+            .map(|&(scenario, source)| (scenario, Some(source)))
+            .collect::<Vec<_>>();
+        measure_weighted(exposure, stage, &available, config)
+    }
+
+    /// Stage from the remaining-window conditional origination PD and the
+    /// current cumulative PD over `min(maturity, 30y)`.
+    fn classify_stage_from_curves(
+        exposure: &Exposure,
+        current: &PdTermStructure,
+        origination: &PdTermStructure,
+        elapsed_years: f64,
+        config: &crate::analysis::StagingConfig,
+    ) -> Result<StageResult> {
+        let horizon = exposure.remaining_maturity_years.min(30.0);
+        let (Some(orig), Some(curr)) = (&exposure.origination_rating, &exposure.current_rating)
+        else {
+            return crate::analysis::classify_stage(exposure, 0.0, 0.0, config);
+        };
+        let start = origination.cumulative_pd(orig, elapsed_years)?;
+        let end = origination.cumulative_pd(orig, elapsed_years + horizon)?;
+        crate::analysis::classify_stage(
+            exposure,
+            current.cumulative_pd(curr, horizon)?,
+            (end - start) / (1.0 - start),
+            config,
+        )
+    }
 
     struct Staged {
         stage_result: StageResult,

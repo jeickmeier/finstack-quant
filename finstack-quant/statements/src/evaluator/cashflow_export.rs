@@ -399,11 +399,11 @@ mod tests {
         );
 
         let mut negative = results.clone();
-        negative.set_money_series(
-            "capex",
+        negative.cells.insert(
+            "capex".to_string(),
             [(
                 month(3),
-                Money::new(-1.0, Currency::USD).expect("representable amount"),
+                ResultCell::money(Money::new(-1.0, Currency::USD).expect("representable amount")),
             )]
             .into_iter()
             .collect(),

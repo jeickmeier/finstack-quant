@@ -346,7 +346,9 @@ fn template_spec(
     let label = label_override
         .map(str::to_owned)
         .unwrap_or_else(|| cov_type.covenant_id().to_string());
-    let mut cov = Covenant::new(cov_type, frequency, label).with_scope(scope);
+    let mut cov = Covenant::new(cov_type, label)
+        .with_test_frequency(frequency)
+        .with_scope(scope);
     if let Some(c) = consequence {
         cov = cov.with_consequence(c);
     }

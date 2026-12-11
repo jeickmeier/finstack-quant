@@ -228,11 +228,7 @@ impl FutureOptionTerms {
                     &[],
                     false,
                 )?;
-                BinomialTree::new(
-                    steps,
-                    finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer,
-                )
-                .price_american(&params, &[])
+                BinomialTree::new(steps).price_american(&params, &[])
             }
             FutureOptionModel::Normal => {
                 let steps = model_config.tree_steps.unwrap_or(default_steps);

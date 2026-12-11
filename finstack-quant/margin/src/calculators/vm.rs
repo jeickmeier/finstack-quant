@@ -367,12 +367,6 @@ mod tests {
             ),
             im_params: None,
             eligible_collateral: EligibleCollateralSchedule::default(),
-            call_timing: crate::registry::embedded_registry()
-                .expect("registry should load")
-                .defaults
-                .timing
-                ._standard
-                .clone(),
             collateral_curve_id: CurveId::new("USD-OIS"),
         }
     }

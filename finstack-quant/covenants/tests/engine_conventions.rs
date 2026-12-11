@@ -75,19 +75,13 @@ fn duplicate_instance_keys_are_rejected_at_evaluation() {
     let mut engine = CovenantEngine::default();
     // Two same-type covenants without labels collide on "min_dscr".
     engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MinDscr { threshold: 1.05 },
-            Tenor::quarterly(),
-            "min_dscr",
-        ),
+        Covenant::new(CovenantType::MinDscr { threshold: 1.05 }, "min_dscr")
+            .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("dscr"),
     ));
     engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MinDscr { threshold: 1.25 },
-            Tenor::quarterly(),
-            "min_dscr",
-        ),
+        Covenant::new(CovenantType::MinDscr { threshold: 1.25 }, "min_dscr")
+            .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("dscr"),
     ));
 
@@ -107,9 +101,9 @@ fn negative_ebitda_leverage_breaches_max_ratio_covenant() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("debt_to_ebitda"),
     ));
 
@@ -143,9 +137,9 @@ fn negative_metric_still_passes_custom_maximum() {
                 metric: "net_exposure".to_string(),
                 test: ThresholdTest::Maximum(0.5),
             },
-            Tenor::quarterly(),
             "custom",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("net_exposure"),
     ));
 
@@ -165,9 +159,9 @@ fn relative_headroom_keeps_sign_for_negative_threshold() {
                 metric: "net_position".to_string(),
                 test: ThresholdTest::Maximum(-1.0),
             },
-            Tenor::quarterly(),
             "custom",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("net_position"),
     ));
 
@@ -201,9 +195,9 @@ fn persistent_breach_is_one_episode() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_cure_period(Some(30))
         .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 200.0 }),
         CovenantMetricId::from("debt_to_ebitda"),
@@ -245,9 +239,9 @@ fn recovery_before_cure_deadline_marks_breach_cured() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_cure_period(Some(30))
         .with_consequence(CovenantConsequence::Default),
         CovenantMetricId::from("debt_to_ebitda"),
@@ -281,9 +275,9 @@ fn validation_rejects_negative_cure_duplicate_schedule_and_overlapping_windows()
     negative_cure.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_cure_period(Some(-1)),
         CovenantMetricId::from("debt_to_ebitda"),
     ));
@@ -300,9 +294,9 @@ fn validation_rejects_negative_cure_duplicate_schedule_and_overlapping_windows()
     let spec = CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("debt_to_ebitda"),
     );
     overlapping.add_window(CovenantWindow {
@@ -324,9 +318,9 @@ fn window_fallback_to_base_specs_is_explicit() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("debt_to_ebitda"),
     ));
     engine.add_window(CovenantWindow {
@@ -335,9 +329,9 @@ fn window_fallback_to_base_specs_is_explicit() {
         covenants: vec![CovenantSpec::with_metric(
             Covenant::new(
                 CovenantType::MinInterestCoverage { threshold: 2.0 },
-                Tenor::quarterly(),
                 "min_interest_coverage",
-            ),
+            )
+            .with_test_frequency(Tenor::quarterly()),
             CovenantMetricId::from("interest_coverage"),
         )],
     });
@@ -355,24 +349,21 @@ fn window_fallback_to_base_specs_is_explicit() {
 fn ltv_debt_yield_and_consequence_tracking() {
     let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::new(
-        Covenant::new(
-            CovenantType::MaxLtv { threshold: 0.65 },
-            Tenor::quarterly(),
-            "ltv_test",
-        )
-        .with_cure_period(Some(0))
-        .with_consequence(CovenantConsequence::DrawStop)
-        .with_consequence(CovenantConsequence::CashTrap {
-            reserve_id: Some("dsra".into()),
-            trap_percentage: 1.0,
-        }),
+        Covenant::new(CovenantType::MaxLtv { threshold: 0.65 }, "ltv_test")
+            .with_test_frequency(Tenor::quarterly())
+            .with_cure_period(Some(0))
+            .with_consequence(CovenantConsequence::DrawStop)
+            .with_consequence(CovenantConsequence::CashTrap {
+                reserve_id: Some("dsra".into()),
+                trap_percentage: 1.0,
+            }),
     ));
     engine.add_spec(CovenantSpec::new(
         Covenant::new(
             CovenantType::MinDebtYield { threshold: 0.09 },
-            Tenor::quarterly(),
             "debt_yield_test",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_cure_period(Some(0)),
     ));
 

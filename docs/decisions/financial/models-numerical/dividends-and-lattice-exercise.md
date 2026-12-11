@@ -1,7 +1,7 @@
 # MODELS-NUMERICAL-002: Escrowed cash dividends and lattice exercise ordering
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
+- Implementation status: Observed in the owning paths identified below. 2026-12-10: Bermudan cum-dividend rights (`DividendPhase::Cum`) and the CRR lattice were removed (no caller produced them); Bermudan rights are ex-dividend node indices. American exercise still considers both sides of an interior dividend.
 - Validation status: Source and caller paths inspected. Independent exact-date, claim-value, deterministic and finite-CRR checks were executed. Production, external pricing and risk qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 

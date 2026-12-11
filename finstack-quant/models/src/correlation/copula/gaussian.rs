@@ -36,19 +36,15 @@
 //!   [`finstack_quant_core::math::special_functions::norm_cdf`] (`libm::erfc`)
 //!   and `standard_normal_inv_cdf` (owned Acklam seed with Halley / log-`erfcx`
 //!   refinement), delivering `<= 2 ULP` accuracy into the far tails.
-//! - Conditional-PD integration uses Gauss-Hermite quadrature; see
-//!   [`super::DEFAULT_QUADRATURE_ORDER`] (typically 20 nodes).
 //!
 //! # References
 //!
 //! - Gaussian copula reference: `docs/REFERENCES.md#li-2000-gaussian-copula`
 //!
 
-use super::{Copula, DEFAULT_QUADRATURE_ORDER, default_quadrature};
-use finstack_quant_core::math::integration::GaussHermiteQuadrature;
+use super::Copula;
 #[cfg(test)]
 use finstack_quant_core::math::special_functions::norm_cdf;
-use std::sync::Arc;
 
 /// Lower valid asset-correlation boundary.
 const MIN_CORRELATION: f64 = 0.0;
@@ -71,29 +67,8 @@ const CDF_CLIP: f64 = 10.0;
 /// # References
 ///
 /// - `docs/REFERENCES.md#li-2000-gaussian-copula`
-pub struct GaussianCopula {
-    /// Quadrature order for integration
-    quadrature_order: u8,
-    /// Cached quadrature for performance (Arc for cheap clone)
-    quadrature: Arc<GaussHermiteQuadrature>,
-}
-
-impl Clone for GaussianCopula {
-    fn clone(&self) -> Self {
-        Self {
-            quadrature_order: self.quadrature_order,
-            quadrature: Arc::clone(&self.quadrature),
-        }
-    }
-}
-
-impl std::fmt::Debug for GaussianCopula {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GaussianCopula")
-            .field("quadrature_order", &self.quadrature_order)
-            .finish()
-    }
-}
+#[derive(Clone, Debug)]
+pub struct GaussianCopula;
 
 impl Default for GaussianCopula {
     fn default() -> Self {
@@ -102,14 +77,11 @@ impl Default for GaussianCopula {
 }
 
 impl GaussianCopula {
-    /// Create a new Gaussian copula with default parameters.
-    ///
-    /// Uses 20-point Gauss-Hermite quadrature for integration
-    /// (industry standard range: 20-50 points for tranche pricing).
+    /// Create a one-factor Gaussian copula.
     ///
     /// # Returns
     ///
-    /// A one-factor Gaussian copula using the default quadrature order.
+    /// The one-factor Gaussian copula.
     ///
     /// # Examples
     ///
@@ -125,10 +97,7 @@ impl GaussianCopula {
     /// ```
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            quadrature_order: DEFAULT_QUADRATURE_ORDER,
-            quadrature: default_quadrature(),
-        }
+        Self
     }
 }
 
@@ -191,14 +160,6 @@ impl Copula for GaussianCopula {
         // 1.0); the (Z, W) conditional reduces to the plain Z conditional.
         let _ = mixing;
         self.conditional_default_prob(default_threshold, &[systematic], correlation)
-    }
-
-    fn integrate_fn(
-        &self,
-        f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-    ) -> finstack_quant_core::Result<f64> {
-        // Gauss-Hermite quadrature over standard normal factor Z
-        self.quadrature.integrate(|z| f(&[z]))
     }
 
     fn num_factors(&self) -> usize {
@@ -269,9 +230,10 @@ mod tests {
         let correlation = 0.30;
 
         // E[P(default|Z)] should equal P(default)
-        let integrated_prob = copula
-            .integrate_fn(&|z| Ok(copula.conditional_default_prob(threshold, z, correlation)))
-            .unwrap();
+        let integrated_prob = super::super::oracle::normals(1, 20, &|z| {
+            Ok(copula.conditional_default_prob(threshold, z, correlation))
+        })
+        .unwrap();
 
         assert!(
             (integrated_prob - pd).abs() < 0.001,
