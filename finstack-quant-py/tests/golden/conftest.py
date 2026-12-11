@@ -70,7 +70,6 @@ ZERO_RISK_METRICS_REQUIRING_REASON = {
     "inflation01",
     "recovery01",
     "rho",
-    "spread_dv01",
     "vega",
 }
 

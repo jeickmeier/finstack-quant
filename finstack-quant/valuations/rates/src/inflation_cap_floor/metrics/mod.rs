@@ -6,7 +6,7 @@
 //! # Available Metrics
 //!
 //! - **Inflation01**: Sensitivity to 1bp parallel shift in inflation curve
-//! - **Gamma**: Second derivative (convexity) with respect to inflation rate
+//! - **InflationConvexity**: Second derivative with respect to the inflation rate
 //! - **Vega**: Sensitivity to 1% absolute shift in volatility surface
 //! - **Dv01**: Sensitivity to 1bp shift in discount curve
 //! - **BucketedDv01**: Key-rate sensitivities to discount curve

@@ -311,7 +311,7 @@ fn test_spread_dv01_is_finite() {
 
     // Act
     let spread_dv01 = pricer
-        .calculate_spread_dv01(&tranche, &market, as_of)
+        .calculate_premium_pv01(&tranche, &market, as_of)
         .unwrap();
 
     // Assert
@@ -329,7 +329,7 @@ fn test_spread_dv01_positive_for_sell_protection() {
 
     // Act
     let spread_dv01 = pricer
-        .calculate_spread_dv01(&tranche, &market, as_of)
+        .calculate_premium_pv01(&tranche, &market, as_of)
         .unwrap();
 
     // Assert
@@ -363,10 +363,10 @@ fn test_spread_dv01_scales_with_notional() {
 
     // Act
     let dv01_10 = pricer
-        .calculate_spread_dv01(&tranche_10mm, &market, as_of)
+        .calculate_premium_pv01(&tranche_10mm, &market, as_of)
         .unwrap();
     let dv01_20 = pricer
-        .calculate_spread_dv01(&tranche_20mm, &market, as_of)
+        .calculate_premium_pv01(&tranche_20mm, &market, as_of)
         .unwrap();
 
     // Assert
@@ -570,7 +570,7 @@ fn affine_coupon_matches_public_repricing_with_upfront_and_seasoned_losses() {
         ));
         let zero = tranche.base_value(&market, as_of).unwrap().amount();
         let derivative = pricer
-            .calculate_spread_dv01(&tranche, &market, as_of)
+            .calculate_premium_pv01(&tranche, &market, as_of)
             .unwrap();
         tranche.coupon_bp = 1.0;
         let one = tranche.base_value(&market, as_of).unwrap().amount();
@@ -589,7 +589,7 @@ fn affine_coupon_matches_public_repricing_with_upfront_and_seasoned_losses() {
         tranche.coupon_bp = 900.0;
         assert!(
             (pricer
-                .calculate_spread_dv01(&tranche, &market, as_of)
+                .calculate_premium_pv01(&tranche, &market, as_of)
                 .unwrap()
                 - derivative)
                 .abs()

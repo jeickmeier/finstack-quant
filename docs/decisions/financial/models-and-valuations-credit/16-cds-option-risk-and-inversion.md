@@ -45,8 +45,9 @@
    single-name and the current live factor for an index. It excludes
    front-end protection, strike, confirmed index loss and other
    cash outside the clean residual. Use the same quote endpoints as
-   option CS01. Report `underlying_spread_dv01=(B_+−B_-)/(2h)`
-   in currency per bp and `hedge_delta=(V_+−V_-)/(B_+−B_-)`
+   option CS01. Compute the reference sensitivity `(B_+−B_-)/(2h)`
+   internally, without a public key (amended 2026-12-10), and report
+   `hedge_delta=(V_+−V_-)/(B_+−B_-)`
    in reference units per option position as priced. The latter is
    dimensionless and the negative ratio gives the offsetting units
    for that stencil. Require a qualified, nonzero hedge span;
@@ -223,7 +224,7 @@ Live CDS options under record 15. Price-strike Delta/Gamma and CS01 require repl
 
 1. Spread Delta is Black N(d1) (payer) or N(d1)−1 (receiver), using the loss-adjusted displayed forward, strike, sigma and expiry time. Nonpositive inputs or near-zero σ√T return zero. Spread Gamma is Delta(forward+5bp)−Delta(max(forward−5bp,1e−12)), without dividing by the bump.
 2. Clean-price Delta divides the option PV difference by the synthetic underlying CDS PV difference under symmetric ±1bp par-quote hazard rebootstrap. Both legs hold native strike and resolved sigma fixed. Gamma is the difference of these hedge ratios under outer ±5bp quote bumps. Missing provider or near-zero underlying difference fails.
-3. Underlying SpreadDv01 is one-sided +1bp quote-rebootstrap CDS PV change; it is not the symmetric denominator used by Delta. Option CS01 uses shared quote-rebootstrap logic. DV01 shifts only discount rates and freezes the hazard curve, while Recovery01 changes contract recovery and replays available hazard calibration.
+3. No underlying spread-DV01 metric is published (removed 2026-12-10); the symmetric denominator used by Delta stays internal. Option CS01 uses shared quote-rebootstrap logic. DV01 shifts only discount rates and freezes the hazard curve, while Recovery01 changes contract recovery and replays available hazard calibration.
 4. Vega is PV(σ+.01)−PV(σ), recalibrating the spread mean at each sigma; it errors if the bump exceeds 5. Theta reduces diffusion time by 1/365.25 year with calibrated m, schedules, curves and settlement DF held fixed; it is not a full date roll.
 5. Implied volatility Brent-solves premium residual in log sigma, tolerance 1e−10, bounds [1e−6,5]; endpoints must bracket the target. Expiry at/before as-of returns zero before pricing, even though direct PV rejects post-expiry valuation.
 

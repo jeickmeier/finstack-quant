@@ -1,7 +1,7 @@
 //! Risk metrics for Equity Total Return Swaps.
 //!
 //! This module provides equity TRS-specific risk metrics:
-//! - **IndexDelta**: Lifecycle-aware spot sensitivity with reset fixings held constant
+//! - **Delta**: Lifecycle-aware spot sensitivity with reset fixings held constant
 //! - **Dividend01**: Sensitivity to dividend yield changes
 //! - **ParSpread**: Spread that makes NPV = 0
 //! - **FinancingAnnuity**: Discounted notional-weighted financing accrual sum
@@ -32,7 +32,7 @@ pub(crate) fn register_equity_trs_metrics(
             // Equity TRS specific metrics
             (Dividend01, Dividend01Calculator, NativeMoney),
             // PV per index point has no shared unit without the index coordinate.
-            (IndexDelta, EquityDeltaCalculator, PositionOnly),
+            (Delta, EquityDeltaCalculator, PositionOnly),
             (ParSpread, ParSpreadCalculator),
             (FinancingAnnuity, FinancingAnnuityCalculator),
             // DV01 for financing leg sensitivity

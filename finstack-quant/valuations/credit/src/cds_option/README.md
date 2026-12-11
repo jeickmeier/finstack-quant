@@ -33,7 +33,7 @@ cds_option/
 ├── strike.rs                 # CdsOptionStrike
 ├── bloomberg_quadrature.rs   # crate-private DOCS 2055833 quadrature kernel
 ├── pricer.rs                 # crate-private pricing primitives
-└── metrics/                  # delta, gamma, vega, theta, dv01, spread_dv01, par_spread,
+└── metrics/                  # delta, gamma, vega, theta, dv01, par_spread,
                               # implied_vol, recovery01
 ```
 
@@ -189,7 +189,6 @@ Registered for `InstrumentType::CdsOption` in `metrics/mod.rs`:
 | `Vega` | One-sided forward difference of the canonical quadrature NPV on a `+0.01` lognormal-vol bump. |
 | `Theta` | DOCS 2055833 §2.5 verbatim: shorten `t_e` by `1/365.25` and re-price. |
 | `Cs01`, `BucketedCs01` | Credit par-quote curve bumps (re-bootstrap and re-price). Falls back to a parallel hazard shift when the hazard curve has no CDS quote points. |
-| `SpreadDv01` | Underlying spread sensitivity. |
 | `Dv01`, `BucketedDv01` | The canonical CDSO interest-rate sensitivity: bump the calibrated swap-curve quotes and rebuild the discount curve. |
 | `ParSpread` | Bloomberg CDSO displayed ATM forward spread. |
 | `ImpliedVol` | Solves the Bloomberg quadrature price in log-vol space. |

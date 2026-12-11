@@ -363,7 +363,7 @@
   "expected": {
     "npv": 2453942.359064292628,
     "par_spread": 705.094129253709,
-    "spread_dv01": -4055.472100003441,
+    "risky_pv01": 4055.472100003441,
     "dv01": -699.781408824027,
     "cs01": 26205.203020114684
   },
@@ -378,7 +378,7 @@
       "rel": 5e-09,
       "tolerance_reason": "Formula self-test: tolerance pinned to ~10x the worst observed deterministic FP residual (1.16e-10 abs / 2.8e-11 rel) for canonical pricing on synthetic inputs. Tightening from 1e-6 to 1e-9 catches drift introduced by refactors, FP-contract changes, or algorithm swaps that would otherwise be invisible at the looser band."
     },
-    "spread_dv01": {
+    "risky_pv01": {
       "abs": 1e-09,
       "rel": 5e-09,
       "tolerance_reason": "Formula self-test: tolerance pinned to ~10x the worst observed deterministic FP residual (1.16e-10 abs / 2.8e-11 rel) for canonical pricing on synthetic inputs. Tightening from 1e-6 to 1e-9 catches drift introduced by refactors, FP-contract changes, or algorithm swaps that would otherwise be invisible at the looser band."

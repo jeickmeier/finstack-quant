@@ -470,7 +470,6 @@
       "cs01::CDX-HAZ",
       "implied_vol",
       "par_spread",
-      "spread_dv01",
       "vega"
     ],
     "returned_types": [

@@ -338,24 +338,6 @@ fn test_metrics_near_expiry() {
     assert_finite(vega, "Near-expiry vega");
 }
 
-/// `SpreadDv01` is standard quote-space spread risk and requires replay.
-#[test]
-fn test_spread_dv01_requires_replay_recipe() {
-    let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
-    let option = CdsOptionBuilder::new().call().build(as_of);
-
-    let error = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::SpreadDv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .expect_err("standard spread DV01 requires quote-space replay");
-    assert!(error.to_string().contains("calibration recipe"));
-}
-
 #[test]
 fn rate_buckets_reconcile_with_hazard_replay() {
     let as_of = date!(2025 - 01 - 01);

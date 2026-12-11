@@ -49,6 +49,14 @@ canonical key, and no alias resolves the retired spelling.
 | Inflation-leg present value | `pv_inflation` | `inflation_leg_pv` |
 | Monetary credit curvature per squared decimal spread | `spread_gamma` | `cs_gamma` |
 | FX swap translated PV of outstanding base cash | `base_leg_pv` | `carry_pv` |
+| Underlying price derivative, including equity TRS | `delta` | `index_delta` |
+| Inflation curvature, including inflation caps and floors | `inflation_convexity` | inflation cap/floor `gamma` |
+| Projection-only rate sensitivity, including CMS options | `forward_pv01` | CMS option `delta` |
+| Risky premium annuity coefficient, including CDS tranches | `risky_pv01` | tranche `spread_dv01` |
+
+No public spread-DV01 key remains. The reference-security sensitivity behind
+a CDS option hedge ratio is computed internally and not published. Parallel
+`rho` is not registered where it repeats the `dv01` experiment.
 
 ## Enforcement
 

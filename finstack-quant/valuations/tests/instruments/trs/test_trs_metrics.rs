@@ -486,13 +486,13 @@ fn test_equity_trs_index_delta_zero_before_start_for_receive() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::IndexDelta],
+            &[MetricId::Delta],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
 
     // Assert
-    let delta = *result.measures.get("index_delta").unwrap();
+    let delta = *result.measures.get("delta").unwrap();
     assert_eq!(delta, 0.0, "Pre-start TRS should have no spot delta");
 }
 
@@ -508,13 +508,13 @@ fn test_equity_trs_index_delta_zero_before_start_for_pay() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::IndexDelta],
+            &[MetricId::Delta],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
 
     // Assert
-    let delta = *result.measures.get("index_delta").unwrap();
+    let delta = *result.measures.get("delta").unwrap();
     assert_eq!(delta, 0.0, "Pre-start TRS should have no spot delta");
 }
 
@@ -535,12 +535,12 @@ fn test_equity_trs_delta_magnitude_check() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::IndexDelta],
+            &[MetricId::Delta],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
 
-    let delta = *result.measures.get("index_delta").unwrap();
+    let delta = *result.measures.get("delta").unwrap();
 
     // Spot bump test
     let spot_base = 5000.0;
@@ -724,7 +724,7 @@ fn test_equity_trs_all_metrics_together() {
                 MetricId::ParSpread,
                 MetricId::FinancingAnnuity,
                 MetricId::Dv01,
-                MetricId::IndexDelta,
+                MetricId::Delta,
                 MetricId::Theta,
                 MetricId::BucketedDv01,
             ],
@@ -742,7 +742,7 @@ fn test_equity_trs_all_metrics_together() {
             .is_finite()
     );
     assert!(result.measures.get("dv01").unwrap().is_finite());
-    assert!(result.measures.get("index_delta").unwrap().is_finite());
+    assert!(result.measures.get("delta").unwrap().is_finite());
     assert!(result.measures.get("theta").unwrap().is_finite());
     assert!(result.measures.get("bucketed_dv01").unwrap().is_finite());
 }

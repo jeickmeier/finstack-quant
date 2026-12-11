@@ -28,7 +28,7 @@ pub(crate) fn register_cms_option_metrics(
         registry: registry,
         instrument: InstrumentType::CmsOption,
         metrics: [
-            (Delta, DeltaCalculator, PositionOnly),
+            (ForwardPv01, ForwardPv01Calculator, NativeMoney),
             (Vega, VegaCalculator, PositionOnly),
             (Rho, RhoCalculator, NativeMoney),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
@@ -43,12 +43,13 @@ pub(crate) fn register_cms_option_metrics(
     Ok(())
 }
 
-// Delta Calculator
+// Forward PV01 Calculator
 
-/// Delta calculator for CMS options.
-pub(crate) struct DeltaCalculator;
+/// Projection-only rate sensitivity of a CMS option: the PV change per 1bp
+/// parallel shift of the curve that drives the forward swap rate.
+pub(crate) struct ForwardPv01Calculator;
 
-impl MetricCalculator for DeltaCalculator {
+impl MetricCalculator for ForwardPv01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let bump_bp = bump_config::resolve(context)?.rate_bump_bp;
         let forward_curve_id = context
@@ -66,7 +67,7 @@ impl MetricCalculator for DeltaCalculator {
 
         let pv_bumped = context.reprice_raw(&curves_bumped, context.as_of)?;
 
-        // Delta = PV change per 1bp of the forward curve.
+        // PV change per 1bp of the forward curve.
         Ok((pv_bumped - base_pv) / bump_bp)
     }
 }

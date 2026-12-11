@@ -7,13 +7,9 @@ use crate::cds_option::pricer::resolve_sigma;
 use crate::cds_option::pricer::synthetic_underlying_cds;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
-use finstack_quant_valuations_core::recalibration::HazardRecalibrationAction;
-use finstack_quant_valuations_core::recalibration::HazardRecalibrationRequest;
-use finstack_quant_valuations_core::recalibration::QuoteBump;
 
 /// Per-deal CS01 conventions for `CdsOption`.
 ///
@@ -89,7 +85,6 @@ pub(crate) fn register_cds_option_metrics(
             (BucketedCs01, crate::cs01::CreditBucketedCs01::<
                 crate::cds_option::CdsOption,
             >::default(), NativeMoney),
-            (SpreadDv01, UnderlyingSpreadDv01Calculator),
             (Dv01, super::dv01::CdsOptionDv01Calculator(false), NativeMoney),
             // CDSO shortens only the integrand's maturity by 1/365.25.
             // A calendar-date roll has a different financial basis.
@@ -132,47 +127,6 @@ impl MetricCalculator for ParSpreadCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let option: &CdsOption = context.instrument_as()?;
         pricer::forward_spread_bp(option, &context.curves, context.as_of)
-    }
-}
-
-/// Spread DV01 calculator for the option's synthetic underlying CDS.
-///
-/// Reports the Bloomberg CDSW-style Spread DV01 of the synthetic underlying CDS
-/// linked from a CDS option, not the option's own CS01. This follows the CDSW
-/// screen convention: apply a +1bp parallel bump to the quoted CDS par-spread
-/// curve, re-bootstrap the hazard curve, and revalue the underlying CDS.
-pub(crate) struct UnderlyingSpreadDv01Calculator;
-
-impl MetricCalculator for UnderlyingSpreadDv01Calculator {
-    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let option: &CdsOption = context.instrument_as()?;
-        let cds = synthetic_underlying_cds(option, context.as_of)?;
-        let hazard = context.curves.get_hazard(&option.credit_curve_id)?;
-        finstack_quant_valuations_core::metrics::sensitivities::cs01::require_hazard_replay(
-            hazard.as_ref(),
-            "CDS option underlying spread DV01",
-        )?;
-        let bumped_hazard = context.rebuild_hazard_curve(
-            HazardRecalibrationRequest {
-                hazard: std::sync::Arc::clone(&hazard),
-                source_market: std::sync::Arc::clone(&context.curves),
-                target_market: std::sync::Arc::clone(&context.curves),
-                discount_curve_id: option.discount_curve_id.clone(),
-                doc_clause: Some(crate::cds::metrics::market_doc_clause(&cds)),
-                cds_valuation_convention: Some(cds.valuation_convention),
-                deal_quote_override: None,
-                action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(1.0)),
-            },
-            "cs01",
-        )?;
-        let bumped_market = context
-            .curves
-            .as_ref()
-            .clone()
-            .insert(bumped_hazard.as_ref().clone())?;
-        let base_pv = cds.value(&context.curves, context.as_of)?.amount();
-        let bumped_pv = cds.value(&bumped_market, context.as_of)?.amount();
-        Ok(bumped_pv - base_pv)
     }
 }
 

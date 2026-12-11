@@ -486,7 +486,6 @@
     "vega": 3411.78,
     "dv01": -112.536042572938,
     "cs01": 25352.02,
-    "spread_dv01": 46963.21,
     "theta": -1499.93
   },
   "tolerances": {
@@ -522,10 +521,6 @@
     "cs01": {
       "abs": 650.0,
       "tolerance_reason": "Expected output is the raw Bloomberg Spread DV01. Phase 7 verifies FEP is recomputed on each bumped hazard curve, but finstack remains ~$592.21 under Bloomberg; a $650 known-gap band admits the documented convention residual without hiding larger regressions."
-    },
-    "spread_dv01": {
-      "abs": 500.0,
-      "tolerance_reason": "Expected output is the raw Bloomberg underlying CDS Spread DV01 from the linked CDS<GO> screenshot. finstack computes the CDSW-style +1bp quoted-spread rebootstrap sensitivity on the synthetic 100MM CDX underlying. The executable fixture uses market-envelope bootstrapping, leaving a ~$444 residual versus the source screenshot; a $500 band is ~1% of DV01 and keeps this underlying-CDS check tight to Bloomberg while admitting the documented bootstrap-source residual."
     },
     "theta": {
       "abs": 55.0,

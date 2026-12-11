@@ -297,7 +297,7 @@ impl CdsTranchePricer {
         Ok((rows, curve))
     }
 
-    /// Calculate spread DV01 from the signed premium present value for one basis point of running coupon.
+    /// Calculate the signed premium present value for one basis point of running coupon.
     ///
     /// Credit losses, amortization and accrual on default are independent of the
     /// coupon. The unit projection includes tiny premium rows so this derivative
@@ -308,7 +308,7 @@ impl CdsTranchePricer {
     /// * `tranche` - Valid tranche, including protection side and outstanding note balance.
     /// * `market` - Credit-index and discount curves used to project and discount the premium leg.
     /// * `as_of` - Valuation date defining unsettled flows and relative discount factors.
-    pub fn calculate_spread_dv01(
+    pub fn calculate_premium_pv01(
         &self,
         tranche: &CdsTranche,
         market: &MarketContext,

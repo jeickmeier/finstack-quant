@@ -156,9 +156,6 @@ impl MetricId {
     /// normalize the central difference to the same 1% move.
     pub const Fx01: Self = Self(Cow::Borrowed("fx01"));
 
-    /// Running coupon sensitivity per basis point (CDS Tranche)
-    pub const SpreadDv01: Self = Self(Cow::Borrowed("spread_dv01"));
-
     /// Listed total-return-future value sensitivity to a +1bp financing-spread move.
     ///
     /// Units: settlement currency per 1bp change in the contract's quoted

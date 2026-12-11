@@ -368,7 +368,7 @@ fn test_spread_dv01_sign_convention() {
     let as_of = base_date();
 
     let spread_dv01 = pricer
-        .calculate_spread_dv01(&tranche, &market, as_of)
+        .calculate_premium_pv01(&tranche, &market, as_of)
         .unwrap();
 
     assert!(

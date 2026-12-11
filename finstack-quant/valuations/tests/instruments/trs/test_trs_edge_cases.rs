@@ -542,12 +542,12 @@ fn test_index_delta_with_very_small_spot() {
     let result = trs.price_with_metrics(
         &market,
         as_of_date(),
-        &[finstack_quant_valuations::metrics::MetricId::IndexDelta],
+        &[finstack_quant_valuations::metrics::MetricId::Delta],
         finstack_quant_valuations::instruments::PricingOptions::default(),
     );
 
     let valuation = result.expect("Tiny but positive spot should still compute delta");
-    let delta = *valuation.measures.get("index_delta").unwrap();
+    let delta = *valuation.measures.get("delta").unwrap();
     assert!(delta.is_finite());
 }
 

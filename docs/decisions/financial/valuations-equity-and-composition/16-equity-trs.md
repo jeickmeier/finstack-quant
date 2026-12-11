@@ -78,7 +78,8 @@
    [accepted cashflow export](../valuations-framework/cashflow-export.md).
 
 5. **Compute active risk on the same prepared ledger.** Use checked
-   raw `index_delta` per actual represented spot unit and preserve
+   raw `delta` (amended 2026-12-10 from `delta`) per actual
+   represented spot unit and preserve
    contractual levels and eligible observations across reprices.
    Apply `dividend01` on the elected signed continuous yield; an
    identified cash-event shock is a separate direction. Apply each

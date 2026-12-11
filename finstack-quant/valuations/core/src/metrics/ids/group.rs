@@ -24,7 +24,7 @@ pub enum MetricGroup {
     /// sensitivities: delta, gamma, vega, cross-gammas, variance vega.
     Greeks,
     /// CDS/credit analytics and credit-specific sensitivities: CS01,
-    /// bucketed CS01, par spread, risky PV01/annuity, spread DV01,
+    /// bucketed CS01, par spread, risky PV01/annuity,
     /// correlation01, default metrics, recovery.
     Credit,
     /// Rates instrument decomposition: IRS legs, annuities, par rates,
@@ -193,7 +193,6 @@ impl MetricGroup {
                 MetricId::ParSpread,
                 MetricId::RiskyPv01,
                 MetricId::RiskyAnnuity,
-                MetricId::SpreadDv01,
                 MetricId::Spread01,
                 MetricId::Correlation01,
                 MetricId::Default01,
@@ -217,7 +216,6 @@ impl MetricGroup {
                 MetricId::BasisParSpread,
                 MetricId::IncrementalParSpread,
                 MetricId::FinancingAnnuity,
-                MetricId::IndexDelta,
                 MetricId::Yf,
                 MetricId::DfStart,
                 MetricId::DfEnd,

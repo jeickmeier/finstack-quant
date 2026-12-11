@@ -38,7 +38,7 @@
 //!   quadrature NPV on a `+0.01` lognormal-vol bump.
 //! - **Θ** — DOCS 2055833 §2.5 verbatim — shorten the exercise time
 //!   `t_e` by `1/365.25` and re-price.
-//! - **CS01 / DV01 / Spread DV01** — par-quote curve bumps via the
+//! - **CS01 / DV01** — par-quote curve bumps via the
 //!   shared sensitivities framework (re-bootstrap and re-price).
 //!
 //! # References

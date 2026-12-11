@@ -602,7 +602,7 @@ fn replication_greeks_reprice_with_the_replication_pricer() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Delta, MetricId::Rho],
+            &[MetricId::ForwardPv01, MetricId::Rho],
             PricingOptions::default().with_model(ModelKey::StaticReplication),
         )
         .expect("replication metrics");
@@ -614,7 +614,7 @@ fn replication_greeks_reprice_with_the_replication_pricer() {
 
     for (metric, bump) in [
         (
-            MetricId::Delta,
+            MetricId::ForwardPv01,
             MarketBump::ForwardCurve {
                 id: inst.forward_curve_id.clone(),
                 spec: BumpSpec::parallel_bp(1.0),

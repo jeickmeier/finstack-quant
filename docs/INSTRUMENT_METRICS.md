@@ -1,7 +1,7 @@
 # Instrument and metric reference
 
-**10 December 2026** · 79 priced instrument types · 216 unique metric IDs ·
-1,556 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
+**10 December 2026** · 79 priced instrument types · 214 unique metric IDs ·
+1,555 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
 defines the type-level menu. Present value is the result's `value` field.
 It is separate from the requested metrics.
 
@@ -27,8 +27,8 @@ recalibration provider. Each ID received an independent result through
 | `breakeven` | Requires a configured target, carry and a usable sensitivity. |
 | `hvar`, `expected_shortfall` | Historical risk needs market history. The structured-credit deal overrides shortfall with a stochastic model output. |
 
-**Interpreting errors.** Of 1,556 requests, 1,161 returned finite numbers and
-395 returned errors. Missing quotes, model choices, dates and calibration
+**Interpreting errors.** Of 1,555 requests, 1,161 returned finite numbers and
+394 returned errors. Missing quotes, model choices, dates and calibration
 inputs can all cause errors. A finite result alone does not validate the
 shock, units or position sizing. The last column gives review priorities,
 including conditional enhancements for desks using those features.
@@ -50,11 +50,11 @@ outside the static list.
 | `swaption` (20) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `hw_sigma_vega`†, `implied_vol`†, `rho`, `vega` | — | Add expiry, swap-tenor and strike vega buckets. |
 | `bermudan_swaption` (17) | `delta`, `dv01`, `expected_exercise_time`, `gamma`, `hw_sigma_vega` | — | Add key rates and calibrated volatility risk alongside model sigma risk. |
 | `cms_swap` (15) | `bucketed_dv01`, `convexity_adjustment_risk`, `dv01` | — | Expose the volatility risk of the convexity adjustment. |
-| `cms_option` (20) | `bucketed_dv01`, `convexity_adjustment_risk`, `delta`, `dv01`, `rho`, `vanna`, `vega`, `volga` | — | Separate forward BPV from delta. Add gamma and surface buckets. |
+| `cms_option` (20) | `bucketed_dv01`, `convexity_adjustment_risk`, `dv01`, `forward_pv01`, `rho`, `vanna`, `vega`, `volga` | — | Add gamma and surface buckets. |
 | `cms_spread_option` (14) | `bucketed_dv01`, `dv01` | — | Add leg deltas, leg vegas, spread gamma and correlation risk. |
 | `inflation_swap` (19) | `bucketed_dv01`, `dv01`, `inflation01`, `inflation_convexity`, `par_rate`, `pv_fixed`, `pv_inflation` | — | Add inflation tenor buckets. |
 | `yoy_inflation_swap` (17) | `bucketed_dv01`, `dv01`, `inflation01`, `inflation_convexity`, `par_rate` | — | Add inflation tenor buckets and fixing exposure by observation month. |
-| `inflation_cap_floor` (17) | `bucketed_dv01`, `dv01`, `gamma`, `inflation01`, `vega` | — | Align inflation curvature with swaps. Add inflation and volatility buckets. |
+| `inflation_cap_floor` (17) | `bucketed_dv01`, `dv01`, `inflation01`, `inflation_convexity`, `vega` | — | Add inflation and volatility buckets. |
 | `inflation_linked_bond` (20) | `breakeven_inflation`†, `bucketed_dv01`, `dv01`, `index_ratio`, `inflation01`, `inflation_convexity`, `real_duration`†, `real_yield`† | — | Add real-yield DV01 and inflation tenor buckets. Separate floor volatility where active. |
 
 ## Bonds, loans and financing
@@ -75,8 +75,8 @@ outside the static list.
 | --- | --- | --- | --- |
 | `credit_default_swap` (27) | `bucketed_cs01`†, `bucketed_dv01`, `cs01`†, `default_exposure`, `dv01`, `expected_loss`, `jump_to_default`, `jump_to_default_lgd_only`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_annuity`, `risky_pv01`, `spread_gamma`† | — | Separate default settlement from mark-to-default P&L. Identify the loss discount basis. |
 | `cds_index` (23) | `bucketed_cs01`†, `bucketed_dv01`, `cs01`†, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_pv01` | — | Expose issuer CS01 and default P&L by name, with spread curvature. |
-| `cds_option` (23) | `bucketed_cs01`†, `bucketed_dv01`, `cs01`†, `delta`, `dv01`, `gamma`, `implied_vol`†, `par_spread`, `recovery01`, `spread_dv01`†, `vega` | `theta_carry`, `theta_period_days`, `theta_roll_down` | Separate the hedge ratio from money risk. Repair theta components and add spread curvature. |
-| `cds_tranche` (22) | `bucketed_cs01`†, `bucketed_dv01`, `correlation01`, `cs01`†, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `recovery01`, `spread_dv01` | All five carry IDs | Add signed issuer-default P&L and correlation buckets by attachment and maturity. |
+| `cds_option` (22) | `bucketed_cs01`†, `bucketed_dv01`, `cs01`†, `delta`, `dv01`, `gamma`, `implied_vol`†, `par_spread`, `recovery01`, `vega` | `theta_carry`, `theta_period_days`, `theta_roll_down` | Separate the hedge ratio from money risk. Repair theta components and add spread curvature. |
+| `cds_tranche` (22) | `bucketed_cs01`†, `bucketed_dv01`, `correlation01`, `cs01`†, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `recovery01`, `risky_pv01` | All five carry IDs | Add signed issuer-default P&L and correlation buckets by attachment and maturity. |
 
 ## Mortgages and structured credit
 
@@ -99,7 +99,7 @@ outside the static list.
 | `equity_future_option` (15) | `delta`, `gamma`, `vega` | — | Size the Greeks and add discount DV01 for premium-paid contracts. |
 | `equity_option` (27) | `bucketed_dv01`, `bucketed_vega`, `charm`, `color`, `cross_gamma_spot_vol`, `delta`, `dividend01`, `dv01`, `gamma`, `implied_vol`†, `rho`, `speed`, `vanna`, `vega`, `volga` | All five carry IDs | Publish underlying-qualified share delta alongside cash sensitivities. |
 | `equity_total_return_future` (15) | `delta`, `futures_price`, `spread01` | — | Size financing spread risk and qualify the underlying delta. |
-| `trs_equity` (18) | `bucketed_dv01`, `dividend01`, `dv01`, `financing_annuity`, `index_delta`, `par_spread` | — | Use spot delta consistently in P&L attribution and expose financing spread BPV. |
+| `trs_equity` (18) | `bucketed_dv01`, `delta`, `dividend01`, `dv01`, `financing_annuity`, `par_spread` | — | Qualify delta by underlying and expose financing spread BPV. |
 | `autocallable` (20) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `rho`, `vanna`, `vega`, `volga` | — | Add dividend and volatility buckets plus barrier and call-date stress. |
 | `cliquet_option` (20) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `rho`, `vanna`, `vega`, `volga` | — | Add dividend and reset-period volatility risk. |
 | `variance_swap` (21) | `bucketed_dv01`, `dv01`, `variance_expected`, `variance_notional`, `variance_realized`, `variance_strike_vol`, `variance_time_to_maturity`, `variance_vega`, `vega` | — | Separate forward-volatility sensitivity from market-surface vega. |

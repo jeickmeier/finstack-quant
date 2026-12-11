@@ -107,7 +107,11 @@ fn risk_uses_selected_model_and_declared_bump_units() {
             .price_with_metrics(
                 &market,
                 as_of,
-                &[MetricId::Vega, MetricId::Inflation01, MetricId::Gamma],
+                &[
+                    MetricId::Vega,
+                    MetricId::Inflation01,
+                    MetricId::InflationConvexity,
+                ],
                 options,
             )
             .unwrap();
@@ -140,7 +144,7 @@ fn risk_uses_selected_model_and_declared_bump_units() {
         for (metric, expected) in [
             (MetricId::Vega, vega),
             (MetricId::Inflation01, inflation01),
-            (MetricId::Gamma, gamma),
+            (MetricId::InflationConvexity, gamma),
         ] {
             let actual = result.measures[metric.as_str()];
             assert!(
@@ -211,7 +215,11 @@ fn risk_retains_custom_registered_pricing_dispatch() {
         .expect("valid quote convention"),
     );
     let option = build_caplet();
-    let metrics = [MetricId::Vega, MetricId::Inflation01, MetricId::Gamma];
+    let metrics = [
+        MetricId::Vega,
+        MetricId::Inflation01,
+        MetricId::InflationConvexity,
+    ];
     let reference = option
         .price_with_metrics(
             &market,
@@ -319,12 +327,12 @@ fn test_gamma_positive_for_long_cap() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Gamma],
+            &[MetricId::InflationConvexity],
             PricingOptions::default(),
         )
         .unwrap()
         .measures
-        .get("gamma")
+        .get("inflation_convexity")
         .unwrap();
 
     assert!(gamma.is_finite(), "gamma should be finite, got {gamma}");

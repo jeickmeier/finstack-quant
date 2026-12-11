@@ -5,7 +5,7 @@
 //! registered via `register_cds_tranche_metrics`.
 //!
 //! Exposed metrics:
-//! - Spread DV01 (per 1bp change in running coupon)
+//! - Risky PV01 (annuity coefficient per 1bp of running coupon)
 //! - Expected loss (currency units)
 //! - Jump-to-default (currency units)
 //! - CS01 (parallel par-spread rebootstrap)

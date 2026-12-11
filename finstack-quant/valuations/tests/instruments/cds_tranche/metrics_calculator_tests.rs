@@ -81,7 +81,7 @@ fn valuation_value_preserves_selected_pricer() {
 }
 
 #[test]
-fn test_spread_dv01_metric_via_price_with_metrics() {
+fn test_risky_pv01_metric_via_price_with_metrics() {
     // Arrange
     let tranche = mezzanine_tranche();
     let market = standard_market_context();
@@ -91,21 +91,21 @@ fn test_spread_dv01_metric_via_price_with_metrics() {
     let result = tranche.price_with_metrics(
         &market,
         as_of,
-        &[MetricId::SpreadDv01],
+        &[MetricId::RiskyPv01],
         finstack_quant_valuations::instruments::PricingOptions::default(),
     );
 
     // Assert
-    assert!(result.is_ok(), "Spread DV01 calculation should succeed");
+    assert!(result.is_ok(), "Risky PV01 calculation should succeed");
     let valuation = result.unwrap();
     let spread_dv01 = *valuation
         .measures
-        .get("spread_dv01")
-        .expect("spread_dv01 should be in measures");
-    assert!(spread_dv01.is_finite(), "Spread DV01 should be finite");
+        .get("risky_pv01")
+        .expect("risky_pv01 should be in measures");
+    assert!(spread_dv01.is_finite(), "Risky PV01 should be finite");
     assert!(
         spread_dv01 > 0.0,
-        "Spread DV01 should be positive for sell protection"
+        "Risky PV01 is the nonnegative annuity coefficient"
     );
 }
 
@@ -479,7 +479,7 @@ fn test_all_standard_metrics_calculable() {
     let as_of = base_date();
 
     let all_metrics = vec![
-        MetricId::SpreadDv01,
+        MetricId::RiskyPv01,
         MetricId::Correlation01,
         MetricId::Cs01,
         MetricId::ParSpread,
@@ -530,7 +530,7 @@ fn test_metrics_with_missing_credit_index() {
 
     // Metrics that should fallback to zero when credit index is missing
     let fallback_metrics = vec![
-        MetricId::custom("spread_dv01"),
+        MetricId::RiskyPv01,
         MetricId::ExpectedLoss,
         MetricId::JumpToDefault,
     ];

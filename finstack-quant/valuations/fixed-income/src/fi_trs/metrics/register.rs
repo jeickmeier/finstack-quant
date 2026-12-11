@@ -22,9 +22,9 @@ pub(crate) fn register_fi_trs_metrics(
         metrics: [
             // FI TRS specific metrics
             //
-            // Duration-based yield sensitivity. Registered under DurationDv01 (not IndexDelta)
+            // Duration-based yield sensitivity. Registered under DurationDv01 (not Delta)
             // because this measures yield sensitivity (N × D × 1bp), which is conceptually
-            // distinct from equity IndexDelta (dV/dS per unit of index level change).
+            // distinct from equity TRS Delta (dV/dS per unit of index level change).
             (DurationDv01, DurationDv01Calculator),
             (ParSpread, ParSpreadCalculator),
             (FinancingAnnuity, FinancingAnnuityCalculator),
@@ -60,7 +60,7 @@ impl MetricCalculator for FinancingAnnuityCalculator {
 /// ```
 ///
 /// This is a yield sensitivity metric (not an index-level delta). For equity TRS,
-/// use `IndexDelta` which measures `dV/dS` per unit of index level change.
+/// use `Delta` which measures `dV/dS` per unit of index level change.
 ///
 /// # Sign Convention
 ///
