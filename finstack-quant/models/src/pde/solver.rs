@@ -2,12 +2,11 @@
 //!
 //! Combines a [`Grid1D`], a [`ThetaStepper`], and an optional [`EarlyExercise`]
 //! to solve a backward PDE from terminal condition to `t = 0`. Returns a
-//! [`PdeSolution`] with the solution values, interpolation, and finite-difference
-//! Greeks (delta, gamma) read directly from the grid.
+//! [`PdeSolution`] with the solution values and interpolation.
 
 use super::boundary::BoundaryCondition;
 use super::exercise::{EarlyExercise, ExerciseType};
-use super::grid::{Grid1D, find_nearest};
+use super::grid::Grid1D;
 use super::operator::TridiagOperator;
 use super::problem::PdeProblem1D;
 use super::stepper::ThetaStepper;
@@ -216,10 +215,10 @@ impl Solver1D {
             }
         }
 
-        let exercise_boundary = match self.exercise.as_ref().filter(|e| e.is_american()) {
+        match self.exercise.as_ref().filter(|e| e.is_american()) {
             Some(exercise) => self.march_american(problem, exercise, &levels, &mut u)?,
             None => self.march_theta(problem, &levels, &mut u)?,
-        };
+        }
 
         let mut values = Vec::with_capacity(self.grid.n());
         let bc_lower = problem.lower_boundary(0.0);
@@ -230,29 +229,15 @@ impl Solver1D {
         values.extend_from_slice(&u);
         values.push(boundary_value(bc_upper, &self.grid, false, |k| u[last - k]));
 
-        let exercise_boundary_out = if exercise_boundary.is_empty() {
-            None
-        } else {
-            Some(exercise_boundary)
-        };
-
         Ok(PdeSolution {
             grid: self.grid.clone(),
             values,
-            exercise_boundary: exercise_boundary_out,
-            n_time_steps: n_steps,
         })
     }
 
     /// March with the configured theta stepper, projecting onto the payoff on
-    /// each Bermudan exercise date. Returns the recorded exercise boundary.
-    fn march_theta(
-        &self,
-        problem: &dyn PdeProblem1D,
-        levels: &[f64],
-        u: &mut [f64],
-    ) -> Result<Vec<(f64, f64)>> {
-        let mut exercise_boundary = Vec::new();
+    /// each Bermudan exercise date.
+    fn march_theta(&self, problem: &dyn PdeProblem1D, levels: &[f64], u: &mut [f64]) -> Result<()> {
         let mut cached_op = problem
             .is_time_homogeneous()
             .then(|| TridiagOperator::assemble(problem, &self.grid, levels[0]));
@@ -273,9 +258,8 @@ impl Solver1D {
                 continue;
             }
             exercise.project(u)?;
-            self.record_boundary(exercise, u, t_to, &mut exercise_boundary);
         }
-        Ok(exercise_boundary)
+        Ok(())
     }
 
     /// March an American solve: variable-step BDF2 with the exercise penalty
@@ -298,8 +282,7 @@ impl Solver1D {
         exercise: &EarlyExercise,
         levels: &[f64],
         u: &mut [f64],
-    ) -> Result<Vec<(f64, f64)>> {
-        let mut exercise_boundary = Vec::new();
+    ) -> Result<()> {
         let homogeneous = problem.is_time_homogeneous();
         let mut cached_op =
             homogeneous.then(|| TridiagOperator::assemble(problem, &self.grid, levels[0]));
@@ -341,22 +324,8 @@ impl Solver1D {
             let current = u.to_vec();
             exercise.penalized_solve(op, alpha, &rhs, u)?;
             previous = Some((current, step));
-            self.record_boundary(exercise, u, t_to, &mut exercise_boundary);
         }
-        Ok(exercise_boundary)
-    }
-
-    fn record_boundary(
-        &self,
-        exercise: &EarlyExercise,
-        u: &[f64],
-        t: f64,
-        boundary: &mut Vec<(f64, f64)>,
-    ) {
-        for boundary_idx in exercise.boundaries(u) {
-            let grid_idx = boundary_idx + 1; // interior index → grid index
-            boundary.push((t, self.grid.points()[grid_idx]));
-        }
+        Ok(())
     }
 }
 
@@ -410,22 +379,13 @@ pub(super) fn boundary_value(
 /// Solution of a 1D PDE at `t = 0`.
 ///
 /// Contains the full solution vector (including boundaries), the spatial grid,
-/// and methods for interpolation and finite-difference Greeks.
+/// and linear interpolation.
 #[derive(Debug, Clone)]
 pub struct PdeSolution {
     /// Spatial grid used for the solve.
     pub grid: Grid1D,
     /// Solution values at `t = 0` at every grid node (including boundaries).
     pub values: Vec<f64>,
-    /// Exercise/continuation transitions `(time, grid_coordinate)` in backward
-    /// time order, with multiple entries per time when there are multiple
-    /// exercise regions. Coordinates are in the grid's units (for a log-spot
-    /// grid, exponentiate to obtain spot). Each coordinate is the higher node
-    /// of the adjacent pair crossing the boundary. `None` means no interior
-    /// transition was present, including fully exercised/continuing grids.
-    pub exercise_boundary: Option<Vec<(f64, f64)>>,
-    /// Number of time steps used.
-    pub n_time_steps: usize,
 }
 
 impl PdeSolution {
@@ -435,82 +395,6 @@ impl PdeSolution {
     pub fn interpolate(&self, x: f64) -> f64 {
         self.grid.interpolate(&self.values, x)
     }
-
-    /// Compute delta (first derivative) at point `x` via finite differences.
-    ///
-    /// The stencil is centred on the grid node *nearest* `x` rather than on
-    /// the left node of the containing interval: a left-anchored forward
-    /// difference evaluates the slope at the cell midpoint, which on a
-    /// strike-concentrated grid can sit up to a full grid cell away from `x`
-    /// and misstates a fast-varying delta. At an interior nearest node the
-    /// second-order non-uniform central stencil is used; at the first/last
-    /// node a one-sided difference is used.
-    pub fn delta(&self, x: f64) -> f64 {
-        delta_1d(self.grid.points(), x, |i| self.values[i])
-    }
-
-    /// Compute gamma (second derivative) at point `x` via finite differences.
-    ///
-    /// Uses the three-point non-uniform second-derivative stencil centred on
-    /// the grid node *nearest* `x`. Centring on the nearest node (rather than
-    /// on the left node of the containing interval) keeps the stencil within
-    /// half a grid cell of `x`; a left-anchored stencil can sit a full cell
-    /// away and misstate a peaked gamma on a strike-concentrated grid.
-    pub fn gamma(&self, x: f64) -> f64 {
-        gamma_1d(self.grid.points(), x, |i| self.values[i])
-    }
-}
-
-/// First-derivative finite-difference stencil centred on the node nearest `x`.
-pub(super) fn delta_1d(pts: &[f64], x: f64, value_at: impl Fn(usize) -> f64) -> f64 {
-    let n = pts.len();
-    if n < 2 {
-        return 0.0;
-    }
-
-    let i = find_nearest(pts, x);
-    if i == 0 {
-        let h = pts[1] - pts[0];
-        if h.abs() < 1e-30 {
-            return 0.0;
-        }
-        (value_at(1) - value_at(0)) / h
-    } else if i >= n - 1 {
-        let h = pts[n - 1] - pts[n - 2];
-        if h.abs() < 1e-30 {
-            return 0.0;
-        }
-        (value_at(n - 1) - value_at(n - 2)) / h
-    } else {
-        let h_m = pts[i] - pts[i - 1];
-        let h_p = pts[i + 1] - pts[i];
-        let h_sum = h_m + h_p;
-        if h_m.abs() < 1e-30 || h_p.abs() < 1e-30 {
-            return 0.0;
-        }
-        -h_p / (h_m * h_sum) * value_at(i - 1)
-            + (h_p - h_m) / (h_m * h_p) * value_at(i)
-            + h_m / (h_p * h_sum) * value_at(i + 1)
-    }
-}
-
-/// Second-derivative finite-difference stencil centred on the interior node nearest `x`.
-pub(super) fn gamma_1d(pts: &[f64], x: f64, value_at: impl Fn(usize) -> f64) -> f64 {
-    let n = pts.len();
-    if n < 3 {
-        return 0.0;
-    }
-
-    let i = find_nearest(pts, x).clamp(1, n - 2);
-    let h_m = pts[i] - pts[i - 1];
-    let h_p = pts[i + 1] - pts[i];
-    let h_sum = h_m + h_p;
-    if h_sum.abs() < 1e-30 {
-        return 0.0;
-    }
-
-    2.0 * (value_at(i + 1) / h_p - value_at(i) * (1.0 / h_m + 1.0 / h_p) + value_at(i - 1) / h_m)
-        / h_sum
 }
 
 #[cfg(test)]
@@ -527,27 +411,27 @@ mod tests {
     /// against a converged reference instead.
     #[rustfmt::skip]
     const STEPPER_PIN: &[u64] = &[
-        0x3ff6366c68d18b32, 0x40214f8aac72c01d, 0x403b59e51713de88, 0x404c81aa0e56efa0,
-        0x3ff6368a75152363, 0x40214f6d22c78c23, 0x403b59e36da8294e, 0x404c81a4a17ba778,
-        0x3ff6364e6aeb48be, 0x40214fa833a2fb3e, 0x403b59e6c14e546a, 0x404c81af7aea61f0,
-        0x3ff63c7044a0ef64, 0x402149d7a22afdd8, 0x403b599778831b07, 0x404c809eec0d86f8,
-        0x4032dfb90db5bc62, 0x401aed9809ee3a5c, 0x3ff2a510a996730b, 0xc0442c8c73d28360,
-        0x4032dfbc0823a8f8, 0x401aed60e80f2e7f, 0x3ff2a5038ed17b84, 0xc0442c922a2b58e0,
-        0x4032dfb6142da772, 0x401aedcf26d76b42, 0x3ff2a51dd148423a, 0xc0442c86bdc1835c,
-        0x4032e04f34f7e9a7, 0x401ae2f32d9ff928, 0x3ff2a2cb7e7d85fb, 0xc0442da5a7216e60,
+        0x3ff6366c68d18b32, 0x40214f8aac72c01d, 0x403b59e51713de88,
+        0x3ff6368a75152363, 0x40214f6d22c78c23, 0x403b59e36da8294e,
+        0x3ff6364e6aeb48be, 0x40214fa833a2fb3e, 0x403b59e6c14e546a,
+        0x3ff63c7044a0ef64, 0x402149d7a22afdd8, 0x403b599778831b07,
+        0x4032dfb90db5bc62, 0x401aed9809ee3a5c, 0x3ff2a510a996730b,
+        0x4032dfbc0823a8f8, 0x401aed60e80f2e7f, 0x3ff2a5038ed17b84,
+        0x4032dfb6142da772, 0x401aedcf26d76b42, 0x3ff2a51dd148423a,
+        0x4032e04f34f7e9a7, 0x401ae2f32d9ff928, 0x3ff2a2cb7e7d85fb,
     ];
 
     /// Linux libm (GitHub Actions) twin of `STEPPER_PIN`.
     #[rustfmt::skip]
     const LINUX_STEPPER_PIN: &[u64] = &[
-        0x3ff6366c68d18b48, 0x40214f8aac72c029, 0x403b59e51713de90, 0x404c81aa0e56efc8,
-        0x3ff6368a75152376, 0x40214f6d22c78c2d, 0x403b59e36da82955, 0x404c81a4a17ba7a0,
-        0x3ff6364e6aeb48d6, 0x40214fa833a2fb48, 0x403b59e6c14e5470, 0x404c81af7aea6200,
-        0x3ff63c7044a0ef75, 0x402149d7a22afdd6, 0x403b599778831b14, 0x404c809eec0d8718,
-        0x4032dfb90db5bc8c, 0x401aed9809ee3a7e, 0x3ff2a510a9967317, 0xc0442c8c73d28374,
-        0x4032dfbc0823a91f, 0x401aed60e80f2ea6, 0x3ff2a5038ed17b91, 0xc0442c922a2b58f8,
-        0x4032dfb6142da79b, 0x401aedcf26d76b66, 0x3ff2a51dd1484248, 0xc0442c86bdc1837c,
-        0x4032e04f34f7e9de, 0x401ae2f32d9ff954, 0x3ff2a2cb7e7d8604, 0xc0442da5a7216e88,
+        0x3ff6366c68d18b48, 0x40214f8aac72c029, 0x403b59e51713de90,
+        0x3ff6368a75152376, 0x40214f6d22c78c2d, 0x403b59e36da82955,
+        0x3ff6364e6aeb48d6, 0x40214fa833a2fb48, 0x403b59e6c14e5470,
+        0x3ff63c7044a0ef75, 0x402149d7a22afdd6, 0x403b599778831b14,
+        0x4032dfb90db5bc8c, 0x401aed9809ee3a7e, 0x3ff2a510a9967317,
+        0x4032dfbc0823a91f, 0x401aed60e80f2ea6, 0x3ff2a5038ed17b91,
+        0x4032dfb6142da79b, 0x401aedcf26d76b66, 0x3ff2a51dd1484248,
+        0x4032e04f34f7e9de, 0x401ae2f32d9ff954, 0x3ff2a2cb7e7d8604,
     ];
 
     fn stepper_pin_values() -> Vec<u64> {
@@ -582,7 +466,6 @@ mod tests {
                 for spot in [80.0_f64, 100.0, 125.0] {
                     out.push(solution.interpolate(spot.ln()).to_bits());
                 }
-                out.push(solution.delta(100.0_f64.ln()).to_bits());
             }
         }
         out
@@ -772,40 +655,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn american_call_exercise_boundary_is_above_strike() {
-        use super::super::bridge::BlackScholesPde;
-
-        let grid = Grid1D::uniform(10.0_f64.ln(), 500.0_f64.ln(), 401).expect("grid");
-        let payoff = grid.points()[1..grid.n() - 1]
-            .iter()
-            .map(|&x| (x.exp() - 100.0).max(0.0))
-            .collect();
-        let problem = BlackScholesPde {
-            sigma: 0.2,
-            rate: 0.05,
-            dividend: 0.1,
-            strike: 100.0,
-            is_call: true,
-        };
-        let solution = Solver1D::builder()
-            .grid(grid)
-            .rannacher(4, 200)
-            .american(payoff)
-            .build()
-            .expect("solver")
-            .solve(&problem, 1.0)
-            .expect("American call");
-        let boundaries = solution.exercise_boundary.expect("exercise region");
-        let at_zero: Vec<_> = boundaries.iter().filter(|(t, _)| t.abs() < 1e-12).collect();
-        assert_eq!(at_zero.len(), 1, "one upper exercise region at t=0");
-        let exercise_spot = at_zero[0].1.exp();
-        assert!(
-            (110.0..140.0).contains(&exercise_spot),
-            "call exercise boundary S={exercise_spot}"
-        );
-    }
-
     /// W-08: American put with Rannacher + penalty — pricing must agree closely
     /// with the fully-implicit solver.
     ///
@@ -897,156 +746,6 @@ mod tests {
         );
     }
 
-    /// Build a [`PdeSolution`] from a grid and an explicit value vector
-    /// (one value per grid node), bypassing the time march. Lets the Greek
-    /// stencil tests pin `delta` / `gamma` against an analytically known
-    /// function.
-    fn solution_from_values(grid: Grid1D, values: Vec<f64>) -> PdeSolution {
-        assert_eq!(values.len(), grid.n());
-        PdeSolution {
-            grid,
-            values,
-            exercise_boundary: None,
-            n_time_steps: 0,
-        }
-    }
-
-    /// [P6-4] `gamma` must centre its three-point stencil on the grid node
-    /// **nearest** `x`, not on the left node of the containing interval.
-    ///
-    /// Failure mode being guarded: `find_interval` returns the left node of
-    /// `[x_{k-1}, x_k]`, so for a query `x` in the *upper* half of an interval
-    /// the old code centred the second-derivative stencil on `x_{k-1}` — up to
-    /// a full grid cell below `x`. On a coarse / strike-concentrated grid this
-    /// reports the curvature at the wrong node.
-    ///
-    /// With `u(x) = exp(x)` the exact gamma is `exp(x)`. Two checks:
-    ///   1. On a coarse non-uniform grid, a query in the upper half of an
-    ///      interval must be centred on the right (nearest) node — the stencil
-    ///      tracks `exp(x_nearest)` and is strictly closer to it than to
-    ///      `exp(x_left)`. This is the direct off-centre-bug assertion.
-    ///   2. On a refined grid, the nearest-node stencil converges to the true
-    ///      `exp(x)`; the left-node stencil retains an O(cell) bias.
-    #[test]
-    fn gamma_stencil_is_centred_on_nearest_node_not_left_node() {
-        // (1) Coarse, non-uniform grid: large cells so the gap between
-        // adjacent-node curvature values is unmistakable.
-        let grid =
-            Grid1D::from_points(vec![0.0, 0.9, 2.0, 3.2, 4.5]).expect("valid non-uniform grid");
-        let values: Vec<f64> = grid.points().iter().map(|&x| x.exp()).collect();
-        let solution = solution_from_values(grid.clone(), values);
-
-        // Query in the upper part of the interval [x_2=2.0, x_3=3.2]:
-        // nearest node is x_3 = 3.2, the left node of the interval is x_2.
-        let x = 3.1_f64;
-        let nearest = grid.points()[3]; // 3.2
-        let left = grid.points()[2]; //  2.0
-
-        let computed = solution.gamma(x);
-
-        // Centred on the nearest node, the 3-point stencil approximates the
-        // curvature at x_3; centred on the left node it would approximate the
-        // curvature at x_2 ≈ exp(x_2). The stencil value must be strictly
-        // closer to exp(x_3) than to exp(x_2).
-        let err_nearest = (computed - nearest.exp()).abs();
-        let err_left = (computed - left.exp()).abs();
-        assert!(
-            err_nearest < err_left,
-            "gamma({x}) = {computed:.4} should track exp(x_nearest)=exp({nearest})={:.4} \
-             not exp(x_left)=exp({left})={:.4} (err_nearest={err_nearest:.4}, err_left={err_left:.4})",
-            nearest.exp(),
-            left.exp(),
-        );
-
-        // (2) On a refined grid the nearest-node stencil converges to exp(x);
-        // a stencil centred on the left node would keep an O(cell) bias.
-        let fine = Grid1D::uniform(0.0, 5.0, 501).expect("valid fine grid");
-        let fine_values: Vec<f64> = fine.points().iter().map(|&x| x.exp()).collect();
-        let fine_solution = solution_from_values(fine.clone(), fine_values);
-        // Query just below an interior node so the old left-node centring
-        // would have used the cell to the left.
-        let xf = 3.1_f64;
-        let nearest_idx = find_nearest(fine.points(), xf);
-        let g_fine = fine_solution.gamma(xf);
-        let rel = (g_fine - xf.exp()).abs() / xf.exp();
-        assert!(
-            rel < 5e-3,
-            "on a refined grid gamma({xf}) = {g_fine:.6} should converge to exp({xf}) = {:.6} \
-             (rel err {rel:.3e}); query nearest node x_{nearest_idx} = {:.6}",
-            xf.exp(),
-            fine.points()[nearest_idx],
-        );
-    }
-
-    /// [P6-4] `delta` must centre its stencil on the grid node nearest `x`.
-    ///
-    /// The old code took a left-anchored forward difference
-    /// `(u[idx+1]-u[idx])/h`, which estimates the slope at the *midpoint* of
-    /// the cell `[x_idx, x_{idx+1}]` — up to a full cell from `x`. The fixed
-    /// code uses the second-order non-uniform central stencil centred on the
-    /// node nearest `x`.
-    ///
-    /// Two checks with `u(x) = exp(x)` (exact delta `exp(x)`):
-    ///   1. Coarse non-uniform grid: a query in the upper half of an interval
-    ///      yields a centred-stencil delta — it equals neither the old
-    ///      left-cell chord nor the right-cell chord, confirming the reader is
-    ///      no longer just returning a one-sided cell chord.
-    ///   2. Refined grid: the nearest-node stencil converges to `exp(x)`.
-    #[test]
-    fn delta_stencil_is_centred_on_nearest_node() {
-        // (1) Coarse non-uniform grid.
-        let grid =
-            Grid1D::from_points(vec![0.0, 0.9, 2.0, 3.2, 4.5]).expect("valid non-uniform grid");
-        let values: Vec<f64> = grid.points().iter().map(|&x| x.exp()).collect();
-        let solution = solution_from_values(grid.clone(), values);
-
-        // Query just below interior node x_3 = 3.2 (nearest node is x_3).
-        let x = 3.15_f64;
-        let computed = solution.delta(x);
-
-        // Old behaviour: left-anchored forward difference over the containing
-        // cell [x_2, x_3].
-        let left_chord = (grid.points()[3].exp() - grid.points()[2].exp())
-            / (grid.points()[3] - grid.points()[2]);
-        // The other one-sided cell chord, [x_3, x_4].
-        let right_chord = (grid.points()[4].exp() - grid.points()[3].exp())
-            / (grid.points()[4] - grid.points()[3]);
-
-        // The centred stencil at x_3 is a genuine two-sided combination — it
-        // must differ from both one-sided cell chords (in particular it is no
-        // longer the old left-anchored chord).
-        assert!(
-            (computed - left_chord).abs() > 1e-6,
-            "delta({x}) = {computed:.6} must not be the old left-anchored chord {left_chord:.6}"
-        );
-        assert!(
-            (computed - right_chord).abs() > 1e-6,
-            "delta({x}) = {computed:.6} must not be the right-cell chord {right_chord:.6}"
-        );
-        // A two-sided central stencil lies between the two one-sided chords.
-        let (lo, hi) = (left_chord.min(right_chord), left_chord.max(right_chord));
-        assert!(
-            computed > lo && computed < hi,
-            "centred delta({x}) = {computed:.6} should lie between the bracketing cell \
-             chords [{lo:.6}, {hi:.6}]"
-        );
-
-        // (2) Refined grid: the centred stencil converges to the analytic
-        // derivative exp(x).
-        let fine = Grid1D::uniform(0.0, 5.0, 501).expect("valid fine grid");
-        let fine_values: Vec<f64> = fine.points().iter().map(|&x| x.exp()).collect();
-        let fine_solution = solution_from_values(fine, fine_values);
-        let xf = 3.15_f64;
-        let d_fine = fine_solution.delta(xf);
-        let rel = (d_fine - xf.exp()).abs() / xf.exp();
-        assert!(
-            rel < 5e-3,
-            "on a refined grid delta({xf}) = {d_fine:.6} should converge to exp({xf}) = {:.6} \
-             (rel err {rel:.3e})",
-            xf.exp(),
-        );
-    }
-
     /// [P6-6] `Solver1D::solve` must reject a non-positive maturity and a
     /// zero-step stepper instead of returning a degenerate "solution".
     ///
@@ -1088,34 +787,6 @@ mod tests {
                 Err(Error::Validation(ref msg)) if msg.contains("n_steps = 0")
             ),
             "a zero-step stepper must be rejected"
-        );
-    }
-
-    /// [P6-8] Dead-branch removal: `find_interval`/`find_nearest` clamp the
-    /// returned index, so for a query *above* the grid the Greek readers must
-    /// fall through to the boundary (one-sided) branch and return a finite,
-    /// correct one-sided difference — never the unreachable `0.0` fallback
-    /// that the old dead `else` arm produced.
-    #[test]
-    fn delta_above_domain_uses_boundary_difference_not_dead_fallback() {
-        let grid = Grid1D::uniform(0.0, 4.0, 5).expect("valid grid");
-        // u(x) = 3x  → delta = 3 everywhere, including the one-sided edges.
-        let values: Vec<f64> = grid.points().iter().map(|&x| 3.0 * x).collect();
-        let solution = solution_from_values(grid, values);
-
-        // Query far above the domain: nearest node is the last node.
-        let d = solution.delta(100.0);
-        assert!(d.is_finite(), "delta above domain must be finite");
-        assert!(
-            (d - 3.0).abs() < 1e-9,
-            "delta above domain must equal the boundary one-sided slope 3.0, got {d}"
-        );
-
-        // Query far below the domain: nearest node is node 0.
-        let d_lo = solution.delta(-100.0);
-        assert!(
-            (d_lo - 3.0).abs() < 1e-9,
-            "delta below domain must equal the boundary one-sided slope 3.0, got {d_lo}"
         );
     }
 

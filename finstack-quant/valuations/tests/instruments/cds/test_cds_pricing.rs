@@ -195,6 +195,17 @@ fn test_par_spread_increases_with_hazard() {
     );
 }
 
+/// Premium payment dates from the CDS's live cashflow schedule.
+fn premium_payment_dates(
+    cds: &finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap,
+) -> Vec<Date> {
+    cds.dated_cashflows(&MarketContext::new(), cds.premium_leg.start)
+        .expect("premium schedule")
+        .into_iter()
+        .map(|(date, _)| date)
+        .collect()
+}
+
 #[test]
 fn test_par_spread_distinguishes_pending_coupon_from_fully_settled_cds() {
     let as_of = date!(2029 - 01 - 01);
@@ -232,10 +243,7 @@ fn test_par_spread_distinguishes_pending_coupon_from_fully_settled_cds() {
         .expect("pending premium remains priceable after protection expires");
     assert_eq!(result.measures[&MetricId::ParSpread], 0.0);
     let payment_date = date!(2029 - 01 - 02);
-    assert_eq!(
-        cds.isda_coupon_schedule().expect("schedule").last(),
-        Some(&payment_date)
-    );
+    assert_eq!(premium_payment_dates(&cds).last(), Some(&payment_date));
     let df = market
         .get_discount("USD_OIS")
         .expect("discount")
@@ -512,13 +520,14 @@ fn test_schedule_generation_isda() {
     )
     .expect("CDS construction should succeed");
 
-    let schedule_dates = cds.isda_coupon_schedule().unwrap();
+    let schedule_dates = premium_payment_dates(&cds);
 
+    // Premium payment dates only: the accrual start is not a payment row.
     assert!(
         schedule_dates.len() >= 2,
-        "Schedule should have at least start and end"
+        "Five-year schedule should have several coupon payments"
     );
-    assert_eq!(schedule_dates[0], cds.premium_leg.start);
+    assert!(schedule_dates[0] > cds.premium_leg.start);
 
     // The maturity date may be adjusted to a business day via Modified Following
     // so we just check it's on or after the original maturity
@@ -536,8 +545,7 @@ fn test_schedule_generation_isda() {
     // forward if the 20th falls on a weekend or holiday.
     for &date in schedule_dates
         .iter()
-        .skip(1)
-        .take(schedule_dates.len().saturating_sub(2))
+        .take(schedule_dates.len().saturating_sub(1))
     {
         let day = date.day();
         assert!(

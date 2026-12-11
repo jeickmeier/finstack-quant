@@ -55,6 +55,13 @@ use serde_json::json;
 use time::{Duration, Month};
 
 type Res = Result<(), Box<dyn std::error::Error>>;
+
+/// Freshly allocated binomial PMF for `n` trials with success probability `p`.
+fn dense_pmf(n: usize, p: f64) -> finstack_quant_core::Result<Vec<f64>> {
+    let mut out = Vec::new();
+    binomial_pmf_all_into(&mut out, n, p)?;
+    Ok(out)
+}
 fn dt(y: i32, m: u8, d: u8) -> Date {
     Date::from_calendar_date(y, Month::try_from(m).expect("m"), d).expect("d")
 }
@@ -1181,54 +1188,28 @@ fn fa5_t2_realized_variance_ohlc_and_ols_rejections_and_shift() -> Res {
 // =============================================================================
 
 #[test]
-fn fa6_t2_sobol_and_brownian_bridge_invalid_domains_and_immutability() -> Res {
+fn fa6_t2_sobol_invalid_domains_and_immutability() -> Res {
     is_val(SobolRng::new(0, None));
     is_val(SobolRng::new(MAX_SOBOL_DIMENSION + 1, None));
     let mut s = SobolRng::new(3, None)?;
     let mut buf = [99.0; 5];
-    is_val(s.fill_u01(&mut buf));
+    is_val(s.fill_std_normals(&mut buf));
     assert!(buf == [99.0; 5]);
-    s.skip(SOBOL_PERIOD - 1)?;
-    let mut two = [77.0; 6];
-    is_val(s.fill_u01(&mut two));
-    assert!(two == [77.0; 6]);
     let mut one = [0.0; 3];
-    s.fill_u01(&mut one)?;
-    is_val(s.fill_u01(&mut one));
-    s.fill_u01(&mut [])?;
-    s.skip(0)?;
-
-    is_val(BrownianBridge::new(100_001));
-    let mut w0 = [42.0];
-    BrownianBridge::new(0)?.construct_path(&[], &mut w0, &[0.0])?;
-    assert!(w0 == [0.0]);
-    let bb = BrownianBridge::new(2)?;
-    let sent = [123.0, 456.0, 789.0];
-    let bad_bb: &[(&[f64], &[f64])] = &[
-        (&[0.0], &[0.0, 0.5, 1.0]),
-        (&[0.0, 0.0], &[0.1, 0.5, 1.0]),
-        (&[0.0, 0.0], &[0.0, 0.5, 0.5]),
-        (&[f64::NAN, 0.0], &[0.0, 0.5, 1.0]),
-    ];
-    for &(z, ts) in bad_bb {
-        let mut out = sent;
-        is_val(bb.construct_path(z, &mut out, ts));
-        assert!(out == sent);
-    }
+    s.fill_std_normals(&mut one)?;
+    s.fill_std_normals(&mut [])?;
     Ok(())
 }
 
 #[test]
 fn fa6_t2_binomial_pmf_and_special_functions_edge_domains() -> Res {
-    assert!(
-        binomial_pmf_all(0, 0.3)? == [1.0] && binomial_pmf_all(3, 0.0)? == [1.0, 0.0, 0.0, 0.0]
-    );
-    assert!(binomial_pmf_all(3, 1.0)? == [0.0, 0.0, 0.0, 1.0]);
+    assert!(dense_pmf(0, 0.3)? == [1.0] && dense_pmf(3, 0.0)? == [1.0, 0.0, 0.0, 0.0]);
+    assert!(dense_pmf(3, 1.0)? == [0.0, 0.0, 0.0, 1.0]);
     for p in [1e-12, 1.0 - 1e-12] {
-        assert!((neumaier_sum(binomial_pmf_all(1_000, p)?)? - 1.0).abs() <= 8.0 * f64::EPSILON);
+        assert!((neumaier_sum(dense_pmf(1_000, p)?)? - 1.0).abs() <= 8.0 * f64::EPSILON);
     }
-    assert!(binomial_pmf_all(1, f64::from_bits(1))?[1].to_bits() == 1);
-    assert!(binomial_pmf_all(1_000, 2.0_f64.powi(-276))?[4].to_bits() == 39);
+    assert!(dense_pmf(1, f64::from_bits(1))?[1].to_bits() == 1);
+    assert!(dense_pmf(1_000, 2.0_f64.powi(-276))?[4].to_bits() == 39);
     let mut scr = vec![1.25, 2.5];
     let bad_b = [
         (10, -0.01),

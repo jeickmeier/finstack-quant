@@ -40,11 +40,6 @@ pub struct HashMapMetricSource {
 }
 
 impl HashMapMetricSource {
-    /// Create an empty map-backed metric source.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Create a metric source from string-keyed metrics.
     pub fn from_pairs<I, K>(metrics: I) -> Self
     where
@@ -87,11 +82,6 @@ impl HashMapMetricSource {
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
         Ok(Self::from_pairs(pairs))
-    }
-
-    /// Insert or replace a metric value.
-    pub fn insert(&mut self, metric: impl Into<CovenantMetricId>, value: f64) -> Option<f64> {
-        self.metrics.insert(metric.into(), value)
     }
 }
 

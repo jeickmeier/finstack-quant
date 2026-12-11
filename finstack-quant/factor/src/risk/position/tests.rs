@@ -1,7 +1,26 @@
 use super::engine::*;
+use crate::risk::{MinTail, PreparedHistoricalScenarios};
 use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
 
 type TestResult = finstack_quant_core::Result<()>;
+
+/// Historical VaR/ES decomposition through the prepare-then-decompose path
+/// that `position_risk_report` runs for a historical source.
+fn historical_decomposition(
+    position_ids: &[String],
+    position_pnls: &[f64],
+    n_scenarios: usize,
+    confidence: Option<f64>,
+) -> finstack_quant_core::Result<PositionRiskDecomposition> {
+    let prepared = PreparedHistoricalScenarios::prepare(
+        position_ids,
+        position_pnls,
+        n_scenarios,
+        confidence,
+        MinTail::AtLeastTwo,
+    )?;
+    Ok(historical_var_decomposition_prepared(&prepared))
+}
 
 fn entry_point_inputs() -> (Vec<String>, Vec<f64>, Vec<f64>, Vec<f64>, usize) {
     let weights = vec![0.5, 0.3, 0.2];
@@ -265,7 +284,7 @@ fn historical_entry_point_resolves_default_and_reproduces_engine_bits() -> TestR
         ),
     ];
     for (confidence, expected) in cases {
-        let result = historical_var_decomposition(&ids, &pnls, n_scenarios, confidence)?;
+        let result = historical_decomposition(&ids, &pnls, n_scenarios, confidence)?;
         assert_eq!(decomposition_bits(&result), expected, "{confidence:?}");
         assert_eq!(result.method, DecompositionMethod::Historical);
     }
@@ -278,7 +297,7 @@ fn historical_es_is_invariant_to_empirical_sample_replication() -> TestResult {
     pnls[..3].copy_from_slice(&[-100.0, -50.0, -10.0]);
     let doubled: Vec<f64> = pnls.iter().flat_map(|&pnl| [pnl, pnl]).collect();
     for sample in [&pnls, &doubled] {
-        let result = historical_var_decomposition(&["P".into()], sample, sample.len(), Some(0.99))?;
+        let result = historical_decomposition(&["P".into()], sample, sample.len(), Some(0.99))?;
         // The exact 1% tail is 2.5 observations: -100, -50, half of -10.
         assert!((result.portfolio_es + 62.0).abs() < 1e-12);
         assert!((result.es_contributions[0].component_es + 62.0).abs() < 1e-12);
@@ -297,8 +316,7 @@ fn historical_es_boundary_ties_allocate_independently_of_input_order() -> TestRe
     let mut reordered = pnls.clone();
     reordered[2..6].copy_from_slice(&[0.0, -50.0, -50.0, 0.0]);
     for sample in [&pnls, &reordered] {
-        let result =
-            historical_var_decomposition(&["A".into(), "B".into()], sample, 250, Some(0.99))?;
+        let result = historical_decomposition(&["A".into(), "B".into()], sample, 250, Some(0.99))?;
         assert!((result.portfolio_es + 70.0).abs() < 1e-12);
         assert!((result.es_contributions[0].component_es + 55.0).abs() < 1e-12);
         assert!((result.es_contributions[1].component_es + 15.0).abs() < 1e-12);
@@ -398,7 +416,7 @@ fn historical_var_and_es_report_losses_as_negative() -> TestResult {
     let pnls: Vec<f64> = (0..n_scenarios).map(|s| s as f64 - 50.0).collect();
     let ids = [String::from("A")];
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(0.99))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.99))?;
 
     // 1% tail of 200 scenarios = 2 scenarios (-50, -49): VaR is the
     // boundary P&L, ES the tail mean.
@@ -741,7 +759,7 @@ fn minor22_23_rejects_sub_median_and_nan_confidence() {
 
     for confidence in [0.5, f64::NAN] {
         let result =
-            historical_var_decomposition(&[String::from("A")], &[-1.0, -2.0], 2, Some(confidence));
+            historical_decomposition(&[String::from("A")], &[-1.0, -2.0], 2, Some(confidence));
         assert!(
             result.is_err(),
             "minor 22/23: historical confidence {confidence:?} must fail"
@@ -811,7 +829,7 @@ fn historical_decomposition_basic() -> TestResult {
 
     let ids = [String::from("A"), String::from("B")];
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
 
     assert!(
         result.portfolio_var < 0.0,
@@ -829,7 +847,7 @@ fn historical_decomposition_basic() -> TestResult {
 
 #[test]
 fn historical_rejects_dimension_mismatch() {
-    let result = historical_var_decomposition(
+    let result = historical_decomposition(
         &[String::from("A"), String::from("B")],
         &[1.0, 2.0, 3.0], // 3 values, but 2 scenarios x 2 positions = 4.
         2,
@@ -840,7 +858,7 @@ fn historical_rejects_dimension_mismatch() {
 
 #[test]
 fn historical_empty_returns_zero() -> TestResult {
-    let result = historical_var_decomposition(&[], &[], 0, Some(0.95))?;
+    let result = historical_decomposition(&[], &[], 0, Some(0.95))?;
 
     assert!(result.portfolio_var.abs() < 1e-12);
     assert_eq!(result.n_positions, 0);
@@ -865,7 +883,7 @@ fn historical_var_uses_boundary_tail_index() -> TestResult {
 
     let ids = [String::from("X")];
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
 
     // n_tail = 5, var_idx = 4, sorted pnl[4] = 4/100 - 0.5 = -0.46.
     // Losses-negative convention: portfolio VaR = -0.46.
@@ -887,7 +905,7 @@ fn historical_rejects_underspecified_tail() {
     let pnls = vec![0.0; n_scenarios * n];
     let ids = [String::from("X")];
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(0.99));
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.99));
     assert!(
         result.is_err(),
         "expected rejection when (1 - conf) * n_scenarios < 1"
@@ -908,7 +926,7 @@ fn historical_reports_none_for_marginals_and_residual() -> TestResult {
     }
     let ids = [String::from("A"), String::from("B")];
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
 
     assert!(
         result.euler_residual.is_none(),
@@ -1020,7 +1038,7 @@ fn historical_tail_component_es_matches_sorted_serial_fold() -> TestResult {
     }
     let ids: Vec<String> = (0..n).map(|i| format!("P{i}")).collect();
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(confidence))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(confidence))?;
 
     // Serial reference: replicate the inner accumulation directly so we
     // know exactly which order was used.
@@ -1070,7 +1088,7 @@ fn historical_tail_count_is_exact_at_rational_boundaries() -> TestResult {
     let pnls: Vec<f64> = (0..n_scenarios).map(|s| s as f64 - 500.0).collect();
     let ids = [String::from("A")];
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(0.90))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.90))?;
 
     // Tail = worst 100 scenarios [-500, -401]; VaR = boundary index 99.
     assert!(
@@ -1095,7 +1113,7 @@ fn historical_requires_two_tail_scenarios() {
     let pnls: Vec<f64> = (0..n_scenarios).map(|s| s as f64 - 50.0).collect();
     let ids = [String::from("A")];
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(0.99));
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.99));
     assert!(
         result.is_err(),
         "single-observation tail must be rejected, got {result:?}"
@@ -1146,7 +1164,7 @@ fn historical_gain_tail_zeroes_components_and_totals() -> TestResult {
     let pnls: Vec<f64> = (0..n_scenarios).map(|s| 1.0 + s as f64).collect();
     let ids = [String::from("A")];
 
-    let result = historical_var_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
 
     assert_eq!(result.portfolio_var, 0.0);
     assert_eq!(result.portfolio_es, 0.0);

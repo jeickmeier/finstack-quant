@@ -8,6 +8,7 @@ use crate::swaption::common::*;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use finstack_quant_models::volatility::sabr::SabrParameters;
+use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::Pricer;
 use finstack_quant_valuations_rates::deposit::Deposit;
 use finstack_quant_valuations_rates::swaption::{BermudanSchedule, BermudanSwaption};
@@ -77,7 +78,7 @@ fn test_simple_swaption_black_pricer_uses_sabr_dispatch_when_present() {
     swaption.sabr_params = Some(sabr_params);
     let market = create_flat_market(as_of, 0.05, 0.30);
 
-    let expected = swaption.price_sabr(&market, as_of).unwrap();
+    let expected = swaption.base_value(&market, as_of).unwrap();
     let pricer = SimpleSwaptionBlackPricer;
     let result = pricer.price_dyn(&swaption, &market, as_of).unwrap().value;
 

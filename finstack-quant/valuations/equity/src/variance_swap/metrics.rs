@@ -141,8 +141,7 @@ impl MetricCalculator for TimeToMaturityCalculator {
 /// ```
 ///
 /// where `σ` is the current remaining forward volatility used by the PV vega.
-/// Strike volatility remains the basis for quoted-notional conversion
-/// ([`VarianceSwap::vega_to_variance_notional`]).
+/// Strike volatility remains the basis for quoted-notional conversion.
 pub(crate) struct VarianceVegaCalculator;
 
 impl MetricCalculator for VarianceVegaCalculator {
@@ -178,9 +177,8 @@ impl MetricCalculator for VarianceVegaCalculator {
 ///
 /// This calculator uses the current remaining forward volatility for PV
 /// sensitivity; strike volatility remains reserved for notional conversion.
-/// The separate [`VarianceSwap::vega_to_variance_notional`] helpers continue to
-/// use strike volatility because they convert a quoted notional, not a market
-/// PV sensitivity.
+/// Vega-to-variance notional conversion uses strike volatility instead,
+/// because it converts a quoted notional, not a market PV sensitivity.
 ///
 /// The chain-rule identity therefore uses the forward volatility on the PV
 /// axis, while notional conversion uses the strike volatility by design.
@@ -315,7 +313,13 @@ mod expected_variance_tests {
 
         // Calendar-time blend, used only to prove the schedule is non-uniform so
         // this test is a real regression guard.
-        let w = swap.time_elapsed_fraction(as_of);
+        let final_observation = swap.final_observation_date().expect("final observation");
+        let year_fraction = |end: finstack_quant_core::dates::Date| {
+            swap.day_count
+                .year_fraction(swap.start_date, end, Default::default())
+                .expect("year fraction")
+        };
+        let w = year_fraction(as_of) / year_fraction(final_observation);
         let count_realized = swap
             .partial_realized_variance(&market, as_of)
             .expect("obs-count realized");

@@ -148,12 +148,11 @@ fn test_forecast_curve_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -221,12 +220,11 @@ fn test_par_cds_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -295,12 +293,11 @@ fn test_inflation_curve_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -347,12 +344,11 @@ fn test_forecast_curve_node_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -413,12 +409,11 @@ fn test_par_cds_node_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -487,12 +482,11 @@ fn test_inflation_curve_node_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -540,12 +534,11 @@ fn test_discount_curve_id_preservation() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -654,12 +647,11 @@ fn test_all_curve_types_in_one_scenario() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -693,11 +685,10 @@ fn inflation_node_below_first_pillar_has_a_clear_error() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
-    let error = ScenarioEngine::new()
+    let error = ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "cpi_6m".into(),
@@ -747,11 +738,10 @@ fn node_tenors_are_measured_from_the_curve_base_date() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "node_6m".into(),
@@ -804,11 +794,10 @@ fn roll_then_inflation_node_shock_resolves_on_the_curve_axis() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "roll_then_cpi".into(),

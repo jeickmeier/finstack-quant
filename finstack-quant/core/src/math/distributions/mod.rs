@@ -33,10 +33,11 @@
 //! ## Binomial probability mass function
 //!
 //! ```
-//! use finstack_quant_core::math::distributions::binomial_pmf_all;
+//! use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 //!
 //! // P(X = k) for every k where X ~ Binomial(10, 0.5)
-//! let pmf = binomial_pmf_all(10, 0.5).expect("valid probability");
+//! let mut pmf = Vec::new();
+//! binomial_pmf_all_into(&mut pmf, 10, 0.5).expect("valid probability");
 //! assert!((pmf[5] - 0.24609375).abs() < 1e-6);
 //! ```
 //!
@@ -80,7 +81,7 @@
 //!     Variables." *ACM Transactions on Mathematical Software*, 26(3), 363-372. `docs/REFERENCES.md#press-numerical-recipes`
 
 mod binomial;
-pub use binomial::{binomial_pmf_all, binomial_pmf_all_into};
+pub use binomial::binomial_pmf_all_into;
 
 mod beta_gamma;
 pub use beta_gamma::sample_beta;

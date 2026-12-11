@@ -252,7 +252,7 @@ mod tests {
         let mut zero_constituents = base.clone();
         zero_constituents.pricing = IndexPricing::Constituents;
         zero_constituents.constituents = vec![crate::cds_index::CdsIndexConstituent::active(
-            crate::CreditParams::corporate_standard("CORP", "CORP-HAZARD"),
+            crate::CreditParams::new("CORP", 0.40, "CORP-HAZARD"),
             1.0,
         )];
         zero_constituents.index_factor = 0.0;

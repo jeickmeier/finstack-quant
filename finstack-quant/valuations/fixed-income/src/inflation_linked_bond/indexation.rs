@@ -2,33 +2,12 @@
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::{
-    InflationIndex, InflationLag, SeriesInterpolation,
-};
+use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
 use finstack_quant_core::{Error, Result};
 
 use super::types::{IndexationMethod, InflationLinkedBond};
 
 impl InflationLinkedBond {
-    /// Calculate the unfloored contractual index ratio from observed monthly fixings.
-    ///
-    /// # Arguments
-    ///
-    /// * `date` - Contractual reference date; the bond applies its lag and monthly
-    ///   interpolation once.
-    /// * `inflation_index` - Matching immutable fixing snapshot, including actual
-    ///   availability and its explicit knowledge cutoff. Every required anchor
-    ///   must be observed; this method supplies no projection source.
-    ///
-    /// # Errors
-    ///
-    /// Errors on unsupported issue conventions, missing required fixings,
-    /// mismatched index identity or an invalid/unrepresentable index ratio.
-    pub fn index_ratio(&self, date: Date, inflation_index: &InflationIndex) -> Result<f64> {
-        let market = MarketContext::new().insert_inflation_index(inflation_index.clone());
-        self.index_ratio_from_market(date, &market, inflation_index.knowledge_date())
-    }
-
     fn reference_interpolation(&self) -> Result<SeriesInterpolation> {
         match self.indexation_method {
             IndexationMethod::Japanese => Err(Error::Validation(

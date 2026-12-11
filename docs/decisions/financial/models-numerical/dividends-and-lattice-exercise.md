@@ -235,7 +235,7 @@ The [binomial option valuator](../../../../finstack-quant/models/src/trees/binom
 
 Map each dividend time to round(N·t/T), clamped to [1,N]. Reserve PV is ΣD exp(−(r−q)t) using original times, and X0=S0−PV must be positive finite. Construct CRR or LR using X0 (LR remains strike centered), then evolve X with the same r−q carry and input volatility. At a node add reserves whose mapped dividend steps are later for ex-dividend spot, or later/equal for cum-dividend spot. Reserve discount time uses max(original time−node time,0).
 
-At maturity pay intrinsic on the ex-dividend spot. At eligible interior nodes return max(discounted continuation, intrinsic(ex spot), intrinsic(cum spot)). American selects steps 0..N−1. Bermudan delegates date mapping to core `map_exercise_dates_to_steps`, sorts and deduplicates the result. The engine does not insert exact dates or substeps. `price_european` has no cash-dividend argument.
+At maturity pay intrinsic on the ex-dividend spot. At eligible interior nodes return max(discounted continuation, intrinsic(ex spot), intrinsic(cum spot)). American selects steps 0..N−1. Bermudan requires each exercise time to land exactly on a lattice node and rejects off-lattice times; it does not round, insert exact dates or add substeps. `price_european` has no cash-dividend argument.
 
 ### Limitations and alternatives
 

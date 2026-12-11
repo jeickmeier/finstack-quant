@@ -3,7 +3,7 @@
 //! tail stress attribution.
 //!
 //! [`position_risk_report`] runs the existing kernels
-//! ([`parametric_var_decomposition`], [`historical_var_decomposition`],
+//! ([`parametric_var_decomposition`], the historical VaR/ES decomposition,
 //! [`evaluate_risk_budget_from_decomposition`], [`build_stress_attribution`])
 //! from one [`PositionRiskRequest`], so a host does not reshape matrices or
 //! decide which analyses apply to which source.

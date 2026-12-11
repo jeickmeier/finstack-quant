@@ -166,7 +166,6 @@ fn apply_scenario<'a>(
         market: &mut market_copy,
         model: None,
         instruments: instruments.as_mut(),
-        rate_bindings: None,
         calendar: None,
         as_of: portfolio.as_of,
     };
@@ -181,7 +180,6 @@ fn apply_scenario<'a>(
         .apply(scenario, &mut ctx)
         .map_err(|e| Error::scenario(e.kind(), e.to_string()))?;
     let as_of = ctx.as_of;
-    drop(ctx);
 
     let portfolio = if scenario.mutates_instruments() {
         let mut portfolio_copy = portfolio.clone();

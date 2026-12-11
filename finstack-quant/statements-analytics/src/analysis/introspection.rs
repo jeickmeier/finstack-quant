@@ -141,7 +141,6 @@ impl<'a> DependencyTracer<'a> {
     ///
     /// assert_eq!(tree.node_id, "c");
     /// assert_eq!(tree.children.len(), 2);
-    /// assert_eq!(tree.depth(), 2);
     /// # Ok(())
     /// # }
     /// ```
@@ -322,30 +321,6 @@ pub struct DependencyTree {
 
     /// Child dependencies
     pub children: Vec<DependencyTree>,
-}
-
-impl DependencyTree {
-    /// Get the maximum depth of the tree.
-    ///
-    /// # Returns
-    ///
-    /// Maximum depth (0 for a leaf node, 1 for a node with children, etc.)
-    pub fn depth(&self) -> usize {
-        if self.children.is_empty() {
-            0
-        } else {
-            1 + self.children.iter().map(|c| c.depth()).max().unwrap_or(0)
-        }
-    }
-
-    /// Count total number of nodes in the tree.
-    ///
-    /// # Returns
-    ///
-    /// Total node count including this node and all descendants
-    pub fn node_count(&self) -> usize {
-        1 + self.children.iter().map(|c| c.node_count()).sum::<usize>()
-    }
 }
 
 // Tree visualization
@@ -1023,8 +998,13 @@ mod tests {
             .expect("should build dependency tree");
         assert_eq!(tree.node_id, "gross_profit");
         assert_eq!(tree.children.len(), 2);
-        assert_eq!(tree.depth(), 2);
-        assert_eq!(tree.node_count(), 4);
+        let grandchildren: Vec<&DependencyTree> = tree
+            .children
+            .iter()
+            .flat_map(|child| &child.children)
+            .collect();
+        assert_eq!(grandchildren.len(), 1);
+        assert!(grandchildren[0].children.is_empty());
     }
 
     #[test]

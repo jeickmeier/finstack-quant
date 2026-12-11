@@ -174,44 +174,6 @@ fn test_bond_future_specs_ust_10y_roundtrip() {
 }
 
 #[test]
-fn test_bond_future_specs_ust_5y_roundtrip() {
-    let specs = BondFutureSpecs::ust_5y();
-    let json = serde_json::to_string(&specs).expect("Serialization failed");
-    let _deserialized: BondFutureSpecs =
-        serde_json::from_str(&json).expect("Deserialization failed");
-    assert_eq!(specs.standard_maturity_years, 5.0);
-}
-
-#[test]
-fn test_bond_future_specs_ust_2y_roundtrip() {
-    let specs = BondFutureSpecs::ust_2y();
-    let json = serde_json::to_string(&specs).expect("Serialization failed");
-    let _deserialized: BondFutureSpecs =
-        serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(specs.standard_maturity_years, 2.0);
-}
-
-#[test]
-fn test_bond_future_specs_bund_roundtrip() {
-    let specs = BondFutureSpecs::bund();
-    let json = serde_json::to_string(&specs).expect("Serialization failed");
-    let _deserialized: BondFutureSpecs =
-        serde_json::from_str(&json).expect("Deserialization failed");
-    assert_eq!(specs.standard_coupon, 0.06);
-}
-
-#[test]
-fn test_bond_future_specs_gilt_roundtrip() {
-    let specs = BondFutureSpecs::gilt();
-    let json = serde_json::to_string(&specs).expect("Serialization failed");
-    let _deserialized: BondFutureSpecs =
-        serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(specs.standard_coupon, 0.04); // Gilt uses 4%, not 6%
-}
-
-#[test]
 fn test_bond_future_specs_json_structure() {
     let specs = BondFutureSpecs::ust_10y();
     let json = serde_json::to_string_pretty(&specs).expect("Serialization failed");

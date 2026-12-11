@@ -95,10 +95,9 @@ pub use universal::{PricerPublishedMetric, register_universal_metrics};
 pub use finite_difference::{
     CORRELATION_BUMP, VOL_POINTS_PER_ABSOLUTE_VOL, active_minimum_vol,
     apply_parallel_surface_bumps_in_place, bump_active_volatility, bump_discount_curve_parallel,
-    bump_scalar_price, bumped_volatility_override_dyn, central_diff_by_width,
-    central_diff_scalar_relative, min_grid_vol, replace_scalar_value, revert_scratch_bumps,
-    scalar_numeric_value, scaled_central_diff_by_width, sensitivity_central_diff,
-    volatility_override,
+    bump_scalar_price, bumped_volatility_override_dyn, central_diff_by_width, min_grid_vol,
+    replace_scalar_value, revert_scratch_bumps, scalar_numeric_value, scaled_central_diff_by_width,
+    sensitivity_central_diff, volatility_override,
 };
 #[doc(hidden)]
 pub use sensitivities::fd_greeks::bump::clone_with_crn_seed_if_supported;

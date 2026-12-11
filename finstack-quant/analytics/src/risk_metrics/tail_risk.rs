@@ -286,22 +286,16 @@ fn collect_tail_prefix(returns: &[f64], need_index: usize) -> Vec<f64> {
     returns.to_vec()
 }
 
-/// Signed native-period R-7 historical lower quantile.
+/// Signed native-period R-7 historical lower quantile on a validated history.
 ///
 /// # Arguments
-/// * `returns` - Chronological investment simple decimal returns, with -1 only terminal.
-/// * `confidence` - Explicit finite tail confidence strictly between 0.5 and 1.
+/// * `returns` - Chronological investment simple decimal returns, with -1 only terminal,
+///   already checked by `validate_history`.
+/// * `confidence` - Finite tail confidence strictly between 0.5 and 1, already validated.
 ///
 /// # Returns
 /// Undefined for empty history; otherwise the signed interpolated observation.
-/// Invalid inputs or unrepresentable requested estimates return an error.
-#[cfg(test)]
-pub(crate) fn value_at_risk(returns: &[f64], confidence: f64) -> Result<f64> {
-    validate_tail_confidence(confidence, "confidence")?;
-    validate_history(returns)?;
-    value_at_risk_validated(returns, confidence)
-}
-
+/// Unrepresentable requested estimates return an error.
 pub(crate) fn value_at_risk_validated(returns: &[f64], confidence: f64) -> Result<f64> {
     if returns.is_empty() {
         return Ok(f64::NAN);
@@ -328,21 +322,15 @@ pub(crate) fn value_at_risk_validated(returns: &[f64], confidence: f64) -> Resul
     Ok(normalize_zero(val))
 }
 
-/// Signed mean of exactly the worst empirical tail mass, including its boundary fraction.
+/// Signed mean of exactly the worst empirical tail mass on a validated history.
 ///
 /// # Arguments
-/// * `returns` - Chronological investment simple decimal returns, with -1 only terminal.
-/// * `confidence` - Explicit finite tail confidence strictly between 0.5 and 1.
+/// * `returns` - Chronological investment simple decimal returns, with -1 only terminal,
+///   already checked by `validate_history`.
+/// * `confidence` - Finite tail confidence strictly between 0.5 and 1, already validated.
 ///
 /// # Returns
-/// Undefined for empty history; invalid requests or numerical failures return an error.
-#[cfg(test)]
-pub(crate) fn expected_shortfall(returns: &[f64], confidence: f64) -> Result<f64> {
-    validate_tail_confidence(confidence, "confidence")?;
-    validate_history(returns)?;
-    expected_shortfall_validated(returns, confidence)
-}
-
+/// Undefined for empty history; numerical failures return an error.
 pub(crate) fn expected_shortfall_validated(returns: &[f64], confidence: f64) -> Result<f64> {
     if returns.is_empty() {
         return Ok(f64::NAN);
@@ -649,13 +637,15 @@ mod tests {
         assert!((var + 0.055).abs() < 1e-14);
         assert!((es + 1.0 / 6.0).abs() < 1e-14);
         assert!(es <= var);
-        assert_eq!(value_at_risk(&[0.01], 0.95).expect("singleton"), 0.01);
+        assert_eq!(
+            value_at_risk_validated(&[0.01], 0.95).expect("singleton"),
+            0.01
+        );
     }
 
     #[test]
     fn requests_are_validated_before_availability() {
         for confidence in [f64::NAN, 0.5, 0.1, 1.0] {
-            assert!(value_at_risk(&[], confidence).is_err());
             assert!(parametric_var(&[], confidence, None).is_err());
             assert!(cornish_fisher_var(&[], confidence, None).is_err());
         }
@@ -707,11 +697,14 @@ mod tests {
     #[test]
     fn subnormal_joint_ratio_avoids_component_rounding() {
         let u = f64::from_bits(1);
-        assert!(value_at_risk(&[0.0, u], 0.75).is_err());
-        assert_eq!(expected_shortfall(&[0.0, u], 0.75).expect("zero ES"), 0.0);
+        assert!(value_at_risk_validated(&[0.0, u], 0.75).is_err());
+        assert_eq!(
+            expected_shortfall_validated(&[0.0, u], 0.75).expect("zero ES"),
+            0.0
+        );
         assert_eq!(tail_ratio(&[0.0, u], 0.75).expect("joint ratio"), 3.0);
         assert_eq!(
-            expected_shortfall(&[u; 5], 0.6).expect("constant subnormal"),
+            expected_shortfall_validated(&[u; 5], 0.6).expect("constant subnormal"),
             u
         );
     }
@@ -752,8 +745,9 @@ mod tests {
 
     #[test]
     fn terminal_history_is_checked_before_tail_sorting() {
-        assert!(value_at_risk(&[-1.0, 0.01], 0.95).is_err());
-        assert!(value_at_risk(&[0.01, -1.0], 0.95).is_ok());
+        assert!(validate_history(&[-1.0, 0.01]).is_err());
+        assert!(validate_history(&[0.01, -1.0]).is_ok());
+        assert!(value_at_risk_validated(&[0.01, -1.0], 0.95).is_ok());
         assert!(skewness(&[f64::INFINITY; 4]).is_err());
     }
 

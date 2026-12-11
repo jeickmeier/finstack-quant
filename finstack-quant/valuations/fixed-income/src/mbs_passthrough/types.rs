@@ -51,68 +51,6 @@ pub enum AgencyProgram {
 }
 
 impl AgencyProgram {
-    /// Returns the approximate stated delay in days for this agency program.
-    ///
-    /// The stated delay is measured from the **first day of the accrual period**
-    /// to the payment date. It is approximate because actual payment dates
-    /// follow fixed calendar-day rules (e.g. 25th of M+1 for FNMA/UMBS),
-    /// so the true day count varies by month length. Use
-    /// [`payment_date_for_period`](Self::payment_date_for_period) for exact
-    /// payment dates.
-    ///
-    /// Post-Single Security Initiative (June 2019), both FNMA and FHLMC issue
-    /// UMBS with a 55-day delay. Legacy FHLMC Gold PCs (45-day) and ARM PCs
-    /// (75-day) should use the `stated_delay_days` override on
-    /// [`AgencyMbsPassthrough`].
-    ///
-    /// | Program | Stated Delay | Payment Day | Payment Month |
-    /// |---------|-------------|-------------|---------------|
-    /// | FNMA/FHLMC (UMBS) | ~55 days | 25th | M+1 |
-    /// | GNMA I | ~45 days | 15th | M+1 |
-    /// | GNMA II | ~50 days | 20th | M+1 |
-    pub fn stated_delay_days(&self) -> u32 {
-        match self {
-            AgencyProgram::Fnma | AgencyProgram::Fhlmc => 55,
-            AgencyProgram::GnmaI => 45,
-            AgencyProgram::GnmaII => 50,
-        }
-    }
-
-    /// Compute the exact payment date for a given accrual period.
-    ///
-    /// Uses the agency's calendar-based rule rather than adding a fixed
-    /// number of days, avoiding month-length distortions:
-    ///
-    /// | Program | Rule |
-    /// |---------|------|
-    /// | FNMA / FHLMC (UMBS) | 25th of the month following accrual |
-    /// | GNMA I | 15th of the month following accrual |
-    /// | GNMA II | 20th of the month following accrual |
-    ///
-    /// Payments roll to the next business day on the `usny` Federal Reserve
-    /// calendar, including bank holidays.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`finstack_quant_core::Error::Validation`] if `accrual_year` is
-    /// outside the range supported by the calendar (the payment day-of-month
-    /// — 15/20/25 — is always valid, so only an out-of-range year can fail).
-    ///
-    /// # Arguments
-    ///
-    /// * `accrual_year` - Calendar year of the MBS accrual month (must be a valid `time` calendar year).
-    /// * `accrual_month` - Accrual month whose following-month payment date is
-    ///   computed and adjusted on the Federal Reserve banking calendar.
-    pub fn payment_date_for_period(&self, accrual_year: i32, accrual_month: Month) -> Result<Date> {
-        payment_date_after(
-            accrual_year,
-            accrual_month,
-            1,
-            self.payment_day(),
-            finstack_quant_core::dates::calendar_by_id_strict("usny")?,
-        )
-    }
-
     /// Day of the month after accrual on which the agency pays P&I.
     fn payment_day(&self) -> u8 {
         match self {
@@ -418,20 +356,11 @@ impl AgencyMbsPassthrough {
             .build()
     }
 
-    /// Get the approximate stated delay in days (from accrual start).
-    ///
-    /// Uses custom delay if set, otherwise uses agency-standard delay.
-    /// For exact payment dates, prefer
-    /// [`payment_date_for_accrual_period`](Self::payment_date_for_accrual_period).
-    pub fn effective_stated_delay_days(&self) -> u32 {
-        self.stated_delay_days
-            .unwrap_or_else(|| self.agency.stated_delay_days())
-    }
-
     /// Compute the exact payment date for an accrual period.
     ///
-    /// Uses the agency's calendar-based rule via
-    /// [`AgencyProgram::payment_date_for_period`]. A custom stated delay `D`
+    /// Without a custom delay the agency rule applies: FNMA / FHLMC (UMBS)
+    /// pay on the 25th, GNMA I on the 15th and GNMA II on the 20th of the
+    /// month following the accrual month. A custom stated delay `D`
     /// (`stated_delay_days`) follows the same stated-delay convention: it pays
     /// on day `D − 30k` of the month `k = (D − 1) / 30` months after the
     /// accrual month, rolled Following on the `usny` calendar. So 45/50/55
@@ -707,6 +636,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyMbsPassth
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
+/// Agency-rule payment date (no custom delay) for an accrual month, through
+/// the live [`AgencyMbsPassthrough::payment_date_for_accrual_period`] path.
+#[cfg(test)]
+fn agency_payment_date(agency: AgencyProgram, year: i32, month: Month) -> Result<Date> {
+    let mut mbs = AgencyMbsPassthrough::example()?;
+    mbs.agency = agency;
+    mbs.stated_delay_days = None;
+    mbs.payment_date_for_accrual_period(Date::from_calendar_date(year, month, 1).expect("date"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -717,55 +656,47 @@ mod tests {
             (
                 AgencyProgram::Fnma,
                 "fnma",
-                55,
                 false,
                 Date::from_calendar_date(2024, Month::February, 26).expect("valid date"),
             ),
             (
                 AgencyProgram::Fhlmc,
                 "fhlmc",
-                55,
                 false,
                 Date::from_calendar_date(2024, Month::February, 26).expect("valid date"),
             ),
             (
                 AgencyProgram::GnmaI,
                 "gnma_i",
-                45,
                 true,
                 Date::from_calendar_date(2024, Month::February, 15).expect("valid date"),
             ),
             (
                 AgencyProgram::GnmaII,
                 "gnma_ii",
-                50,
                 true,
                 Date::from_calendar_date(2024, Month::February, 20).expect("valid date"),
             ),
         ];
 
-        for (agency, canonical_name, payment_lag, is_gnma, expected_payment_date) in cases {
+        for (agency, canonical_name, is_gnma, expected_payment_date) in cases {
             assert_eq!(agency.as_str(), canonical_name);
             assert_eq!(agency.to_string(), canonical_name);
-            assert_eq!(agency.stated_delay_days(), payment_lag);
             assert_eq!(agency.is_gnma(), is_gnma);
             assert_eq!(
-                agency
-                    .payment_date_for_period(2024, Month::January)
-                    .expect("valid payment date"),
+                agency_payment_date(agency, 2024, Month::January).expect("valid payment date"),
                 expected_payment_date
             );
         }
     }
 
-    /// Item 15 regression: `payment_date_for_period` must return a `Result`
+    /// Item 15 regression: the agency payment-date rule must return a `Result`
     /// rather than `unreachable!()`-panicking inside library code.
     ///
     /// The happy path (every agency, December wrap included) must yield `Ok`
-    /// with the correct date; the function no longer contains a panicking
-    /// `unreachable!` branch.
+    /// with the correct date.
     #[test]
-    fn payment_date_for_period_returns_result_not_panic() {
+    fn agency_payment_date_returns_result_not_panic() {
         // Every agency, every month — all must be Ok.
         for agency in [
             AgencyProgram::Fnma,
@@ -775,7 +706,7 @@ mod tests {
         ] {
             for month_num in 1u8..=12 {
                 let month = Month::try_from(month_num).expect("valid month");
-                let res = agency.payment_date_for_period(2024, month);
+                let res = agency_payment_date(agency, 2024, month);
                 assert!(
                     res.is_ok(),
                     "{agency:?} {month:?} should yield Ok, got {res:?}"
@@ -784,8 +715,7 @@ mod tests {
         }
 
         // December wrap rolls into the next calendar year.
-        let dec = AgencyProgram::Fnma
-            .payment_date_for_period(2024, Month::December)
+        let dec = agency_payment_date(AgencyProgram::Fnma, 2024, Month::December)
             .expect("December wrap should be Ok");
         assert_eq!(dec.year(), 2025);
         assert_eq!(dec.month(), Month::January);
@@ -831,9 +761,7 @@ mod tests {
                 .expect("custom");
             assert_eq!(
                 custom,
-                agency
-                    .payment_date_for_period(2024, Month::May)
-                    .expect("agency"),
+                agency_payment_date(agency, 2024, Month::May).expect("agency"),
                 "stated {delay}-day delay must match the {agency:?} rule"
             );
         }
@@ -867,16 +795,6 @@ mod tests {
         assert_eq!(mbs.pool_type, PoolType::Generic);
         assert!((mbs.factor() - 0.95).abs() < 1e-10);
         assert!(mbs.attributes.has_tag("mbs"));
-    }
-
-    #[test]
-    fn test_effective_payment_delay() {
-        let mbs = AgencyMbsPassthrough::example().expect("AgencyMbsPassthrough example is valid");
-        assert_eq!(mbs.effective_stated_delay_days(), 55);
-
-        let mut mbs_custom = mbs;
-        mbs_custom.stated_delay_days = Some(45);
-        assert_eq!(mbs_custom.effective_stated_delay_days(), 45);
     }
 
     #[test]
@@ -1001,24 +919,17 @@ mod production_mortgage_audit {
 
     #[test]
     fn agency_payments_follow_the_accrual_month_and_banking_calendar() {
-        assert_eq!(AgencyProgram::GnmaI.stated_delay_days(), 45);
         assert_eq!(
-            AgencyProgram::GnmaI
-                .payment_date_for_period(2024, Month::January)
-                .expect("payment"),
+            agency_payment_date(AgencyProgram::GnmaI, 2024, Month::January).expect("payment"),
             date!(2024 - 02 - 15)
         );
         // February 15 is Sunday and February 16 is a Federal Reserve holiday.
         assert_eq!(
-            AgencyProgram::GnmaI
-                .payment_date_for_period(2026, Month::January)
-                .expect("payment"),
+            agency_payment_date(AgencyProgram::GnmaI, 2026, Month::January).expect("payment"),
             date!(2026 - 02 - 17)
         );
         assert_eq!(
-            AgencyProgram::Fnma
-                .payment_date_for_period(2026, Month::March)
-                .expect("payment"),
+            agency_payment_date(AgencyProgram::Fnma, 2026, Month::March).expect("payment"),
             date!(2026 - 04 - 27)
         );
     }

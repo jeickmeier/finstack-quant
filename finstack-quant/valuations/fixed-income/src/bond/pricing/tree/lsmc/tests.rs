@@ -402,8 +402,11 @@ fn early_overnight_payment_finishes_published_lookback_carry() {
         unreachable!("overnight model");
     };
     let full = schedule
-        .replay(maturity, *day_count_basis, *constraints, |slice| {
-            model.sources[&slice.observation_date].rate(&path)
+        .accumulator(*day_count_basis, *constraints)
+        .and_then(|mut acc| {
+            schedule.advance(&mut acc, maturity, |slice| {
+                model.sources[&slice.observation_date].rate(&path)
+            })
         })
         .expect("full known observations");
     let expected = coupon

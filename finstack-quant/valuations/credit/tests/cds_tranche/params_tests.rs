@@ -20,8 +20,7 @@ fn pricer_accepts_every_copula_family() {
         CopulaSpec::random_factor_loading(0.15),
         CopulaSpec::multi_factor(),
     ] {
-        let pricer = CdsTranchePricer::with_copula(spec.clone()).expect("valid copula");
-        assert_eq!(*pricer.get_copula_spec(), spec);
+        CdsTranchePricer::with_copula(spec).expect("valid copula");
     }
 }
 

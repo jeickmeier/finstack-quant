@@ -37,7 +37,7 @@ pub(crate) fn register_commodity_swap_metrics(
 /// Delta calculator for commodity swaps (per 1.0 unit of floating price).
 ///
 /// Uses `df_between_dates(as_of, payment_date)` for base-date-safe discounting,
-/// consistent with the NPV calculation in `CommoditySwap::floating_leg_pv()`.
+/// consistent with the swap's NPV calculation.
 ///
 /// Delta measures the sensitivity of the swap's NPV to changes in the floating price.
 /// For each payment period:

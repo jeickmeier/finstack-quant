@@ -135,7 +135,7 @@ pub fn equal_weight_constituents(count: usize) -> Vec<CdsIndexConstituent> {
     (0..count)
         .map(|i| {
             CdsIndexConstituent::active(
-                CreditParams::corporate_standard(format!("NAME{}", i + 1), format!("HZ{}", i + 1)),
+                CreditParams::new(format!("NAME{}", i + 1), 0.40, format!("HZ{}", i + 1)),
                 1.0 / count as f64,
             )
         })

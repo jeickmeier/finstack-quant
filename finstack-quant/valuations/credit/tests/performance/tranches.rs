@@ -208,7 +208,7 @@ struct FactorNode {
 }
 
 fn factor_nodes(pricer: &CdsTranchePricer) -> Vec<FactorNode> {
-    match pricer.get_copula_spec() {
+    match &pricer.copula_spec {
         CopulaSpec::Gaussian => [-9.0, -6.0, -3.0, -1.0, 0.0, 1.0, 3.0, 6.0, 9.0]
             .into_iter()
             .map(|z| FactorNode {

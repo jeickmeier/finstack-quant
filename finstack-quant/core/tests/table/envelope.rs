@@ -262,15 +262,6 @@ fn json_column_kinds_project_cells_and_reject_mismatches() {
         TableColumnData::NullableInt64(vec![Some(-4), Some(i64::MAX), None])
     );
 
-    let uints = [json!(0), json!(u32::MAX)];
-    assert_eq!(
-        JsonColumnKind::UInt32
-            .to_column("u", uints.iter().map(Some))
-            .expect("uint column")
-            .data,
-        TableColumnData::NullableUInt32(vec![Some(0), Some(u32::MAX)])
-    );
-
     let bools = [json!(true), Value::Null, json!(false)];
     assert_eq!(
         JsonColumnKind::Boolean
@@ -284,12 +275,6 @@ fn json_column_kinds_project_cells_and_reject_mismatches() {
         (JsonColumnKind::Float64, json!("1.0"), "float"),
         (JsonColumnKind::Int64, json!(1.5), "int64"),
         (JsonColumnKind::Int64, json!(u64::MAX), "int64"),
-        (JsonColumnKind::UInt32, json!(-1), "uint32"),
-        (
-            JsonColumnKind::UInt32,
-            json!(u64::from(u32::MAX) + 1),
-            "uint32",
-        ),
         (JsonColumnKind::Boolean, json!(1), "bool"),
     ] {
         assert_eq!(
@@ -310,7 +295,7 @@ fn from_json_rows_projects_declared_then_inferred_columns() {
         &rows,
         &[
             ("id", JsonColumnKind::Utf8),
-            ("declared", JsonColumnKind::UInt32),
+            ("declared", JsonColumnKind::Boolean),
         ],
     )
     .expect("projected table");
@@ -331,7 +316,7 @@ fn from_json_rows_projects_declared_then_inferred_columns() {
     );
     assert_eq!(
         column("declared"),
-        &TableColumnData::NullableUInt32(vec![None, None, None])
+        &TableColumnData::NullableBoolean(vec![None, None, None])
     );
     assert_eq!(
         column("count"),

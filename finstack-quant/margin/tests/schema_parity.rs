@@ -3,10 +3,7 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use finstack_quant_margin::schema::MarginEnvelope;
-use finstack_quant_margin::schema::{
-    ARTIFACTS, MARGIN_SCHEMA_BASE, MARGIN_SCHEMA_DESCRIPTION, MARGIN_SCHEMA_FILENAME,
-    MARGIN_SCHEMA_TITLE,
-};
+use finstack_quant_margin::schema::{ARTIFACTS, MARGIN_SCHEMA_DESCRIPTION, MARGIN_SCHEMA_TITLE};
 use finstack_quant_margin::types::{
     CollateralAssetClass, CollateralEligibility, CsaSpec, EligibleCollateralSchedule, ImParameters,
     MarginCall, MarginCallTiming, MaturityConstraints, OtcMarginSpec,
@@ -177,10 +174,7 @@ fn checked_in_schema_matches_generated_margin_contract() {
 #[test]
 fn margin_schema_preserves_canonical_metadata_and_nested_types() {
     let schema = margin_schema();
-    assert_eq!(
-        schema["$id"],
-        format!("{MARGIN_SCHEMA_BASE}{MARGIN_SCHEMA_FILENAME}")
-    );
+    assert_eq!(schema["$id"], ARTIFACTS[0].id);
     assert_eq!(
         schema["$schema"],
         "https://json-schema.org/draft/2020-12/schema"

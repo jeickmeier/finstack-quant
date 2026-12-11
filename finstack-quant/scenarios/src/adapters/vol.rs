@@ -202,7 +202,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -215,7 +214,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        ScenarioEngine::new().apply(&scenario, &mut ctx)?;
+        ScenarioEngine::default().apply(&scenario, &mut ctx)?;
         let expected = 0.20 * ((100.0 + pct) / 100.0);
         assert!(expected > 0.0);
         assert_eq!(market.get_surface("VOL")?.vols(), &[expected]);
@@ -251,13 +250,12 @@ mod tests {
             resolution_mode: Default::default(),
         };
 
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         {
             let mut ctx = ExecutionContext {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: date!(2025 - 01 - 01),
             };
@@ -294,7 +292,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: date!(2025 - 01 - 01),
         };
@@ -303,7 +300,7 @@ mod tests {
             operations: vec![operation],
             ..Default::default()
         };
-        ScenarioEngine::new().apply(&scenario, &mut ctx)?;
+        ScenarioEngine::default().apply(&scenario, &mut ctx)?;
         Ok(market.get_surface("VOL")?.vols().to_vec())
     }
 
@@ -356,7 +353,6 @@ mod tests {
             market: &mut market_parallel,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -368,7 +364,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        ScenarioEngine::new().apply(&parallel_scenario, &mut ctx_parallel)?;
+        ScenarioEngine::default().apply(&parallel_scenario, &mut ctx_parallel)?;
         assert_eq!(market_parallel.get_surface("VOL")?.vols(), &[0.0, 0.0]);
 
         let vol_surface_id = CurveId::from("VOL");
@@ -377,7 +373,6 @@ mod tests {
             market: &mut market_bucket,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -420,7 +415,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -442,7 +436,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -464,7 +457,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -493,7 +485,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -518,7 +509,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -547,7 +537,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -597,7 +586,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: date!(2025 - 01 - 01),
         };

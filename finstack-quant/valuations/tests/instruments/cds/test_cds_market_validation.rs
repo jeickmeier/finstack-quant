@@ -15,7 +15,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::market::conventions::CdsConvention;
+use finstack_quant_valuations::market::conventions::{CdsConvention, ConventionRegistry};
 use finstack_quant_valuations::metrics::MetricId;
 use time::macros::date;
 
@@ -84,7 +84,10 @@ fn test_regional_cds_lifecycle_fixtures_na_eu_asia() {
         expected_settlement,
     ) in fixtures
     {
-        let detected = CdsConvention::detect_from_currency(currency).expect("CDS registry");
+        let detected = ConventionRegistry::try_global()
+            .expect("CDS registry")
+            .primary_cds_family(currency)
+            .unwrap_or(CdsConvention::IsdaNa);
         assert_eq!(detected, expected_convention);
         assert_eq!(
             detected.get_spec().expect("CDS registry").day_count,

@@ -2445,7 +2445,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 105312
+            "bytes": 105126
           },
           {
             "path": "schemas/scenarios/1/scenario_validation_report.schema.json",
@@ -5666,7 +5666,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 105312
+            "bytes": 105126
           },
           {
             "domain": "scenarios",

@@ -97,12 +97,11 @@ fn test_instrument_type_price_shock_matching() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -187,12 +186,11 @@ fn test_instrument_type_spread_shock_matching() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -297,12 +295,11 @@ fn test_instrument_spread_shock_moves_bond_pv() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -418,12 +415,11 @@ fn test_instrument_attr_price_shock_matching() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -496,12 +492,11 @@ fn test_instrument_attr_price_shock_no_matches() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -543,12 +538,11 @@ fn test_instrument_shock_empty_list() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -611,12 +605,11 @@ fn test_instrument_shock_no_matching_types() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -650,12 +643,11 @@ fn test_instrument_shock_without_instruments_provided() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None, // No instruments provided
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -753,12 +745,11 @@ fn test_instrument_shock_multiple_types() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -796,12 +787,11 @@ fn test_empty_attr_filter_is_rejected() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -866,12 +856,11 @@ fn test_attr_filter_ignores_tags_uses_meta_only() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -914,11 +903,12 @@ fn spread_shock_on_cds_is_reported_not_applied() {
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
-    let report = ScenarioEngine::new().apply(&scenario, &mut ctx).unwrap();
+    let report = ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .unwrap();
 
     assert_eq!(report.operations_applied, 0, "seen {report:?}");
     assert!(report.changes.changed_instrument_indices.is_empty());
@@ -964,11 +954,12 @@ fn attr_spread_shock_matching_only_a_cds_reports_one_not_applied_warning() {
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
-    let report = ScenarioEngine::new().apply(&scenario, &mut ctx).unwrap();
+    let report = ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .unwrap();
 
     assert_eq!(report.operations_applied, 0);
     assert!(report.changes.changed_instrument_indices.is_empty());

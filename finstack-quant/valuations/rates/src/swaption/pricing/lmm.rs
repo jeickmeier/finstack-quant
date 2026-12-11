@@ -399,6 +399,32 @@ mod tests {
     use rust_decimal::Decimal;
     use time::macros::date;
 
+    /// European swaption on the same underlying, exercisable only at the
+    /// Bermudan's first exercise date.
+    fn european_at_first_exercise(contract: &BermudanSwaption) -> crate::swaption::Swaption {
+        let first_exercise = contract.first_exercise().expect("first exercise");
+        let mut fixed = contract.underlying_fixed_leg.clone();
+        fixed.start = first_exercise;
+        let mut float = contract.underlying_float_leg.clone();
+        float.start = first_exercise;
+        crate::swaption::Swaption::builder()
+            .id(finstack_quant_core::types::InstrumentId::new(format!(
+                "{}-EURO",
+                contract.id.as_str()
+            )))
+            .option_type(contract.option_type)
+            .notional(contract.notional)
+            .expiry(first_exercise)
+            .settlement(contract.settlement)
+            .cash_settlement_method(crate::swaption::CashSettlementMethod::default())
+            .vol_model(crate::VolatilityModel::Black)
+            .vol_surface_id(contract.vol_surface_id.clone())
+            .underlying_fixed_leg(fixed)
+            .underlying_float_leg(float)
+            .build()
+            .expect("European contract")
+    }
+
     fn supported_contract() -> (Date, BermudanSwaption, MarketContext) {
         let as_of = date!(2025 - 01 - 02);
         let start = date!(2026 - 01 - 02);
@@ -484,7 +510,7 @@ mod tests {
                 .expect("LMM price")
                 .value
                 .amount();
-            let mut european = contract.to_european().expect("European contract");
+            let mut european = european_at_first_exercise(&contract);
             european.instrument_pricing_overrides =
                 InstrumentPricingOverrides::default().with_implied_volatility(0.0);
             let expected = european

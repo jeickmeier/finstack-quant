@@ -287,7 +287,7 @@ impl PositionRiskDecomposition {
 
 // Shared math helpers
 
-use super::super::{MinTail, PreparedHistoricalScenarios, VARIANCE_TOLERANCE, tail_multipliers};
+use super::super::{PreparedHistoricalScenarios, VARIANCE_TOLERANCE, tail_multipliers};
 
 // Validation helpers
 
@@ -596,40 +596,13 @@ pub fn parametric_var_decomposition(
 /// 4. Component ES: weighted mean of each position's signed P&L in that tail.
 /// 5. Component VaR: CVaR_i = CES_i * (VaR_p / ES_p)  (Tasche scaling)
 ///
-/// # Arguments
-///
-/// * `position_ids` - Position identifiers, length `n_positions`.
-/// * `position_pnls` - Scenario-major flat P&L buffer:
-///   `position_pnls[s * n_positions + i]` is position `i`'s P&L under
-///   scenario `s` (losses negative).
-/// * `n_scenarios` - Number of scenario rows encoded in `position_pnls`.
-/// * `confidence` - Tail confidence as a decimal probability strictly inside
-///   `(0.5, 1)`. `None` defaults to `0.95`.
-///
-/// # Errors
-///
-/// Returns a validation error if dimensions are inconsistent, too few
-/// scenarios resolve the tail, or the confidence level is out of bounds.
+/// The scenarios arrive already validated and sorted by
+/// `PreparedHistoricalScenarios::prepare`, which is shared with the stress
+/// attribution of the same request in [`crate::risk::position_risk_report`].
 ///
 /// # References
 ///
 /// - Hallerbach (2003): Decomposing portfolio Value-at-Risk. `docs/REFERENCES.md#hallerbach-2003-decomposing-var`
-pub fn historical_var_decomposition(
-    position_ids: &[String],
-    position_pnls: &[f64],
-    n_scenarios: usize,
-    confidence: Option<f64>,
-) -> finstack_quant_core::Result<PositionRiskDecomposition> {
-    let prepared = PreparedHistoricalScenarios::prepare(
-        position_ids,
-        position_pnls,
-        n_scenarios,
-        confidence,
-        MinTail::AtLeastTwo,
-    )?;
-    Ok(historical_var_decomposition_prepared(&prepared))
-}
-
 pub(in crate::risk) fn historical_var_decomposition_prepared(
     prepared: &PreparedHistoricalScenarios<'_>,
 ) -> PositionRiskDecomposition {

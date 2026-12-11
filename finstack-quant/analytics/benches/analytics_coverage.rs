@@ -152,13 +152,6 @@ fn bench_uncovered_benchmark_and_rolling(c: &mut Criterion) {
 fn bench_uncovered_aggregation_and_factors(c: &mut Criterion) {
     let perf = perf_panel(2_500, 4, 81);
     let rf = vec![0.02; perf.get_active_dates().len()];
-    let factor_dates = perf
-        .get_active_dates_for_ticker(3)
-        .expect("active dates")
-        .to_vec();
-    let factor_a = synthetic_returns(2_500, 82);
-    let factor_b = synthetic_returns(2_500, 83);
-    let factor_c = synthetic_returns(2_500, 84);
 
     c.bench_function("Performance::lookback_returns 2.5k x 4", |b| {
         b.iter(|| black_box(perf.lookback_returns(None, None).expect("valid lookback")));
@@ -187,15 +180,6 @@ fn bench_uncovered_aggregation_and_factors(c: &mut Criterion) {
             black_box(
                 perf.drawdown_difference()
                     .expect("valid drawdown difference"),
-            )
-        });
-    });
-    c.bench_function("Performance::multi_factor_greeks_dated 2.5k k=3", |b| {
-        b.iter(|| {
-            let factors: [&[f64]; 3] = [&factor_a, &factor_b, &factor_c];
-            black_box(
-                perf.multi_factor_greeks_dated(3, &factor_dates, &factors, 0.0)
-                    .expect("valid dated multifactor"),
             )
         });
     });

@@ -65,11 +65,10 @@ fn roll_1w(
         market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(&scenario, &mut ctx)
         .expect("roll")
         .time_roll

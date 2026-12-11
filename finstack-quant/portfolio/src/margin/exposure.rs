@@ -421,7 +421,6 @@ fn roll_market(
         market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: old_date,
     };

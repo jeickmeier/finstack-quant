@@ -764,8 +764,8 @@ mod delegation_tests {
         );
         assert!(
             (source
-                .get_fx_vol(t, option.strike, cirp_fwd)
-                .expect("VolSource::get_fx_vol")
+                .get_fx_vol_clamped(t, option.strike, cirp_fwd)
+                .expect("VolSource::get_fx_vol_clamped")
                 - expected_vol)
                 .abs()
                 < 1e-12

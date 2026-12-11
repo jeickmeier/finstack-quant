@@ -826,7 +826,7 @@ fn uk_step_lag_reads_first_of_month_from_curve_and_hybrid() {
 /// Regression test for the UK gilt lag validation that was previously
 /// `debug_assert!`-only (a release-build silent miscalc). A non-standard
 /// lag (anything other than 3 or 8 months) must now fail explicitly when
-/// `index_ratio` is called.
+/// `index_ratio_from_market` is called.
 #[test]
 fn uk_gilt_non_standard_lag_returns_err() {
     let as_of = d(2024, Month::January, 15);
@@ -852,7 +852,9 @@ fn uk_gilt_non_standard_lag_returns_err() {
     )
     .expect("index builds");
 
-    let result = bond.index_ratio(as_of, &index);
+    let knowledge_date = index.knowledge_date();
+    let market = MarketContext::new().insert_inflation_index(index);
+    let result = bond.index_ratio_from_market(as_of, &market, knowledge_date);
     let err = result.expect_err("non-standard UK lag must fail at runtime");
     assert!(
         err.to_string().contains("UK gilt indexation"),
@@ -888,7 +890,9 @@ fn uk_gilt_standard_lags_pass_validation() {
 
     // Modern (3-month) lag must succeed; we don't care about the exact ratio,
     // just that the validation didn't reject the bond.
-    bond.index_ratio(as_of, &index)
+    let knowledge_date = index.knowledge_date();
+    let market = MarketContext::new().insert_inflation_index(index);
+    bond.index_ratio_from_market(as_of, &market, knowledge_date)
         .expect("3-month UK gilt lag is valid");
 }
 #[test]

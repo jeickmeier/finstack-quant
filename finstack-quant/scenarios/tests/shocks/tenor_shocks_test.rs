@@ -56,12 +56,11 @@ fn test_tenor_exact_match() {
     };
 
     // Apply scenario
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -126,12 +125,11 @@ fn test_tenor_exact_not_found() {
     };
 
     // Apply scenario - should fail
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -195,12 +193,11 @@ fn test_tenor_interpolate_mode() {
     };
 
     // Apply scenario
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -300,12 +297,11 @@ fn test_tenor_interpolate_delivers_full_bump_at_requested_tenor() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -386,12 +382,11 @@ fn tenor_not_found_error_names_curve() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -453,12 +448,11 @@ fn extrapolation_warning_includes_both_bounds_and_curve_id() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -518,11 +512,10 @@ fn interpolate_delivers_overlapping_tenors_and_exact_pillars_together() {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base,
         };
-        ScenarioEngine::new().apply(&spec, &mut ctx).unwrap();
+        ScenarioEngine::default().apply(&spec, &mut ctx).unwrap();
         let shocked = market.get_forward("FWD").unwrap();
         for (tenor, bp) in nodes {
             let t = Tenor::parse(tenor)

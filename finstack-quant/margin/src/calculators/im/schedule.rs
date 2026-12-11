@@ -6,7 +6,7 @@
 //! # Error Handling
 //!
 //! The constructors
-//! [`crate::calculators::im::schedule::RegulatorySchedule::bcbs_iosco()`] and
+//! [`crate::calculators::im::schedule::RegulatorySchedule::from_registry_id`] and
 //! [`crate::calculators::im::schedule::ScheduleImCalculator::from_registry_id`]
 //! return `Result` rather than panicking,
 //! allowing callers to handle missing registry data gracefully.
@@ -232,17 +232,13 @@ fn schedule_entry<'a>(
 }
 
 impl RegulatorySchedule {
-    /// BCBS-IOSCO standard schedule loaded from the embedded registry.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the embedded registry cannot be loaded or if the
-    /// [`BCBS_IOSCO_SCHEDULE_ID`] schedule entry is missing.
-    pub fn bcbs_iosco() -> Result<Self> {
-        Self::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
-    }
-
     /// Load a named schedule IM grid from the embedded registry (no hard-coded rates).
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule_id` - Key of the `schedule_im` entry in the embedded margin
+    ///   registry (for example [`BCBS_IOSCO_SCHEDULE_ID`]); matched exactly, with
+    ///   no fallback to another schedule.
     ///
     /// # Errors
     ///
@@ -639,7 +635,7 @@ mod tests {
 
     #[test]
     fn bcbs_schedule_rates() {
-        let schedule = RegulatorySchedule::bcbs_iosco()
+        let schedule = RegulatorySchedule::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_iosco schedule should load from embedded registry");
 
         // Interest rate
@@ -776,10 +772,6 @@ mod tests {
 
     #[test]
     fn bcbs_constructors_return_ok() {
-        assert!(
-            RegulatorySchedule::bcbs_iosco().is_ok(),
-            "RegulatorySchedule::bcbs_iosco() should return Ok"
-        );
         assert!(
             ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID).is_ok(),
             "ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID) should return Ok"
@@ -940,14 +932,5 @@ mod tests {
             calc.calculate_netting_set_with_ngr(&ir_positions(&mixed), test_date())
                 .is_err()
         );
-    }
-
-    #[test]
-    fn from_registry_id_matches_bcbs_iosco() {
-        let via_named = RegulatorySchedule::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
-            .expect("named schedule should load");
-        let via_default = RegulatorySchedule::bcbs_iosco().expect("bcbs_iosco should load");
-        assert_eq!(via_named.default_rate, via_default.default_rate);
-        assert_eq!(via_named.rates.len(), via_default.rates.len());
     }
 }

@@ -58,11 +58,13 @@ fn negative_exposure_excess_is_returned_with_rounding_down() {
     let mut csa = CsaSpec::usd_regulatory().expect("registry");
     csa.vm_params.mta = usd(0.0);
     csa.vm_params.rounding = usd(10_000.0);
-    let amount = csa
-        .vm_params
-        .calculate_margin_call(usd(-1_000_000.0), usd(-1_155_000.0))
+    let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
+        .expect("date");
+    let result = VmCalculator::new(csa)
+        .calculate(usd(-1_000_000.0), usd(-1_155_000.0), date)
         .expect("call");
-    assert_eq!(amount, usd(150_000.0));
+    assert_eq!(result.collect_amount, usd(150_000.0));
+    assert_eq!(result.post_amount, usd(0.0));
 }
 
 #[test]
@@ -70,9 +72,11 @@ fn csa_rejects_cross_currency_independent_amount_at_calculation() {
     let mut csa = CsaSpec::usd_regulatory().expect("registry");
     csa.vm_params.independent_amount = Money::new(1_000_000.0, Currency::EUR).expect("money");
     assert!(csa.validate().is_err());
+    let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
+        .expect("date");
     assert!(
-        csa.vm_params
-            .calculate_margin_call(usd(0.0), usd(0.0))
+        VmCalculator::new(csa)
+            .calculate(usd(0.0), usd(0.0), date)
             .is_err()
     );
 }

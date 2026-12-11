@@ -860,37 +860,6 @@ impl HazardCurve {
         }
     }
 
-    /// Conditional survival probability `P(τ > t2 | τ > t1) = exp(-∫_{t1}^{t2} λ(u) du)`.
-    ///
-    /// Evaluates the local hazard integral directly so conditional survival
-    /// remains well-defined and free of `0.0 / 0.0` `NaN` when unconditional
-    /// survival `S(t1)` underflows on distressed long-dated curves.
-    ///
-    /// # Arguments
-    ///
-    /// * `t1` - Finite non-negative conditioning time in years from the base date.
-    /// * `t2` - Finite target time in years, greater than or equal to `t1`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `t1` or `t2` is non-finite, `t1 < 0.0`, `t2 < t1`,
-    /// or a positive hazard contribution underflows to zero.
-    #[must_use = "computed conditional survival probability should not be discarded"]
-    pub fn sp_between(&self, t1: f64, t2: f64) -> crate::Result<f64> {
-        if !t1.is_finite() || !t2.is_finite() || t1 < 0.0 || t2 < t1 {
-            return Err(crate::Error::Validation(format!(
-                "sp_between requires finite 0 <= t1 <= t2 (got t1={t1}, t2={t2})"
-            )));
-        }
-        if exact_f64_eq(t1, t2) {
-            return Ok(1.0);
-        }
-        match self.integrate_local(t1, t2)? {
-            HazardIntegral::Finite(integral) => Ok((-integral).exp()),
-            HazardIntegral::Overflow => Ok(0.0),
-        }
-    }
-
     /// Unconditional default probability on `[t1, t2]`, equal to `S(t1) - S(t2)`.
     ///
     /// Computes `exp(-J(0, t1)) * (-expm1(-J(t1, t2)))` locally in log/scaled

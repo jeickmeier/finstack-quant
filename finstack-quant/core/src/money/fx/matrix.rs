@@ -147,42 +147,6 @@ impl FxMatrix {
         )
     }
 
-    /// Build a matrix over an empty [`SimpleFxProvider`](super::SimpleFxProvider) holding `quotes` as
-    /// pair-global quotes.
-    ///
-    /// This is [`FxMatrix::new`] over an empty provider followed by
-    /// [`set_quotes`](Self::set_quotes), the construction both host bindings
-    /// expose.
-    ///
-    /// # Arguments
-    ///
-    /// * `quotes` - `(base, quote, rate)` triples, where `rate` is the finite,
-    ///   strictly positive number of `quote` units per one `base` unit.
-    /// * `pivot_currency` - Single cross-routing pivot, or `None` for direct
-    ///   quotes only.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any rate is non-finite or not strictly positive.
-    ///
-    /// # Examples
-    /// ```rust
-    /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::money::fx::FxMatrix;
-    ///
-    /// let matrix = FxMatrix::from_quotes(&[(Currency::EUR, Currency::USD, 1.1)], None)?;
-    /// assert_eq!(matrix.get_serializable_state()?.quotes.len(), 1);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    pub fn from_quotes(
-        quotes: &[(Currency, Currency, f64)],
-        pivot_currency: Option<Currency>,
-    ) -> crate::Result<Self> {
-        let matrix = Self::new(Arc::new(super::SimpleFxProvider::new()), pivot_currency);
-        matrix.set_quotes(quotes)?;
-        Ok(matrix)
-    }
-
     /// Create a new [`FxMatrix`] with custom configuration, failing closed on invalid inputs.
     ///
     /// The provider remains the source of date-aware quotes. `cache_capacity`

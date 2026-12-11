@@ -30,11 +30,10 @@ fn apply(market: &MarketContext, operations: Vec<OperationSpec>) -> MarketContex
         market: &mut shocked,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: as_of(),
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "invariant".into(),

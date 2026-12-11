@@ -97,17 +97,17 @@ fn test_builder_with_explicit_weights() {
 
     let constituents = vec![
         CdsIndexConstituent {
-            credit: CreditParams::corporate_standard("N1", "HZ1"),
+            credit: CreditParams::new("N1", 0.40, "HZ1"),
             weight: 0.5,
             defaulted: false,
         },
         CdsIndexConstituent {
-            credit: CreditParams::corporate_standard("N2", "HZ2"),
+            credit: CreditParams::new("N2", 0.40, "HZ2"),
             weight: 0.3,
             defaulted: false,
         },
         CdsIndexConstituent {
-            credit: CreditParams::corporate_standard("N3", "HZ3"),
+            credit: CreditParams::new("N3", 0.40, "HZ3"),
             weight: 0.2,
             defaulted: false,
         },
@@ -145,9 +145,9 @@ fn test_weight_sum_validation() {
 
     // Create index with weights summing to ~1.0
     let constituents = vec![
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N1", "HZ1"), 0.34),
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N2", "HZ2"), 0.33),
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N3", "HZ3"), 0.33),
+        CdsIndexConstituent::active(CreditParams::new("N1", 0.40, "HZ1"), 0.34),
+        CdsIndexConstituent::active(CreditParams::new("N2", 0.40, "HZ2"), 0.33),
+        CdsIndexConstituent::active(CreditParams::new("N3", 0.40, "HZ3"), 0.33),
     ];
 
     let idx = CdsIndex::from_preset(

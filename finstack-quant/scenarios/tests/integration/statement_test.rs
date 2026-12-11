@@ -72,12 +72,11 @@ fn test_statement_forecast_percent() {
     };
 
     // Apply scenario
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -144,12 +143,11 @@ fn test_statement_forecast_assign() {
     };
 
     // Apply scenario
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -220,11 +218,10 @@ fn forecast_assignment_preserves_currency_and_actual_values() {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
-        let report = ScenarioEngine::new()
+        let report = ScenarioEngine::default()
             .apply(&scenario, &mut ctx)
             .expect("apply forecast assignment");
         assert_eq!(report.operations_applied, 1);
@@ -319,11 +316,10 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
-        let report = ScenarioEngine::new()
+        let report = ScenarioEngine::default()
             .apply(&scenario, &mut ctx)
             .expect("binding failure is reported as a warning");
         assert_eq!(report.operations_applied, 0);
@@ -398,11 +394,10 @@ fn rate_binding_rejects_monetary_nodes_without_mutating_values() {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
-        let report = ScenarioEngine::new()
+        let report = ScenarioEngine::default()
             .apply(&scenario, &mut ctx)
             .expect("binding failure is reported as a warning");
         assert_eq!(report.operations_applied, 0);
@@ -458,11 +453,10 @@ fn forecast_percent_reaches_spec_driven_forecast_periods() {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: Date::from_calendar_date(2025, Month::January, 1).unwrap(),
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "growth_shock".into(),
@@ -527,11 +521,10 @@ fn forecast_shock_with_nothing_to_change_errors_and_empty_binding_is_not_counted
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
-    let error = ScenarioEngine::new()
+    let error = ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "nothing_to_shock".into(),
@@ -546,7 +539,7 @@ fn forecast_shock_with_nothing_to_change_errors_and_empty_binding_is_not_counted
         .expect_err("all periods are actuals");
     assert!(error.to_string().contains("no forecast period"), "{error}");
 
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "empty_binding".into(),
@@ -614,11 +607,10 @@ fn rate_binding_assigns_spec_driven_forecast_periods() {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "bind".into(),

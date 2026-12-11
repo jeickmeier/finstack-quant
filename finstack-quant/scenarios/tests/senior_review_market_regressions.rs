@@ -69,11 +69,10 @@ fn price_and_surface_shocks_preserve_their_collection_with_colliding_ids() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &scenario(vec![OperationSpec::EquityPricePct {
                 ids: vec!["AAPL".into()],
@@ -111,7 +110,7 @@ fn price_and_surface_shocks_preserve_their_collection_with_colliding_ids() {
     .expect("vol");
     assert_eq!(unshocked_vol, 0.20);
 
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &scenario(vec![
                 OperationSpec::VolSurfaceParallelPct {
@@ -171,11 +170,10 @@ fn absent_base_correlation_targets_do_not_bump_an_unrelated_price() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(
             &scenario(vec![OperationSpec::BaseCorrParallelPts {
                 surface_id: "COLLISION".into(),
@@ -217,11 +215,10 @@ fn descendant_shocks_replace_warmed_composite_legs_and_preserve_state_and_overri
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &scenario(vec![OperationSpec::InstrumentPricePctByType {
                 instrument_types: vec![InstrumentType::Equity],
@@ -309,11 +306,10 @@ fn descendant_shocks_refresh_warmed_nested_composite_values() {
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(
             &scenario(vec![OperationSpec::InstrumentPricePctByType {
                 instrument_types: vec![InstrumentType::Equity],
@@ -357,11 +353,10 @@ fn vol_index_interpolated_shocks_deliver_all_overlapping_tenors_on_native_interp
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
-        ScenarioEngine::new()
+        ScenarioEngine::default()
             .apply(
                 &scenario(vec![OperationSpec::VolIndexNodePts {
                     curve_id: "VIX".into(),

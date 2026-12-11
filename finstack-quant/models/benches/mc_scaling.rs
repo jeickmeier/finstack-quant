@@ -16,7 +16,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::fractional::HurstExponent;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::closed_form::{bs_price, heston_call_price_fourier};
+use finstack_quant_models::closed_form::{bs_price, heston_price};
 use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
 use finstack_quant_models::monte_carlo::estimate::Estimate;
@@ -152,7 +152,7 @@ fn scaling_heston_paths(c: &mut Criterion) {
             check_estimate(&first, n, n);
             let reference = {
                 let dynamics = process.params();
-                heston_call_price_fourier(
+                heston_price(
                     &finstack_quant_models::types::OptionContractParams {
                         spot: SPOT,
                         strike: STRIKE,

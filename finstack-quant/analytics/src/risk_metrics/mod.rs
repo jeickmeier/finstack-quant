@@ -10,8 +10,6 @@ pub(crate) mod rolling;
 mod tail_risk;
 
 pub(crate) use return_based::CagrDayCount;
-#[cfg(test)]
-pub(super) use return_based::sharpe;
 pub(crate) use return_based::{
     cagr, downside_deviation, gain_to_pain, geometric_mean, mean_return, mean_sample_sd,
     modified_sharpe, omega_ratio, validate_cagr_context, zero_denom_ratio,

@@ -216,11 +216,6 @@ impl Estimate {
             self.stderr.abs() / self.mean.abs()
         }
     }
-
-    /// Return half the width of `ci_95`.
-    pub fn ci_half_width(&self) -> f64 {
-        (self.ci_95.1 - self.ci_95.0) / 2.0
-    }
 }
 
 impl std::fmt::Display for Estimate {
@@ -269,7 +264,7 @@ mod tests {
         assert_eq!(est.mean, 100.0);
         assert_eq!(est.stderr, 1.0);
         assert_eq!(est.num_paths, 10000);
-        assert_eq!(est.ci_half_width(), 2.0);
+        assert_eq!(est.ci_95, (98.0, 102.0));
     }
 
     #[test]

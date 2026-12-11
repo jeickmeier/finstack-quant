@@ -615,7 +615,7 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
                     &tranche,
                     &market,
                     as_of,
-                    pricer.get_copula_spec(),
+                    &CopulaSpec::Gaussian,
                     || {
                         json!({
                             "value": cs01.value,

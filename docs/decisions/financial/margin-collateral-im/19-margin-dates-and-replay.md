@@ -80,7 +80,7 @@ Dates use the registered CSA holiday calendar. Default mapping: USD usny, EUR ta
 3. Weekly/monthly schedules retain original unadjusted start as the anchor: start+n weeks or start.add_months(n), then roll each date Following and deduplicate adjacent equal adjusted dates. A contractual date≤end may roll beyond end. Period-count overflow errors.
 4. OnDemand returns adjusted start and adjusted end (one if equal); if adjusted start>adjusted end it returns empty. This endpoint convention differs from periodic schedules and is not continuous monitoring.
 5. Exposure replay iterates input order without sort/dedup. Each observation calls the VM calculator against the current signed collateral. A computed post immediately subtracts from the balance and a computed collect adds to it. Two observations rolling to the same business day still each produce a call.
-6. Only nonzero transfers emit MarginCall events. The call's settlement date is used by cashflow conversion. `MarginCall::days_to_settle` returns calendar elapsed days.
+6. Only nonzero transfers emit MarginCall events. The call's settlement date is used by cashflow conversion.
 
 ## Selection, controls and limitations
 

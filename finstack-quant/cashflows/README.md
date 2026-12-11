@@ -24,7 +24,7 @@ umbrella crate as `finstack_quant::cashflows`.
 | [`accrual`](src/accrual.rs) | `accrued_interest_amount`, `AccrualIndex`, `AccrualConfig`, `ExCouponRule` |
 | [`aggregation`](src/aggregation.rs) | Period bucketing, currency-checked totals, credit-adjusted PV, calendar-year ladders, the Act/365F WAL kernel |
 | [`fixings`](src/fixings.rs) | `ProjectedFixing` raw index observations retained for realized-forward scenario rolls |
-| [`schema`](src/schema.rs) | The JSON Schema registry (`ARTIFACTS`) and the `jsonschema` resources rendered from it |
+| [`schema`](src/schema.rs) | The JSON Schema registry (`ARTIFACTS`) of published cashflow schemas |
 
 The flow types themselves (`CashFlow`, `CFKind`, `CashFlowAccrual`) live in
 `finstack_quant_core::cashflow`.

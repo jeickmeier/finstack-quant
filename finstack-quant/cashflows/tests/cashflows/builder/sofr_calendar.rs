@@ -36,9 +36,12 @@ fn sofr_preset_carries_thursday_fixing_across_repo_market_holidays() {
         assert_eq!(schedule.observations()[0].observation_date, start);
         assert_eq!(schedule.observations()[0].weight_days, 4);
         let replay = schedule
-            .replay(end, 360.0, OvernightRateConstraints::default(), |slice| {
-                assert_eq!(slice.observation_date, start);
-                Ok(0.05)
+            .accumulator(360.0, OvernightRateConstraints::default())
+            .and_then(|mut acc| {
+                schedule.advance(&mut acc, end, |slice| {
+                    assert_eq!(slice.observation_date, start);
+                    Ok(0.05)
+                })
             })
             .unwrap();
         assert!((replay.projected_rate - 0.05).abs() < 1e-12);

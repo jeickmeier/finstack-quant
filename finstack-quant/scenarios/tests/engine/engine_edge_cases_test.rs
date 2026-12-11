@@ -13,7 +13,7 @@ use finstack_quant_scenarios::{
 };
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
-use indexmap::{IndexMap, indexmap};
+use indexmap::IndexMap;
 use time::Month;
 
 #[test]
@@ -38,12 +38,11 @@ fn test_empty_operations_list() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -88,12 +87,11 @@ fn test_multiple_operations_same_target_last_wins() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -240,12 +238,11 @@ fn test_warnings_missing_equity() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -287,12 +284,11 @@ fn test_attribute_based_operations_without_inventory_are_rejected() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -332,12 +328,11 @@ fn test_stmt_forecast_percent_missing_node_errors() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -372,31 +367,28 @@ fn test_rate_binding_missing_curve() {
     let node = NodeSpec::new("InterestRate", NodeType::Value).with_values(values);
     model.add_node(node);
 
-    let rate_bindings = Some(indexmap! {
-        "InterestRate".into() => RateBindingSpec {
-            node_id: "InterestRate".into(),
-            curve_id: "NONEXISTENT_CURVE".into(),
-            tenor: "1Y".to_string(),
-            compounding: Compounding::Continuous,
-            day_count: None,
-        },
-    });
-
     let scenario = ScenarioSpec {
         id: "test".into(),
         name: None,
         description: None,
-        operations: vec![],
+        operations: vec![OperationSpec::RateBinding {
+            binding: RateBindingSpec {
+                node_id: "InterestRate".into(),
+                curve_id: "NONEXISTENT_CURVE".into(),
+                tenor: "1Y".to_string(),
+                compounding: Compounding::Continuous,
+                day_count: None,
+            },
+        }],
         priority: 0,
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings,
         calendar: None,
         as_of: base_date,
     };
@@ -433,31 +425,28 @@ fn test_rate_binding_missing_node() {
         .expect("valid period plan"),
     );
 
-    let rate_bindings = Some(indexmap! {
-        "NONEXISTENT_NODE".into() => RateBindingSpec {
-            node_id: "NONEXISTENT_NODE".into(),
-            curve_id: "USD_SOFR".into(),
-            tenor: "1Y".to_string(),
-            compounding: Compounding::Continuous,
-            day_count: None,
-        },
-    });
-
     let scenario = ScenarioSpec {
         id: "test".into(),
         name: None,
         description: None,
-        operations: vec![],
+        operations: vec![OperationSpec::RateBinding {
+            binding: RateBindingSpec {
+                node_id: "NONEXISTENT_NODE".into(),
+                curve_id: "USD_SOFR".into(),
+                tenor: "1Y".to_string(),
+                compounding: Compounding::Continuous,
+                day_count: None,
+            },
+        }],
         priority: 0,
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings,
         calendar: None,
         as_of: base_date,
     };
@@ -501,12 +490,11 @@ fn test_time_roll_with_apply_shocks_false() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -555,12 +543,11 @@ fn test_time_roll_with_apply_shocks_true() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };

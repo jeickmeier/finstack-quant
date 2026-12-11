@@ -460,8 +460,6 @@ pub enum JsonColumnKind {
     Float64,
     /// Integers representable as signed 64-bit values.
     Int64,
-    /// Integers representable as unsigned 32-bit values.
-    UInt32,
     /// True and false.
     Boolean,
 }
@@ -505,11 +503,6 @@ impl JsonColumnKind {
             )?),
             Self::Int64 => {
                 TableColumnData::NullableInt64(project_cells(values, name, "int64", to_i64)?)
-            }
-            Self::UInt32 => {
-                TableColumnData::NullableUInt32(project_cells(values, name, "uint32", |value| {
-                    value.as_u64().and_then(|number| u32::try_from(number).ok())
-                })?)
             }
             Self::Boolean => TableColumnData::NullableBoolean(project_cells(
                 values,

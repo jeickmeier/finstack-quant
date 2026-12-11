@@ -8,7 +8,6 @@ use finstack_quant_core::math::stats::realized_variance;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_equity::variance_swap::VarianceSwap;
 
 /// Metric tests that value after inception use a complete realized history.
 fn base_context() -> MarketContext {
@@ -44,15 +43,6 @@ fn test_variance_notional_returns_correct_amount() {
 
     // Assert
     assert_eq!(notional, swap.notional.amount());
-}
-
-#[test]
-fn vega_notional_conversion_uses_one_vol_point() {
-    let variance_notional = VarianceSwap::vega_to_variance_notional(100_000.0, 0.20);
-    assert!((variance_notional - 25_000_000.0).abs() < 1e-9);
-
-    let vega_notional = VarianceSwap::variance_to_vega_notional(variance_notional, 0.20);
-    assert!((vega_notional - 100_000.0).abs() < 1e-9);
 }
 
 #[test]
@@ -715,7 +705,13 @@ fn test_variance_vega_matches_pv_finite_difference_on_daily_schedule() {
         (variance_vega - fd).abs() <= LOOSE_EPSILON * fd.abs(),
         "variance_vega ({variance_vega}) must equal dPV/dvariance ({fd})"
     );
-    let day_count_weight = 1.0 - swap.time_elapsed_fraction(as_of);
+    let final_observation = swap.final_observation_date().unwrap();
+    let year_fraction = |end: finstack_quant_core::dates::Date| {
+        swap.day_count
+            .year_fraction(swap.start_date, end, Default::default())
+            .unwrap()
+    };
+    let day_count_weight = 1.0 - year_fraction(as_of) / year_fraction(final_observation);
     let sample_weight = 1.0 - swap.realized_fraction_by_observations(as_of).unwrap();
     assert!((day_count_weight - sample_weight).abs() > 1e-3);
 }

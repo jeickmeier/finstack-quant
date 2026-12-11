@@ -80,7 +80,6 @@ jsonschema-validate = [
     "finstack-quant-core/jsonschema-validate",
     "json-schema",
     "dep:jsonschema",
-    "finstack-quant-cashflows/jsonschema-validate",
 ]
 
 [[bench]]

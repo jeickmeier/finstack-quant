@@ -71,11 +71,10 @@ fn tag_filter_matching_parent_and_child_shocks_each_curve_once() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(&scenario, &mut ctx)
         .expect("scenario should apply");
 
@@ -213,12 +212,11 @@ fn hierarchy_curve_parallel_bp_resolves_to_individual_bumps() {
         resolution_mode: ResolutionMode::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -325,12 +323,11 @@ fn cumulative_mode_stacks_shocks_down_tree() {
         resolution_mode: ResolutionMode::Cumulative,
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -462,12 +459,11 @@ fn most_specific_wins_keeps_only_deepest_shock() {
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -552,12 +548,11 @@ fn engine_works_with_resolution_mode_field() {
         resolution_mode: ResolutionMode::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -824,7 +819,7 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut hierarchy_model = FinancialModelSpec::new(
         "test",
         finstack_quant_core::dates::PeriodPlan::new(
@@ -846,7 +841,6 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
         market: &mut hierarchy_market,
         model: Some(&mut hierarchy_model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -854,7 +848,6 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
         market: &mut direct_market,
         model: Some(&mut direct_model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -970,7 +963,7 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let base = date!(2025 - 01 - 01);
     let mut hierarchy_model = FinancialModelSpec::new(
         "test",
@@ -993,7 +986,6 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
         market: &mut hierarchy_market,
         model: Some(&mut hierarchy_model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -1001,7 +993,6 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
         market: &mut direct_market,
         model: Some(&mut direct_model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -1093,11 +1084,10 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
-    let report = ScenarioEngine::new().apply(&ok_spec, &mut ctx).unwrap();
+    let report = ScenarioEngine::default().apply(&ok_spec, &mut ctx).unwrap();
     assert_eq!(report.expanded_operations, 1);
     assert!(market.get_discount("USD-OIS").unwrap().df(5.0).unwrap() < orig_ois_df);
     assert!((market.get_forward("USD-SOFR").unwrap().df(2.0).unwrap() - orig_sofr).abs() < 1e-12);
@@ -1117,12 +1107,11 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
     assert!(
-        ScenarioEngine::new()
+        ScenarioEngine::default()
             .apply(&zero_mismatch_spec, &mut ctx)
             .is_err()
     );
@@ -1195,12 +1184,11 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
     assert!(
-        ScenarioEngine::new()
+        ScenarioEngine::default()
             .apply(&failing_missing, &mut ctx)
             .is_err()
     );
@@ -1226,12 +1214,11 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
     assert!(
-        ScenarioEngine::new()
+        ScenarioEngine::default()
             .apply(&wrong_scalar_subkind, &mut ctx)
             .is_err()
     );
@@ -1290,11 +1277,12 @@ fn most_specific_wins_ties_at_equal_depth_stack() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
-    let report = ScenarioEngine::new().apply(&composed, &mut ctx).unwrap();
+    let report = ScenarioEngine::default()
+        .apply(&composed, &mut ctx)
+        .unwrap();
     assert_eq!(report.operations_applied, 2);
     let zero = market
         .get_discount("USD-OIS")

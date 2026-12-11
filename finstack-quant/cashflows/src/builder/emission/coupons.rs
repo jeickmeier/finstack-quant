@@ -1231,16 +1231,19 @@ mod tests {
         )
         .expect("observation schedule");
         let err = observations
-            .replay(end, 360.0, OvernightRateConstraints::default(), |slice| {
-                observed_overnight_rate(
-                    (slice.observation_date, slice.observation_end),
-                    360.0,
-                    Some(&curve),
-                    None,
-                    "TEST-ON",
-                    curve.base_date(),
-                    false,
-                )
+            .accumulator(360.0, OvernightRateConstraints::default())
+            .and_then(|mut acc| {
+                observations.advance(&mut acc, end, |slice| {
+                    observed_overnight_rate(
+                        (slice.observation_date, slice.observation_end),
+                        360.0,
+                        Some(&curve),
+                        None,
+                        "TEST-ON",
+                        curve.base_date(),
+                        false,
+                    )
+                })
             })
             .expect_err("out-of-range observation must error");
 
@@ -1278,16 +1281,19 @@ mod tests {
         )
         .expect("observation schedule");
         let err = observations
-            .replay(end, 360.0, OvernightRateConstraints::default(), |slice| {
-                observed_overnight_rate(
-                    (slice.observation_date, slice.observation_end),
-                    360.0,
-                    Some(&curve),
-                    None,
-                    "TEST-ON",
-                    curve.base_date(),
-                    false,
-                )
+            .accumulator(360.0, OvernightRateConstraints::default())
+            .and_then(|mut acc| {
+                observations.advance(&mut acc, end, |slice| {
+                    observed_overnight_rate(
+                        (slice.observation_date, slice.observation_end),
+                        360.0,
+                        Some(&curve),
+                        None,
+                        "TEST-ON",
+                        curve.base_date(),
+                        false,
+                    )
+                })
             })
             .expect_err("out-of-range observation must error");
 

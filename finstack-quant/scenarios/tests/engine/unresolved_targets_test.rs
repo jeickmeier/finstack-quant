@@ -19,7 +19,7 @@ use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, NodeS
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::pricer::InstrumentType;
-use indexmap::{IndexMap, indexmap};
+use indexmap::IndexMap;
 use time::Month;
 
 fn as_of() -> Date {
@@ -99,11 +99,10 @@ fn unknown_equity_is_one_unresolved_target_and_not_counted() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: as_of(),
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &spec(vec![OperationSpec::EquityPricePct {
                 ids: vec!["SPX".into(), "NDX".into()],
@@ -132,11 +131,10 @@ fn instrument_type_filter_matching_nothing_is_unresolved() {
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: as_of(),
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &spec(vec![OperationSpec::InstrumentPricePctByType {
                 instrument_types: vec![InstrumentType::Cds],
@@ -162,11 +160,10 @@ fn unknown_statement_node_errors_before_the_market_changes() {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: as_of(),
     };
-    let error = ScenarioEngine::new()
+    let error = ScenarioEngine::default()
         .apply(
             &spec(vec![
                 OperationSpec::CurveParallelBp {
@@ -192,8 +189,8 @@ fn unknown_statement_node_errors_before_the_market_changes() {
     assert!((df - 0.96).abs() < 1e-15, "market changed: DF(1Y) = {df}");
 }
 
-/// A rate binding to a curve absent from the market is an error, whether it is
-/// an operation or a standing binding on the context; the model is untouched.
+/// A rate binding to a curve absent from the market is an error; the model is
+/// untouched.
 #[test]
 fn rate_binding_to_missing_curve_errors() {
     let binding = RateBindingSpec {
@@ -203,34 +200,24 @@ fn rate_binding_to_missing_curve_errors() {
         compounding: Compounding::Continuous,
         day_count: None,
     };
-    for standing in [false, true] {
-        let mut market = MarketContext::new().insert(usd_ois()).expect("market");
-        let mut model = rate_model();
-        let before = model.get_node("Rate").expect("node").values.clone();
-        let (operations, rate_bindings) = if standing {
-            (vec![], Some(indexmap! { "Rate".into() => binding.clone() }))
-        } else {
-            (
-                vec![OperationSpec::RateBinding {
-                    binding: binding.clone(),
-                }],
-                None,
-            )
-        };
-        let mut ctx = ExecutionContext {
-            market: &mut market,
-            model: Some(&mut model),
-            instruments: None,
-            rate_bindings,
-            calendar: None,
-            as_of: as_of(),
-        };
-        let error = ScenarioEngine::new()
-            .apply(&spec(operations), &mut ctx)
-            .expect_err("a binding to a missing curve is an error");
-        assert!(error.to_string().contains("EUR-OIS"), "{error}");
-        assert_eq!(model.get_node("Rate").expect("node").values, before);
-    }
+    let mut market = MarketContext::new().insert(usd_ois()).expect("market");
+    let mut model = rate_model();
+    let before = model.get_node("Rate").expect("node").values.clone();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: Some(&mut model),
+        instruments: None,
+        calendar: None,
+        as_of: as_of(),
+    };
+    let error = ScenarioEngine::default()
+        .apply(
+            &spec(vec![OperationSpec::RateBinding { binding }]),
+            &mut ctx,
+        )
+        .expect_err("a binding to a missing curve is an error");
+    assert!(error.to_string().contains("EUR-OIS"), "{error}");
+    assert_eq!(model.get_node("Rate").expect("node").values, before);
 }
 
 /// m4: a statement operation without a model fails before the market changes:
@@ -242,11 +229,10 @@ fn statement_op_without_model_errors_before_the_market_changes() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: as_of(),
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(
             &spec(vec![
                 OperationSpec::CurveParallelBp {

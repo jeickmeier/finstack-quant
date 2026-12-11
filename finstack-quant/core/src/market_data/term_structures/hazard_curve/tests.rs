@@ -107,8 +107,6 @@ fn dates_before_base_date_and_invalid_numeric_queries_are_rejected() {
     assert!(curve.hazard_rate(f64::INFINITY).is_err());
     assert!(curve.default_prob(-0.1, 1.0).is_err());
     assert!(curve.default_prob(2.0, 1.0).is_err());
-    assert!(curve.sp_between(-0.1, 1.0).is_err());
-    assert!(curve.sp_between(2.0, 1.0).is_err());
 }
 
 #[test]

@@ -147,7 +147,9 @@ fn config_with(
         hierarchy: CreditHierarchySpec {
             levels: levels.clone(),
         },
-        min_bucket_size_per_level: BucketSizeThresholds::default_for_levels(levels.len()),
+        min_bucket_size_per_level: BucketSizeThresholds {
+            per_level: vec![5; levels.len()],
+        },
         vol_model: VolModelChoice::Sample,
         covariance_strategy: CovarianceStrategy::Diagonal,
         beta_shrinkage: BetaShrinkage::None,

@@ -228,11 +228,6 @@ impl Swaption {
         self.underlying_fixed_leg.frequency
     }
 
-    /// Floating-leg payment frequency.
-    pub fn get_float_frequency(&self) -> Tenor {
-        self.underlying_float_leg.frequency
-    }
-
     /// Fixed-leg accrual convention.
     pub fn get_fixed_day_count(&self) -> DayCount {
         self.underlying_fixed_leg.day_count
@@ -246,11 +241,6 @@ impl Swaption {
     /// Forward curve selected by the floating leg.
     pub fn get_forward_curve_id(&self) -> &CurveId {
         &self.underlying_float_leg.forward_curve_id
-    }
-
-    /// Schedule calendar selected by the fixed leg.
-    pub fn get_calendar_id(&self) -> Option<&str> {
-        self.underlying_fixed_leg.calendar_id.as_deref()
     }
 
     pub(crate) fn strike_f64(&self) -> Result<f64> {
@@ -565,25 +555,6 @@ impl Swaption {
             },
             as_of,
         )
-    }
-
-    /// Price the configured SABR model in the instrument's quote convention.
-    ///
-    /// Explicit implied-volatility overrides take precedence. Normal models use
-    /// the normal SABR expansion directly; Black models preserve displacement.
-    ///
-    /// # Arguments
-    ///
-    /// * `market` - Projection and discount curves for the underlying swap.
-    /// * `as_of` - Valuation date used for remaining option time and cashflow entitlement.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for missing model inputs, incompatible Black/normal-SABR
-    /// configuration, or an undefined expansion.
-    pub fn price_sabr(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        use finstack_quant_valuations_core::instruments::Instrument;
-        self.base_value(market, as_of)
     }
 
     /// Calculate annuity based on settlement type and cash settlement method.

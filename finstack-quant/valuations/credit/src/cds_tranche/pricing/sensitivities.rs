@@ -586,16 +586,23 @@ fn with_conditional_pmf<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::math::distributions::binomial_pmf_all;
+    use finstack_quant_core::math::distributions::binomial_pmf_all_into;
+
+    /// Freshly allocated binomial PMF over `0..=n`.
+    fn binomial_pmf(n: usize, p: f64) -> finstack_quant_core::Result<Vec<f64>> {
+        let mut out = Vec::new();
+        binomial_pmf_all_into(&mut out, n, p)?;
+        Ok(out)
+    }
 
     /// W-20: `conditional_equity_tranche_loss` evaluates the conditional binomial
-    /// PMF for every `k` in `0..=N` via [`binomial_pmf_all`]. With `N = 125` a
+    /// PMF for every `k` in `0..=N` via [`binomial_pmf_all_into`]. With `N = 125` a
     /// naive factorial-based binomial would overflow `C(125, 62)` and yield
     /// `inf`/`0`. Confirm the recurrence stays numerically stable:
     /// `C(125, 62) * 0.5^125` is finite and matches `0.07094031336820422`.
     #[test]
     fn binomial_pmf_all_finite_for_large_n() {
-        let pmf = binomial_pmf_all(125, 0.5).expect("valid probability should produce a PMF");
+        let pmf = binomial_pmf(125, 0.5).expect("valid probability should produce a PMF");
         let p = pmf[62];
         assert!(
             p.is_finite(),
@@ -634,7 +641,7 @@ mod tests {
         );
 
         // The binomial pmf over 0..=N must form a valid probability mass.
-        let total: f64 = binomial_pmf_all(125, 0.10)
+        let total: f64 = binomial_pmf(125, 0.10)
             .expect("valid probability should produce a PMF")
             .iter()
             .sum();

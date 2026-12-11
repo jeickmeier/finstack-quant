@@ -120,20 +120,19 @@ pub(super) fn record_forecast_result(
 /// spec is a validation error. Scenario operations never add curves or remove
 /// forecast periods, so the opening market and model decide.
 fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Result<()> {
-    let standing = ctx
-        .rate_bindings
+    let bindings: Vec<&RateBindingSpec> = spec
+        .operations
         .iter()
-        .flat_map(|bindings| bindings.values());
-    let operation_bindings = spec.operations.iter().filter_map(|op| match op {
-        OperationSpec::RateBinding { binding } => Some(binding),
-        _ => None,
-    });
+        .filter_map(|op| match op {
+            OperationSpec::RateBinding { binding } => Some(binding),
+            _ => None,
+        })
+        .collect();
     let nodes = spec.operations.iter().filter_map(|op| match op {
         OperationSpec::StmtForecastPercent { node_id, .. }
         | OperationSpec::StmtForecastAssign { node_id, .. } => Some(node_id),
         _ => None,
     });
-    let bindings: Vec<&RateBindingSpec> = standing.chain(operation_bindings).collect();
     let has_statement_ops = spec.operations.iter().any(|op| {
         matches!(
             op,
@@ -252,7 +251,6 @@ pub fn apply_scenario(
         market: &mut market,
         model: model.as_mut(),
         instruments: instruments.as_mut(),
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -300,21 +298,6 @@ impl std::fmt::Debug for ScenarioEngine {
 }
 
 impl ScenarioEngine {
-    /// Create a new scenario engine with the default configuration and a
-    /// fresh [`CachedRecalibrationProvider`].
-    ///
-    /// # Examples
-    /// ```rust
-    /// use finstack_quant_scenarios::ScenarioEngine;
-    ///
-    /// let engine = ScenarioEngine::new();
-    /// let _provider = engine.get_recalibration_provider();
-    /// ```
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Create a scenario engine carrying the caller's active configuration.
     ///
     /// The configuration's rounding mode is stamped into
@@ -369,9 +352,8 @@ impl ScenarioEngine {
     ///    flushed before every operation, so each operation sees the market
     ///    left by the previous one; only the bumps one operation emits are
     ///    applied together.
-    /// 2. Standing rate bindings on `ctx.rate_bindings`, if any
-    /// 3. Statement operations in operation order: forecast adjustments and
-    ///    `RateBinding` operations (which also register the binding)
+    /// 2. Statement operations in operation order: forecast adjustments and
+    ///    `RateBinding` operations
     ///
     /// The engine does not evaluate the statement model; callers that want
     /// results evaluate the returned model.
@@ -446,7 +428,6 @@ impl ScenarioEngine {
                 market: &mut candidate_market,
                 model: ctx.model.as_deref_mut(),
                 instruments: ctx.instruments.as_deref_mut(),
-                rate_bindings: None,
                 calendar: ctx.calendar,
                 as_of: ctx.as_of,
             };
@@ -485,7 +466,6 @@ impl ScenarioEngine {
                 changes.all_dirty |= changes.as_of_changed;
                 if !apply_shocks {
                     let committed_as_of = staged.as_of;
-                    drop(staged);
                     *ctx.market = candidate_market;
                     ctx.as_of = committed_as_of;
                     return Ok(ApplicationReport {
@@ -594,31 +574,11 @@ impl ScenarioEngine {
             .filter_map(StatementOp::from_operation)
             .collect();
 
-        if let Some(bindings) = &ctx.rate_bindings {
-            let _span = tracing::info_span!("phase_2_rate_bindings").entered();
-            for (node_id, binding) in bindings {
-                if binding.node_id != *node_id {
-                    return Err(crate::error::Error::Validation(format!(
-                        "Rate binding node_id mismatch: map key '{node_id}' does not equal \
-                         binding.node_id '{}'. The map key is authoritative for routing; \
-                         rebuild the binding with node_id set to the map key.",
-                        binding.node_id
-                    )));
-                }
-
-                let model = statement_model(&mut ctx.model, "rate binding")?;
-                apply_rate_binding(binding, model, ctx.market, ctx.calendar, &mut warnings);
-            }
-        }
-
         {
-            let _span = tracing::info_span!("phase_3_statements").entered();
+            let _span = tracing::info_span!("phase_2_statements").entered();
             for statement_op in deferred_stmts {
                 match statement_op {
                     StatementOp::RateBinding(binding) => {
-                        if let Some(rb) = &mut ctx.rate_bindings {
-                            rb.insert(binding.node_id.clone(), binding.clone());
-                        }
                         let model = statement_model(&mut ctx.model, "rate binding")?;
                         if apply_rate_binding(
                             binding,

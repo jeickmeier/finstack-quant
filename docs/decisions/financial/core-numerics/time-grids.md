@@ -193,8 +193,7 @@ Uniform grids store the exact terminal time; required times are merged into the 
 1. `uniform(T,n)` requires finite T>0, n>0 and allocatable capacity. First round `dt=T/n`, then emit 0, `i*dt` for interior i, and exact T; store n−1 copies of that nominal dt and final dt=T−last interior time. It does not pass through the custom-grid minimum-dt validator.
 2. `uniform_with_required_times(T,density,min_steps,events)` uses `n=max(round(T*density),min_steps)`, creates uniform knots, accepts only finite event times>1e-10 up to T, and snaps events less than 1e-10 beyond T onto T. Others are ignored.
 3. Sort knots, deduplicate differences<1e-10, force last knot=T, then call `from_times`. That constructor requires nonempty grid beginning numerically at zero, finite strictly increasing times, finite differences and every dt≥1e-10. A singleton [0] is valid.
-4. `map_exercise_dates_to_steps` accepts ratios in `[0,1+0.5/steps]`, rounds `ratio*steps`, clamps to final step, then sorts/deduplicates. Invalid ratios are ignored. Nonpositive total time or zero steps returns empty.
-5. `map_date_to_step` computes maturity/event year fractions with caller day count/context, clamps event time into [0,T], rounds to nearest uniform step; T≤0 or zero steps returns 0. Day-count errors propagate.
+4. `map_date_to_step` computes maturity/event year fractions with caller day count/context, clamps event time into [0,T], rounds to nearest uniform step; T≤0 or zero steps returns 0. Day-count errors propagate.
 
 ## Observed selection, controls and conventions
 

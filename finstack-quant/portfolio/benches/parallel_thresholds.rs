@@ -1,8 +1,9 @@
 //! Benchmarks that scale the historical position-risk tail accumulation.
 //!
-//! The production decomposer uses a serial sorted-tail fold. This group
-//! still sweeps 400 / 500 / 600 positions so throughput stays visible as
-//! `n_tail * n` grows.
+//! The production decomposer behind `position_risk_report` uses a serial
+//! sorted-tail fold. This group still sweeps 400 / 500 / 600 positions so
+//! throughput stays visible as `n_tail * n` grows. A historical report also
+//! builds the tail stress attribution from the same prepared scenarios.
 //!
 //! Related thresholds covered by other benchmark paths:
 //!
@@ -17,7 +18,7 @@
 //! work the threshold is supposed to optimise.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_factor::risk::{PositionRiskDecomposition, historical_var_decomposition};
+use finstack_quant_factor::risk::{PositionRiskRequest, PositionRiskSource, position_risk_report};
 
 fn bench_historical_tail_threshold(c: &mut Criterion) {
     let mut group = c.benchmark_group("historical_decomp_tail");
@@ -33,30 +34,30 @@ fn bench_historical_tail_threshold(c: &mut Criterion) {
         let n_tail_times_n = (n_scenarios as f64 * (1.0 - confidence)) as usize * n;
         group.throughput(Throughput::Elements(n_tail_times_n as u64));
 
-        // Deterministic synthetic P&L matrix: row-major (n_scenarios, n).
-        let total = n_scenarios * n;
-        let mut pnls = Vec::with_capacity(total);
-        for s in 0..n_scenarios {
-            for i in 0..n {
-                // Mild scenario/position interaction; finite, stable across seeds.
-                let v = ((s as f64 * 0.013) - (i as f64 * 0.007)).sin() * 1_000.0;
-                pnls.push(v);
-            }
-        }
-        let ids: Vec<String> = (0..n).map(|i| format!("P{i}")).collect();
+        // Deterministic synthetic P&L matrix: position-major (n, n_scenarios).
+        // Mild scenario/position interaction; finite, stable across seeds.
+        let pnls: Vec<Vec<f64>> = (0..n)
+            .map(|i| {
+                (0..n_scenarios)
+                    .map(|s| ((s as f64 * 0.013) - (i as f64 * 0.007)).sin() * 1_000.0)
+                    .collect()
+            })
+            .collect();
+        let request = PositionRiskRequest {
+            position_ids: (0..n).map(|i| format!("P{i}")).collect(),
+            confidence: Some(confidence),
+            source: PositionRiskSource::Historical { pnls },
+            budget: None,
+        };
 
         group.bench_with_input(
             BenchmarkId::new(
-                "historical_var_decomposition",
+                "historical_position_risk_report",
                 format!("{}p_x_{}sc", n, n_scenarios),
             ),
             &n,
             |b, _| {
-                b.iter(|| {
-                    let _: PositionRiskDecomposition =
-                        historical_var_decomposition(&ids, &pnls, n_scenarios, Some(confidence))
-                            .expect("bench: decomposition should succeed");
-                });
+                b.iter(|| position_risk_report(&request).expect("bench: report should succeed"));
             },
         );
     }

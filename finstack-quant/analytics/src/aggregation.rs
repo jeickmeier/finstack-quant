@@ -704,14 +704,6 @@ pub(crate) fn period_stats_slice(returns: &[f64]) -> finstack_quant_core::Result
     period_stats_scaled(returns)
 }
 
-#[cfg(test)]
-pub(crate) fn period_stats_inner(
-    returns: impl Iterator<Item = f64>,
-) -> finstack_quant_core::Result<PeriodStats> {
-    let returns: Vec<f64> = returns.collect();
-    period_stats_slice(&returns)
-}
-
 #[cold]
 fn period_stats_scaled(returns: &[f64]) -> finstack_quant_core::Result<PeriodStats> {
     let scale = returns.iter().copied().map(f64::abs).fold(0.0, f64::max);
@@ -939,7 +931,7 @@ mod tests {
 
     #[test]
     fn period_stats_basic() {
-        let stats = period_stats_inner([0.05, -0.02, 0.03, 0.01].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.05, -0.02, 0.03, 0.01]).unwrap();
         assert!((stats.best - 0.05).abs() < 1e-12);
         assert!((stats.worst - (-0.02)).abs() < 1e-12);
         assert!((stats.win_rate - 0.75).abs() < 1e-12);
@@ -947,13 +939,13 @@ mod tests {
 
     #[test]
     fn period_stats_empty() {
-        let stats = period_stats_inner(std::iter::empty()).unwrap();
+        let stats = period_stats_slice(&[]).unwrap();
         assert!(stats.win_rate.is_nan());
     }
 
     #[test]
     fn period_stats_all_winning_has_only_defined_empirical_profit_factor() {
-        let stats = period_stats_inner([0.02, 0.01, 0.03].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.02, 0.01, 0.03]).unwrap();
         assert!(stats.payoff_ratio.is_nan());
         assert!(stats.profit_factor.is_infinite());
         assert!(stats.cpc_index.is_nan());
@@ -962,7 +954,7 @@ mod tests {
 
     #[test]
     fn period_stats_without_gains_or_losses_has_undefined_ratios() {
-        let stats = period_stats_inner([0.0, 0.0].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.0, 0.0]).unwrap();
         assert!(stats.payoff_ratio.is_nan());
         assert!(stats.profit_factor.is_nan());
         assert!(stats.cpc_index.is_nan());
@@ -971,8 +963,8 @@ mod tests {
 
     #[test]
     fn neutral_bucket_changes_cpc_but_not_loss_normalized_kelly() {
-        let three = period_stats_inner([0.02, -0.01, 0.0].into_iter()).unwrap();
-        let two = period_stats_inner([0.02, -0.01].into_iter()).unwrap();
+        let three = period_stats_slice(&[0.02, -0.01, 0.0]).unwrap();
+        let two = period_stats_slice(&[0.02, -0.01]).unwrap();
         assert_eq!((three.n_obs, three.wins, three.losses), (3, 1, 1));
         assert!((three.payoff_ratio - 2.0).abs() < 1e-14);
         assert!((three.profit_factor - 2.0).abs() < 1e-14);
@@ -984,7 +976,7 @@ mod tests {
 
     #[test]
     fn losses_without_gains_preserve_defined_zero_profit_factor() {
-        let stats = period_stats_inner([-0.01, -0.03].into_iter()).unwrap();
+        let stats = period_stats_slice(&[-0.01, -0.03]).unwrap();
         assert_eq!(stats.profit_factor, 0.0);
         assert!(stats.avg_win.is_nan());
         assert!((stats.avg_loss + 0.02).abs() < 1e-16);
@@ -993,7 +985,7 @@ mod tests {
 
     #[test]
     fn period_stat_wire_preserves_all_undefined_fields_and_rejects_bad_counts() {
-        let stats = period_stats_inner(std::iter::empty()).unwrap();
+        let stats = period_stats_slice(&[]).unwrap();
         let json = serde_json::to_value(&stats).unwrap();
         assert_eq!(json["best"], "nan");
         let restored: PeriodStats = serde_json::from_value(json.clone()).unwrap();
@@ -1025,12 +1017,13 @@ mod tests {
         let buckets = group_period_buckets(&dates, &returns, PeriodKind::Monthly, None).unwrap();
         assert_eq!(buckets[0].value, -1.0);
         assert!((buckets[1].value - 0.02).abs() < 1e-16);
-        assert!(period_stats_inner(buckets.into_iter().map(|bucket| bucket.value)).is_ok());
+        let values: Vec<f64> = buckets.iter().map(|bucket| bucket.value).collect();
+        assert!(period_stats_slice(&values).is_ok());
     }
 
     #[test]
     fn scaled_means_do_not_overflow_defined_one_sided_statistics() {
-        let stats = period_stats_inner([f64::MAX, f64::MAX].into_iter()).unwrap();
+        let stats = period_stats_slice(&[f64::MAX, f64::MAX]).unwrap();
         assert_eq!(stats.avg_return, f64::MAX);
         assert_eq!(stats.avg_win, f64::MAX);
         assert_eq!(stats.profit_factor, f64::INFINITY);
@@ -1046,14 +1039,15 @@ mod tests {
             None,
         )
         .unwrap();
-        let stats = period_stats_inner(buckets.into_iter().map(|bucket| bucket.value)).unwrap();
+        let values: Vec<f64> = buckets.iter().map(|bucket| bucket.value).collect();
+        let stats = period_stats_slice(&values).unwrap();
         assert_eq!(stats.n_obs, 2);
         assert_eq!(stats.consecutive_wins, 2);
     }
 
     #[test]
     fn unrepresentable_nonzero_bucket_mean_is_a_calculation_failure() {
-        let error = period_stats_inner([f64::from_bits(1), 0.0].into_iter()).unwrap_err();
+        let error = period_stats_slice(&[f64::from_bits(1), 0.0]).unwrap_err();
         assert!(matches!(error, finstack_quant_core::Error::Internal(_)));
     }
 
@@ -1061,7 +1055,7 @@ mod tests {
     fn adjacent_gain_loss_ratio_retains_signed_kelly_difference() {
         let loss = 0.01_f64;
         let gain = loss.next_up();
-        let stats = period_stats_inner([gain, -loss].into_iter()).unwrap();
+        let stats = period_stats_slice(&[gain, -loss]).unwrap();
         assert_eq!(stats.profit_factor, gain / loss);
         assert_eq!(stats.payoff_ratio, gain / loss);
         let expected = 0.5 * ((gain - loss) / gain);
@@ -1071,7 +1065,7 @@ mod tests {
 
     #[test]
     fn restoration_rejects_impossible_unanimous_streak() {
-        let stats = period_stats_inner([0.02, 0.03].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.02, 0.03]).unwrap();
         let mut wire = serde_json::to_value(stats).unwrap();
         wire["consecutive_wins"] = serde_json::json!(1);
         assert!(serde_json::from_value::<PeriodStats>(wire).is_err());
@@ -1079,7 +1073,7 @@ mod tests {
 
     #[test]
     fn restoration_enforces_streak_count_feasibility_with_mixed_outcomes() {
-        let stats = period_stats_inner([0.02, 0.03, -0.01, 0.04].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.02, 0.03, -0.01, 0.04]).unwrap();
         let mut wire = serde_json::to_value(stats).unwrap();
         wire["consecutive_wins"] = serde_json::json!(1);
         assert!(serde_json::from_value::<PeriodStats>(wire).is_err());

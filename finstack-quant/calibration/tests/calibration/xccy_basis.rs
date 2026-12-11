@@ -15,7 +15,8 @@ use finstack_quant_core::market_data::diff::{
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-use finstack_quant_core::money::fx::{FxConfig, FxMatrix};
+use finstack_quant_core::money::fx::{FxConfig, FxMatrix, SimpleFxProvider};
+use std::sync::Arc;
 use time::macros::date;
 
 fn discounting_zero_rate_diff(
@@ -88,7 +89,12 @@ fn market(day_count: DayCount, base: Date) -> MarketContext {
         .unwrap()
         .insert(ForwardCurve::flat("EUR-ESTR-OIS", base, 0.01, DayCount::Act365F).unwrap())
         .unwrap()
-        .insert_fx(FxMatrix::from_quotes(&[(Currency::EUR, Currency::USD, 1.10)], None).unwrap())
+        .insert_fx({
+            let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+            fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+                .unwrap();
+            fx
+        })
 }
 
 fn xccy_basis() -> MarketQuote {

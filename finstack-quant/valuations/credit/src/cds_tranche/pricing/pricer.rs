@@ -162,10 +162,3 @@ impl Default for CdsTranchePricer {
         Self::new()
     }
 }
-
-impl CdsTranchePricer {
-    /// Copula specification used for every valuation performed by this pricer.
-    pub fn get_copula_spec(&self) -> &CopulaSpec {
-        &self.copula_spec
-    }
-}

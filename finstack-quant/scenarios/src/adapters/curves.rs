@@ -1155,12 +1155,11 @@ mod tests {
             resolution_mode: Default::default(),
         };
 
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         let mut ctx = ExecutionContext {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1200,7 +1199,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1292,12 +1290,11 @@ mod tests {
             priority: 0,
             resolution_mode: Default::default(),
         };
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         let mut ctx = ExecutionContext {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1343,7 +1340,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1385,7 +1381,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1476,7 +1471,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1541,7 +1535,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1612,12 +1605,11 @@ mod tests {
             )
             .expect("valid period plan"),
         );
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         let mut ctx = ExecutionContext {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1667,7 +1659,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1710,7 +1701,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -1881,7 +1871,6 @@ mod direct_joint_node_tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };

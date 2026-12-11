@@ -31,15 +31,14 @@ use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_models::credit::pool::CorrelationStructure;
 use finstack_quant_scenarios::{
-    ApplicationReport, ExecutionContext, OperationSpec, RateBindingSpec, ScenarioEngine,
-    ScenarioSpec,
+    ApplicationReport, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec,
 };
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCredit;
-use indexmap::{IndexMap, indexmap};
+use indexmap::IndexMap;
 use std::sync::Arc;
 use time::Month;
 use time::macros::date;
@@ -406,19 +405,6 @@ pub fn financial_model() -> FinancialModelSpec {
     model
 }
 
-pub fn interest_rate_bindings()
--> IndexMap<finstack_quant_statements::types::NodeId, RateBindingSpec> {
-    indexmap! {
-        "InterestRate".into() => RateBindingSpec {
-            node_id: "InterestRate".into(),
-            curve_id: USD_SOFR.into(),
-            tenor: "1Y".to_string(),
-            compounding: Compounding::Continuous,
-            day_count: None,
-        },
-    }
-}
-
 pub fn sample_bond(id: &str, maturity_year_offset: i32) -> Bond {
     let maturity =
         Date::from_calendar_date(2025 + maturity_year_offset, Month::January, 1).unwrap();
@@ -493,27 +479,6 @@ pub fn apply_market(
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
-        calendar: None,
-        as_of: AS_OF,
-    };
-    engine.apply(scenario, &mut ctx).expect("apply")
-}
-
-pub fn apply_with_model(
-    engine: &ScenarioEngine,
-    scenario: &ScenarioSpec,
-    market: &MarketContext,
-    model: &FinancialModelSpec,
-    rate_bindings: Option<IndexMap<finstack_quant_statements::types::NodeId, RateBindingSpec>>,
-) -> ApplicationReport {
-    let mut market = market.clone();
-    let mut model = model.clone();
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: Some(&mut model),
-        instruments: None,
-        rate_bindings,
         calendar: None,
         as_of: AS_OF,
     };
@@ -532,7 +497,6 @@ pub fn apply_with_instruments(
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: AS_OF,
     };
@@ -553,7 +517,6 @@ pub fn apply_with_mixed_instruments(
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: AS_OF,
     };

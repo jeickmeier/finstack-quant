@@ -8,7 +8,6 @@
 //! - [`Pcg64Rng`]: Deterministic PCG64 generator
 //! - [`box_muller`]: Normal variate generation from uniform samples
 //! - [`SobolRng`]: Sobol low-discrepancy sequence with optional prefix hash scrambling
-//! - [`BrownianBridge`]: Brownian bridge construction order
 //! - [`poisson_inverse_cdf`]: Poisson sampling utilities
 //!
 //! # Quick Start
@@ -54,14 +53,12 @@
 //! - **Box-Muller**: Box, G. E. P., & Muller, M. E. (1958). "A Note on the
 //!   Generation of Random Normal Deviates." `docs/REFERENCES.md#box-muller-1958`
 
-mod brownian_bridge;
 mod pcg;
 mod poisson;
 mod sobol;
 #[cfg(test)]
 mod tests;
 
-pub use brownian_bridge::BrownianBridge;
 pub use pcg::{Pcg64Rng, box_muller};
 pub use poisson::poisson_inverse_cdf;
 pub use sobol::{MAX_SOBOL_DIMENSION, SOBOL_PERIOD, SobolRng};

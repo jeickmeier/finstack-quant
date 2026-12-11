@@ -1,6 +1,6 @@
 //! Extended Criterion benchmarks covering previously uncovered analytics hot paths
 //! and scaling workloads (`beta`, `greeks`, `tracking_error`, `information_ratio`,
-//! `r_squared`, `capture_ratio`, `multi_factor_greeks_dated`, `summary`,
+//! `r_squared`, `capture_ratio`, `summary`,
 //! `rolling_returns`, `rolling_volatility`, `rolling_sortino`, `periodic_returns`,
 //! `sortino`, `calmar`, `ulcer_index`, `cdar`).
 
@@ -11,7 +11,7 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::dates::PeriodKind;
-use fixtures::{perf_from_returns, perf_panel, synthetic_dates, synthetic_returns};
+use fixtures::{perf_from_returns, perf_panel};
 
 fn bench_extended_regression_and_benchmark(c: &mut Criterion) {
     let panel = perf_panel(2_500, 2, 17);
@@ -53,20 +53,6 @@ fn bench_extended_regression_and_benchmark(c: &mut Criterion) {
     c.bench_function("Extended::capture_ratio 2.5k", |b| {
         b.iter(|| {
             if let Ok(res) = panel.capture_ratio() {
-                black_box(res);
-            }
-        });
-    });
-
-    let dates = synthetic_dates(2_501);
-    let factor_dates = &dates[1..];
-    let f0 = synthetic_returns(2_500, 201);
-    let f1 = synthetic_returns(2_500, 202);
-    let f2 = synthetic_returns(2_500, 203);
-    let factor_refs: Vec<&[f64]> = vec![&f0, &f1, &f2];
-    c.bench_function("Extended::multi_factor_greeks_dated 2.5k k=3", |b| {
-        b.iter(|| {
-            if let Ok(res) = panel.multi_factor_greeks_dated(1, factor_dates, &factor_refs, 0.02) {
                 black_box(res);
             }
         });

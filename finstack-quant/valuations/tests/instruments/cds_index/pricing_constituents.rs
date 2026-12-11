@@ -181,9 +181,9 @@ fn test_constituents_unequal_weights() {
     let as_of = start;
 
     let constituents = vec![
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N1", "HZ1"), 0.50), // Large
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N2", "HZ2"), 0.30),
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N3", "HZ3"), 0.20), // Small
+        CdsIndexConstituent::active(CreditParams::new("N1", 0.40, "HZ1"), 0.50), // Large
+        CdsIndexConstituent::active(CreditParams::new("N2", 0.40, "HZ2"), 0.30),
+        CdsIndexConstituent::active(CreditParams::new("N3", 0.40, "HZ3"), 0.20), // Small
     ];
 
     let idx = CdsIndex::from_preset(

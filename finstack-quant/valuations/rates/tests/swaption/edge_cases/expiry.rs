@@ -66,7 +66,7 @@ fn at_expiry_direct_sabr_and_registry_models_share_intrinsic_without_volatility(
         .expect("direct intrinsic value without volatility")
         .amount();
     let sabr = swaption
-        .price_sabr(&market, expiry)
+        .base_value(&market, expiry)
         .expect("SABR terminal value without volatility")
         .amount();
     assert!(direct > 0.0, "deep-ITM payer must have positive intrinsic");

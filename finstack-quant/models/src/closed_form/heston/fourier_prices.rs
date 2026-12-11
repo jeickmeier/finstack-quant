@@ -274,30 +274,6 @@ pub fn heston_price(
     }
 }
 
-/// Price one European call under the Heston model using Fourier inversion.
-///
-/// # Arguments
-///
-/// * `contract` - Call payoff, positive spot and strike in quote units, annual
-///   continuous carry rates and nonnegative time to expiry in years.
-/// * `heston` - Validated annual Heston variance dynamics and spot/variance correlation.
-/// * `settings` - Optional integration settings. Omit to use the maturity-based defaults.
-///
-/// # Errors
-/// Rejects non-call contracts, invalid input domains, or unresolved integration.
-pub fn heston_call_price_fourier(
-    contract: &OptionContractParams,
-    heston: &HestonParams,
-    settings: Option<&HestonFourierSettings>,
-) -> Result<f64> {
-    if contract.option_type != OptionType::Call {
-        return Err(Error::Validation(
-            "Heston call pricing requires a call payoff".into(),
-        ));
-    }
-    heston_price(contract, heston, settings)
-}
-
 /// Black-Scholes reference for deterministic-variance regression tests.
 #[cfg(test)]
 pub(super) fn black_scholes_call(

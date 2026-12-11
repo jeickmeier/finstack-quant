@@ -327,22 +327,6 @@ impl CdsConvention {
             .get(&self)
             .ok_or_else(|| ConventionRegistry::not_found(self.to_string()))
     }
-
-    /// Detect the appropriate CDS convention based on the currency's registry family.
-    ///
-    /// # Arguments
-    ///
-    /// * `currency` - ISO-4217 currency whose explicit CDS registry entry selects
-    ///   the regional family. Currencies without an explicit regional row fall
-    ///   back to North America.
-    ///
-    /// # Errors
-    /// Propagates failures to initialize the embedded registry.
-    pub fn detect_from_currency(currency: Currency) -> Result<Self> {
-        Ok(ConventionRegistry::try_global()?
-            .primary_cds_family(currency)
-            .unwrap_or(Self::IsdaNa))
-    }
 }
 
 #[cfg(test)]

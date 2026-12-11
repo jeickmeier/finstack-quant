@@ -26,7 +26,7 @@ Every calibrated issuer must supply all ordered hierarchy tags; dot is reserved 
 
 1. Walk issuers in BTreeMap order, collect tag taxonomy sets and complete path prefixes such as IG, IG.EU, IG.EU.Financial.
 2. Build per-level bucket membership sets and integer counts.
-3. At each level independently compare count with its threshold. A missing threshold entry means 5; default_for_levels also returns 5 each.
+3. At each level independently compare count with its threshold. A missing threshold entry means 5.
 4. For every undersized bucket, mark each member folded at that level and record original path, level, reason and immediate parent (or <root>).
 5. Sort records by level then issuer ID. The peel excludes folded members at that level and leaves their level beta zero; their residual continues through remaining levels and the issuer adder.
 

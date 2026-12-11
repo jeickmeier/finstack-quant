@@ -230,7 +230,7 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
 
 #[test]
 fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
-    use finstack_quant_valuations::instruments::rates::schedule_pv_raw;
+    use finstack_quant_valuations_rates::schedule_pv_raw;
 
     let issue = Date::from_calendar_date(2025, Month::January, 15).expect("date");
     let maturity = Date::from_calendar_date(2030, Month::January, 15).expect("date");

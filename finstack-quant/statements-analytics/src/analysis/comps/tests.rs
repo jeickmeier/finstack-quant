@@ -431,16 +431,6 @@ fn compute_multiple_negative_denominator() {
     assert!(compute_multiple(&c, Multiple::EvEbitda).is_none());
 }
 
-#[test]
-fn compute_peer_multiples_filters_missing() {
-    let universe = make_universe();
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 330.0, 6_500.0);
-    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
-
-    let multiples = compute_peer_multiples(&peer_set, Multiple::EvEbitda);
-    assert_eq!(multiples.len(), 10); // All peers have EV and EBITDA
-}
-
 // Rich/cheap scoring tests
 
 #[test]

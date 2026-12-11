@@ -143,15 +143,6 @@ impl EarlyExercise {
         Ok(())
     }
 
-    /// Every transition between exercise (`u <= payoff`) and continuation
-    /// (`u > payoff`). Each index is the higher-coordinate node of the adjacent
-    /// pair straddling a transition; a grid entirely in one region has none.
-    pub(crate) fn boundaries(&self, u: &[f64]) -> Vec<usize> {
-        (1..u.len())
-            .filter(|&i| (u[i - 1] > self.payoff_values[i - 1]) != (u[i] > self.payoff_values[i]))
-            .collect()
-    }
-
     /// Solve one implicit step under the American constraint.
     ///
     /// Solves `(I - alpha*A + P) u = rhs + P*payoff`, with `P` the penalty on
@@ -245,22 +236,6 @@ mod tests {
         let mut u = vec![4.0, 3.5, 0.5, 1.0];
         exercise.project(&mut u).expect("valid values");
         assert_eq!(u, vec![5.0, 3.5, 1.0, 1.0]);
-    }
-
-    #[test]
-    fn exercise_boundaries_cover_puts_calls_and_multiple_regions() {
-        let put = EarlyExercise::american(vec![5.0, 4.0, 3.0, 2.0, 1.0, 0.0]);
-        assert_eq!(put.boundaries(&[5.0, 4.0, 3.0, 2.5, 1.5, 0.5]), vec![3]);
-
-        let call = EarlyExercise::american(vec![0.0, 0.0, 1.0, 2.0]);
-        assert_eq!(call.boundaries(&[0.2, 0.5, 0.9, 1.8]), vec![2]);
-
-        let multiple = EarlyExercise::american(vec![2.0; 5]);
-        assert_eq!(multiple.boundaries(&[1.0, 3.0, 4.0, 1.0, 0.0]), vec![1, 3]);
-
-        let payoff = EarlyExercise::american(vec![3.0, 2.0, 1.0]);
-        assert!(payoff.boundaries(&[10.0, 9.0, 8.0]).is_empty());
-        assert!(payoff.boundaries(&[0.1, 0.1, 0.1]).is_empty());
     }
 
     #[test]

@@ -49,9 +49,6 @@ mod replay_tests {
         let tl = result.unwrap();
         assert_eq!(tl.len(), 1);
         assert!(!tl.is_empty());
-        let (start, end) = tl.date_range();
-        assert_eq!(start, date!(2024 - 01 - 01));
-        assert_eq!(end, date!(2024 - 01 - 01));
     }
 
     #[test]
@@ -64,9 +61,6 @@ mod replay_tests {
         assert!(result.is_ok());
         let tl = result.unwrap();
         assert_eq!(tl.len(), 3);
-        let (start, end) = tl.date_range();
-        assert_eq!(start, date!(2024 - 01 - 01));
-        assert_eq!(end, date!(2024 - 01 - 03));
     }
 
     #[test]
@@ -85,17 +79,6 @@ mod replay_tests {
             (date!(2024 - 01 - 01), empty_market()),
         ]);
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn timeline_iter_yields_all_snapshots() {
-        let tl = ReplayTimeline::new(vec![
-            (date!(2024 - 01 - 01), empty_market()),
-            (date!(2024 - 01 - 02), empty_market()),
-        ])
-        .unwrap();
-        let dates: Vec<_> = tl.iter().map(|(d, _)| *d).collect();
-        assert_eq!(dates, vec![date!(2024 - 01 - 01), date!(2024 - 01 - 02)]);
     }
 
     fn build_test_portfolio() -> Portfolio {
@@ -1003,16 +986,18 @@ mod replay_tests {
                 "{method} must reuse Phase-A endpoints across adjacent intervals"
             );
 
-            let snapshots: Vec<_> = timeline.iter().collect();
-            for index in 1..snapshots.len() {
-                let (as_of_t0, market_t0) = snapshots[index - 1];
-                let (as_of_t1, market_t1) = snapshots[index];
+            // `empty_timeline` holds an empty market at every date.
+            let market_t0 = MarketContext::new();
+            let market_t1 = MarketContext::new();
+            for index in 1..timeline.len() {
+                let as_of_t0 = result.steps[index - 1].date;
+                let as_of_t1 = result.steps[index].date;
                 let expected = finstack_quant_portfolio::attribution::attribute_portfolio_pnl(
                     &portfolio,
-                    market_t0,
-                    market_t1,
-                    *as_of_t0,
-                    *as_of_t1,
+                    &market_t0,
+                    &market_t1,
+                    as_of_t0,
+                    as_of_t1,
                     &finstack_config,
                     method.clone(),
                 )

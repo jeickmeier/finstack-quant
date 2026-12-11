@@ -242,48 +242,6 @@ impl CommoditySwap {
             .build()
     }
 
-    /// Calculate the fixed-price leg's present value before applying the pay/receive side.
-    ///
-    /// # Arguments
-    /// * `market` - Market snapshot containing the quote-currency discount curve.
-    /// * `as_of` - Valuation date; payments on this date remain outstanding.
-    pub fn fixed_leg_pv(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
-        let mut pv = 0.0;
-        for period in self
-            .periods()?
-            .into_iter()
-            .filter(|p| p.payment_date >= as_of)
-        {
-            pv += self.quantity
-                * self.fixed_price
-                * disc.df_between_dates(as_of, period.payment_date)?;
-        }
-        Ok(pv)
-    }
-
-    /// Calculate the floating-price leg's present value before applying the pay/receive side.
-    ///
-    /// Contractual observation windows remain unadjusted when payment dates roll.
-    /// Observations strictly before valuation require instrument-owned past fixings;
-    /// later observations project from the commodity price curve.
-    ///
-    /// # Arguments
-    /// * `market` - Market snapshot containing the commodity price and discount curves.
-    /// * `as_of` - Valuation date; payments on this date remain outstanding.
-    pub fn floating_leg_pv(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
-        let periods = self
-            .periods()?
-            .into_iter()
-            .filter(|p| p.payment_date >= as_of);
-        let mut pv = 0.0;
-        for (period, price) in self.projected_period_prices(market, as_of, periods)? {
-            pv += self.quantity * price * disc.df_between_dates(as_of, period.payment_date)?;
-        }
-        Ok(pv)
-    }
-
     pub(crate) fn periods(&self) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
         self.validate()?;
         super::super::averaging::commodity_periods(
@@ -317,15 +275,6 @@ impl CommoditySwap {
             ))
         })?;
         Ok((obs_start, obs_end))
-    }
-
-    /// Generate adjusted payment dates, retaining contractual averaging dates internally.
-    pub fn payment_schedule(&self) -> Result<Vec<Date>> {
-        Ok(self
-            .periods()?
-            .into_iter()
-            .map(|period| period.payment_date)
-            .collect())
     }
 
     // Prepare curve, calendar and historical fixings once for the requested periods.
@@ -1036,7 +985,7 @@ mod tests {
 
         // The period containing the curve base (March) straddles it: some
         // observation days precede the base. The lookup error must propagate.
-        let result = swap.floating_leg_pv(&market, as_of);
+        let result = swap.value(&market, as_of);
         assert!(
             result.is_err(),
             "a floating-leg observation window straddling the curve base must \

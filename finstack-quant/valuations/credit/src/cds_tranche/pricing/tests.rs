@@ -117,7 +117,7 @@ fn sample_tranche() -> CdsTranche {
 #[test]
 fn test_model_creation() {
     let model = CdsTranchePricer::new();
-    assert_eq!(*model.get_copula_spec(), CopulaSpec::Gaussian);
+    assert_eq!(model.copula_spec, CopulaSpec::Gaussian);
 }
 
 #[test]

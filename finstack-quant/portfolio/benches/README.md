@@ -22,7 +22,7 @@ expand benchmark runtime unless a matching `[[bench]]` entry is added.
 | `portfolio_margin.rs` | yes | `margin::portfolio_margin` over 256 / 1,024 mocked-marginable positions |
 | `portfolio_optimization.rs` | yes | `optimization::optimize` on 32 / 64-bond books |
 | `sensitivity_simulation.rs` | yes | Full-repricing grids, delta-based sensitivities, `FactorModel::analyze` / `factor_stress`, parametric and Monte Carlo decomposition |
-| `parallel_thresholds.rs` | yes | Historical tail-risk decomposer serial fold at 400 / 500 / 600 positions |
+| `parallel_thresholds.rs` | yes | Historical position risk report (tail decomposition and stress attribution) at 400 / 500 / 600 positions |
 | `materialization.rs` | yes | `Portfolio::from_materialization` / `validate_materialization` plus absolute latency gates |
 | `bench_common.rs` | no | Shared fixture builders, pulled in with `#[path = "bench_common.rs"] mod bench_common;` |
 | `materialization_fixtures.rs`, `materialization_gate.rs` | no | Fixture builders and percentile/gate logic used only by `materialization.rs` |

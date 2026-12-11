@@ -523,35 +523,6 @@ mod tests {
     }
 
     #[test]
-    fn test_ust_5y_specs() {
-        let specs = BondFutureSpecs::ust_5y();
-        assert_eq!(specs.standard_coupon, 0.06);
-        assert_eq!(specs.standard_maturity_years, 5.0);
-    }
-
-    #[test]
-    fn test_ust_2y_specs() {
-        let specs = BondFutureSpecs::ust_2y();
-        assert_eq!(specs.standard_coupon, 0.06);
-        assert_eq!(specs.standard_maturity_years, 2.0);
-    }
-
-    #[test]
-    fn test_bund_specs() {
-        let specs = BondFutureSpecs::bund();
-        assert_eq!(specs.standard_coupon, 0.06);
-        assert_eq!(specs.standard_maturity_years, 10.0);
-    }
-
-    #[test]
-    fn test_gilt_specs() {
-        let specs = BondFutureSpecs::gilt();
-        assert_eq!(specs.standard_coupon, 0.04); // Different from UST/Bund
-        assert_eq!(specs.standard_maturity_years, 10.0);
-        assert_eq!(specs.repo_day_count, DayCount::Act365F);
-    }
-
-    #[test]
     fn test_bond_future_construction() {
         let deliverable = DeliverableBond {
             bond_id: InstrumentId::new("US912828XG33"),
@@ -717,7 +688,7 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 10).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::bund())
+            .contract_specs(BondFutureSpecs::ust_10y())
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("DE0001102580"))
             .discount_curve_id(CurveId::new("EUR-BUND"))
@@ -994,7 +965,11 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::ust_5y())
+            .contract_specs(BondFutureSpecs {
+                standard_coupon: 0.06,
+                standard_maturity_years: 5.0,
+                repo_day_count: DayCount::Act360,
+            })
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("US912828XG33"))
             .discount_curve_id(CurveId::new("USD-TREASURY"))
@@ -1033,7 +1008,11 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::ust_2y())
+            .contract_specs(BondFutureSpecs {
+                standard_coupon: 0.06,
+                standard_maturity_years: 2.0,
+                repo_day_count: DayCount::Act360,
+            })
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("US912828XG33"))
             .discount_curve_id(CurveId::new("USD-TREASURY"))
@@ -1072,7 +1051,7 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::bund())
+            .contract_specs(BondFutureSpecs::ust_10y())
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("DE0001102473"))
             .discount_curve_id(CurveId::new("EUR-BUNDS"))
@@ -1111,7 +1090,11 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::gilt())
+            .contract_specs(BondFutureSpecs {
+                standard_coupon: 0.04,
+                standard_maturity_years: 10.0,
+                repo_day_count: DayCount::Act365F,
+            })
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("GB00B128DH60"))
             .discount_curve_id(CurveId::new("GBP-GILTS"))

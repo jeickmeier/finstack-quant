@@ -6,7 +6,7 @@
 //!   → TridiagOperator (discretizes PDE on a Grid1D)
 //!     → ThetaStepper (theta scheme: implicit/CN/Rannacher)
 //!       → EarlyExercise (American penalty inside each solve / Bermudan max)
-//!         → PdeSolution (values + interpolation + Greeks)
+//!         → PdeSolution (values + interpolation)
 //! ```
 //!
 //! For 2D problems (e.g., Heston stochastic volatility):
@@ -14,7 +14,7 @@
 //! PdeProblem2D (2D coefficients + cross-derivative + 4-edge boundaries)
 //!   → Operators2D (directional tridiag per axis + explicit cross-derivative)
 //!     → McsStepper (Modified Craig-Sneyd ADI splitting)
-//!       → PdeSolution2D (bilinear interpolation + Greeks)
+//!       → PdeSolution2D (bilinear interpolation)
 //! ```
 //!
 //! # Usage

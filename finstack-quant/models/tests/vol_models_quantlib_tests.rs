@@ -454,7 +454,7 @@ fn test_vol_models_quantlib_parity() {
                             q: *dividend_yield,
                             model: params,
                         };
-                    finstack_quant_models::closed_form::heston_call_price_fourier(
+                    finstack_quant_models::closed_form::heston_price(
                         &finstack_quant_models::types::OptionContractParams {
                             spot: *spot,
                             strike: *strike,

@@ -9,11 +9,24 @@
 //! - Market context routing
 
 use super::common::*;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::dates::DateExt;
-use finstack_quant_core::market_data::scalars::InflationLag;
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{InflationIndex, InflationLag};
 use finstack_quant_valuations_fixed_income::inflation_linked_bond::{
-    DeflationProtection, IndexationMethod,
+    DeflationProtection, IndexationMethod, InflationLinkedBond,
 };
+
+/// Unfloored contractual index ratio from an observed fixing snapshot alone,
+/// through the live market-based path with the snapshot's knowledge cutoff.
+fn index_ratio(
+    bond: &InflationLinkedBond,
+    date: Date,
+    index: &InflationIndex,
+) -> finstack_quant_core::Result<f64> {
+    let market = MarketContext::new().insert_inflation_index(index.clone());
+    bond.index_ratio_from_market(date, &market, index.knowledge_date())
+}
 
 #[test]
 fn test_index_ratio_basic_linear_interpolation() {
@@ -22,7 +35,7 @@ fn test_index_ratio_basic_linear_interpolation() {
     let (_, index) = market_context_with_index();
 
     // Act - calculate index ratio for a date with 3-month lag
-    let ratio = ilb.index_ratio(d(2025, 4, 1), &index).unwrap();
+    let ratio = index_ratio(&ilb, d(2025, 4, 1), &index).unwrap();
 
     // Assert - ratio should be positive and reasonable (near 1.0 for small inflation)
     assert!(ratio > 0.9);
@@ -51,7 +64,7 @@ fn test_index_ratio_with_3month_lag() {
     .unwrap();
 
     // Act - valuation date Apr 1, 2025 → reference date Jan 1, 2025 (3-month lag)
-    let ratio = ilb.index_ratio(d(2025, 4, 1), &index).unwrap();
+    let ratio = index_ratio(&ilb, d(2025, 4, 1), &index).unwrap();
 
     // Assert - should use Jan 1 CPI (301) vs base (300)
     relative_eq(ratio, 301.0 / 300.0, REL_TOL, "3-month lag ratio");
@@ -79,7 +92,7 @@ fn test_index_ratio_with_8month_lag_uk() {
     .unwrap();
 
     // Act - valuation date Oct 1, 2025 → reference date Feb 1, 2025 (8-month lag)
-    let ratio = ilb.index_ratio(d(2025, 10, 1), &index).unwrap();
+    let ratio = index_ratio(&ilb, d(2025, 10, 1), &index).unwrap();
 
     // Assert
     relative_eq(ratio, 326.4 / 320.0, REL_TOL, "8-month lag ratio");
@@ -110,7 +123,7 @@ fn test_ref_cpi_mid_month_matches_treasury_golden() {
     //        = 251.712 + 14/30 × 1.064 = 252.20853 (Treasury-published value).
     let index = cpi_2019_index();
     let bond = sample_tips();
-    let ref_cpi = bond.index_ratio(d(2019, 4, 15), &index).unwrap() * bond.base_cpi;
+    let ref_cpi = index_ratio(&bond, d(2019, 4, 15), &index).unwrap() * bond.base_cpi;
     let expected = 251.712 + 14.0 / 30.0 * (252.776 - 251.712);
     relative_eq(ref_cpi, expected, 1e-12, "mid-month RefCPI");
     assert!(
@@ -122,7 +135,7 @@ fn test_ref_cpi_mid_month_matches_treasury_golden() {
     let mut ilb = sample_tips();
     ilb.lag = InflationLag::months(3);
     ilb.base_cpi = 251.712;
-    let ratio = ilb.index_ratio(d(2019, 4, 15), &index).unwrap();
+    let ratio = index_ratio(&ilb, d(2019, 4, 15), &index).unwrap();
     relative_eq(ratio, expected / 251.712, 1e-12, "mid-month index ratio");
 }
 
@@ -134,12 +147,12 @@ fn test_ref_cpi_end_of_month_31_day_month() {
     // at month ends; the official formula weights by the settlement month.
     let index = cpi_2019_index();
     let bond = sample_tips();
-    let ref_cpi = bond.index_ratio(d(2019, 5, 31), &index).unwrap() * bond.base_cpi;
+    let ref_cpi = index_ratio(&bond, d(2019, 5, 31), &index).unwrap() * bond.base_cpi;
     let expected = 252.776 + 30.0 / 31.0 * (254.202 - 252.776);
     relative_eq(ref_cpi, expected, 1e-12, "end-of-month RefCPI");
 
     // One day later (June 1) the anchors roll to Mar/Apr with weight 0.
-    let ref_cpi_next = bond.index_ratio(d(2019, 6, 1), &index).unwrap() * bond.base_cpi;
+    let ref_cpi_next = index_ratio(&bond, d(2019, 6, 1), &index).unwrap() * bond.base_cpi;
     relative_eq(ref_cpi_next, 254.202, 1e-12, "first-of-month RefCPI");
     // Continuity across the month boundary: the jump must be small (one
     // day's interpolation step), not a day-clamping artifact.
@@ -170,7 +183,7 @@ fn test_index_ratio_no_deflation_protection() {
     .unwrap();
 
     // Act - calculate ratio when CPI drops below base
-    let ratio = ilb.index_ratio(d(2025, 1, 1), &index).unwrap();
+    let ratio = index_ratio(&ilb, d(2025, 1, 1), &index).unwrap();
 
     // Assert - no floor, ratio can be < 1.0
     assert!(ratio < 1.0);
@@ -201,8 +214,8 @@ fn test_index_ratio_maturity_only_deflation_protection() {
 
     // index_ratio now returns the RAW ratio (no deflation floor).
     // Deflation protection is applied when building the cashflow schedule.
-    let ratio_at_maturity = ilb.index_ratio(ilb.maturity, &index).unwrap();
-    let ratio_before_maturity = ilb.index_ratio(d(2025, 1, 1), &index).unwrap();
+    let ratio_at_maturity = index_ratio(&ilb, ilb.maturity, &index).unwrap();
+    let ratio_before_maturity = index_ratio(&ilb, d(2025, 1, 1), &index).unwrap();
 
     assert!(
         ratio_at_maturity < 1.0,
@@ -239,7 +252,7 @@ fn test_index_ratio_all_payments_deflation_protection() {
 
     // index_ratio now returns the RAW ratio (no deflation floor).
     // Deflation protection is applied when building the cashflow schedule.
-    let ratio = ilb.index_ratio(d(2025, 1, 1), &index).unwrap();
+    let ratio = index_ratio(&ilb, d(2025, 1, 1), &index).unwrap();
 
     assert!(ratio < 1.0, "raw ratio should reflect deflation");
     relative_eq(ratio, 295.0 / 300.0, REL_TOL, "raw deflation ratio");
@@ -300,7 +313,7 @@ fn test_index_ratio_from_market_routes_to_index() {
     let ratio_from_market = ilb
         .index_ratio_from_market(d(2025, 4, 1), &ctx, d(2025, 4, 1))
         .unwrap();
-    let ratio_from_index = ilb.index_ratio(d(2025, 4, 1), &index).unwrap();
+    let ratio_from_index = index_ratio(&ilb, d(2025, 4, 1), &index).unwrap();
 
     // Assert - should be identical
     relative_eq(
@@ -368,7 +381,7 @@ fn test_index_ratio_tips_requires_matching_reference_month() {
     .unwrap();
 
     // Act & Assert - should fail validation
-    let result = ilb.index_ratio(d(2025, 1, 1), &index);
+    let result = index_ratio(&ilb, d(2025, 1, 1), &index);
     assert!(result.is_err());
 }
 
@@ -388,7 +401,7 @@ fn test_index_ratio_uk_requires_matching_reference_month() {
     .unwrap();
 
     // Act & Assert - should fail validation
-    let result = ilb.index_ratio(d(2025, 1, 1), &index);
+    let result = index_ratio(&ilb, d(2025, 1, 1), &index);
     assert!(result.is_err());
 }
 
@@ -408,7 +421,7 @@ fn test_index_ratio_requires_matching_index_identity() {
     .unwrap();
 
     // Act & Assert - should fail validation
-    let result = ilb.index_ratio(d(2025, 1, 1), &index);
+    let result = index_ratio(&ilb, d(2025, 1, 1), &index);
     assert!(result.is_err());
 }
 
@@ -421,7 +434,7 @@ fn test_index_ratio_rejects_zero_base_index() {
     let (_, index) = market_context_with_index();
 
     // Act & Assert
-    let result = ilb.index_ratio(d(2025, 1, 1), &index);
+    let result = index_ratio(&ilb, d(2025, 1, 1), &index);
     assert!(result.is_err());
 }
 
@@ -434,7 +447,7 @@ fn test_index_ratio_rejects_negative_base_index() {
     let (_, index) = market_context_with_index();
 
     // Act & Assert
-    let result = ilb.index_ratio(d(2025, 1, 1), &index);
+    let result = index_ratio(&ilb, d(2025, 1, 1), &index);
     assert!(result.is_err());
 }
 
@@ -458,7 +471,7 @@ fn test_index_ratio_extreme_inflation() {
     .unwrap();
 
     // Act
-    let ratio = ilb.index_ratio(d(2025, 1, 1), &index).unwrap();
+    let ratio = index_ratio(&ilb, d(2025, 1, 1), &index).unwrap();
 
     // Assert
     relative_eq(ratio, 5.0, REL_TOL, "extreme inflation");
@@ -490,8 +503,8 @@ fn test_index_ratio_time_series() {
     // Act - calculate ratios over time
     // April 2025 with 3mo lag → Jan 2025 (i=12)
     // Sept 2025 with 3mo lag → June 2025 (i=17)
-    let ratio_1m = ilb.index_ratio(d(2025, 4, 1), &index).unwrap();
-    let ratio_6m = ilb.index_ratio(d(2025, 9, 1), &index).unwrap();
+    let ratio_1m = index_ratio(&ilb, d(2025, 4, 1), &index).unwrap();
+    let ratio_6m = index_ratio(&ilb, d(2025, 9, 1), &index).unwrap();
 
     // Assert - ratios should increase over time
     assert!(ratio_6m > ratio_1m);

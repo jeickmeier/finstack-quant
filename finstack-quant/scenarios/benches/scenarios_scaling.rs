@@ -27,7 +27,7 @@ use fixtures::{
 fn scaling_same_curve_ops(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_same_curve_ops");
     let market = lean_market();
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
 
     for n in [1_usize, 8, 24, 48] {
         let operations = (0..n)
@@ -49,7 +49,7 @@ fn scaling_same_curve_ops(c: &mut Criterion) {
 
 fn scaling_hierarchy_curves(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_hierarchy_curves");
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let target = HierarchyTarget {
         path: vec!["Rates".into(), "USD".into()],
         tag_filter: None,
@@ -77,7 +77,7 @@ fn scaling_hierarchy_curves(c: &mut Criterion) {
 fn scaling_hierarchy_par_cds(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_hierarchy_par_cds");
     group.sample_size(10);
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let target = HierarchyTarget {
         path: vec!["Credit".into(), "USD".into()],
         tag_filter: None,
@@ -153,7 +153,7 @@ fn historical_credit_quote_replay(c: &mut Criterion) {
 fn scaling_instrument_spread(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_instrument_spread");
     let market = lean_market();
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let scenario = spec(
         "spread",
         vec![OperationSpec::InstrumentSpreadBpByType {
@@ -176,7 +176,7 @@ fn scaling_time_roll_instruments(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_time_roll_instruments");
     group.sample_size(10);
     let market = lean_market();
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let scenario = spec(
         "roll",
         vec![OperationSpec::TimeRollForward {

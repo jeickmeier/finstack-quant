@@ -1411,7 +1411,7 @@
           "uri": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
           "pointer": "#",
           "source": "finstack-quant/scenarios/schemas/scenarios/1/scenario.schema.json",
-          "sha256": "9730785cb695e45a357fb67239ae484bb4223410557afc4fa60719f3dcaa7116",
+          "sha256": "1275026f4a0e747c51b29e3c0a20f431452dab05d417b425d932550fd68ec9d5",
           "description": "Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it."
         }
       ]

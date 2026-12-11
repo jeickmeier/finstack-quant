@@ -2,7 +2,7 @@
 //!
 //! 40 cohesive tests (5 per FA across FA1–FA8) using public `finstack_quant_core` APIs only.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::f64::consts::{E, LN_2, PI};
 use std::num::NonZeroU32;
 use std::str::FromStr;
@@ -39,7 +39,6 @@ use finstack_quant_core::math::solver_multi::{LevenbergMarquardtSolver, LmTermin
 use finstack_quant_core::math::special_functions::*;
 use finstack_quant_core::math::stats::*;
 use finstack_quant_core::math::summation::{NeumaierAccumulator, kahan_sum, neumaier_sum};
-use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::math::{Compounding, clamp, round_half_away, z_spread_discount_factor};
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxQuery, SimpleFxProvider};
 use finstack_quant_core::money::{FormatOpts, Money};
@@ -55,6 +54,13 @@ use serde_json::{Value, json};
 use time::{Duration, Month};
 
 type Res = Result<(), Box<dyn std::error::Error>>;
+
+/// Freshly allocated binomial PMF for `n` trials with success probability `p`.
+fn dense_pmf(n: usize, p: f64) -> finstack_quant_core::Result<Vec<f64>> {
+    let mut out = Vec::new();
+    binomial_pmf_all_into(&mut out, n, p)?;
+    Ok(out)
+}
 fn dt(y: i32, m: u8, d: u8) -> Date {
     Date::from_calendar_date(y, Month::try_from(m).expect("m"), d).expect("d")
 }
@@ -101,33 +107,6 @@ fn mv(m: &[f64], n: usize, z: &[f64]) -> Vec<f64> {
                 .sum()
         })
         .collect()
-}
-fn ref_bb(z: &[f64], ts: &[f64]) -> Vec<f64> {
-    fn vis(l: usize, r: usize, o: &mut Vec<usize>) {
-        if r - l > 1 {
-            let m = (l + r) / 2;
-            o.push(m);
-            vis(l, m, o);
-            vis(m, r, o);
-        }
-    }
-    let (n, mut w) = (z.len(), vec![0.0; z.len() + 1]);
-    if n == 0 {
-        return w;
-    }
-    w[n] = z[0] * ts[n].sqrt();
-    let mut ord = Vec::with_capacity(n - 1);
-    vis(0, n, &mut ord);
-    let mut pop = BTreeSet::from([0_usize, n]);
-    for (k, i) in ord.into_iter().enumerate() {
-        let l = *pop.range(..i).next_back().expect("l");
-        let r = *pop.range(i + 1..).next().expect("r");
-        let (a, b, sp) = (ts[i] - ts[l], ts[r] - ts[i], ts[r] - ts[l]);
-        w[i] = (a.min(b).sqrt() * (a.max(b) / sp).sqrt())
-            .mul_add(z[k + 1], (b / sp) * w[l] + (a / sp) * w[r]);
-        pop.insert(i);
-    }
-    w
 }
 fn chk_dc(dc: DayCount, s: Date, e: Date, c: DayCountContext<'_>, exp: f64) -> Res {
     let yf = dc.year_fraction(s, e, c)?;
@@ -1260,75 +1239,42 @@ fn fa5_t1_realized_variance_all_five_methods_and_ols() -> Res {
 // =============================================================================
 
 #[test]
-fn fa6_t1_sobol_and_brownian_bridge_bit_exact_determinism() -> Res {
+fn fa6_t1_sobol_bit_exact_determinism() -> Res {
     let sc = (1_u64 << 32) as f64;
-    let (mut s1, mut u1) = (SobolRng::new(1, None)?, [0.0; 4]);
-    let (mut s2, mut u2) = (SobolRng::new(2, Some(0))?, [0.0; 4]);
-    s1.fill_u01(&mut u1)?;
-    s2.fill_u01(&mut u2)?;
+    let (mut s1, mut z1) = (SobolRng::new(1, None)?, [0.0; 4]);
+    let (mut s2, mut z2) = (SobolRng::new(2, Some(0))?, [0.0; 4]);
+    s1.fill_std_normals(&mut z1)?;
+    s2.fill_std_normals(&mut z2)?;
     let w1s = [0_u64, 1 << 31, 1 << 30, 3 << 30];
     let w2s = [0x992b_ca72_u32, 0x7652_bbf5, 0x32c6_c857, 0xa114_a27a];
     for i in 0..4 {
-        assert!(u1[i].to_bits() == ((w1s[i] as f64 + 0.5) / sc).to_bits());
-        assert!(u2[i].to_bits() == ((f64::from(w2s[i]) + 0.5) / sc).to_bits());
+        let u1 = (w1s[i] as f64 + 0.5) / sc;
+        let u2 = (f64::from(w2s[i]) + 0.5) / sc;
+        assert!(z1[i].to_bits() == standard_normal_inv_cdf(u1)?.to_bits());
+        assert!(z2[i].to_bits() == standard_normal_inv_cdf(u2)?.to_bits());
     }
     let d = MAX_SOBOL_DIMENSION;
+    let (mut whole, mut split) = (vec![0.0; 8 * d], vec![f64::NAN; 8 * d]);
+    SobolRng::new(d, Some(42))?.fill_std_normals(&mut whole)?;
     let mut rng = SobolRng::new(d, Some(42))?;
-    let (mut b, mut pt, mut nm) = (vec![0.0; 8 * d], vec![0.0; d], vec![0.0; 2 * d]);
-    rng.fill_u01(&mut b)?;
-    rng.reset();
-    rng.skip(5)?;
-    rng.fill_u01(&mut pt)?;
+    let (head, tail) = split.split_at_mut(5 * d);
+    rng.fill_std_normals(head)?;
+    rng.fill_std_normals(&mut [])?;
+    rng.fill_std_normals(tail)?;
     assert!(
-        pt.iter()
-            .zip(&b[5 * d..6 * d])
+        whole
+            .iter()
+            .zip(&split)
             .all(|(x, y)| x.to_bits() == y.to_bits())
     );
-    rng.reset();
-    rng.fill_std_normals(&mut nm)?;
-    for i in 0..nm.len() {
-        assert!(nm[i].to_bits() == standard_normal_inv_cdf(b[i])?.to_bits());
-    }
-    for n in [4_usize, 17] {
-        let g = TimeGrid::uniform(1.0, n)?;
-        let z: Vec<f64> = (0..n)
-            .map(|i| ((i * 29 + 7) % 97) as f64 * 0.04 - 1.8)
-            .collect();
-        let (exp, mut oz, mut on) = (
-            ref_bb(&z, g.times()),
-            vec![0.0; n + 1],
-            vec![f64::NAN; n + 1],
-        );
-        let bb = BrownianBridge::new(n)?;
-        bb.construct_path(&z, &mut oz, g.times())?;
-        bb.construct_path(&z, &mut on, g.times())?;
-        assert!(oz.iter().zip(&exp).all(|(a, b)| a.to_bits() == b.to_bits()));
-        assert!(on.iter().zip(&exp).all(|(a, b)| a.to_bits() == b.to_bits()));
-    }
-    // Irregular grids for both dyadic (n=4) and non-dyadic (n=17) step counts.
-    let irr4 = vec![0.0, 0.05, 0.2, 0.7, 1.0];
-    let irr17: Vec<f64> = (0..=17).map(|i| (i * i) as f64 / 289.0).collect();
-    for ts in [irr4, irr17] {
-        let n = ts.len() - 1;
-        let z: Vec<f64> = (0..n)
-            .map(|i| ((i * 31 + 11) % 89) as f64 * 0.05 - 2.1)
-            .collect();
-        let exp = ref_bb(&z, &ts);
-        let (mut oz, mut on) = (vec![0.0; n + 1], vec![f64::NAN; n + 1]);
-        let bb = BrownianBridge::new(n)?;
-        bb.construct_path(&z, &mut oz, &ts)?;
-        bb.construct_path(&z, &mut on, &ts)?;
-        assert!(oz.iter().zip(&exp).all(|(a, b)| a.to_bits() == b.to_bits()));
-        assert!(on.iter().zip(&exp).all(|(a, b)| a.to_bits() == b.to_bits()));
-    }
     Ok(())
 }
 
 #[test]
 fn fa6_t1_binomial_pmf_special_functions_and_distributions() -> Res {
-    near(binomial_pmf_all(10, 0.5)?[5], 252.0 / 1024.0, 1e-14);
+    near(dense_pmf(10, 0.5)?[5], 252.0 / 1024.0, 1e-14);
     for p in [0.001, 0.5, 0.999] {
-        let pmf = binomial_pmf_all(2_000, p)?;
+        let pmf = dense_pmf(2_000, p)?;
         assert!((neumaier_sum(pmf.iter().copied())? - 1.0).abs() <= 8.0 * f64::EPSILON);
         let mu: f64 = pmf.iter().enumerate().map(|(k, &v)| k as f64 * v).sum();
         near(mu, 2_000.0 * p, 1e-10);
@@ -1337,7 +1283,7 @@ fn fa6_t1_binomial_pmf_special_functions_and_distributions() -> Res {
     binomial_pmf_all_into(&mut scr, 50, 0.3)?;
     assert!(
         scr.iter()
-            .zip(&binomial_pmf_all(50, 0.3)?)
+            .zip(&dense_pmf(50, 0.3)?)
             .all(|(a, b)| a.to_bits() == b.to_bits())
     );
     assert!(erf(0.0)? == 0.0 && ln_gamma(1.0)? == 0.0 && ln_gamma(2.0)? == 0.0);
@@ -1784,7 +1730,6 @@ fn fa7_t1_hazard_inflation_price_and_base_correlation_curves() -> Res {
     near(hc.integrated_hazard(0.0, 4.0)?, 0.08, 1e-14);
     near(hc.sp(4.0)?, (-0.08_f64).exp(), 1e-14);
     near(hc.integrated_hazard(1.5, 6.0)?, 0.12, 1e-14);
-    near(hc.sp_between(1.5, 6.0)?, (-0.12_f64).exp(), 1e-14);
     near(hc.default_prob(0.0, 4.0)?, 1.0 - (-0.08_f64).exp(), 1e-14);
     near(
         hc.default_prob(1.5, 6.0)?,
@@ -1793,7 +1738,6 @@ fn fa7_t1_hazard_inflation_price_and_base_correlation_curves() -> Res {
     );
     let hc_rt: HazardCurve = serde_json::from_str(&serde_json::to_string(&hc)?)?;
     near(hc_rt.sp(4.0)?, hc.sp(4.0)?, 1e-14);
-    near(hc_rt.sp_between(1.5, 6.0)?, hc.sp_between(1.5, 6.0)?, 1e-14);
     near(
         hc_rt.default_prob(0.0, 4.0)?,
         hc.default_prob(0.0, 4.0)?,

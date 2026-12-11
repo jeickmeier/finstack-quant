@@ -384,13 +384,11 @@ pub enum OperationSpec {
 
     /// Bind a statement rate node to a market curve for this scenario.
     ///
-    /// The rate at the specified tenor is extracted from the curve and applied
-    /// to the node, overriding any static value. If
-    /// [`ExecutionContext::rate_bindings`](crate::engine::ExecutionContext::rate_bindings)
-    /// is initialized with `Some(_)`, the binding is also registered there so
-    /// later scenario applications can keep the statement node synchronized with
-    /// market curve rolls and shocks. When the context field is `None`, this
-    /// operation performs a one-shot update and does not persist the binding.
+    /// The rate at the specified tenor is extracted from the curve after the
+    /// scenario's market operations and applied to the node, overriding any
+    /// static value. The update is one-shot: the binding is not persisted, so a
+    /// later scenario that should resynchronize the node carries its own
+    /// `RateBinding` operation.
     ///
     /// # Example
     /// ```rust

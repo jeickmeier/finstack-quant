@@ -157,7 +157,7 @@ pub use ecl::types::{
     Stage,
 };
 
-pub use comps::multiples::{compute_multiple, compute_peer_multiples};
+pub use comps::multiples::compute_multiple;
 pub use comps::peer_set::{PeerFilter, PeerSet};
 pub use comps::report::{
     CompositeExclusion, RelativeValueCompany, RelativeValueDimension, RelativeValueMultiple,

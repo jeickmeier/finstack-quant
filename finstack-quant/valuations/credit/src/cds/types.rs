@@ -11,7 +11,8 @@
 //! - The dominance of US credit markets in global CDS trading volume
 //!
 //! For European or Asian CDS, explicitly specify `CdsConvention::IsdaEu` or
-//! `CdsConvention::IsdaAs` respectively. Use [`CdsConvention::detect_from_currency`]
+//! `CdsConvention::IsdaAs` respectively. Use
+//! [`ConventionRegistry::primary_cds_family`](finstack_quant_valuations_core::market::conventions::ConventionRegistry::primary_cds_family)
 //! for automatic detection based on currency.
 //!
 //! ## Regional Convention Summary
@@ -29,21 +30,24 @@
 //!
 //! ```
 //! use finstack_quant_core::currency::Currency;
-//! use finstack_quant_valuations_core::market::conventions::CdsConvention;
+//! use finstack_quant_valuations_core::market::conventions::{CdsConvention, ConventionRegistry};
+//!
+//! let registry = ConventionRegistry::try_global().expect("CDS registry");
+//! let detect = |ccy| registry.primary_cds_family(ccy).unwrap_or(CdsConvention::IsdaNa);
 //!
 //! // Detect from currency (recommended for cross-regional portfolios).
 //! assert_eq!(
-//!     CdsConvention::detect_from_currency(Currency::EUR).expect("CDS registry"),
+//!     detect(Currency::EUR),
 //!     CdsConvention::IsdaEu
 //! );
 //! assert_eq!(
-//!     CdsConvention::detect_from_currency(Currency::JPY).expect("CDS registry"),
+//!     detect(Currency::JPY),
 //!     CdsConvention::IsdaAs
 //! );
 //!
 //! // Anything else falls back to the most liquid market, North America.
 //! assert_eq!(
-//!     CdsConvention::detect_from_currency(Currency::USD).expect("CDS registry"),
+//!     detect(Currency::USD),
 //!     CdsConvention::IsdaNa
 //! );
 //! ```
@@ -65,8 +69,7 @@ use rust_decimal::prelude::ToPrimitive;
 use time::macros::date;
 
 use crate::cds::pricing::{
-    clean_quote_accrual_fraction, generate_isda_schedule, npv_full, par_spread,
-    premium_cashflow_accruals,
+    clean_quote_accrual_fraction, npv_full, par_spread, premium_cashflow_accruals,
 };
 use finstack_quant_valuations_core::impl_instrument_base;
 
@@ -717,22 +720,6 @@ impl CreditDefaultSwap {
                 ..Default::default()
             },
         )
-    }
-
-    /// ISDA-standard coupon date schedule (IMM 20th dates).
-    ///
-    /// This is **not** a pricing entry point; it is a schedule helper that
-    /// exposes the convention-driven coupon dates used by the CDS pricer.
-    ///
-    /// - With `premium.date_regime = standard`, dates use the quarterly CDS
-    ///   20th grid. Bespoke legs use `premium.frequency` and `premium.stub`.
-    /// - Payments use the instrument calendar and business-day convention;
-    ///   absent calendars leave payment dates unadjusted.
-    /// - The returned schedule includes the start date and the (possibly adjusted)
-    ///   maturity date.
-    pub fn isda_coupon_schedule(&self) -> finstack_quant_core::Result<Vec<Date>> {
-        self.validate()?;
-        generate_isda_schedule(self)
     }
 
     fn npv_raw_internal(

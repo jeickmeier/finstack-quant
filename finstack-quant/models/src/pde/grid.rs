@@ -266,26 +266,6 @@ pub(crate) fn find_interval(pts: &[f64], x: f64) -> usize {
     }
 }
 
-/// Find the grid index nearest to `x` using binary search.
-///
-/// Returns the index `i` minimizing `|pts[i] - x|`. O(log n).
-pub(crate) fn find_nearest(pts: &[f64], x: f64) -> usize {
-    match pts.binary_search_by(|p| p.total_cmp(&x)) {
-        Ok(i) => i,
-        Err(i) => {
-            if i == 0 {
-                0
-            } else if i >= pts.len() {
-                pts.len() - 1
-            } else if (pts[i] - x).abs() < (pts[i - 1] - x).abs() {
-                i
-            } else {
-                i - 1
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

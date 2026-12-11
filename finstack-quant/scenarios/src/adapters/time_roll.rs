@@ -541,7 +541,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: Some(&mut instruments),
-            rate_bindings: None,
             calendar: None,
             as_of: origin,
         };
@@ -671,7 +670,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: Some(&mut instruments),
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -799,7 +797,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: Some(&mut instruments),
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -827,7 +824,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -853,7 +849,6 @@ mod tests {
                 market: &mut market,
                 model: None,
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: Date::MAX,
             };
@@ -983,7 +978,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };

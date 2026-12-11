@@ -97,13 +97,10 @@ impl VmResult {
 ///
 /// # ISDA CSA Formula
 ///
-/// Credit support follows [`crate::types::VmParameters::calculate_margin_call`] (symmetric
-/// threshold in `|Exposure|`, bilateral handling of signed exposure). Delivery
-/// and collection amounts split that signed amount by cashflow direction.
-///
-/// Implementation delegates CSA/MTA/rounding logic to
-/// `VmParameters::calculate_margin_call` to ensure consistent behavior
-/// across margin utilities.
+/// Credit support follows the CSA terms in [`crate::types::VmParameters`]
+/// (symmetric threshold in `|Exposure|`, bilateral handling of signed
+/// exposure, then MTA and rounding). Delivery and collection amounts split
+/// that signed amount by cashflow direction.
 ///
 /// # Example
 ///
@@ -490,8 +487,9 @@ mod tests {
 
         let params_call = csa
             .vm_params
-            .calculate_margin_call(exposure, posted)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, posted)
+            .expect("matching currencies should succeed")
+            .call;
         let result = calc.calculate(exposure, posted, as_of).expect("calc ok");
 
         assert_eq!(result.collect_amount, params_call);
@@ -503,8 +501,9 @@ mod tests {
 
         let params_call = csa
             .vm_params
-            .calculate_margin_call(exposure, posted)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, posted)
+            .expect("matching currencies should succeed")
+            .call;
         let result = calc.calculate(exposure, posted, as_of).expect("calc ok");
 
         assert_eq!(result.collect_amount.amount(), 0.0);

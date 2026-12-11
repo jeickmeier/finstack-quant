@@ -482,12 +482,8 @@ fn overnight_replay_is_independent_of_weekend_checkpoints() {
     )
     .expect("schedule");
     let direct = on
-        .replay(
-            date("2025-01-07"),
-            360.0,
-            OvernightRateConstraints::default(),
-            |_| Ok(0.05),
-        )
+        .accumulator(360.0, OvernightRateConstraints::default())
+        .and_then(|mut acc| on.advance(&mut acc, date("2025-01-07"), |_| Ok(0.05)))
         .expect("direct");
     let mut a = on
         .accumulator(360.0, OvernightRateConstraints::default())

@@ -17,7 +17,7 @@ Per-item detail is in the rustdoc (`cargo doc -p finstack-quant-models --open`).
 | `payoff/` | Contract definitions evaluated on `PathState`; `barrier` also owns the Brownian-bridge crossing test and `GOBET_MIRI_BETA` | `vanilla`, `asian`, `barrier`, `lookback`, `autocallable`, `cliquet`, `range_accrual` |
 | `pricer/` | Higher-level workflows over `McEngine` | `european`, `path_dependent`, `lsmc`, `heston`, `basis`, `lsq`, `polynomial` |
 | `process/` | SDE definitions | all model modules (including Dupire `local_vol`); no flat re-exports |
-| `rng/` | Random and quasi-random generation | `philox`, `sobol`, `fbm`, `volterra`; `brownian_bridge`, `poisson`, and `BrownianBridge` live in `finstack_quant_core::math::random` |
+| `rng/` | Random and quasi-random generation | `philox`, `sobol`, `fbm`, `volterra`; `poisson` lives in `finstack_quant_core::math::random`; Brownian-bridge construction is in `pricer/path_dependent/sobol_bridge.rs` |
 
 ## Top-level files
 

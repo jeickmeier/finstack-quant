@@ -135,8 +135,8 @@ impl Family {
     /// Add this family's metric calculators to `registry`.
     ///
     /// The universal metrics are not part of the family table; callers
-    /// assembling a registry by hand add them with
-    /// [`Family::build_metrics`] or the umbrella's standard registry.
+    /// assembling a registry by hand add them with `register_universal_metrics`
+    /// or use the umbrella's standard registry.
     ///
     /// # Arguments
     ///
@@ -148,31 +148,6 @@ impl Family {
         registry: &mut MetricRegistry,
     ) -> Result<(), DuplicateMetricRegistration> {
         (self.metric_table)(registry)
-    }
-
-    /// Build a fresh pricer registry holding only this family's pricers.
-    ///
-    /// # Errors
-    ///
-    /// Returns the registry error when the family table registers a key
-    /// twice.
-    pub fn build_pricers(&self) -> Result<PricerRegistry, PricingError> {
-        let mut registry = PricerRegistry::new();
-        self.register_pricers(&mut registry)?;
-        Ok(registry)
-    }
-
-    /// Build a fresh metric registry: the universal metrics plus this
-    /// family's calculators.
-    ///
-    /// # Errors
-    ///
-    /// Returns the registry error when a metric slot has two owners.
-    pub fn build_metrics(&self) -> Result<MetricRegistry, DuplicateMetricRegistration> {
-        let mut registry = MetricRegistry::new();
-        register_universal_metrics(&mut registry)?;
-        self.register_metrics(&mut registry)?;
-        Ok(registry)
     }
 
     fn registries(&'static self) -> &'static FamilyRegistries {
@@ -318,11 +293,11 @@ mod tests {
         static DUP_FAMILY: Family = Family::new("dup_test", dup_pricers, dup_metrics);
 
         assert!(matches!(
-            DUP_FAMILY.build_pricers(),
+            DUP_FAMILY.register_pricers(&mut PricerRegistry::new()),
             Err(PricingError::DuplicateRegistration { .. })
         ));
         assert!(matches!(
-            DUP_FAMILY.build_metrics(),
+            DUP_FAMILY.register_metrics(&mut MetricRegistry::new()),
             Err(DuplicateMetricRegistration { .. })
         ));
 

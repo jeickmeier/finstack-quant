@@ -156,20 +156,6 @@ impl ReplayTimeline {
     pub fn is_empty(&self) -> bool {
         self.snapshots.is_empty()
     }
-
-    /// First and last dates in the timeline.
-    pub fn date_range(&self) -> (Date, Date) {
-        // Indexing is safe: new() enforces non-empty.
-        (
-            self.snapshots[0].0,
-            self.snapshots[self.snapshots.len() - 1].0,
-        )
-    }
-
-    /// Iterate over `(date, market)` pairs.
-    pub fn iter(&self) -> impl Iterator<Item = &(Date, MarketContext)> {
-        self.snapshots.iter()
-    }
 }
 
 /// Output for a single replay step.

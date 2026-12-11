@@ -289,52 +289,34 @@ fn test_cds_conventions_consistency() {
     }
 }
 
-/// Test that detect_from_currency returns expected conventions.
+/// Test that the registry's primary CDS family per currency (with the
+/// North American fallback) returns the expected conventions.
 #[test]
 fn test_cds_convention_currency_detection() {
     use finstack_quant_core::currency::Currency;
+    use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+
+    let registry = ConventionRegistry::try_global().expect("CDS registry");
+    let detect = |ccy| {
+        registry
+            .primary_cds_family(ccy)
+            .unwrap_or(CdsConvention::IsdaNa)
+    };
 
     // North American currencies
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::USD).expect("CDS registry"),
-        CdsConvention::IsdaNa
-    );
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::CAD).expect("CDS registry"),
-        CdsConvention::IsdaNa
-    );
+    assert_eq!(detect(Currency::USD), CdsConvention::IsdaNa);
+    assert_eq!(detect(Currency::CAD), CdsConvention::IsdaNa);
 
     // European currencies
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::EUR).expect("CDS registry"),
-        CdsConvention::IsdaEu
-    );
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::GBP).expect("CDS registry"),
-        CdsConvention::IsdaEu
-    );
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::CHF).expect("CDS registry"),
-        CdsConvention::IsdaEu
-    );
+    assert_eq!(detect(Currency::EUR), CdsConvention::IsdaEu);
+    assert_eq!(detect(Currency::GBP), CdsConvention::IsdaEu);
+    assert_eq!(detect(Currency::CHF), CdsConvention::IsdaEu);
 
     // Asian currencies
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::JPY).expect("CDS registry"),
-        CdsConvention::IsdaAs
-    );
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::AUD).expect("CDS registry"),
-        CdsConvention::IsdaAs
-    );
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::HKD).expect("CDS registry"),
-        CdsConvention::IsdaAs
-    );
-    assert_eq!(
-        CdsConvention::detect_from_currency(Currency::SGD).expect("CDS registry"),
-        CdsConvention::IsdaAs
-    );
+    assert_eq!(detect(Currency::JPY), CdsConvention::IsdaAs);
+    assert_eq!(detect(Currency::AUD), CdsConvention::IsdaAs);
+    assert_eq!(detect(Currency::HKD), CdsConvention::IsdaAs);
+    assert_eq!(detect(Currency::SGD), CdsConvention::IsdaAs);
 }
 
 /// `CreditDefaultSwap::from_convention` builds both legs from the convention's

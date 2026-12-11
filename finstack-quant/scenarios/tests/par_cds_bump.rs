@@ -176,12 +176,11 @@ fn test_par_cds_bump_integration() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -270,12 +269,11 @@ fn test_par_cds_bump_reprices_credit_bond() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market_after,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -391,12 +389,11 @@ fn roll_with_discount_and_par_cds_bump_survives_knot_on_roll_tenor() {
             resolution_mode: Default::default(),
         };
 
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         let mut ctx = ExecutionContext {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -461,12 +458,11 @@ fn apply_par_cds(
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -509,12 +505,13 @@ fn par_cds_bump_rejects_uncalibrated_hazard_curve() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
     assert!(
-        ScenarioEngine::new().apply(&scenario, &mut ctx).is_err(),
+        ScenarioEngine::default()
+            .apply(&scenario, &mut ctx)
+            .is_err(),
         "ParCDS bump must reject uncalibrated HazardCurve"
     );
 }
@@ -538,11 +535,10 @@ fn default_engine_solves_to_par_without_explicit_provider_wiring() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(
             &regression_scenario(
                 "solve",
@@ -568,7 +564,7 @@ fn default_engine_solves_to_par_without_explicit_provider_wiring() {
 #[test]
 fn sequential_same_curve_first_order_ops_compound() {
     let (base_date, market) = par_cds_market();
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
 
     let once = ScenarioSpec {
         id: "once".into(),
@@ -619,12 +615,10 @@ fn sequential_same_curve_first_order_ops_compound() {
         market: &mut once_market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
     engine.apply(&once, &mut ctx).expect("once");
-    drop(ctx);
     let mut model = FinancialModelSpec::new(
         "test",
         finstack_quant_core::dates::PeriodPlan::new(
@@ -637,7 +631,6 @@ fn sequential_same_curve_first_order_ops_compound() {
         market: &mut twice_market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -772,7 +765,7 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
     let source = MarketContext::try_from(calibrated.result.final_market).unwrap();
     let original = source.get_hazard("ISSUER-A-CDS").unwrap();
     let base = original.base_date();
-    let engine = ScenarioEngine::new()
+    let engine = ScenarioEngine::default()
         .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()));
     for (period, discount_bp) in [("1M", 0.0), ("2Y", 0.0), ("1M", 25.0)] {
         let mut horizon_pars = Vec::new();
@@ -804,7 +797,6 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
                 market: &mut market,
                 model: None,
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base,
             };
@@ -816,11 +808,10 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
                 market: &mut independent,
                 model: None,
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base,
             };
-            ScenarioEngine::new()
+            ScenarioEngine::default()
                 .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()))
                 .apply(&scenario, &mut independent_ctx)
                 .expect("uncached horizon scenario");
@@ -869,7 +860,6 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
                 market: &mut market,
                 model: None,
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: horizon,
             };
@@ -897,7 +887,7 @@ fn standalone_roll_preserves_calibrated_hazard_for_a_later_zero_spread_shock() {
     let source = MarketContext::try_from(calibrated.result.final_market).expect("source market");
     let original = source.get_hazard("ISSUER-A-CDS").expect("source hazard");
     let base = original.base_date();
-    let engine = ScenarioEngine::new()
+    let engine = ScenarioEngine::default()
         .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()));
     for (period, apply_shocks) in [("1M", false), ("2Y", true)] {
         let unrelated_discount = DiscountCurve::builder("EUR-OIS")
@@ -916,7 +906,6 @@ fn standalone_roll_preserves_calibrated_hazard_for_a_later_zero_spread_shock() {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base,
         };
@@ -990,7 +979,7 @@ fn default_provider_replays_calibrated_hazard_rolls_without_explicit_wiring() {
         .insert_price("SPOT", MarketScalar::unitless(100.0).expect("valid scalar"));
     let original = source.get_hazard("ISSUER-A-CDS").expect("hazard");
     let base = original.base_date();
-    // `ScenarioEngine::new()` is given no provider: it carries the default one,
+    // `ScenarioEngine::default()` is given no provider: it carries the default one,
     // so a calibrated hazard keeps a usable recipe at the horizon instead of
     // failing or losing it, with or without further shocks.
     for roll_only in [false, true] {
@@ -999,7 +988,6 @@ fn default_provider_replays_calibrated_hazard_rolls_without_explicit_wiring() {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base,
         };
@@ -1014,7 +1002,7 @@ fn default_provider_replays_calibrated_hazard_rolls_without_explicit_wiring() {
                 pct: 10.0,
             });
         }
-        ScenarioEngine::new()
+        ScenarioEngine::default()
             .apply(
                 &regression_scenario("default-provider-roll", operations),
                 &mut ctx,
@@ -1073,15 +1061,14 @@ fn zero_day_business_rolls_preserve_recipes_and_allow_subsequent_shocks_without_
                 market: &mut market,
                 model: None,
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base,
             };
             let scenario_engine = if with_provider {
-                ScenarioEngine::new()
+                ScenarioEngine::default()
                     .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()))
             } else {
-                ScenarioEngine::new()
+                ScenarioEngine::default()
             };
             let report = scenario_engine
                 .apply(
@@ -1141,11 +1128,10 @@ fn zero_day_business_rolls_preserve_recipes_and_allow_subsequent_shocks_without_
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &regression_scenario(
                 "no-op-roll",
@@ -1199,7 +1185,7 @@ fn several_failing_par_cds_ops_report_the_first_op_in_order() {
         priority: 0,
         resolution_mode: Default::default(),
     };
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     for _ in 0..20 {
         let mut market = MarketContext::new();
         let mut model = FinancialModelSpec::new(
@@ -1214,7 +1200,6 @@ fn several_failing_par_cds_ops_report_the_first_op_in_order() {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };

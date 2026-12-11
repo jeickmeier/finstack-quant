@@ -247,14 +247,6 @@ impl BucketSizeThresholds {
     pub(super) fn threshold_for_level(&self, k: usize) -> usize {
         self.per_level.get(k).copied().unwrap_or(5)
     }
-
-    /// Default thresholds for `n` hierarchy levels (5 per level).
-    #[must_use]
-    pub fn default_for_levels(n: usize) -> Self {
-        Self {
-            per_level: vec![5; n],
-        }
-    }
 }
 
 /// Configuration for the calibrator.

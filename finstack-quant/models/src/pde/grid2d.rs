@@ -63,12 +63,6 @@ impl Grid2D {
         self.x.n_interior()
     }
 
-    /// Number of interior y-points (excluding y-boundaries).
-    #[inline]
-    pub fn ny_interior(&self) -> usize {
-        self.y.n_interior()
-    }
-
     /// Bilinear interpolation of a 2D solution at point `(x, y)`.
     ///
     /// `values` must have length `nx * ny` in row-major order.
@@ -126,7 +120,7 @@ mod tests {
         assert_eq!(g.ny(), 3);
         assert_eq!(g.total(), 15);
         assert_eq!(g.nx_interior(), 3);
-        assert_eq!(g.ny_interior(), 1);
+        assert_eq!(g.y().n_interior(), 1);
     }
 
     #[test]

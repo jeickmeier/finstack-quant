@@ -1,6 +1,6 @@
 //! Execution context and scenario application report types.
 
-use crate::spec::{CurveKind, RateBindingSpec};
+use crate::spec::CurveKind;
 use crate::warning::Warning;
 use finstack_quant_core::contract::ContractError;
 use finstack_quant_core::currency::Currency;
@@ -8,7 +8,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::{CurveId, PriceId};
 use finstack_quant_statements::types::FinancialModelSpec;
-use finstack_quant_statements::types::NodeId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
 use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
@@ -18,8 +17,7 @@ use indexmap::IndexMap;
 /// Execution context for scenario application.
 ///
 /// Pins the mutable state a scenario can touch — market data, optional
-/// statement models, instruments, and rate bindings — together with the
-/// valuation date.
+/// statement models and instruments — together with the valuation date.
 ///
 /// # Examples
 /// ```
@@ -36,7 +34,6 @@ use indexmap::IndexMap;
 ///     market: &mut market,
 ///     model: Some(&mut model),
 ///     instruments: None,
-///     rate_bindings: None,
 ///     calendar: None,
 ///     as_of,
 /// };
@@ -55,9 +52,6 @@ pub struct ExecutionContext<'a> {
 
     /// Optional vector of instruments for price/spread shocks and carry calculations.
     pub instruments: Option<&'a mut Vec<Box<dyn Instrument>>>,
-
-    /// Optional mapping from statement node IDs to binding specs for automatic rate updates.
-    pub rate_bindings: Option<IndexMap<NodeId, RateBindingSpec>>,
 
     /// Optional holiday calendar for calendar-aware tenor calculations.
     pub calendar: Option<&'a dyn finstack_quant_core::dates::HolidayCalendar>,

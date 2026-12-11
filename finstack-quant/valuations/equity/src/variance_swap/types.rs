@@ -286,66 +286,6 @@ impl VarianceSwap {
         Ok(())
     }
 
-    /// Convert vega notional to variance notional.
-    ///
-    /// Traders often quote positions in **vega notional** (sensitivity to 1 vol point change).
-    /// This converts to the variance notional used internally:
-    ///
-    /// ```text
-    /// Notional_variance = Notional_vega / (2 × σ_strike × 0.01)
-    /// ```
-    ///
-    /// where `σ_strike` is the strike volatility (square root of strike variance).
-    ///
-    /// # Arguments
-    ///
-    /// * `vega_notional` - Vega notional amount (P&L per 1 vol point move)
-    /// * `strike_vol` - Strike volatility as a decimal (e.g., 0.20 for 20%)
-    ///
-    /// # Returns
-    ///
-    /// Variance notional amount (P&L per unit of variance)
-    ///
-    /// # Panics
-    ///
-    /// Returns 0.0 if `strike_vol <= 0.0` to avoid division by zero.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use finstack_quant_valuations_equity::variance_swap::VarianceSwap;
-    ///
-    /// // $100,000 vega notional at 20% strike vol → $25,000,000 variance notional
-    /// let var_notional = VarianceSwap::vega_to_variance_notional(100_000.0, 0.20);
-    /// assert!((var_notional - 25_000_000.0).abs() < 1e-6);
-    /// ```
-    pub fn vega_to_variance_notional(vega_notional: f64, strike_vol: f64) -> f64 {
-        if strike_vol <= 0.0 {
-            return 0.0;
-        }
-        vega_notional / (2.0 * strike_vol * 0.01)
-    }
-
-    /// Convert variance notional to vega notional.
-    ///
-    /// Inverse of [`vega_to_variance_notional`](Self::vega_to_variance_notional):
-    ///
-    /// ```text
-    /// Notional_vega = Notional_variance × 2 × σ_strike × 0.01
-    /// ```
-    ///
-    /// # Arguments
-    ///
-    /// * `variance_notional` - Variance notional amount
-    /// * `strike_vol` - Strike volatility as a decimal (e.g., 0.20 for 20%)
-    ///
-    /// # Returns
-    ///
-    /// Vega notional amount (P&L per 1 vol point move)
-    pub fn variance_to_vega_notional(variance_notional: f64, strike_vol: f64) -> f64 {
-        variance_notional * 2.0 * strike_vol * 0.01
-    }
-
     /// Close-price series id: `close_series_id`, else `spot_id`.
     pub(crate) fn close_series_id(&self) -> &str {
         self.close_series_id
@@ -437,32 +377,6 @@ impl VarianceSwap {
             self.notional.amount() * variance_diff * sign,
             self.notional.currency(),
         )
-    }
-
-    /// Calculate the fraction of time elapsed in the observation period.
-    pub fn time_elapsed_fraction(&self, as_of: Date) -> f64 {
-        if as_of <= self.start_date {
-            return 0.0;
-        }
-        let final_observation = self.final_observation_date().unwrap_or(self.maturity);
-        if as_of >= final_observation {
-            return 1.0;
-        }
-
-        // Use day-count to compute precise fractions rather than raw day counts
-        let total = self
-            .day_count
-            .year_fraction(self.start_date, final_observation, Default::default())
-            .unwrap_or(0.0);
-        if total <= 0.0 {
-            return 0.0;
-        }
-        let elapsed = self
-            .day_count
-            .year_fraction(self.start_date, as_of, Default::default())
-            .unwrap_or(0.0)
-            .clamp(0.0, total);
-        (elapsed / total).clamp(0.0, 1.0)
     }
 }
 

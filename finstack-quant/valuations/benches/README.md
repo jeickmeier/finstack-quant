@@ -77,7 +77,7 @@ are tracked separately from performance measurements.
 | --- | --- | --- |
 | `bond_pricing` | `fixed-income` | Bond PV, yield, duration, DV01 and spreads; callable tree/OAS, call windows, and stochastic-hazard LSMC |
 | `bond_rates_credit` | `fixed-income` | Callable bond PV and OAS through explicit `RatesCredit` dispatch with nonzero rate volatility; joint rates-credit LSMC |
-| `bond_future_bench` | `fixed-income` | Conversion factor, model price, NPV, instrument value, DV01, bucketed DV01, and metric package |
+| `bond_future_bench` | `fixed-income` | Conversion factor, model price, instrument value, DV01, bucketed DV01, and metric package |
 | `swap_pricing` | `rates` | IRS/OIS discounted cashflows, compensated summation stress, DV01, par rate, and standard metrics |
 | `option_pricing` | `equity` | Black-Scholes equity PV/Greeks and bucketed equity vega |
 | `cms_pricing` | `rates` | Default Black-76/Hagan CMS cap and swap pricing; an explicit static-replication cap uses smile quadrature |

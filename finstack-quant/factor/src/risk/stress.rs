@@ -333,8 +333,8 @@ impl TailScenarioBreakdown {
 /// The `position_pnls` buffer is row-major with shape
 /// `n_scenarios × position_ids.len()`: for scenario `s` and position `i`, the
 /// P&L is stored at `position_pnls[s * n_positions + i]`. Tail scenarios are
-/// selected using the same boundary convention as
-/// [`super::historical_var_decomposition`]: sort portfolio P&Ls
+/// selected using the same boundary convention as the historical VaR/ES
+/// decomposition of [`super::position_risk_report`]: sort portfolio P&Ls
 /// ascending, take the shared snapped-ceil tail count of scenarios, and set
 /// `var_threshold` to the signed P&L of the least-bad tail scenario
 /// (losses-negative convention).

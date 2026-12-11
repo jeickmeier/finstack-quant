@@ -149,50 +149,6 @@ impl MarginCall {
             mta_applied: mta,
         }
     }
-
-    /// Create a new initial margin call.
-    #[must_use]
-    pub fn initial_margin(
-        call_date: Date,
-        settlement_date: Date,
-        amount: Money,
-        collateral_type: Option<CollateralAssetClass>,
-    ) -> Self {
-        let currency = amount.currency();
-        Self {
-            call_date,
-            settlement_date,
-            call_type: MarginCallType::InitialMargin,
-            amount,
-            collateral_type,
-            mtm_trigger: Money::from((0_i64, currency)),
-            threshold: Money::from((0_i64, currency)),
-            mta_applied: Money::from((0_i64, currency)),
-        }
-    }
-
-    /// Check if this is a posting call.
-    #[must_use]
-    pub fn is_post(&self) -> bool {
-        matches!(
-            self.call_type,
-            MarginCallType::InitialMargin
-                | MarginCallType::VariationMarginPost
-                | MarginCallType::TopUp
-        )
-    }
-
-    /// Check if the desk receives variation margin.
-    #[must_use]
-    pub fn is_collect(&self) -> bool {
-        matches!(self.call_type, MarginCallType::VariationMarginCollect)
-    }
-
-    /// Get the number of business days until settlement.
-    #[must_use]
-    pub fn days_to_settle(&self) -> i64 {
-        (self.settlement_date - self.call_date).whole_days()
-    }
 }
 
 #[cfg(test)]
@@ -235,10 +191,8 @@ mod tests {
             Money::from((500_000_i64, Currency::USD)),
         );
 
-        assert!(call.is_post());
-        assert!(!call.is_collect());
         assert_eq!(call.call_type, MarginCallType::VariationMarginPost);
-        assert_eq!(call.days_to_settle(), 1);
+        assert_eq!(call.amount, Money::from((1_000_000_i64, Currency::USD)));
     }
 
     #[test]
@@ -252,22 +206,6 @@ mod tests {
             Money::from((500_000_i64, Currency::USD)),
         );
 
-        assert!(!call.is_post());
-        assert!(call.is_collect());
-    }
-
-    #[test]
-    fn initial_margin_call() {
-        let call = MarginCall::initial_margin(
-            test_date(2025, 1, 15),
-            test_date(2025, 1, 17),
-            Money::from((10_000_000_i64, Currency::USD)),
-            Some(CollateralAssetClass::Cash),
-        );
-
-        assert!(call.is_post());
-        assert_eq!(call.call_type, MarginCallType::InitialMargin);
-        assert_eq!(call.collateral_type, Some(CollateralAssetClass::Cash));
-        assert_eq!(call.days_to_settle(), 2);
+        assert_eq!(call.call_type, MarginCallType::VariationMarginCollect);
     }
 }

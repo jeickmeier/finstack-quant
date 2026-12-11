@@ -83,7 +83,6 @@
 //!     market: &mut market,
 //!     model: Some(&mut model),
 //!     instruments: None,
-//!     rate_bindings: None,
 //!     calendar: None,
 //!     as_of,
 //! };

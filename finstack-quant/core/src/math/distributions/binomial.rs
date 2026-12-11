@@ -4,49 +4,15 @@ use crate::math::interp::exact_f64_eq;
 
 /// Compute the full binomial PMF `P(K = k)` for every `k` in `0..=n` in one pass.
 ///
-/// Returns a vector `pmf` of length `n + 1` where `pmf[k]` is the probability of
-/// exactly `k` successes in `n` independent trials with common probability
+/// Writes `n + 1` probabilities into `out`, where `out[k]` is the probability
+/// of exactly `k` successes in `n` independent trials with common probability
 /// `p`. The O(n) recurrence works outward from the upper mode and normalizes
 /// once. Probabilities too small to represent in binary64 can round to zero.
 ///
-/// # Arguments
-///
-/// * `n` - Number of independent trials, at most 1,000,000.
-/// * `p` - Per-trial success probability in the closed unit interval.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::math::distributions::binomial_pmf_all;
-///
-/// let pmf = binomial_pmf_all(10, 0.5)?;
-/// assert_eq!(pmf.len(), 11);
-/// assert!((pmf[5] - 0.24609375).abs() < 1e-12);
-/// assert!((pmf.iter().sum::<f64>() - 1.0).abs() < 1e-12);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-///
-/// # Errors
-///
-/// Returns an error on invalid inputs, allocation failure or unresolved probability mass.
-///
-/// # References
-///
-/// - Johnson, N. L., Kotz, S., & Kemp, A. W. (1993). *Univariate Discrete Distributions*
-///   (2nd ed.). Wiley. Chapter 3. `docs/REFERENCES.md#press-numerical-recipes`
-pub fn binomial_pmf_all(n: usize, p: f64) -> crate::Result<Vec<f64>> {
-    let mut pmf = Vec::new();
-    binomial_pmf_all_into(&mut pmf, n, p)?;
-    Ok(pmf)
-}
-
-/// In-place variant of [`binomial_pmf_all`] that writes the PMF into `out`
-/// (cleared and resized to `n + 1`) rather than allocating a fresh vector.
-///
-/// Hot loops that evaluate the binomial PMF many times — e.g. a CDS-tranche
-/// factor-quadrature integrand, which calls this once per Gauss-Hermite node
-/// per payment date — can pass a reusable scratch buffer to avoid an
-/// allocation on every evaluation.
+/// The buffer is cleared and resized rather than allocated fresh, so hot loops
+/// that evaluate the PMF many times — e.g. a CDS-tranche factor-quadrature
+/// integrand, which calls this once per Gauss-Hermite node per payment date —
+/// can reuse one scratch vector.
 ///
 /// # Arguments
 ///
@@ -55,10 +21,30 @@ pub fn binomial_pmf_all(n: usize, p: f64) -> crate::Result<Vec<f64>> {
 /// * `n` - Number of independent trials, at most 1,000,000.
 /// * `p` - Per-trial success probability in the closed unit interval.
 ///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::math::distributions::binomial_pmf_all_into;
+///
+/// let mut pmf = Vec::new();
+/// binomial_pmf_all_into(&mut pmf, 10, 0.5)?;
+/// assert_eq!(pmf.len(), 11);
+/// assert!((pmf[5] - 0.24609375).abs() < 1e-12);
+/// assert!((pmf.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
 /// # Errors
 ///
-/// Invalid arguments and reservation failures leave the output buffer intact.
-/// Discard its contents if a numerical error occurs during the recurrence.
+/// Returns an error on invalid inputs, allocation failure or unresolved
+/// probability mass. Invalid arguments and reservation failures leave the
+/// output buffer intact. Discard its contents if a numerical error occurs
+/// during the recurrence.
+///
+/// # References
+///
+/// - Johnson, N. L., Kotz, S., & Kemp, A. W. (1993). *Univariate Discrete Distributions*
+///   (2nd ed.). Wiley. Chapter 3. `docs/REFERENCES.md#press-numerical-recipes`
 pub fn binomial_pmf_all_into(out: &mut Vec<f64>, n: usize, p: f64) -> crate::Result<()> {
     if !(0.0..=1.0).contains(&p) || n > 1_000_000 {
         return Err(crate::Error::Validation(
@@ -167,10 +153,17 @@ fn outward_binomial_weight(weight: f64, numerator: f64, denominator: f64) -> cra
 mod tests {
     use super::*;
 
+    /// Freshly allocated PMF for `n` trials with success probability `p`.
+    fn dense_pmf(n: usize, p: f64) -> crate::Result<Vec<f64>> {
+        let mut out = Vec::new();
+        binomial_pmf_all_into(&mut out, n, p)?;
+        Ok(out)
+    }
+
     #[test]
     fn test_binomial_pmf_all() {
         // Test basic distribution
-        let dist = binomial_pmf_all(10, 0.5).unwrap();
+        let dist = dense_pmf(10, 0.5).unwrap();
         assert_eq!(dist.len(), 11);
 
         // Test P(X=5) for fair coin
@@ -204,34 +197,34 @@ mod tests {
     #[test]
     fn test_binomial_distribution_edge_cases() {
         // p = 0: all probability on k=0
-        let dist_zero = binomial_pmf_all(5, 0.0).unwrap();
+        let dist_zero = dense_pmf(5, 0.0).unwrap();
         assert!((dist_zero[0] - 1.0).abs() < 1e-10);
         for val in dist_zero.iter().skip(1) {
             assert!(*val < 1e-10);
         }
 
         // p = 1: all probability on k=n
-        let dist_one = binomial_pmf_all(5, 1.0).unwrap();
+        let dist_one = dense_pmf(5, 1.0).unwrap();
         assert!((dist_one[5] - 1.0).abs() < 1e-10);
         for val in dist_one.iter().take(5) {
             assert!(*val < 1e-10);
         }
 
         // n = 0: single element
-        let dist_n0 = binomial_pmf_all(0, 0.5).unwrap();
+        let dist_n0 = dense_pmf(0, 0.5).unwrap();
         assert_eq!(dist_n0.len(), 1);
         assert!((dist_n0[0] - 1.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_binomial_distribution_rejects_nan_p() {
-        assert!(binomial_pmf_all(10, f64::NAN).is_err());
+        assert!(dense_pmf(10, f64::NAN).is_err());
     }
 
     #[test]
     fn test_binomial_distribution_credit_portfolio() {
         // Typical credit portfolio: 100 names with 5% PD
-        let dist = binomial_pmf_all(100, 0.05).unwrap();
+        let dist = dense_pmf(100, 0.05).unwrap();
         assert_eq!(dist.len(), 101);
 
         // Expected number of defaults = n * p = 5
@@ -265,7 +258,7 @@ mod tests {
         };
 
         for &(n, p) in &[(10usize, 0.3f64), (50, 0.05), (126, 0.5), (20, 0.9)] {
-            let pmf = binomial_pmf_all(n, p).expect("valid probability should produce a PMF");
+            let pmf = dense_pmf(n, p).expect("valid probability should produce a PMF");
             assert_eq!(pmf.len(), n + 1);
             for (k, &prob) in pmf.iter().enumerate() {
                 let expected = log_pmf_ref(n, k, p);
@@ -281,7 +274,7 @@ mod tests {
 
     #[test]
     fn binomial_pmf_all_large_n_keeps_probability_mass() {
-        let pmf = binomial_pmf_all(2_000, 0.5).expect("valid probability should produce a PMF");
+        let pmf = dense_pmf(2_000, 0.5).expect("valid probability should produce a PMF");
         let sum: f64 = pmf.iter().sum();
         let mode = pmf[1_000];
 
@@ -298,7 +291,7 @@ mod tests {
     #[test]
     fn binomial_pmf_matches_independent_distribution_at_extreme_probabilities() {
         for (n, p) in [(2_000usize, 0.001_f64), (2_000, 0.5), (2_000, 0.999)] {
-            let values = binomial_pmf_all(n, p).expect("valid probability");
+            let values = dense_pmf(n, p).expect("valid probability");
             assert!((values.iter().sum::<f64>() - 1.0).abs() < 1e-10);
             let log_p = p.ln();
             let log_1mp = (-p).ln_1p();
@@ -319,18 +312,18 @@ mod tests {
 
     #[test]
     fn binomial_pmf_all_handles_degenerate_p() {
-        let lo = binomial_pmf_all(5, 0.0).expect("zero should produce a degenerate PMF");
+        let lo = dense_pmf(5, 0.0).expect("zero should produce a degenerate PMF");
         assert_eq!(lo[0], 1.0);
         assert!(lo[1..].iter().all(|&x| x == 0.0));
 
-        let hi = binomial_pmf_all(5, 1.0).expect("one should produce a degenerate PMF");
+        let hi = dense_pmf(5, 1.0).expect("one should produce a degenerate PMF");
         assert_eq!(hi[5], 1.0);
         assert!(hi[..5].iter().all(|&x| x == 0.0));
     }
 
     #[test]
     fn binomial_pmf_all_rejects_nan_without_mutating_scratch() {
-        let error = binomial_pmf_all(5, f64::NAN).expect_err("NaN must be rejected");
+        let error = dense_pmf(5, f64::NAN).expect_err("NaN must be rejected");
         assert!(matches!(error, crate::Error::Validation(_)));
 
         let mut scratch = vec![0.25, 0.75];
@@ -352,7 +345,7 @@ mod tests {
             (2, f64::from_bits(1), 1, 2),
             (1_000, 2.0_f64.powi(-276), 4, 39),
         ] {
-            assert_eq!(binomial_pmf_all(n, p).unwrap()[cell].to_bits(), bits);
+            assert_eq!(dense_pmf(n, p).unwrap()[cell].to_bits(), bits);
         }
     }
 

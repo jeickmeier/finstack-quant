@@ -85,8 +85,7 @@ fn same_type_covenants_with_distinct_labels_do_not_collide() {
         CovenantMetricId::from("debt_to_ebitda"),
     ));
 
-    let mut metrics = HashMapMetricSource::new();
-    metrics.insert("debt_to_ebitda", 5.0);
+    let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]);
 
     let test_date = Date::from_calendar_date(2025, time::Month::March, 31).unwrap();
     let reports = engine.evaluate(&metrics, test_date).expect("evaluate");

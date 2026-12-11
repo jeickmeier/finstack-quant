@@ -1312,7 +1312,7 @@ mod tests {
                     q,
                     model: standard,
                 };
-                crate::closed_form::heston_call_price_fourier(
+                crate::closed_form::heston_price(
                     &crate::types::OptionContractParams {
                         spot,
                         strike,

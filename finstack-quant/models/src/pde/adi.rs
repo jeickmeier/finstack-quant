@@ -792,7 +792,7 @@ mod tests {
         let nx = grid.nx();
         let ny = grid.ny();
         let nx_int = grid.nx_interior();
-        let ny_int = grid.ny_interior();
+        let ny_int = grid.y().n_interior();
 
         let mut u_full = vec![0.0; nx * ny];
         for i in 0..nx {
@@ -929,7 +929,7 @@ mod tests {
         let nx = grid.nx();
         let ny = grid.ny();
         let nx_int = grid.nx_interior();
-        let ny_int = grid.ny_interior();
+        let ny_int = grid.y().n_interior();
         let mut u_full = vec![0.0; nx * ny];
         for i in 0..nx {
             for j in 0..ny {
@@ -997,7 +997,7 @@ mod tests {
         let nx = grid.nx();
         let ny = grid.ny();
         let nx_int = grid.nx_interior();
-        let ny_int = grid.ny_interior();
+        let ny_int = grid.y().n_interior();
         let mut u_full = vec![1.0; nx * ny];
         let mut u_int = vec![1.0; nx_int * ny_int];
 

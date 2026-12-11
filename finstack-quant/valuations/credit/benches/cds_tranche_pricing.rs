@@ -753,7 +753,7 @@ fn bench_cds_tranche_correlation_delta(c: &mut Criterion) {
                     &tranche,
                     &market,
                     as_of,
-                    pricer.get_copula_spec(),
+                    &CopulaSpec::Gaussian,
                     || json!({"scalar": value, "unit": "USD per 0.01 absolute correlation"}),
                 );
             },
@@ -789,7 +789,7 @@ fn bench_cds_tranche_jump_to_default(c: &mut Criterion) {
                     &tranche,
                     &market,
                     as_of,
-                    pricer.get_copula_spec(),
+                    &CopulaSpec::Gaussian,
                     || json!({"scalar": value, "unit": "USD"}),
                 );
             },
@@ -825,7 +825,7 @@ fn bench_cds_tranche_par_spread(c: &mut Criterion) {
                     &tranche,
                     &market,
                     as_of,
-                    pricer.get_copula_spec(),
+                    &CopulaSpec::Gaussian,
                     || json!({"scalar": value, "unit": "basis_points"}),
                 );
             },
@@ -841,7 +841,8 @@ fn bench_cds_tranche_student_t_npv(c: &mut Criterion) {
     group.bench_function("junior_mezz_3_7_df48", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::with_copula(CopulaSpec::student_t(48.0).unwrap()).unwrap();
+        let copula = CopulaSpec::student_t(48.0).unwrap();
+        let pricer = CdsTranchePricer::with_copula(copula.clone()).unwrap();
         support::bench(
             b,
             || {
@@ -860,7 +861,7 @@ fn bench_cds_tranche_student_t_npv(c: &mut Criterion) {
                     &tranche,
                     &market,
                     as_of,
-                    pricer.get_copula_spec(),
+                    &copula,
                     || json!({"value": value}),
                 );
             },
@@ -937,7 +938,7 @@ fn bench_cds_tranche_heterogeneous(c: &mut Criterion) {
                         assert!(value.is_finite());
                         capture_case(
                             CaptureSpec { case_id: &format!("cds_tranche_heterogeneous/correlation_delta/{pool_size}"), entry_point: "CdsTranchePricer::calculate_correlation_delta", requested_metrics: &["correlation_delta"] },
-                            &tranche, &market, as_of, pricer.get_copula_spec(),
+                            &tranche, &market, as_of, &CopulaSpec::Gaussian,
                             || json!({"scalar": value, "unit": "USD per 0.01 absolute correlation"}),
                         );
                     },
@@ -1062,7 +1063,6 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             }
             let pricer =
                 CdsTranchePricer::with_copula(control.copula.clone()).expect("control pricer");
-            assert_eq!(pricer.get_copula_spec(), &control.copula);
             support::bench(
                 b,
                 || {
@@ -1081,7 +1081,7 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
                         &tranche,
                         &market,
                         as_of,
-                        pricer.get_copula_spec(),
+                        &control.copula,
                         || json!({"value": value}),
                     );
                 },

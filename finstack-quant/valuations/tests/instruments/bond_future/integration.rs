@@ -22,6 +22,25 @@ use finstack_quant_valuations::pricer::STANDARD;
 use finstack_quant_valuations::pricer::{InstrumentType, ModelKey};
 use time::macros::date;
 
+/// Price `future` through its live `value` path with `ctd_bond` installed as
+/// the sole deliverable (conversion factor `cf`) and the cheapest-to-deliver.
+fn npv_with_ctd(
+    future: &BondFuture,
+    ctd_bond: &Bond,
+    cf: f64,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<Money> {
+    let mut future = future.clone();
+    future.deliverable_basket = vec![DeliverableBond {
+        bond_id: ctd_bond.id.clone(),
+        conversion_factor: cf,
+    }];
+    future.ctd_bond_id = Some(ctd_bond.id.clone());
+    future.ctd_bond = Some(ctd_bond.clone());
+    future.value(market, as_of)
+}
+
 /// Create a realistic market context with a UST discount curve.
 ///
 /// The curve has approximately 20 tenors covering the full maturity spectrum
@@ -328,7 +347,7 @@ fn test_realistic_ust_10y_future_full_workflow() {
 
     // Test 1: NPV Calculation
     // The NPV represents the mark-to-market value of the futures position
-    let npv = BondFuturePricer::calculate_npv(&future, ctd_bond, ctd_cf, &market, as_of)
+    let npv = npv_with_ctd(&future, ctd_bond, ctd_cf, &market, as_of)
         .expect("NPV calculation should succeed");
 
     // NPV should be in USD
@@ -468,9 +487,8 @@ fn test_bond_future_pricer_registry_ctd_npv() {
         )
         .expect("Registry pricing should succeed");
 
-    let expected =
-        BondFuturePricer::calculate_npv(&future, &ctd_bond, conversion_factor, &market, as_of)
-            .expect("Expected NPV should be computed");
+    let expected = npv_with_ctd(&future, &ctd_bond, conversion_factor, &market, as_of)
+        .expect("Expected NPV should be computed");
 
     let diff = (result.value.amount() - expected.amount()).abs();
     assert!(
@@ -542,12 +560,11 @@ fn test_short_position_npv() {
         discount_curve_id: "USD-TREASURY",
     });
 
-    let npv_long = BondFuturePricer::calculate_npv(&long_future, ctd_bond, ctd_cf, &market, as_of)
+    let npv_long = npv_with_ctd(&long_future, ctd_bond, ctd_cf, &market, as_of)
         .expect("Long NPV should succeed");
 
-    let npv_short =
-        BondFuturePricer::calculate_npv(&short_future, ctd_bond, ctd_cf, &market, as_of)
-            .expect("Short NPV should succeed");
+    let npv_short = npv_with_ctd(&short_future, ctd_bond, ctd_cf, &market, as_of)
+        .expect("Short NPV should succeed");
 
     println!("Long position NPV: ${:.2}", npv_long.amount());
     println!("Short position NPV: ${:.2}", npv_short.amount());
@@ -771,17 +788,14 @@ fn test_multiple_contracts_scaling() {
         discount_curve_id: "USD-TREASURY",
     });
 
-    let npv_1 =
-        BondFuturePricer::calculate_npv(&future_1_contract, ctd_bond, ctd_cf, &market, as_of)
-            .expect("1-contract NPV should succeed");
+    let npv_1 = npv_with_ctd(&future_1_contract, ctd_bond, ctd_cf, &market, as_of)
+        .expect("1-contract NPV should succeed");
 
-    let npv_5 =
-        BondFuturePricer::calculate_npv(&future_5_contracts, ctd_bond, ctd_cf, &market, as_of)
-            .expect("5-contract NPV should succeed");
+    let npv_5 = npv_with_ctd(&future_5_contracts, ctd_bond, ctd_cf, &market, as_of)
+        .expect("5-contract NPV should succeed");
 
-    let npv_10 =
-        BondFuturePricer::calculate_npv(&future_10_contracts, ctd_bond, ctd_cf, &market, as_of)
-            .expect("10-contract NPV should succeed");
+    let npv_10 = npv_with_ctd(&future_10_contracts, ctd_bond, ctd_cf, &market, as_of)
+        .expect("10-contract NPV should succeed");
 
     println!("NPV (1 contract): ${:.2}", npv_1.amount());
     println!("NPV (5 contracts): ${:.2}", npv_5.amount());

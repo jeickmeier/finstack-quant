@@ -419,35 +419,6 @@ fn scaled_residual(terms: &[(f64, f64, f64)], log_growth: f64) -> crate::Result<
     Ok(residual)
 }
 
-/// Count the number of sign changes in a numeric sequence.
-///
-/// Zero values are skipped.
-#[cfg(test)]
-pub(crate) fn count_sign_changes<I>(iter: I) -> usize
-where
-    I: IntoIterator<Item = f64>,
-{
-    let mut prev_sign = 0i8;
-    let mut changes = 0usize;
-    for value in iter {
-        let sign = if value > 0.0 {
-            1
-        } else if value < 0.0 {
-            -1
-        } else {
-            0
-        };
-        if sign == 0 {
-            continue;
-        }
-        if prev_sign != 0 && sign != prev_sign {
-            changes += 1;
-        }
-        prev_sign = sign;
-    }
-    changes
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,13 +435,6 @@ mod tests {
             .enumerate()
             .map(|(i, &a)| a / (1.0 + rate).powi(i as i32))
             .sum()
-    }
-
-    #[test]
-    fn count_sign_changes_skips_zeros() {
-        assert_eq!(count_sign_changes([1.0, 0.0, -1.0]), 1);
-        assert_eq!(count_sign_changes([1.0, -1.0, 0.0, 1.0]), 2);
-        assert_eq!(count_sign_changes([0.0, 0.0, 1.0]), 0);
     }
 
     // Record 017 boundary rows.

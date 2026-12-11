@@ -442,12 +442,11 @@ fn engine_apply_rejects_invalid_spec() {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 15),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let err = engine
         .apply(&spec, &mut ctx)
         .expect_err("empty-id spec should be rejected by engine.apply");

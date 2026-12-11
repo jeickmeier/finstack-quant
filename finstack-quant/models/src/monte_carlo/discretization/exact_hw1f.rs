@@ -96,13 +96,13 @@ impl Hw1fStepConstants {
     }
 }
 
-/// Exact Hull-White transition coefficients for one prepared grid interval.
+/// Exact Hull-White transition coefficients for one grid interval.
 ///
-/// Constructed by [`ExactHullWhite1F::prepare_grid`]. The interval's calibrated
+/// Built per step by [`ExactHullWhite1F`]. The interval's calibrated
 /// parameters and time bounds are frozen; applying it requires only the current
 /// decimal short rate and one independent standard-normal innovation.
 #[derive(Debug, Clone, Copy)]
-pub struct HullWhiteStep {
+struct HullWhiteStep {
     exp_kappa_dt: f64,
     theta_contribution: f64,
     std_dev: f64,
@@ -168,30 +168,9 @@ impl HullWhiteStep {
     /// not draw randomness or change the prepared coefficients.
     #[inline]
     #[must_use]
-    pub fn apply(&self, short_rate: f64, standard_normal: f64) -> f64 {
+    fn apply(&self, short_rate: f64, standard_normal: f64) -> f64 {
         let mean = short_rate * self.exp_kappa_dt + self.theta_contribution;
         mean + self.std_dev * standard_normal
-    }
-}
-
-/// Immutable exact Hull-White transitions in simulation-grid order.
-///
-/// Stores one coefficient record per grid interval, shared across all paths in
-/// a valuation. Rebuild after changing the grid, volatility or calibrated theta
-/// schedule; the sequence never observes subsequent changes to its inputs.
-#[derive(Debug, Clone)]
-pub struct PreparedHullWhiteSteps {
-    steps: Vec<HullWhiteStep>,
-}
-
-impl PreparedHullWhiteSteps {
-    /// Borrow the transitions in increasing grid-interval order.
-    ///
-    /// The slice has exactly the preparation grid's `num_steps()` entries.
-    /// Entry `i` advances the rate from grid node `i` to node `i + 1`.
-    #[must_use]
-    pub fn get_steps(&self) -> &[HullWhiteStep] {
-        &self.steps
     }
 }
 
@@ -199,44 +178,6 @@ impl ExactHullWhite1F {
     /// Create a new exact HW1F discretization.
     pub fn new() -> Self {
         Self { prepared: None }
-    }
-
-    /// Freeze the exact transition for every interval of a simulation grid.
-    ///
-    /// Preparation belongs inside the valuation after its grid and calibrated
-    /// parameters are final. It integrates every theta and volatility knot
-    /// within each interval and stores only O(grid intervals) coefficients.
-    ///
-    /// # Arguments
-    ///
-    /// * `process` - Validated Hull-White process: mean reversion in inverse
-    ///   years, volatility per square-root year, and decimal theta levels with
-    ///   knot times measured from the same origin as `grid`.
-    /// * `grid` - Validated simulation times in year fractions, starting at zero;
-    ///   its stored interval widths are used without rounding or resampling.
-    ///
-    /// # Returns
-    ///
-    /// An owned immutable sequence with one transition per grid interval. A
-    /// zero-step grid produces an empty sequence. Changing either input requires
-    /// preparing a new sequence; no cache is retained across valuations.
-    pub fn prepare_grid(
-        process: &HullWhite1FProcess,
-        grid: &TimeGrid,
-    ) -> finstack_quant_core::Result<PreparedHullWhiteSteps> {
-        let mut disc = Self::new();
-        disc.prepare(process, grid);
-        let steps = (0..grid.num_steps())
-            .map(|step| {
-                HullWhiteStep::compute(
-                    process.params(),
-                    grid.time(step),
-                    grid.dt(step),
-                    disc.prepared,
-                )
-            })
-            .collect::<finstack_quant_core::Result<_>>()?;
-        Ok(PreparedHullWhiteSteps { steps })
     }
 }
 
@@ -486,16 +427,18 @@ mod tests {
     }
 
     fn assert_prepared_matches_reference(process: &HullWhite1FProcess, grid: &TimeGrid) {
-        let prepared = ExactHullWhite1F::prepare_grid(process, grid).expect("valid grid");
-        assert_eq!(prepared.get_steps().len(), grid.num_steps());
+        let mut cached = ExactHullWhite1F::new();
+        cached.prepare(process, grid);
         let direct = ExactHullWhite1F::new();
         for initial_rate in [-0.03, 0.0, 0.07] {
             let mut rate = initial_rate;
             let mut direct_rate = [initial_rate];
             let mut expected = initial_rate;
-            for (step, transition) in prepared.get_steps().iter().enumerate() {
+            for step in 0..grid.num_steps() {
                 let t = grid.time(step);
                 let dt = grid.dt(step);
+                let transition = HullWhiteStep::compute(process.params(), t, dt, cached.prepared)
+                    .expect("valid interval");
                 let coefficients = reference_coefficients(process.params(), t, dt);
                 assert_eq!(
                     [
@@ -593,23 +536,6 @@ mod tests {
             for grid in &grids {
                 assert_prepared_matches_reference(&process, grid);
             }
-            // A previously prepared sequence remains an owned snapshot after
-            // constructing a different sequence and passing an empty grid.
-            let original = ExactHullWhite1F::prepare_grid(&process, &grids[0]).expect("valid grid");
-            let original_bits: Vec<_> = original
-                .get_steps()
-                .iter()
-                .map(|step| step.apply(0.03, -0.75).to_bits())
-                .collect();
-            let empty = ExactHullWhite1F::prepare_grid(&process, &grids[2]).expect("valid grid");
-            assert!(empty.get_steps().is_empty());
-            let rebuilt = ExactHullWhite1F::prepare_grid(&process, &grids[0]).expect("valid grid");
-            let rebuilt_bits: Vec<_> = rebuilt
-                .get_steps()
-                .iter()
-                .map(|step| step.apply(0.03, -0.75).to_bits())
-                .collect();
-            assert_eq!(original_bits, rebuilt_bits);
         }
     }
 

@@ -385,41 +385,6 @@ impl FastCenteredMoments {
     }
 }
 
-/// Arithmetic excess-return Sharpe with explicit annual-effective cash.
-#[cfg(test)]
-pub(crate) fn rolling_sharpe(
-    returns: &[f64],
-    dates: &[Date],
-    window: usize,
-    ann_factor: f64,
-    risk_free_rate: f64,
-) -> Result<DatedSeries> {
-    if returns.len() != dates.len() {
-        return Err(Error::Validation(
-            "Rolling values and dates must have equal lengths".into(),
-        ));
-    }
-    if window == 0 {
-        return Err(Error::Validation("Rolling window must be positive".into()));
-    }
-    let cash = crate::returns::periodic_risk_free_rate(risk_free_rate, ann_factor)?;
-    let n = returns.len();
-    for i in 0..n {
-        if i > 0 && dates[i - 1] >= dates[i] {
-            return Err(Error::Validation(
-                "Rolling dates must be strictly increasing".into(),
-            ));
-        }
-        let r = returns[i];
-        if !r.is_finite() || r < -1.0 || (r <= -1.0 && i + 1 != n) {
-            return Err(Error::Validation(format!(
-                "return {i} must be finite and greater than -1, except a final terminal -1"
-            )));
-        }
-    }
-    rolling_sharpe_prevalidated_with_cash(returns, dates, window, ann_factor, risk_free_rate, cash)
-}
-
 /// Arithmetic excess-return Sharpe on already-validated return and date slices.
 pub(crate) fn rolling_sharpe_prevalidated(
     returns: &[f64],
@@ -823,9 +788,10 @@ mod tests {
         assert!(rolling_volatility(&[0.1], &dates, 5, 252.0).is_err());
         assert!(rolling_volatility(&[0.1, 0.2], &[dates[0]; 2], 5, 252.0).is_err());
         assert!(rolling_volatility(&[], &[], 5, 0.0).is_err());
-        assert!(rolling_sharpe(&[], &[], 5, 252.0, -1.0).is_err());
+        assert!(rolling_sharpe_prevalidated(&[], &[], 5, 252.0, -1.0).is_err());
         assert!(rolling_sortino(&[], &[], 5, 252.0, f64::NAN).is_err());
-        let series = rolling_sharpe(&[0.01, 0.02], &dates, 1, 252.0, 0.0).expect("valid");
+        let series =
+            rolling_sharpe_prevalidated(&[0.01, 0.02], &dates, 1, 252.0, 0.0).expect("valid");
         assert_eq!(series.values.len(), 2);
         assert!(series.values.iter().all(|value| value.is_nan()));
         let empty = rolling_sortino(&[], &[], 5, 252.0, 0.0).expect("empty");
@@ -860,11 +826,11 @@ mod tests {
 
     #[test]
     fn requested_ratios_survive_unrequested_annual_mean_overflow() {
-        let output =
-            rolling_sharpe(&[0.0, 1.0e308], &dates(2), 2, 12.0, 0.0).expect("representable Sharpe");
+        let output = rolling_sharpe_prevalidated(&[0.0, 1.0e308], &dates(2), 2, 12.0, 0.0)
+            .expect("representable Sharpe");
         assert!((output.values[0] - 6.0_f64.sqrt()).abs() < 1e-12);
-        let constant =
-            rolling_sharpe(&[1.0e308; 2], &dates(2), 2, 12.0, 0.0).expect("genuine zero risk");
+        let constant = rolling_sharpe_prevalidated(&[1.0e308; 2], &dates(2), 2, 12.0, 0.0)
+            .expect("genuine zero risk");
         assert_eq!(constant.values[0], f64::INFINITY);
         let flat = rolling_sortino(&[0.0; 2], &dates(2), 2, 12.0, 0.0).expect("zero-over-zero");
         assert!(flat.values[0].is_nan());
@@ -892,7 +858,8 @@ mod tests {
 
     #[test]
     fn restoration_checks_shape_dates_and_preserves_sentinels() {
-        let output = rolling_sharpe(&[0.0, 0.0], &dates(2), 1, 252.0, 0.0).expect("singleton");
+        let output =
+            rolling_sharpe_prevalidated(&[0.0, 0.0], &dates(2), 1, 252.0, 0.0).expect("singleton");
         let json = serde_json::to_value(&output).expect("serialize");
         assert_eq!(json["values"][0], "nan");
         let restored: DatedSeries = serde_json::from_value(json.clone()).expect("restore");

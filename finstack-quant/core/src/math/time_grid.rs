@@ -308,49 +308,6 @@ impl TimeGrid {
     }
 }
 
-/// Map Bermudan exercise dates (as year fractions relative to maturity) to step indices.
-///
-/// Tree/lattice pricers cannot insert knots, so each date is **rounded to the
-/// nearest step** (up to half a step of displacement on coarse grids — use a
-/// finer grid or an exact-knot [`TimeGrid`] when that bias matters).
-///
-/// The output is sorted and de-duplicated: two dates that round to the same
-/// step yield one exercise opportunity, not a double-processed step. Dates up
-/// to one float-noise tolerance beyond maturity are clamped to the terminal
-/// step; dates materially beyond maturity are dropped (they cannot be
-/// represented on the grid).
-///
-/// # Arguments
-///
-/// * `exercise_dates` - Exercise times in years from the valuation date.
-/// * `total_time` - Maturity time in years represented by the lattice.
-/// * `steps` - Number of uniform lattice intervals between zero and maturity.
-pub fn map_exercise_dates_to_steps(
-    exercise_dates: &[f64],
-    total_time: f64,
-    steps: usize,
-) -> Vec<usize> {
-    let mut out = Vec::new();
-    if total_time <= 0.0 || steps == 0 {
-        return out;
-    }
-    // Day-count year fractions can land a hair past maturity; treat anything
-    // within half a step of the terminal as the terminal exercise rather than
-    // silently dropping the right.
-    let max_ratio = 1.0 + 0.5 / steps as f64;
-    for &ex_time in exercise_dates {
-        let ratio = ex_time / total_time;
-        if !(0.0..=max_ratio).contains(&ratio) {
-            continue;
-        }
-        let step = (ratio * steps as f64).round() as usize;
-        out.push(step.min(steps));
-    }
-    out.sort_unstable();
-    out.dedup();
-    out
-}
-
 /// Map a calendar date to a step index using a day-count convention and context.
 ///
 /// # Arguments
@@ -512,23 +469,6 @@ mod tests {
         for (pair, &dt) in grid.times().windows(2).zip(grid.dts()) {
             assert_eq!(dt, pair[1] - pair[0]);
         }
-    }
-
-    #[test]
-    fn test_map_exercise_dates_sorted_deduped_and_clamped() {
-        // Two dates rounding to the same step collapse to ONE exercise
-        // opportunity; unsorted input comes out sorted; a date within half a
-        // step past maturity clamps to the terminal step; a date materially
-        // beyond maturity is dropped.
-        let steps = map_exercise_dates_to_steps(&[0.74, 0.26, 0.24, 1.04, 2.0], 1.0, 4);
-        assert_eq!(steps, vec![1, 3, 4]);
-    }
-
-    #[test]
-    fn test_map_exercise_dates_rejects_degenerate_inputs() {
-        assert!(map_exercise_dates_to_steps(&[0.5], 0.0, 4).is_empty());
-        assert!(map_exercise_dates_to_steps(&[0.5], 1.0, 0).is_empty());
-        assert!(map_exercise_dates_to_steps(&[-0.5, f64::NAN], 1.0, 4).is_empty());
     }
 
     #[test]

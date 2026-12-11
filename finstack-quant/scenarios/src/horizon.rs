@@ -325,7 +325,6 @@ impl HorizonAnalysis {
             market: &mut market_t1,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar,
             as_of: as_of_t0,
         };
@@ -1245,10 +1244,9 @@ mod tests {
                 as_of: origin,
                 model: None,
                 instruments: Some(&mut inventory),
-                rate_bindings: None,
                 calendar: None,
             };
-            ScenarioEngine::new().apply(&scenario, &mut ctx)?;
+            ScenarioEngine::default().apply(&scenario, &mut ctx)?;
             let expected_value = instrument.value(&expected_market, horizon)?;
             let closing_fixing = expected_market
                 .get_series("FIXING:USD-SOFR-3M")

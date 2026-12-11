@@ -8,9 +8,8 @@ use finstack_quant_core::market_data::term_structures::{
 };
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use finstack_quant_valuations::instruments::{Instrument, RatesCurveKind};
-use finstack_quant_valuations::metrics::{
-    MetricId, STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS,
-};
+use finstack_quant_valuations::metrics::{MetricId, STANDARD_BUCKETS_YEARS};
+use finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS;
 use time::macros::date;
 
 use finstack_quant_valuations::metrics::sensitivities::dv01::{

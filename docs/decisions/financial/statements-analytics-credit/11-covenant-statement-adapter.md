@@ -28,7 +28,7 @@ The statements adapter forwards computed scalar metrics and the model's actual p
 ## Audited algorithm
 
 1. `StatementsAdapter::get_scalar` delegates to the statement result lookup. For a period identifier, find the corresponding stored period; use its start date and `end.previous_day()` as inclusive end. Missing boundaries error.
-2. `evaluate_covenants` collects all result period IDs without sorting or filtering actuals, wraps the result and calls `evaluate_series_from_model` in the covenants crate. The delegated path uses configured applicability/waivers and lazily requests metrics needed for active tests; it does not append evaluation history in this adapter.
+2. `evaluate_covenants` collects all result period IDs without sorting or filtering actuals, wraps the result and evaluates it through the covenants crate's dated-series loop (`evaluate_dated`). The delegated path uses configured applicability/waivers and lazily requests metrics needed for active tests; it does not append evaluation history in this adapter.
 3. `forecast_breaches` passes the same complete ordered period list, adapter and caller configuration to the generic covenant forecast path. The delegated path uses an explicit reference date or the day before the first period start; it validates ordered periods and requires explicit volatility where probabilistic forecasting uses it.
 4. Exact threshold comparisons, probability models, scope selection, breach sorting and validation inside the covenants crate are a separate source-ownership boundary.
 

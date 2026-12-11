@@ -10,7 +10,6 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_core::pricer::expect_inst;
 
@@ -313,62 +312,6 @@ impl BondFuturePricer {
             financing_curve_id,
         )
     }
-
-    /// Calculate the NPV (present value) of a bond future position.
-    ///
-    /// The NPV is the undiscounted variation-margin value of the position
-    /// against its entry price, following the listed-future lifecycle in
-    /// `future.terms`: live contracts mark to `terms.terms.entry_price` when
-    /// supplied and otherwise to the CTD model price
-    /// (`fair_price_for_future`); after `terms.last_trading_date` the
-    /// official `terms.settlement_price` is required; after
-    /// `terms.settlement_date` the value is zero.
-    ///
-    /// # Formula
-    ///
-    /// NPV = Sign × Contracts × Multiplier × (Mark − Entry_Price)
-    ///
-    /// Where `Multiplier` is the currency value of one full price point
-    /// (per-contract face / 100). No discount factor is applied because
-    /// exchange-traded futures settle daily via variation margin.
-    ///
-    /// # Arguments
-    ///
-    /// - `future`: Bond future supplying listed terms (entry price, contracts,
-    ///   multiplier, position side, lifecycle dates), the delivery start and
-    ///   the financing-curve policy.
-    /// - `ctd_bond`: Cheapest-to-deliver bond whose carry-adjusted clean price
-    ///   determines the model futures price.
-    /// - `conversion_factor`: Positive, finite, unitless conversion factor for
-    ///   `ctd_bond`.
-    /// - `market`: Market context containing the CTD pricing inputs and required
-    ///   discount or repo curves.
-    /// - `as_of`: Valuation date controlling the contract lifecycle.
-    ///
-    /// # Returns
-    ///
-    /// Undiscounted mark-to-market value in `future.terms.currency`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the listed terms are invalid, the settlement price
-    /// is missing after the last trading date, the conversion factor or
-    /// delivery discount factor is invalid, or CTD pricing, schedule, accrual,
-    /// or curve lookup fails.
-    pub fn calculate_npv(
-        future: &super::BondFuture,
-        ctd_bond: &Bond,
-        conversion_factor: f64,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<Money> {
-        let npv = future
-            .terms
-            .npv_from_model_price(future.id.as_str(), as_of, || {
-                Self::fair_price_for_future(future, ctd_bond, conversion_factor, market, as_of)
-            })?;
-        Money::from_model_value(npv, future.terms.currency)
-    }
 }
 
 impl finstack_quant_valuations_core::pricer::Pricer for BondFuturePricer {
@@ -427,6 +370,25 @@ mod tests {
     use crate::bond::Bond;
     use finstack_quant_cashflows::CashflowProvider;
     use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
+
+    /// NPV of `future` through the live `Instrument::value` path, with
+    /// `ctd_bond` embedded as the sole deliverable at conversion factor `cf`.
+    fn npv_with_ctd(
+        future: &crate::bond_future::BondFuture,
+        ctd_bond: &Bond,
+        cf: f64,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Money> {
+        let mut future = future.clone();
+        future.deliverable_basket = vec![crate::bond_future::DeliverableBond {
+            bond_id: ctd_bond.id.clone(),
+            conversion_factor: cf,
+        }];
+        future.ctd_bond_id = Some(ctd_bond.id.clone());
+        future.ctd_bond = Some(ctd_bond.clone());
+        future.value(market, as_of)
+    }
 
     /// CME U.S. Treasury contract spec (6% notional coupon) with the given
     /// standard maturity, which selects the conversion-factor rounding rules.
@@ -1053,7 +1015,7 @@ mod tests {
             .expect("Failed to calculate conversion factor");
 
         // Calculate NPV
-        let npv = BondFuturePricer::calculate_npv(&future, &ctd_bond, cf, &market, as_of)
+        let npv = npv_with_ctd(&future, &ctd_bond, cf, &market, as_of)
             .expect("Failed to calculate NPV for long position");
 
         println!("\n=== NPV Long Position Test ===");
@@ -1126,7 +1088,7 @@ mod tests {
             &bond.discount_curve_id,
         )
         .expect("discount-curve fallback");
-        let npv = BondFuturePricer::calculate_npv(&future, &bond, cf, &market, as_of).expect("npv");
+        let npv = npv_with_ctd(&future, &bond, cf, &market, as_of).expect("npv");
         let implied_model = future.terms.entry_price
             + npv.amount() / (future.terms.contracts * future.terms.multiplier);
 
@@ -1159,13 +1121,13 @@ mod tests {
         let cf = BondFuturePricer::calculate_conversion_factor(&ctd_bond, &cme_specs(10.0), as_of)
             .expect("Failed to calculate conversion factor");
 
-        let npv_short = BondFuturePricer::calculate_npv(&future, &ctd_bond, cf, &market, as_of)
+        let npv_short = npv_with_ctd(&future, &ctd_bond, cf, &market, as_of)
             .expect("Failed to calculate NPV for short position");
 
         // For comparison, calculate NPV for equivalent long position
         let future_long = create_test_bond_future(notional, entry_price, Position::Long, expiry);
 
-        let npv_long = BondFuturePricer::calculate_npv(&future_long, &ctd_bond, cf, &market, as_of)
+        let npv_long = npv_with_ctd(&future_long, &ctd_bond, cf, &market, as_of)
             .expect("Failed to calculate NPV for long position");
 
         println!("\n=== NPV Short Position Test ===");
@@ -1212,7 +1174,7 @@ mod tests {
             .expect("Failed to calculate conversion factor");
 
         // Use the contract's delivery date so the model price matches the one
-        // `calculate_npv` derives internally (it carries the CTD to delivery).
+        // the instrument NPV derives internally (it carries the CTD to delivery).
         let model_price = BondFuturePricer::fair_price(
             &ctd_bond,
             cf,
@@ -1223,8 +1185,8 @@ mod tests {
         )
         .expect("Failed to calculate model price");
 
-        let npv = BondFuturePricer::calculate_npv(&future, &ctd_bond, cf, &market, as_of)
-            .expect("Failed to calculate NPV");
+        let npv =
+            npv_with_ctd(&future, &ctd_bond, cf, &market, as_of).expect("Failed to calculate NPV");
 
         println!("\n=== NPV Manual Verification ===");
         println!("Entry Price: {:.4}", entry_price);
@@ -1373,9 +1335,9 @@ mod tests {
             .price_dyn(&future, &market, as_of)
             .expect("price_dyn should succeed for bond futures");
 
-        let expected = BondFuturePricer::calculate_npv(&future, &bond_b, cf_b, &market, as_of)
+        let expected = npv_with_ctd(&future, &bond_b, cf_b, &market, as_of)
             .expect("Failed to calculate expected NPV for CTD bond");
-        let alt = BondFuturePricer::calculate_npv(&future, &bond_a, cf_a, &market, as_of)
+        let alt = npv_with_ctd(&future, &bond_a, cf_a, &market, as_of)
             .expect("Failed to calculate alternate NPV for non-CTD bond");
 
         let diff = (result.value.amount() - expected.amount()).abs();

@@ -5,7 +5,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_valuations_fixed_income::bond::Bond;
 use serde::{Deserialize, Serialize};
 
 use super::super::collateral::{InstrumentCollateral, ReserveInterestDestination};
@@ -295,17 +294,6 @@ impl AssetPool {
         self.reserve_target = reserve_target;
         self.reserve_interest_destination = reserve_interest_destination.unwrap_or_default();
         self
-    }
-
-    /// Add asset from existing bond
-    pub fn add_bond(
-        &mut self,
-        bond: &Bond,
-        industry: Option<String>,
-    ) -> finstack_quant_core::Result<&mut Self> {
-        let asset = PoolAsset::from_bond(bond, industry)?;
-        self.assets.push(asset);
-        Ok(self)
     }
 
     /// Normalize representative lines or instrument collateral into the

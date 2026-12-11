@@ -600,48 +600,6 @@ fn bench_curve_discount_bumped_df(c: &mut Criterion) {
 fn bench_curve_hazard_intervals(c: &mut Criterion) {
     let mut group = c.benchmark_group("curve_hazard_intervals");
 
-    group.bench_function("sp_between_single", |b| {
-        let curve = create_hazard_curve(20);
-        assert_close(
-            curve.sp_between(1.0, 3.5).expect("sp_between"),
-            (-0.02_f64 * 2.5).exp(),
-        );
-        b.iter(|| {
-            black_box(
-                black_box(&curve)
-                    .sp_between(black_box(1.0), black_box(3.5))
-                    .expect("sp_between"),
-            )
-        });
-    });
-
-    group.bench_with_input(
-        BenchmarkId::new("sp_between_batch", 100usize),
-        &100usize,
-        |b, &size| {
-            let curve = create_hazard_curve(20);
-            let intervals: Vec<(f64, f64)> = (0..size)
-                .map(|i| {
-                    let t1 = i as f64 * 0.08;
-                    (t1, t1 + 0.5)
-                })
-                .collect();
-            for &(t1, t2) in &intervals {
-                assert_close(
-                    curve.sp_between(t1, t2).expect("sp_between"),
-                    (-0.02 * (t2 - t1)).exp(),
-                );
-            }
-            b.iter(|| {
-                let probs: Vec<_> = black_box(&intervals)
-                    .iter()
-                    .map(|&(t1, t2)| curve.sp_between(t1, t2).expect("sp_between"))
-                    .collect();
-                black_box(probs)
-            });
-        },
-    );
-
     group.bench_with_input(
         BenchmarkId::new("default_prob_batch", 100usize),
         &100usize,

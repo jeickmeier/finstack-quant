@@ -2,12 +2,10 @@
 //!
 //! Combines a [`Grid2D`] and a [`McsStepper`] to solve a backward 2D
 //! PDE from terminal condition to `t = 0`.
-//! Returns a [`PdeSolution2D`] with bilinear interpolation and finite-difference
-//! Greeks.
+//! Returns a [`PdeSolution2D`] with bilinear interpolation.
 
 use super::adi::{AdiWorkBuffers, McsStepper, fill_boundaries};
 use super::boundary::BoundaryCondition;
-use super::grid::find_nearest;
 use super::grid2d::Grid2D;
 use super::operator2d::SolvedRows;
 use super::problem2d::PdeProblem2D;
@@ -207,7 +205,6 @@ impl Solver2D {
         Ok(PdeSolution2D {
             grid: self.grid.clone(),
             values: u_full,
-            n_time_steps: n_steps,
         })
     }
 }
@@ -215,46 +212,19 @@ impl Solver2D {
 /// Solution of a 2D PDE at `t = 0`.
 ///
 /// Contains the full solution on the tensor-product grid (including boundaries)
-/// and methods for interpolation and finite-difference Greeks.
+/// and bilinear interpolation.
 #[derive(Debug, Clone)]
 pub struct PdeSolution2D {
     /// Tensor-product grid.
     pub grid: Grid2D,
     /// Solution values at `t = 0` in row-major layout (`nx * ny`).
     pub values: Vec<f64>,
-    /// Number of time steps used.
-    pub n_time_steps: usize,
 }
 
 impl PdeSolution2D {
     /// Bilinear interpolation of the solution at `(x, y)`.
     pub fn interpolate(&self, x: f64, y: f64) -> f64 {
         self.grid.interpolate(&self.values, x, y)
-    }
-
-    /// Delta with respect to x (first derivative) at `(x, y)`.
-    ///
-    /// Computed via finite differences on the x-axis at the nearest y-grid
-    /// level. The x-stencil is centred on the node *nearest* `x` rather than
-    /// on the left node of the containing interval: a left-anchored forward
-    /// difference evaluates the slope at the cell midpoint, which on a
-    /// strike-concentrated grid can sit a full grid cell away from `x`.
-    pub fn delta_x(&self, x: f64, y: f64) -> f64 {
-        let ny = self.grid.ny();
-        let j = find_nearest(self.grid.y().points(), y);
-        super::solver::delta_1d(self.grid.x().points(), x, |i| self.values[i * ny + j])
-    }
-
-    /// Gamma with respect to x (second derivative) at `(x, y)`.
-    ///
-    /// Uses the three-point non-uniform second-derivative stencil centred on
-    /// the x-grid node *nearest* `x` (rather than the left node of the
-    /// containing interval) so the stencil stays within half a grid cell of
-    /// `x`, avoiding a misstated peaked gamma on a strike-concentrated grid.
-    pub fn gamma_x(&self, x: f64, y: f64) -> f64 {
-        let ny = self.grid.ny();
-        let j = find_nearest(self.grid.y().points(), y);
-        super::solver::gamma_1d(self.grid.x().points(), x, |i| self.values[i * ny + j])
     }
 }
 
@@ -599,18 +569,6 @@ mod tests {
         );
     }
 
-    /// Build a [`PdeSolution2D`] from a grid and an explicit value vector,
-    /// bypassing the time march, so the x-Greek stencils can be pinned
-    /// against an analytically known function.
-    fn solution2d_from_values(grid: Grid2D, values: Vec<f64>) -> PdeSolution2D {
-        assert_eq!(values.len(), grid.total());
-        PdeSolution2D {
-            grid,
-            values,
-            n_time_steps: 0,
-        }
-    }
-
     /// A strongly convection-dominated 2D problem (small diffusion, large
     /// convection) — used to exercise the MCS Péclet stability guard.
     struct ConvectionDominated2D;
@@ -712,91 +670,6 @@ mod tests {
                 Err(Error::Validation(ref msg)) if msg.contains("n_steps = 0")
             ),
             "a zero-step stepper must be rejected"
-        );
-    }
-
-    /// [P6-4] `gamma_x` / `delta_x` must centre the x-stencil on the x-grid
-    /// node **nearest** `x`, not on the left node of the containing interval.
-    ///
-    /// Same failure mode as the 1D `gamma` test: `find_interval` returned the
-    /// left node of `[x_{k-1}, x_k]`, placing the stencil up to a full grid
-    /// cell below a query in the upper half of an interval. With
-    /// `u(x, y) = exp(x)` (independent of y) the exact x-gamma and x-delta are
-    /// both `exp(x)`.
-    ///
-    /// Two checks:
-    ///   1. Coarse non-uniform grid: a query in the upper half of an interval
-    ///      must be centred on the right (nearest) node — `gamma_x` is closer
-    ///      to the curvature at `x_nearest` than at `x_left`.
-    ///   2. Refined grid: the nearest-node `gamma_x` / `delta_x` converge to
-    ///      `exp(x)`; a left-node-centred stencil keeps an O(cell) bias.
-    #[test]
-    fn gamma_x_and_delta_x_centre_stencil_on_nearest_node() {
-        // (1) Coarse, non-uniform x-grid; small uniform y-grid.
-        let gx =
-            Grid1D::from_points(vec![0.0, 0.9, 2.0, 3.2, 4.5]).expect("valid non-uniform x-grid");
-        let gy = Grid1D::uniform(0.0, 1.0, 3).expect("valid y-grid");
-        let grid = Grid2D::new(gx.clone(), gy);
-
-        let nx = grid.nx();
-        let ny = grid.ny();
-        let mut values = vec![0.0; nx * ny];
-        for i in 0..nx {
-            for j in 0..ny {
-                // u depends on x only: u = exp(x).
-                values[i * ny + j] = grid.x().points()[i].exp();
-            }
-        }
-        let solution = solution2d_from_values(grid, values);
-
-        // Query in the upper part of [x_2 = 2.0, x_3 = 3.2]: nearest node x_3.
-        let x = 3.1_f64;
-        let y = 0.5_f64;
-        let nearest = gx.points()[3]; // 3.2
-        let left = gx.points()[2]; // 2.0
-
-        let gamma = solution.gamma_x(x, y);
-        let err_nearest = (gamma - nearest.exp()).abs();
-        let err_left = (gamma - left.exp()).abs();
-        assert!(
-            err_nearest < err_left,
-            "gamma_x({x}) = {gamma:.4} should track the curvature at x_nearest=({nearest}) \
-             ≈ {:.4}, not at x_left=({left}) ≈ {:.4}",
-            nearest.exp(),
-            left.exp(),
-        );
-
-        // (2) Refined uniform x-grid: the nearest-node stencils converge to
-        // the analytic exp(x); a left-node-centred stencil would not.
-        let gx_fine = Grid1D::uniform(0.0, 5.0, 401).expect("valid fine x-grid");
-        let gy2 = Grid1D::uniform(0.0, 1.0, 3).expect("valid y-grid");
-        let grid_fine = Grid2D::new(gx_fine, gy2);
-        let nxf = grid_fine.nx();
-        let nyf = grid_fine.ny();
-        let mut vals_fine = vec![0.0; nxf * nyf];
-        for i in 0..nxf {
-            for j in 0..nyf {
-                vals_fine[i * nyf + j] = grid_fine.x().points()[i].exp();
-            }
-        }
-        let sol_fine = solution2d_from_values(grid_fine, vals_fine);
-
-        let xf = 3.1_f64;
-        let g_fine = sol_fine.gamma_x(xf, 0.5);
-        let d_fine = sol_fine.delta_x(xf, 0.5);
-        let g_rel = (g_fine - xf.exp()).abs() / xf.exp();
-        let d_rel = (d_fine - xf.exp()).abs() / xf.exp();
-        assert!(
-            g_rel < 5e-3,
-            "refined gamma_x({xf}) = {g_fine:.6} should converge to exp({xf}) = {:.6} \
-             (rel err {g_rel:.3e})",
-            xf.exp(),
-        );
-        assert!(
-            d_rel < 5e-3,
-            "refined delta_x({xf}) = {d_fine:.6} should converge to exp({xf}) = {:.6} \
-             (rel err {d_rel:.3e})",
-            xf.exp(),
         );
     }
 

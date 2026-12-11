@@ -411,11 +411,6 @@ impl MultiGbmProcess {
         })
     }
 
-    /// Number of assets.
-    pub fn num_assets(&self) -> usize {
-        self.params.len()
-    }
-
     /// Get asset parameters.
     pub fn asset_params(&self, i: usize) -> &GbmParams {
         &self.params[i]
@@ -542,7 +537,6 @@ mod tests {
         let multi_gbm = MultiGbmProcess::new(params, None).unwrap();
 
         assert_eq!(multi_gbm.dim(), 2);
-        assert_eq!(multi_gbm.num_assets(), 2);
         assert!(multi_gbm.factor_correlation().is_none());
     }
 

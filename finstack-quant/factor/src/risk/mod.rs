@@ -21,8 +21,7 @@ pub use budget::{
 pub use parametric::decompose_factors;
 pub use position::engine::{
     DecompositionMethod, PositionEsContribution, PositionRiskDecomposition,
-    PositionVarContribution, flatten_position_pnls, historical_var_decomposition,
-    parametric_var_decomposition,
+    PositionVarContribution, flatten_position_pnls, parametric_var_decomposition,
 };
 pub use report::{
     PositionRiskBudget, PositionRiskReport, PositionRiskRequest, PositionRiskSource,

@@ -195,7 +195,7 @@ pub mod fixed_income {
         ConversionEvent, ConversionPolicy, ConversionSpec, DilutionEvent, DividendAdjustment,
         IndexUnderlyingParams, MertonMcCalibrationSpec, MertonMcConfig, PikMode, PikSchedule,
         PriceTrigger, bond, bond_future, convertible, dollar_roll, fi_trs, inflation_linked_bond,
-        loan_quotes, loan_terms, mbs_passthrough, revolving_credit, tba, term_loan,
+        loan_terms, mbs_passthrough, revolving_credit, tba, term_loan,
     };
     pub use finstack_quant_valuations_structured_credit::{
         asset_backed_facility, cmo, structured_credit,
@@ -212,10 +212,9 @@ pub mod fx {
 /// Interest rate derivatives and money market instruments.
 pub mod rates {
     pub use finstack_quant_valuations_rates::{
-        FixedLegSpec, FloatLegSpec, VolatilityModel, add_payment_delay, basis_swap, cap_floor,
-        cms_option, cms_spread_option, cms_swap, deposit, fra, inflation_cap_floor, inflation_swap,
-        ir_future, ir_future_option, irs, repo, schedule_pv_raw, simple_average_unsupported,
-        swaption, vol_resolution, xccy_swap,
+        FixedLegSpec, FloatLegSpec, VolatilityModel, basis_swap, cap_floor, cms_option,
+        cms_spread_option, cms_swap, deposit, fra, inflation_cap_floor, inflation_swap, ir_future,
+        ir_future_option, irs, repo, swaption, xccy_swap,
     };
 }
 

@@ -35,7 +35,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::FxMatrix;
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::dependencies::{DependencyIndex, MarketFactorKey};
 use finstack_quant_portfolio::position::{Position, PositionUnit};
@@ -123,10 +123,10 @@ fn create_selective_benchmark_market() -> MarketContext {
 // replace unrelated indices and force a conservative full revaluation.
 fn selective_market(mut market: MarketContext, changed: &[MarketFactorKey]) -> MarketContext {
     if changed.contains(&MarketFactorKey::fx(Currency::EUR, Currency::USD)) {
-        market = market.insert_fx(
-            FxMatrix::from_quotes(&[(Currency::EUR, Currency::USD, 1.15)], None)
-                .expect("shifted EUR/USD quote"),
-        );
+        let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+        fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.15)])
+            .expect("shifted EUR/USD quote");
+        market = market.insert_fx(fx);
     }
     for curve_id in SELECTIVE_CURVES {
         let shifted = changed.contains(&MarketFactorKey::curve(

@@ -178,19 +178,6 @@ impl CreditParams {
         }
     }
 
-    /// Standard corporate credit with 40% recovery.
-    ///
-    /// # Arguments
-    ///
-    /// * `reference_entity` - Corporate issuer or reference entity name.
-    /// * `credit_curve_id` - Identifier of the hazard/survival curve in market data.
-    pub fn corporate_standard(
-        reference_entity: impl Into<String>,
-        credit_curve_id: impl Into<CurveId>,
-    ) -> Self {
-        Self::new(reference_entity, 0.40, credit_curve_id)
-    }
-
     /// Validate that the recovery rate is within valid bounds `[0.0, 1.0)`.
     ///
     /// # Errors
@@ -207,7 +194,7 @@ mod tests {
 
     #[test]
     fn credit_typed_constructors_preserve_typed_inputs() {
-        let corp = CreditParams::corporate_standard("CORP", "CORP-CDS");
+        let corp = CreditParams::new("CORP", 0.40, "CORP-CDS");
         assert!((corp.recovery_rate - 0.40).abs() < 1e-12);
     }
 
@@ -242,7 +229,7 @@ mod tests {
                 .is_ok()
         );
         assert!(
-            CreditParams::corporate_standard("CORP", "CORP-CDS")
+            CreditParams::new("CORP", 0.40, "CORP-CDS")
                 .validate()
                 .is_ok()
         );

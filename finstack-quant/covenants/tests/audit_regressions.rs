@@ -107,7 +107,7 @@ fn non_testing_reports_do_not_cure_breaches() {
     });
     engine
         .evaluate_and_track(
-            &HashMapMetricSource::new(),
+            &HashMapMetricSource::default(),
             date!(2026 - 04 - 02),
             CovenantScope::Maintenance,
         )

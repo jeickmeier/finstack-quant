@@ -6,7 +6,7 @@
 //! - **COS strip pricing** (`fourier::cos`): the strike-independent coefficient
 //!   `aₖ = Re[φ(uₖ)·exp(-i·uₖ·a)]` is precomputed once per strip instead of once
 //!   per strike inside `put_price`.
-//! - **Heston Fourier scalar batches** (`closed_form::heston_call_price_fourier`):
+//! - **Heston Fourier scalar batches** (`closed_form::heston_price`):
 //!   each strike invokes the scalar API independently, including its adaptive
 //!   grid construction and characteristic-function precomputation. This does
 //!   not measure the internal shared-strip implementation.
@@ -17,9 +17,7 @@
 //! batch output allocation.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_models::closed_form::{
-    HestonFourierSettings, bs_price, heston_call_price_fourier,
-};
+use finstack_quant_models::closed_form::{HestonFourierSettings, bs_price, heston_price};
 use finstack_quant_models::fourier::cos::{CosConfig, bs_cos_price};
 use finstack_quant_models::monte_carlo::process::heston::HestonProcessParams;
 use finstack_quant_models::types::OptionType;
@@ -75,7 +73,7 @@ fn validate_heston_convergence(
         let strike = strikes[index];
         let reference = {
             let dynamics = params;
-            heston_call_price_fourier(
+            heston_price(
                 &finstack_quant_models::types::OptionContractParams {
                     spot,
                     strike,
@@ -108,7 +106,7 @@ fn validate_heston_controls() {
     // 20,000-frequency, 320,000-node integration, independent of default grids.
     let short_expiry = {
         let dynamics = &params;
-        heston_call_price_fourier(
+        heston_price(
             &finstack_quant_models::types::OptionContractParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -131,7 +129,7 @@ fn validate_heston_controls() {
         .expect("valid near-deterministic Heston control parameters");
     let heston = {
         let dynamics = &params;
-        heston_call_price_fourier(
+        heston_price(
             &finstack_quant_models::types::OptionContractParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -238,7 +236,7 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
                 .map(|&strike| {
                     {
                         let dynamics = &params;
-                        heston_call_price_fourier(
+                        heston_price(
                             &finstack_quant_models::types::OptionContractParams {
                                 spot,
                                 strike,
@@ -264,7 +262,7 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
                     black_box(
                         {
                             let dynamics = &params;
-                            heston_call_price_fourier(
+                            heston_price(
                                 &finstack_quant_models::types::OptionContractParams {
                                     spot,
                                     strike: black_box(strike),
@@ -286,7 +284,7 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
                     for &k in &strikes {
                         let price = {
                             let dynamics = &params;
-                            heston_call_price_fourier(
+                            heston_price(
                                 &finstack_quant_models::types::OptionContractParams {
                                     spot,
                                     strike: black_box(k),

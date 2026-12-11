@@ -168,16 +168,6 @@ pub mod state_keys {
     pub const VARIANCE: &str = "variance";
     /// Short rate (Hull-White, etc.)
     pub const SHORT_RATE: &str = "short_rate";
-    /// FX rate (for multi-asset/quanto products)
-    pub const FX_RATE: &str = "fx_rate";
-    /// Equity spot (for multi-asset, when SPOT refers to FX)
-    pub const EQUITY_SPOT: &str = "equity_spot";
-    /// Current NPV of remaining cashflows (for MTM)
-    pub const NPV_CURRENT: &str = "npv_current";
-    /// NPV from previous timestep (for MTM)
-    pub const NPV_PREVIOUS: &str = "npv_previous";
-    /// Mark-to-market P&L (change in NPV)
-    pub const MTM_PNL: &str = "mtm_pnl";
 }
 
 /// Indexed state variable key for O(1) array access in the MC inner loop.
@@ -190,23 +180,13 @@ pub enum StateKey {
     Variance = 1,
     /// Short rate (Hull-White, etc.)
     ShortRate = 2,
-    /// FX rate (multi-asset/quanto)
-    FxRate = 3,
-    /// Equity spot (multi-asset, when Spot refers to FX)
-    EquitySpot = 4,
-    /// Current NPV of remaining cashflows
-    NpvCurrent = 5,
-    /// NPV from previous timestep
-    NpvPrevious = 6,
-    /// Mark-to-market P&L
-    MtmPnl = 7,
     /// Credit spread
-    CreditSpread = 8,
+    CreditSpread = 3,
     /// Pathwise money-market account `B(t) = exp(∫₀ᵗ r(s) ds)` (numeraire)
-    BankAccount = 9,
+    BankAccount = 4,
 }
 
-const STATE_ARRAY_LEN: usize = 10;
+const STATE_ARRAY_LEN: usize = 5;
 
 /// Resolve a string key to its fixed-slot `StateKey`, if it matches a known key.
 fn resolve_key(key: &str) -> Option<StateKey> {
@@ -214,11 +194,6 @@ fn resolve_key(key: &str) -> Option<StateKey> {
         "spot" => Some(StateKey::Spot),
         "variance" => Some(StateKey::Variance),
         "short_rate" => Some(StateKey::ShortRate),
-        "fx_rate" => Some(StateKey::FxRate),
-        "equity_spot" => Some(StateKey::EquitySpot),
-        "npv_current" => Some(StateKey::NpvCurrent),
-        "npv_previous" => Some(StateKey::NpvPrevious),
-        "mtm_pnl" => Some(StateKey::MtmPnl),
         "credit_spread" => Some(StateKey::CreditSpread),
         "bank_account" => Some(StateKey::BankAccount),
         _ => None,

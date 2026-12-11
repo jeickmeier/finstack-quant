@@ -23,8 +23,8 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 |------|------|
 | `ScenarioSpec` | `id`, optional `name`/`description`, ordered `operations`, `priority`, `resolution_mode` |
 | `OperationSpec` | One shock or roll; 24 variants across market, instrument, statement, and time families |
-| `ScenarioEngine` | `new` / `with_config`, `apply` |
-| `ExecutionContext<'a>` | `&mut MarketContext`, optional `&mut FinancialModelSpec`, optional instruments, optional `rate_bindings`, optional calendar, `as_of` |
+| `ScenarioEngine` | `default` / `with_config`, `apply` |
+| `ExecutionContext<'a>` | `&mut MarketContext`, optional `&mut FinancialModelSpec`, optional instruments, optional calendar, `as_of` |
 | `ApplicationReport` | Operation counters, `ScenarioChangeManifest`, `Warning`s, `ResultsMeta` stamp, optional `RollForwardReport` |
 | `ApplicationEnvelope` | JSON envelope of the mutated market/model plus the report (used by bindings) |
 | `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
@@ -88,9 +88,7 @@ through `ScenarioEngine::apply`.
 | −1 | Expand hierarchy-targeted operations into exact typed market identifiers using the opening hierarchy snapshot. Missing paths, zero matching targets, and missing or wrong-kind active targets return `Err` without partial market mutation. |
 | 0 | `TimeRollForward`, if present. With `apply_shocks = false` the engine returns immediately after this phase. |
 | 1 | Market data. `MarketBump` effects are batched within one operation, then flushed. |
-| 2 | Rate bindings, when `ExecutionContext::rate_bindings` is set. |
-| 3 | Statement forecast adjustments. |
-| 4 | Statement re-evaluation. |
+| 2 | Statement operations in operation order: forecast adjustments and `RateBinding` updates. The engine does not re-evaluate the statement model. |
 
 Phase 1 batches bumps per operation, not per scenario. Bumps queued by one
 operation are flushed before the next operation's effects are generated, so
@@ -209,7 +207,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };

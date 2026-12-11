@@ -1,7 +1,10 @@
 //! Market-scalar input lookups shared across instrument pricers.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+use finstack_quant_core::market_data::{
+    context::MarketContext,
+    scalars::{MarketScalar, MarketScalarKind},
+};
 
 /// Read a scalar price amount without discarding an attached currency.
 ///
@@ -14,21 +17,16 @@ pub fn scalar_price_amount(
     scalar: &MarketScalar,
     expected_currency: Currency,
 ) -> finstack_quant_core::Result<f64> {
-    if let Some(value) = scalar.get_unitless() {
-        return Ok(value);
-    }
-    if let Some(price) = scalar.get_price() {
-        if price.currency() == expected_currency {
-            return Ok(price.amount());
+    match scalar.get_kind() {
+        MarketScalarKind::Unitless(value) => Ok(value),
+        MarketScalarKind::Price(price) if price.currency() == expected_currency => {
+            Ok(price.amount())
         }
-        return Err(finstack_quant_core::Error::CurrencyMismatch {
+        MarketScalarKind::Price(price) => Err(finstack_quant_core::Error::CurrencyMismatch {
             expected: expected_currency,
             actual: price.currency(),
-        });
+        }),
     }
-    Err(finstack_quant_core::Error::Validation(
-        "Unsupported market scalar variant".into(),
-    ))
 }
 
 /// Resolve an optional dividend-yield scalar from the market context.
