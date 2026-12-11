@@ -37,6 +37,13 @@
   from a direct bump of hazard intensities. `hazard01` and `bucketed_hazard01`
   are documented as diagnostics for testing a pricer and a curve, not market
   risk measures; their values did not move.
+- The shared test market (`pricing-market.json`) now holds hazard curves
+  calibrated from flat 120 bp par CDS quotes instead of hand-built 2% hazard
+  rates, so `cs01`, `bucketed_cs01` and `recovery01` compute on the CDS, CDS
+  index and CDS option reference cases and on the bond, loan and convertible
+  UI cards. Present values on those curves moved by the difference between
+  the two curves (the reference CDS from 82,666 to 88,013); nothing else
+  moved.
 - **Breaking.** `hazard01` and `bucketed_hazard01` no longer reach portfolio
   totals or attribution. A portfolio position reports them scaled by its
   holding and the book publishes no total. A composite leaves them off its

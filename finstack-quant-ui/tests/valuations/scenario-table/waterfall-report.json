@@ -1,7 +1,7 @@
 {
   "instrumentSource": "finstack-quant/valuations/tests/instruments/json_examples/structured_credit.json",
   "marketSource": "finstack-quant/valuations/tests/instruments/pricing-market.json",
-  "marketSha256": "fd23aa630d3fc83cb720f727c992791e78c7fc21666e7795b6f0f9d65bdcd07f",
+  "marketSha256": "cef3ec6faa5cb89b07af14d4f2fcb7fe4ea04d33fd63baf0ff51e51f928c6abe",
   "asOf": "2024-01-01",
   "cases": [
     {

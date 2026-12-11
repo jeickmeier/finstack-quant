@@ -137,7 +137,7 @@ const cases = {
   // Rust lists seven of the card's ids for a revolver.
   revolver: card("revolving_credit", revolver, "discounting"),
   // A credit curve under the tree model prices on it, so jump to default
-  // prices; recovery01 holds par quotes, which this hand-built curve lacks.
+  // prices; recovery01 holds the curve's par quotes and recalibrates.
   hazard: card(
     "term_loan",
     withSpec(termLoan, { credit_curve_id: "ACME-HAZARD" }),

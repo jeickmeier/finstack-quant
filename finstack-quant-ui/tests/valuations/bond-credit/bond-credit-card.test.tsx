@@ -120,26 +120,17 @@ it("shows the option value and OAS of a callable under the tree model", () => {
     String(value(entry, "oas")),
   );
 });
-it("prices jump to default on a hazard curve, and a curve with no recipe errors CS01, recovery01 and what needs them", () => {
+it("prices CS01, recovery01 and jump to default on a hazard curve calibrated from quotes", () => {
   const entry = cases.hazard;
-  expect(failing(entry)).toEqual([
-    "g_spread",
-    "oas",
-    "discount_margin",
-    "cs01",
-    "recovery01",
-    "breakeven",
-  ]);
+  expect(failing(entry)).toEqual(["g_spread", "oas", "discount_margin"]);
   render(<BondCreditCard rows={rowsOf(entry)} metadata={metadata} />);
-  expect(within(rowFor("recovery01")).getByRole("alert").textContent).toContain(
-    "calibration recipe",
-  );
-  expect(rowFor("jump_to_default").children[1].textContent).toBe(
-    String(value(entry, "jump_to_default")),
-  );
-  expect(within(rowFor("breakeven")).getByRole("alert").textContent).toContain(
-    "calibration recipe",
-  );
+  // Wider quotes and a lower recovery both cost the holder.
+  expect(value(entry, "cs01")).toBeLessThan(0);
+  expect(value(entry, "recovery01")).toBeLessThan(0);
+  for (const metric of ["cs01", "recovery01", "jump_to_default", "breakeven"])
+    expect(rowFor(metric).children[1].textContent).toBe(
+      String(value(entry, metric)),
+    );
 });
 it("prices the floating coupon spread and pre-release settlement OAS", () => {
   // Repricing at settlement with the July 15 forecast fixed at 3.94536707784%

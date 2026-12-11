@@ -11,8 +11,8 @@ const paths = [
 ];
 const [production, baseMarket] = await Promise.all(paths.map(readRepoJson));
 const asOf = "2024-07-15";
-// The share and its volatility on the shared market. A flat hazard curve from
-// rates: it has no calibration recipe, so cs01 keeps Rust's error.
+// The share and its volatility on the shared market, whose hazard curve is
+// calibrated from CDS quotes.
 const marketJson = JSON.stringify({
   ...baseMarket,
   prices: {

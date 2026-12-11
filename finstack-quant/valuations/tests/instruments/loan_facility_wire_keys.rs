@@ -676,3 +676,46 @@ fn omitted_contractual_fees_default_to_zero() {
         serde_json::from_value(abf).expect("commitment_fee_bp is optional");
     assert!(abf.commitment_fee_bp.is_zero());
 }
+
+/// The shared market's hazard curves are calibrated from par CDS quotes, so
+/// quote-space credit risk replays them. A curve rebuilt directly from hazard
+/// rates would turn every one of these into an error.
+#[test]
+fn shared_market_hazard_curves_replay_their_quotes() {
+    let cases = pricing_cases();
+    for ty in ["credit_default_swap", "cds_index", "cds_option"] {
+        let case = cases["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .find(|c| c["type"] == ty)
+            .unwrap_or_else(|| panic!("no pricing case for {ty}"));
+        let (instrument, market) = pricing_case_inputs(case);
+        let parsed = parse_boxed_instrument_from_json(&instrument.to_string(), None, None)
+            .unwrap_or_else(|e| panic!("{ty}: {e}"));
+        let request = &case["request"];
+        for metric in ["cs01", "bucketed_cs01", "recovery01"] {
+            let result = price_instrument(
+                &parsed,
+                &market,
+                request["asOf"].as_str().expect("asOf"),
+                request["model"].as_str().expect("model"),
+                &[metric.to_string()],
+                crate::instruments::test_support::credit::pricing_options(),
+            )
+            .unwrap_or_else(|e| panic!("{ty} {metric}: {e}"));
+            let values: Vec<f64> = result
+                .measures
+                .iter()
+                .filter(|(id, _)| id.as_str().starts_with(metric))
+                .map(|(_, value)| *value)
+                .collect();
+            // A pillar past the trade's maturity carries no risk, so a
+            // bucket may be zero; the measure as a whole may not.
+            assert!(
+                values.iter().all(|v| v.is_finite()) && values.iter().any(|v| *v != 0.0),
+                "{ty} {metric}: {values:?}"
+            );
+        }
+    }
+}

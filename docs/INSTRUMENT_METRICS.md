@@ -34,11 +34,13 @@ loan with no hazard curve bumps its z-spread. `hazard01` and
 testing, not market risk: portfolios publish no total for them and attribution
 does not use them. `recovery01` holds the credit spread quotes
 constant, shocks the recovery rate and recalibrates the hazard rates. The
-hazard curves in the test market are built directly from hazard rates and
-carry no quotes, so both `cs01` and `recovery01` return errors on them here.
+hazard curves in the shared test market are calibrated from par CDS quotes,
+so both compute for the CDS, index and option cases. The tranche case prices
+on its own fixture market, whose curves are built directly from hazard rates
+and carry no quotes, so both return errors there.
 
-**Interpreting errors.** Of 1,556 requests, 1,158 returned finite numbers and
-398 returned errors. Missing quotes, model choices, dates and calibration
+**Interpreting errors.** Of 1,556 requests, 1,168 returned finite numbers and
+388 returned errors. Missing quotes, model choices, dates and calibration
 inputs can all cause errors. A finite result alone does not validate the
 shock, units or position sizing. The last column gives review priorities,
 including conditional enhancements for desks using those features.
@@ -83,9 +85,9 @@ outside the static list.
 
 | Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
 | --- | --- | --- | --- |
-| `credit_default_swap` (27) | `bucketed_cs01`†, `bucketed_dv01`, `cs01`†, `default_exposure`, `dv01`, `expected_loss`, `jump_to_default`, `jump_to_default_lgd_only`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`†, `risky_annuity`, `risky_pv01`, `spread_gamma`† | — | Separate default settlement from mark-to-default P&L. Identify the loss discount basis. |
-| `cds_index` (23) | `bucketed_cs01`†, `bucketed_dv01`, `cs01`†, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`†, `risky_pv01` | — | Expose issuer CS01 and default P&L by name, with spread curvature. |
-| `cds_option` (22) | `bucketed_cs01`†, `bucketed_dv01`, `cs01`†, `delta`, `dv01`, `gamma`, `implied_vol`†, `par_spread`, `recovery01`†, `vega` | `theta_carry`, `theta_period_days`, `theta_roll_down` | Separate the hedge ratio from money risk. Repair theta components and add spread curvature. |
+| `credit_default_swap` (27) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_exposure`, `dv01`, `expected_loss`, `jump_to_default`, `jump_to_default_lgd_only`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_annuity`, `risky_pv01`, `spread_gamma` | — | Separate default settlement from mark-to-default P&L. Identify the loss discount basis. |
+| `cds_index` (23) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_pv01` | — | Expose issuer CS01 and default P&L by name, with spread curvature. |
+| `cds_option` (22) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `delta`, `dv01`, `gamma`, `implied_vol`†, `par_spread`, `recovery01`, `vega` | `theta_carry`, `theta_period_days`, `theta_roll_down` | Separate the hedge ratio from money risk. Repair theta components and add spread curvature. |
 | `cds_tranche` (22) | `bucketed_cs01`†, `bucketed_dv01`, `correlation01`, `cs01`†, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `recovery01`†, `risky_pv01` | All five carry IDs | Add signed issuer-default P&L and correlation buckets by attachment and maturity. |
 
 ## Mortgages and structured credit

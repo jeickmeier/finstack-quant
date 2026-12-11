@@ -11,7 +11,7 @@
       "path": "finstack-quant/valuations/tests/fixtures/production_inflation.json"
     }
   ],
-  "marketConstruction": "Shared market copies the canonical discount, forward, price, hazard, inflation, vol-index and surface shapes. Explicit registry test quotes cover the canonical examples; base is 2023-12-28, discount factors are [0,1], [1,0.97], [40,0.3], rates/volatilities/FX and fixing inputs are stored literally. Instrument-specific production fixtures retain their market and as-of. No pricing formula is implemented here. Protected linker routing explicitly uses a zero CPI-ratio volatility surface for this deterministic fixture.",
+  "marketConstruction": "Shared market copies the canonical discount, forward, price, inflation, vol-index and surface shapes. Its four hazard curves are the calibrator's own bootstrap from flat 120 bp par CDS quotes at 1, 3, 5, 7 and 10 years with 40% recovery, each on the discount curve its users price on (USD-IG for USD-CREDIT-BBB, USD-OIS for the rest), so each carries the calibration recipe that quote-space CS01 and recovery01 replay. Explicit registry test quotes cover the canonical examples; base is 2023-12-28, discount factors are [0,1], [1,0.97], [40,0.3], rates/volatilities/FX and fixing inputs are stored literally. Instrument-specific production fixtures retain their market and as-of. No pricing formula is implemented here. Protected linker routing explicitly uses a zero CPI-ratio volatility surface for this deterministic fixture.",
   "cases": [
     {
       "type": "agency_cmo",
@@ -719,11 +719,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "293218.2774990856",
+          "amount": "299131.3221460452",
           "currency": "USD"
         },
         "edited": {
-          "amount": "322540.1052489941",
+          "amount": "329044.4543606497",
           "currency": "USD"
         }
       }
@@ -760,11 +760,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "298840.44154583965",
+          "amount": "304117.2358856965",
           "currency": "USD"
         },
         "edited": {
-          "amount": "328724.4857004236",
+          "amount": "334528.9594742661",
           "currency": "USD"
         }
       }
@@ -1445,11 +1445,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "82666.37051186996",
+          "amount": "88012.70206164289",
           "currency": "USD"
         },
         "edited": {
-          "amount": "90933.00756305695",
+          "amount": "96813.97226780729",
           "currency": "USD"
         }
       }

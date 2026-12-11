@@ -114,9 +114,9 @@ it("shows every value of a quoted callable loan under the tree model as returned
   }
   expect(screen.getAllByRole("alert")).toHaveLength(defaultRisk.length);
 });
-it("prices jump to default on a hazard-priced loan, and recovery01 needs the curve's quotes", () => {
+it("prices jump to default and recovery01 on a hazard-priced loan", () => {
   const entry = cases.hazard;
-  expect(failing(entry)).toContain("recovery01");
+  expect(failing(entry)).not.toContain("recovery01");
   expect(failing(entry)).not.toContain("jump_to_default");
   render(<LoanYieldCard rows={rowsOf(entry)} metadata={metadataOf(entry)} />);
   const row = rowsOf(entry).find(
@@ -126,8 +126,11 @@ it("prices jump to default on a hazard-priced loan, and recovery01 needs the cur
     String((row.value as { value: number }).value),
   );
   expect(rowFor("jump_to_default").children[2].textContent).toBe("currency");
-  expect(within(rowFor("recovery01")).getByRole("alert").textContent).toContain(
-    "calibration recipe",
+  const recovery = rowsOf(entry).find(
+    (candidate) => candidate.metric === "recovery01",
+  )!;
+  expect(rowFor("recovery01").children[1].textContent).toBe(
+    String((recovery.value as { value: number }).value),
   );
 });
 it("shows Rust's reason in the default-risk rows of a loan not on a hazard curve", () => {
