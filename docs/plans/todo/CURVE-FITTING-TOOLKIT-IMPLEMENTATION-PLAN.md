@@ -373,7 +373,7 @@ values and `predict`; the fit fixtures of "Reference evidence".
    serial 20-cohort fit exceeds 250 ms, a proposed threshold.
 9. **Reference fixtures** from the implementation D8 names, stored under
    `tests/data/` with source, version, inputs and tolerance per
-   [ADR 0048](../decisions/project/0048-reference-provenance-and-version-pinning.md).
+   [ADR 0048](../../decisions/project/0048-reference-provenance-and-version-pinning.md).
    Expected values come from the source artifact and are never edited to
    match this crate's output.
 10. Bindings. No binding builds a `TableEnvelope` from a DataFrame today.

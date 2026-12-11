@@ -25,7 +25,7 @@ The local December 8 audit is in `docs/audits/2026-12-08-valuation-trace/`. Its 
 
 Run each old case against the actual destination before editing. If it already passes, retain or extend the regression and record the owning change. Require a failing counterexample for remaining defects. Keep the original 250-position fixture and the two failed default-grid cases reproducible. Add only the benchmark scaffolding needed to measure the same cases before and after each change.
 
-Use the accepted [valuation and failure policy](../decisions/financial/portfolio-execution/03-valuation-profiles-and-failures.md), [selective reuse rules](../decisions/financial/portfolio-execution/05-dependencies-and-selective-reuse.md), [aggregation rules](../decisions/financial/portfolio-execution/10-metric-aggregation-and-reporting.md), [valuation lifecycle](../decisions/financial/valuations-framework/pricing-lifecycle.md) and [metric orchestration](../decisions/financial/valuations-framework/metric-orchestration.md) as the financial contracts for these cases.
+Use the accepted [valuation and failure policy](../../decisions/financial/portfolio-execution/03-valuation-profiles-and-failures.md), [selective reuse rules](../../decisions/financial/portfolio-execution/05-dependencies-and-selective-reuse.md), [aggregation rules](../../decisions/financial/portfolio-execution/10-metric-aggregation-and-reporting.md), [valuation lifecycle](../../decisions/financial/valuations-framework/pricing-lifecycle.md) and [metric orchestration](../../decisions/financial/valuations-framework/metric-orchestration.md) as the financial contracts for these cases.
 
 ## 1. Correctness
 

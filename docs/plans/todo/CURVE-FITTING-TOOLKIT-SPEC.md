@@ -103,7 +103,7 @@ rows of `A`, and one solver handles all of them.
 
 | Crate | Does its "Owns" sentence cover this? | What an edit rebuilds | Verdict |
 | --- | --- | --- | --- |
-| `core` | No. A model framework is domain behavior, not a primitive; [ADR 0002](../decisions/architecture/0002-crate-boundaries.md) treats moving it there as an architectural change | Every crate | Rejected |
+| `core` | No. A model framework is domain behavior, not a primitive; [ADR 0002](../../decisions/architecture/0002-crate-boundaries.md) treats moving it there as an architectural change | Every crate | Rejected |
 | `calibration` | By name only. It calibrates by pricing instruments and depends on `valuations/core`, `rates`, `credit`, `cashflows`, `models` | `attribution`, `scenarios`, `portfolio`, bindings | Rejected: three valuations crates of dependency the toolkit never uses |
 | `models` | No. Holds pricing kernels; every valuations crate depends on it | The whole pricing stack | Rejected, for the reason `factor` was split out of it |
 | `analytics` | Partly ("regression"), but its subject is performance and risk statistics over return series | `factor`, `attribution`, `scenarios`, `portfolio`, bindings | Rejected |
@@ -156,7 +156,7 @@ valuations crates and would depend on `curve_fit`; never the reverse.
 
 | Source | Here | Why |
 | --- | --- | --- |
-| `Protocol` classes (`Term`, `Loss`, `HyperSearch`, ...) | Closed serde-tagged enums, `deny_unknown_fields`, snake_case tags | "A model is data": the spec is a wire contract ([ADR 0012](../decisions/standards/0012-serialized-contracts.md), [`CONTRACTS.md`](../CONTRACTS.md)); persisted types are centrally defined ([ADR 0024](../decisions/architecture/0024-explicit-extension-boundaries.md)); no extension mechanism without a current need ([ADR 0037](../decisions/standards/0037-simple-modular-implementation-and-reuse.md)) |
+| `Protocol` classes (`Term`, `Loss`, `HyperSearch`, ...) | Closed serde-tagged enums, `deny_unknown_fields`, snake_case tags | "A model is data": the spec is a wire contract ([ADR 0012](../../decisions/standards/0012-serialized-contracts.md), [`CONTRACTS.md`](../../CONTRACTS.md)); persisted types are centrally defined ([ADR 0024](../../decisions/architecture/0024-explicit-extension-boundaries.md)); no extension mechanism without a current need ([ADR 0037](../../decisions/standards/0037-simple-modular-implementation-and-reuse.md)) |
 | DataFrame input | `core::table::TableEnvelope` | It is the workspace's columnar surface; Rust has no DataFrame type |
 | `pd.Series` outputs | `TableEnvelope` views | Same |
 | Dataclass defaults (`gap=0.0`, thresholds, iteration caps) | Required fields | Tolerances and budgets are explicit and validated, as the core solvers require (`INVARIANTS.md` §1.13) |
@@ -472,7 +472,7 @@ Numerics:
   thousands of levels (an issuer effect) is what would break the envelope and
   is the trigger for evaluating a sparse factorization. A Criterion bench in
   slice 3 measures the actual limit
-  ([ADR 0040](../decisions/standards/0040-measured-performance-decisions.md)).
+  ([ADR 0040](../../decisions/standards/0040-measured-performance-decisions.md)).
 
 Outputs of a solve: coefficients, final robustness weights, the frozen scale
 and threshold, the iteration count, the smallest scaled pivot, the outcome,
@@ -775,7 +775,7 @@ are unique:
 
 D4 is decided in the solver's slice by prototype, not here: run the QP tests
 of section 8 against the first two options and build `clarabel` for wasm32.
-[ADR 0037](../decisions/standards/0037-simple-modular-implementation-and-reuse.md)
+[ADR 0037](../../decisions/standards/0037-simple-modular-implementation-and-reuse.md)
 prefers an established library where it improves reliability, so the library
 wins if it builds for wasm32 and meets the parity tolerance; otherwise the
 in-crate solver with the rules above. Replacing the solver later does not
@@ -787,7 +787,7 @@ touch the spec or the results contract.
   before any fit, in table order. `core::parallel::try_map_ordered` keeps
   the same order and error identity under parallelism and is adopted only if
   the slice-3 bench shows a need
-  ([ADR 0040](../decisions/standards/0040-measured-performance-decisions.md)).
+  ([ADR 0040](../../decisions/standards/0040-measured-performance-decisions.md)).
 - No hash-map iteration order reaches a result: cohorts follow the declared
   order, levels are sorted, maps are ordered by key, coefficient layout is
   fixed by the index.
@@ -885,7 +885,7 @@ core's definition of `NotFound`, while `predict` rejects a row of input data.
 | Constraints | Order holds at every grid point on the served curves, including where one cohort's range ends before the other's; the reported fine-grid violation matches a direct evaluation; an `average` template and a like-for-like template differ when the cohorts' mixes differ |
 | Constrained robust fit | With no binding constraint it equals the unconstrained robust fit; with binding constraints the reweighting loop converges inside the budget on synthetic cases |
 | Determinism | Reordering rows across cohorts does not change the order of results; equal inputs give equal published bytes |
-| Reference evidence | Fixtures from an independent implementation with recorded provenance and versions ([ADR 0014](../decisions/project/0014-financial-reference-evidence.md), [ADR 0048](../decisions/project/0048-reference-provenance-and-version-pinning.md)); source in D8 |
+| Reference evidence | Fixtures from an independent implementation with recorded provenance and versions ([ADR 0014](../../decisions/project/0014-financial-reference-evidence.md), [ADR 0048](../../decisions/project/0048-reference-provenance-and-version-pinning.md)); source in D8 |
 | Bindings | Runtime docs equal stubs; parity ledger; Python and WASM agree within tolerance on one fixture |
 
 ## 9. Sites a new crate touches
@@ -920,7 +920,7 @@ Derived from where `finstack-quant-features` is registered today.
 - `docs/REFERENCES.md` (section 13).
 
 **Methodology records.**
-[ADR 0026](../decisions/financial/governance/0026-methodology-decisions-and-inventory.md)
+[ADR 0026](../../decisions/financial/governance/0026-methodology-decisions-and-inventory.md)
 requires an inventory and one decision record for each methodology choice.
 The crate needs:
 
@@ -1059,7 +1059,7 @@ frozen.
 
 ## 13. References
 
-To add to [`docs/REFERENCES.md`](../REFERENCES.md) in the slice that first
+To add to [`docs/REFERENCES.md`](../../REFERENCES.md) in the slice that first
 cites each. `#de-boor-splines` already exists.
 
 - Green, P. J., and Silverman, B. W. (1994). *Nonparametric Regression and
