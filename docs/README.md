@@ -14,6 +14,7 @@ physically lives here and who owns it.
 | [`decisions/financial/`](decisions/financial/README.md) | Financial conventions, algorithm catalogues and source coverage for the audited financial/numerical crates, and adoption records with separate decision, implementation, and validation statuses. |
 | [`REFERENCES.md`](REFERENCES.md) | Canonical citation anchors for formulas, market conventions, and standards. Rustdoc `# References` sections link into it by anchor. |
 | [`CONTRACTS.md`](CONTRACTS.md) | The persisted-contract matrix: which Rust serde types are wire contracts, their generated schemas, strict loaders, and Rust/Python/WASM API map. |
+| [`INSTRUMENT_METRICS.md`](INSTRUMENT_METRICS.md) | Instrument-by-instrument metric registrations, pricing prerequisites, fixture results and portfolio risk coverage. |
 | [`SERDE_STABILITY.md`](SERDE_STABILITY.md) | The serde contract policy: source-of-truth rules, v1-only scope, deterministic generation requirements. |
 | [`REMOVING_THE_UI.md`](REMOVING_THE_UI.md) | How to drop `finstack-quant-ui` while keeping the Rust, Python, WASM, and analyst-docs surfaces. |
 
