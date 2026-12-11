@@ -146,21 +146,10 @@ describe("discovered canonical fixtures", () => {
       for (const example of schema.examples)
         expect(validator.parse(example)).toEqual(example);
     }
-    // Rust publishes no example for CovenantEngine, CovenantForecastConfig,
-    // CovenantReport, CovenantTemplate, DatedCovenantReports, FutureBreach,
-    // the five credit-scoring inputs, ArbitrageReport, MertonModel, RecoveryClaim,
-    // WorkoutLgd, SeniorityCalibration, CreditAssessment,
-    // DcfOptions, DcfShockReport, LboRequest, LboResult, ScenarioSet,
-    // ScenarioDiff, SensitivityResult, BridgeChart, ForecastMetrics,
-    // VarianceConfig, CapitalStructureSummary or RelativeValueReport, nor their
-    // configs; every other root carries one.
+    // Rust publishes no example for the five credit-scoring inputs,
+    // ArbitrageReport, MertonModel, RecoveryClaim, WorkoutLgd or
+    // SeniorityCalibration; every other root carries one.
     expect(withoutExamples).toEqual([
-      "schemas/covenant_engine.json",
-      "schemas/covenant_forecast_config.json",
-      "schemas/covenant_report.json",
-      "schemas/covenant_template.json",
-      "schemas/dated_covenant_reports.json",
-      "schemas/future_breach.json",
       "schemas/altman_z_double_prime_input.json",
       "schemas/altman_z_prime_input.json",
       "schemas/altman_z_score_input.json",
@@ -171,21 +160,6 @@ describe("discovered canonical fixtures", () => {
       "schemas/seniority_calibration.json",
       "schemas/workout_lgd.json",
       "schemas/zmijewski_input.json",
-      "schemas/bridge_chart.json",
-      "schemas/capital_structure_summary_config.json",
-      "schemas/capital_structure_summary.json",
-      "schemas/credit_assessment.json",
-      "schemas/dcf_options.json",
-      "schemas/dcf_shock_report.json",
-      "schemas/forecast_metrics.json",
-      "schemas/lbo_request.json",
-      "schemas/lbo_result.json",
-      "schemas/relative_value_report_config.json",
-      "schemas/relative_value_report.json",
-      "schemas/scenario_diff.json",
-      "schemas/scenario_set.json",
-      "schemas/sensitivity_result.json",
-      "schemas/variance_config.json",
     ]);
   });
   it("accepts the captured native credit assessment under the generated CreditAssessment schema unchanged", async () => {
