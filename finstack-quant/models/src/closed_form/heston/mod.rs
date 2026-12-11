@@ -36,11 +36,13 @@
 
 pub(crate) mod fourier_prices;
 pub(crate) mod params;
+#[cfg(test)]
 mod strip_pricer;
 
 #[cfg(test)]
 pub(crate) use fourier_prices::heston_put_price_fourier;
 pub(crate) use params::HestonFourierSettings;
+#[cfg(test)]
 pub(crate) use strip_pricer::HestonStripPricer;
 
 #[cfg(test)]

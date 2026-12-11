@@ -1804,7 +1804,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/models/options/cases.json",
-      "sha256": "ad517f0ab8bfa5c96c193b639cc8c042d538d76fa6a5ec929697eab950b90a13"
+      "sha256": "ca1756e72bc5aed9db7559fdb75bcf393ea9528f2095b72e20736dbbd4600546"
     },
     {
       "path": "finstack-quant-ui/tests/models/liability-management/cases.json",

@@ -225,14 +225,9 @@ pub(super) fn barrier_helper(
 
     let mu = (rate - div_yield - 0.5 * vol * vol) / (vol * vol);
     let log_barrier_spot = (barrier / spot).ln();
+    let log_spot_strike = (spot / strike).ln();
     let sigma_sqrt_t = vol * time.sqrt();
-
-    // d1/d2 intentionally inline: Merton barrier x,x1,y,y1 terms — not d1/d2
-    let x = (spot / strike).ln() / sigma_sqrt_t + (1.0 + mu) * sigma_sqrt_t;
-    let x1 = -log_barrier_spot / sigma_sqrt_t + (1.0 + mu) * sigma_sqrt_t;
-    let y =
-        (2.0 * log_barrier_spot + (spot / strike).ln()) / sigma_sqrt_t + (1.0 + mu) * sigma_sqrt_t;
-    let y1 = log_barrier_spot / sigma_sqrt_t + (1.0 + mu) * sigma_sqrt_t;
+    let one_plus_mu_st = (1.0 + mu) * sigma_sqrt_t;
 
     let discount = (-rate * time).exp();
     let forward_discount = (-div_yield * time).exp();
@@ -240,22 +235,41 @@ pub(super) fn barrier_helper(
     let option_sign = eta;
     let barrier_sign = -phi;
 
-    let a = option_sign * spot * forward_discount * norm_cdf(option_sign * x)?
-        - option_sign * strike * discount * norm_cdf(option_sign * (x - vol * time.sqrt()))?;
+    let vanilla_term = |arg: f64| -> finstack_quant_core::Result<f64> {
+        Ok(
+            option_sign * spot * forward_discount * norm_cdf(option_sign * arg)?
+                - option_sign * strike * discount * norm_cdf(option_sign * (arg - sigma_sqrt_t))?,
+        )
+    };
+    let reflected_term = |y_arg: f64| -> finstack_quant_core::Result<f64> {
+        let log_asset_reflection =
+            spot.ln() - div_yield * time + 2.0 * (mu + 1.0) * log_barrier_spot;
+        let log_cash_reflection = strike.ln() - rate * time + 2.0 * mu * log_barrier_spot;
+        Ok(option_sign
+            * ((log_asset_reflection + log_norm_cdf(barrier_sign * y_arg)?).exp()
+                - (log_cash_reflection + log_norm_cdf(barrier_sign * (y_arg - sigma_sqrt_t))?)
+                    .exp()))
+    };
+    let reflected_pair = |y_arg: f64, y1_arg: f64| -> finstack_quant_core::Result<(f64, f64)> {
+        let log_asset_reflection =
+            spot.ln() - div_yield * time + 2.0 * (mu + 1.0) * log_barrier_spot;
+        let log_cash_reflection = strike.ln() - rate * time + 2.0 * mu * log_barrier_spot;
+        let c = option_sign
+            * ((log_asset_reflection + log_norm_cdf(barrier_sign * y_arg)?).exp()
+                - (log_cash_reflection + log_norm_cdf(barrier_sign * (y_arg - sigma_sqrt_t))?)
+                    .exp());
+        let d = option_sign
+            * ((log_asset_reflection + log_norm_cdf(barrier_sign * y1_arg)?).exp()
+                - (log_cash_reflection + log_norm_cdf(barrier_sign * (y1_arg - sigma_sqrt_t))?)
+                    .exp());
+        Ok((c, d))
+    };
 
-    let b = option_sign * spot * forward_discount * norm_cdf(option_sign * x1)?
-        - option_sign * strike * discount * norm_cdf(option_sign * (x1 - vol * time.sqrt()))?;
-
-    // Evaluate powers and Gaussian tails together in log space. The powers
-    // alone can overflow while the complete reflected claims remain finite.
-    let log_asset_reflection = spot.ln() - div_yield * time + 2.0 * (mu + 1.0) * log_barrier_spot;
-    let log_cash_reflection = strike.ln() - rate * time + 2.0 * mu * log_barrier_spot;
-    let c = option_sign
-        * ((log_asset_reflection + log_norm_cdf(barrier_sign * y)?).exp()
-            - (log_cash_reflection + log_norm_cdf(barrier_sign * (y - sigma_sqrt_t))?).exp());
-    let d = option_sign
-        * ((log_asset_reflection + log_norm_cdf(barrier_sign * y1)?).exp()
-            - (log_cash_reflection + log_norm_cdf(barrier_sign * (y1 - sigma_sqrt_t))?).exp());
+    // d1/d2 intentionally inline: Merton barrier x,x1,y,y1 terms — not d1/d2
+    let x = || log_spot_strike / sigma_sqrt_t + one_plus_mu_st;
+    let x1 = || -log_barrier_spot / sigma_sqrt_t + one_plus_mu_st;
+    let y = || (2.0 * log_barrier_spot + log_spot_strike) / sigma_sqrt_t + one_plus_mu_st;
+    let y1 = || log_barrier_spot / sigma_sqrt_t + one_plus_mu_st;
 
     let is_call = eta > 0.0;
 
@@ -270,20 +284,30 @@ pub(super) fn barrier_helper(
     let knock_in = if spot > barrier {
         // DOWN barrier
         if is_call {
-            if strike >= barrier { c } else { a - b + d }
+            if strike >= barrier {
+                reflected_term(y())?
+            } else {
+                vanilla_term(x())? - vanilla_term(x1())? + reflected_term(y1())?
+            }
         } else if strike >= barrier {
-            b - c + d
+            let (c, d) = reflected_pair(y(), y1())?;
+            vanilla_term(x1())? - c + d
         } else {
-            a
+            vanilla_term(x())?
         }
     } else {
         // UP barrier
         if is_call {
-            if strike <= barrier { b - c + d } else { a }
+            if strike <= barrier {
+                let (c, d) = reflected_pair(y(), y1())?;
+                vanilla_term(x1())? - c + d
+            } else {
+                vanilla_term(x())?
+            }
         } else if strike <= barrier {
-            c
+            reflected_term(y())?
         } else {
-            a - b + d
+            vanilla_term(x())? - vanilla_term(x1())? + reflected_term(y1())?
         }
     };
     Ok(knock_in)

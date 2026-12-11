@@ -327,7 +327,21 @@ pub fn arithmetic_asian_tw_price(market: &OptionMarketParams, num_fixings: usize
     }
 
     let df = (-rate * time).exp();
-    let m1 = compute_arithmetic_mean_first_moment(spot, time, rate, div_yield, num_fixings);
+
+    // Zero-vol degenerate: compute only m1 and return discounted forward intrinsic.
+    if vol <= 0.0 {
+        let m1 = compute_arithmetic_mean_first_moment(spot, time, rate, div_yield, num_fixings);
+        if !m1.is_finite() {
+            return f64::NAN;
+        }
+        let forward_intrinsic = df * option_type.intrinsic(m1, strike);
+        return match option_type {
+            OptionType::Call => forward_intrinsic,
+            OptionType::Put => forward_intrinsic.min(df * strike),
+        };
+    }
+
+    let (m1, m2) = compute_arithmetic_mean_moments(spot, time, rate, div_yield, vol, num_fixings);
     if !m1.is_finite() {
         return f64::NAN;
     }
@@ -344,20 +358,6 @@ pub fn arithmetic_asian_tw_price(market: &OptionMarketParams, num_fixings: usize
         OptionType::Call => df * m1,
         OptionType::Put => df * strike,
     };
-
-    // Zero-vol degenerate: arithmetic average is deterministic, so the option
-    // is the discounted forward intrinsic. The downstream `m2 <= m1*m1` guard
-    // catches the same case via moment math, but explicit early-return makes
-    // the contract obvious and shields against future modifications to the
-    // moment calculation. Only the put applies its cap on this path.
-    if vol <= 0.0 {
-        return match option_type {
-            OptionType::Call => forward_intrinsic,
-            OptionType::Put => forward_intrinsic.min(upper_bound),
-        };
-    }
-
-    let m2 = compute_arithmetic_mean_second_moment(spot, time, rate, div_yield, vol, num_fixings);
 
     // For X ~ LogNormal(μ*, σ*²):
     // - E[X] = m1 = exp(μ* + σ*²/2)
@@ -583,27 +583,29 @@ pub fn arithmetic_asian_tw_price_times(
     validate_fixing_times(fixing_times)?;
     let rate = -df.ln() / t_expiry;
 
-    let m1 =
-        arithmetic_mean_first_moment_times(spot, rate, div_yield, fixing_times.iter().copied())?;
+    let (m1, m2) = if vol <= 0.0 {
+        let m1 = arithmetic_mean_first_moment_times(
+            spot,
+            rate,
+            div_yield,
+            fixing_times.iter().copied(),
+        )?;
+        super::vanilla::checked_closed_form_value(m1, "arithmetic Asian first moment")?;
+        let upper_bound = match option_type {
+            OptionType::Call => df * m1,
+            OptionType::Put => df * strike,
+        };
+        return Ok((df * option_type.intrinsic(m1, strike)).min(upper_bound));
+    } else {
+        arithmetic_mean_moments_times(spot, rate, div_yield, vol, fixing_times.iter().copied())?
+    };
     super::vanilla::checked_closed_form_value(m1, "arithmetic Asian first moment")?;
+    super::vanilla::checked_closed_form_value(m2, "arithmetic Asian second moment")?;
     let upper_bound = match option_type {
         OptionType::Call => df * m1,
         OptionType::Put => df * strike,
     };
     let degenerate = |m1: f64| -> f64 { (df * option_type.intrinsic(m1, strike)).min(upper_bound) };
-
-    if vol <= 0.0 {
-        return Ok(degenerate(m1));
-    }
-
-    let m2 = arithmetic_mean_second_moment_times(
-        spot,
-        rate,
-        div_yield,
-        vol,
-        fixing_times.iter().copied(),
-    )?;
-    super::vanilla::checked_closed_form_value(m2, "arithmetic Asian second moment")?;
     if m2 <= m1 * m1 {
         return Ok(degenerate(m1));
     }
@@ -619,6 +621,89 @@ pub fn arithmetic_asian_tw_price_times(
     };
     super::vanilla::checked_closed_form_value(price, "arithmetic Asian price")
         .map(|p| p.max(0.0).min(upper_bound))
+}
+
+/// Single-pass `E[A]` and `E[A²]` for an arithmetic average on arbitrary (sorted) fixing times.
+fn arithmetic_mean_moments_times(
+    spot: f64,
+    rate: f64,
+    div_yield: f64,
+    vol: f64,
+    fixing_times: impl ExactSizeIterator<Item = f64>,
+) -> Result<(f64, f64)> {
+    let n = fixing_times.len() as f64;
+    let b = rate - div_yield;
+    let v2 = vol * vol;
+
+    let mut m1_acc = NeumaierAccumulator::new();
+    let mut diag_acc = NeumaierAccumulator::new();
+    let mut upper_acc = NeumaierAccumulator::new();
+    let mut prefix_ab = 0.0_f64;
+
+    for tk in fixing_times {
+        let e_b = (b * tk).exp();
+        let e_v = (v2 * tk).exp();
+        let (e_ab, e_a) = if e_v.is_finite() {
+            let e_ab = e_b * e_v;
+            (e_ab, e_b * e_ab)
+        } else {
+            (((b + v2) * tk).exp(), ((2.0 * b + v2) * tk).exp())
+        };
+        m1_acc.add(e_b)?;
+        diag_acc.add(e_a)?;
+        upper_acc.add(e_b * prefix_ab)?;
+        prefix_ab += e_ab;
+    }
+
+    let m1 = spot * m1_acc.get_total()? / n;
+    let m2 = spot * spot * (diag_acc.get_total()? + 2.0 * upper_acc.get_total()?) / (n * n);
+    Ok((m1, m2))
+}
+
+/// Single-pass `E[A]` and `E[A²]` for equally spaced discrete fixings, bit-identical
+/// to computing first and second moments independently.
+fn compute_arithmetic_mean_moments(
+    spot: f64,
+    time: f64,
+    rate: f64,
+    div_yield: f64,
+    vol: f64,
+    num_fixings: usize,
+) -> (f64, f64) {
+    let n = num_fixings as f64;
+    let dt = time / n;
+    let b = rate - div_yield;
+    let a = 2.0 * rate - 2.0 * div_yield + vol * vol;
+    let a_minus_b = a - b;
+
+    let mut m1_acc = NeumaierAccumulator::new();
+    let mut diag_acc = NeumaierAccumulator::new();
+    let mut upper_acc = NeumaierAccumulator::new();
+    let mut prefix_ab = 0.0_f64;
+
+    for i in 0..num_fixings {
+        let tk = ((i + 1) as f64) * dt;
+        let e_b = (b * tk).exp();
+        if m1_acc.add(e_b).is_err() {
+            return (f64::NAN, f64::NAN);
+        }
+        if diag_acc.add((a * tk).exp()).is_err() || upper_acc.add(e_b * prefix_ab).is_err() {
+            let m1 = m1_acc.get_total().map(|s| spot * s / n).unwrap_or(f64::NAN);
+            return (m1, f64::NAN);
+        }
+        prefix_ab += (a_minus_b * tk).exp();
+    }
+
+    let m1 = m1_acc.get_total().map(|s| spot * s / n).unwrap_or(f64::NAN);
+    let m2 = diag_acc
+        .get_total()
+        .and_then(|d| {
+            upper_acc
+                .get_total()
+                .map(|u| spot * spot * (d + 2.0 * u) / (n * n))
+        })
+        .unwrap_or(f64::NAN);
+    (m1, m2)
 }
 
 /// `E[A]` for an arithmetic average on arbitrary fixing times.
@@ -641,6 +726,7 @@ fn arithmetic_mean_first_moment_times(
 ///
 /// Same O(n) prefix-sum reduction as [`compute_arithmetic_mean_second_moment`]
 /// — the algorithm only requires the times to be sorted, not equally spaced.
+#[cfg(test)]
 fn arithmetic_mean_second_moment_times(
     spot: f64,
     rate: f64,
@@ -730,6 +816,7 @@ fn compute_arithmetic_mean_first_moment(
 /// The inner sum is a prefix sum updated in O(1) per step → total O(n).
 ///
 /// Reference: Turnbull & Wakeman (1991), moment expansion for arithmetic Asian options.
+#[cfg(test)]
 fn compute_arithmetic_mean_second_moment(
     spot: f64,
     time: f64,
