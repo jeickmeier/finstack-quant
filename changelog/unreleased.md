@@ -44,6 +44,10 @@
   UI cards. Present values on those curves moved by the difference between
   the two curves (the reference CDS from 82,666 to 88,013); nothing else
   moved.
+- The tranche audit fixture (`production_credit_tranche.json`) holds an index
+  hazard curve bootstrapped from one 1Y par CDS quote, the spread that keeps
+  its 1% one-year default probability, so the tranche reference case computes
+  `cs01`, `bucketed_cs01` and `recovery01` and its expected-loss pin holds.
 - **Breaking.** `hazard01` and `bucketed_hazard01` no longer reach portfolio
   totals or attribution. A portfolio position reports them scaled by its
   holding and the book publishes no total. A composite leaves them off its

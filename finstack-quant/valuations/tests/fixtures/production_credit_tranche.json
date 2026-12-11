@@ -1,10 +1,15 @@
 {
-  "description": "Input-only 125-name Gaussian pool (CDX-sized): 1% one-year PD, 40% recovery, 30% correlation; portfolio notional 1,000,000 USD. n > SMALL_POOL_THRESHOLD (64) uses the large-homogeneous-pool closed form; expected loss is the LHP pin in production_tranche_loss_reference.json.",
+  "description": "Input-only 125-name Gaussian pool (CDX-sized): 1% one-year PD, 40% recovery, 30% correlation. The index hazard curve is the calibrator's bootstrap from one 1Y par CDS quote, 59.47759784492173 bp, the spread that gives exactly 1% default probability to the tranche maturity on the curve's ACT/360 clock, so it carries the recipe that quote-space CS01 and recovery01 replay; portfolio notional 1,000,000 USD. n > SMALL_POOL_THRESHOLD (64) uses the large-homogeneous-pool closed form; expected loss is the LHP pin in production_tranche_loss_reference.json.",
   "as_of": "2025-01-01",
   "instrument": {
     "instrument": {
       "spec": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "credit_events": [],
         "attach_pct": 0.0,
         "attributes": {},
@@ -64,18 +69,140 @@
         "type": "hazard",
         "id": "HZ",
         "base": "2025-01-01",
+        "day_count": "act_360",
+        "recovery_rate": 0.4,
         "knot_points": [
           [
-            1.0,
-            0.010050335853501442
+            0.9805555555555555,
+            0.009912660019891599
           ]
         ],
-        "recovery_rate": 0.4,
-        "issuer": null,
-        "seniority": null,
-        "currency": null,
-        "day_count": "act_365f",
-        "hazard_calibration": null
+        "issuer": "HZ",
+        "seniority": "senior",
+        "currency": "USD",
+        "hazard_calibration": {
+          "hazard_params": {
+            "base_date": "2025-01-01",
+            "currency": "USD",
+            "curve_id": "HZ",
+            "discount_curve_id": "USD-OIS",
+            "entity": "HZ",
+            "method": "bootstrap",
+            "notional": 1.0,
+            "recovery_rate": 0.4,
+            "seniority": "senior"
+          },
+          "calibration_inputs": [
+            {
+              "quote": {
+                "convention": {
+                  "currency": "USD",
+                  "doc_clause": "isda_na"
+                },
+                "entity": "HZ",
+                "id": "HZ-CDS-1Y",
+                "pillar": {
+                  "tenor": {
+                    "count": 1,
+                    "unit": "years"
+                  }
+                },
+                "recovery_rate": 0.4,
+                "spread_bp": 59.47759784492173,
+                "type": "cds_par_spread"
+              },
+              "pillar_date": "2025-12-20",
+              "pillar_time": 0.9805555555555555
+            }
+          ],
+          "spread_risk_inputs": [
+            {
+              "quote": {
+                "convention": {
+                  "currency": "USD",
+                  "doc_clause": "isda_na"
+                },
+                "entity": "HZ",
+                "id": "HZ-CDS-1Y",
+                "pillar": {
+                  "tenor": {
+                    "count": 1,
+                    "unit": "years"
+                  }
+                },
+                "recovery_rate": 0.4,
+                "spread_bp": 59.47759784492173,
+                "type": "cds_par_spread"
+              },
+              "pillar_date": "2025-12-20",
+              "pillar_time": 0.9805555555555555
+            }
+          ],
+          "calibration_config": {
+            "compute_diagnostics": false,
+            "discount_curve": {
+              "allow_non_monotonic_final": null,
+              "bootstrap_seed_global_solve": true,
+              "df_hard_max": 1000000.0,
+              "df_hard_min": 1e-12,
+              "jacobian_step_size": 1e-06,
+              "min_scan_grid_points": 20,
+              "scan_grid_points": 48,
+              "scan_grid_step": 0.0001,
+              "validation_tolerance": 1e-08,
+              "weighting_scheme": "sqrt_time"
+            },
+            "fail_on_bad_fit": true,
+            "forward_curve": {
+              "validation_tolerance": 1e-08,
+              "weighting_scheme": "sqrt_time"
+            },
+            "hazard_curve": {
+              "hazard_hard_max": 10.0,
+              "hazard_hard_min": 0.0,
+              "validation_tolerance": 1e-08,
+              "weighting_scheme": "sqrt_time"
+            },
+            "inflation_curve": {
+              "cpi_hard_max": 10000.0,
+              "cpi_hard_min": 1.0,
+              "validation_tolerance": 1e-08,
+              "weighting_scheme": "sqrt_time"
+            },
+            "rate_bounds": {
+              "max_rate": 0.5,
+              "min_rate": -0.02
+            },
+            "rate_bounds_policy": "auto_currency",
+            "solver": {
+              "max_iterations": 100,
+              "tolerance": 1e-12
+            },
+            "use_parallel": false,
+            "validation": {
+              "allow_negative_rates": false,
+              "check_arbitrage": true,
+              "check_forward_positivity": true,
+              "check_monotonicity": true,
+              "max_cpi_growth": 0.5,
+              "max_forward_rate": 0.5,
+              "max_fwd_inflation": 0.5,
+              "max_hazard_rate": null,
+              "max_volatility": 5.0,
+              "min_cpi_growth": -0.1,
+              "min_forward_rate": -0.01,
+              "min_fwd_inflation": -0.2,
+              "minimum_lgd_for_hazard_guess": 1e-06,
+              "recovery_rate_abs_tolerance": 1e-12,
+              "tolerance": 1e-10
+            },
+            "validation_mode": "error",
+            "vol_surface": {
+              "validation_tolerance": 0.001
+            }
+          }
+        },
+        "fx_policy": null
       },
       {
         "type": "base_correlation",

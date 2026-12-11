@@ -677,13 +677,18 @@ fn omitted_contractual_fees_default_to_zero() {
     assert!(abf.commitment_fee_bp.is_zero());
 }
 
-/// The shared market's hazard curves are calibrated from par CDS quotes, so
+/// The reference cases' hazard curves are calibrated from par CDS quotes, so
 /// quote-space credit risk replays them. A curve rebuilt directly from hazard
 /// rates would turn every one of these into an error.
 #[test]
 fn shared_market_hazard_curves_replay_their_quotes() {
     let cases = pricing_cases();
-    for ty in ["credit_default_swap", "cds_index", "cds_option"] {
+    for ty in [
+        "credit_default_swap",
+        "cds_index",
+        "cds_option",
+        "cds_tranche",
+    ] {
         let case = cases["cases"]
             .as_array()
             .expect("cases")

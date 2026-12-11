@@ -75458,7 +75458,7 @@
     "sources": [
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
-        "sha256": "7b617b17a3ef3d68c5a479e99e641d6151e92993a362b8f0c01c4ca48a8751bb"
+        "sha256": "8de42929f3dfd7568dea7e1e4edd0c196e895ba25c14243e71865e958c7925d5"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -75884,7 +75884,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-        "sha256": "becb967a99b7c0ac4aa693850a2f5202e7d7adc568a625b553ab486eb6654151"
+        "sha256": "5f61c9963d8124c6464031c02af1b112481614127b7d81ae166238a01da6782e"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -78244,7 +78244,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "db1f122630c245685a1265b71e5c98d48cbd6e36b6956a3fc99c6c0acd584db8"
+        "sha256": "115f01b479ebffd35aa4165aee77276d081428990babcddabed6d3d558e7564e"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -78513,7 +78513,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "db1f122630c245685a1265b71e5c98d48cbd6e36b6956a3fc99c6c0acd584db8"
+        "sha256": "115f01b479ebffd35aa4165aee77276d081428990babcddabed6d3d558e7564e"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -144573,13 +144573,135 @@
             "type": "hazard",
             "id": "HZ",
             "base": "2025-01-01",
-            "knot_points": [[1, 0.010050335853501442]],
+            "day_count": "act_360",
             "recovery_rate": 0.4,
-            "issuer": null,
-            "seniority": null,
-            "currency": null,
-            "day_count": "act_365f",
-            "hazard_calibration": null
+            "knot_points": [[0.9805555555555555, 0.009912660019891599]],
+            "issuer": "HZ",
+            "seniority": "senior",
+            "currency": "USD",
+            "hazard_calibration": {
+              "hazard_params": {
+                "base_date": "2025-01-01",
+                "currency": "USD",
+                "curve_id": "HZ",
+                "discount_curve_id": "USD-OIS",
+                "entity": "HZ",
+                "method": "bootstrap",
+                "notional": 1,
+                "recovery_rate": 0.4,
+                "seniority": "senior"
+              },
+              "calibration_inputs": [
+                {
+                  "quote": {
+                    "convention": {
+                      "currency": "USD",
+                      "doc_clause": "isda_na"
+                    },
+                    "entity": "HZ",
+                    "id": "HZ-CDS-1Y",
+                    "pillar": {
+                      "tenor": {
+                        "count": 1,
+                        "unit": "years"
+                      }
+                    },
+                    "recovery_rate": 0.4,
+                    "spread_bp": 59.47759784492173,
+                    "type": "cds_par_spread"
+                  },
+                  "pillar_date": "2025-12-20",
+                  "pillar_time": 0.9805555555555555
+                }
+              ],
+              "spread_risk_inputs": [
+                {
+                  "quote": {
+                    "convention": {
+                      "currency": "USD",
+                      "doc_clause": "isda_na"
+                    },
+                    "entity": "HZ",
+                    "id": "HZ-CDS-1Y",
+                    "pillar": {
+                      "tenor": {
+                        "count": 1,
+                        "unit": "years"
+                      }
+                    },
+                    "recovery_rate": 0.4,
+                    "spread_bp": 59.47759784492173,
+                    "type": "cds_par_spread"
+                  },
+                  "pillar_date": "2025-12-20",
+                  "pillar_time": 0.9805555555555555
+                }
+              ],
+              "calibration_config": {
+                "compute_diagnostics": false,
+                "discount_curve": {
+                  "allow_non_monotonic_final": null,
+                  "bootstrap_seed_global_solve": true,
+                  "df_hard_max": 1000000,
+                  "df_hard_min": 1e-12,
+                  "jacobian_step_size": 0.000001,
+                  "min_scan_grid_points": 20,
+                  "scan_grid_points": 48,
+                  "scan_grid_step": 0.0001,
+                  "validation_tolerance": 1e-8,
+                  "weighting_scheme": "sqrt_time"
+                },
+                "fail_on_bad_fit": true,
+                "forward_curve": {
+                  "validation_tolerance": 1e-8,
+                  "weighting_scheme": "sqrt_time"
+                },
+                "hazard_curve": {
+                  "hazard_hard_max": 10,
+                  "hazard_hard_min": 0,
+                  "validation_tolerance": 1e-8,
+                  "weighting_scheme": "sqrt_time"
+                },
+                "inflation_curve": {
+                  "cpi_hard_max": 10000,
+                  "cpi_hard_min": 1,
+                  "validation_tolerance": 1e-8,
+                  "weighting_scheme": "sqrt_time"
+                },
+                "rate_bounds": {
+                  "max_rate": 0.5,
+                  "min_rate": -0.02
+                },
+                "rate_bounds_policy": "auto_currency",
+                "solver": {
+                  "max_iterations": 100,
+                  "tolerance": 1e-12
+                },
+                "use_parallel": false,
+                "validation": {
+                  "allow_negative_rates": false,
+                  "check_arbitrage": true,
+                  "check_forward_positivity": true,
+                  "check_monotonicity": true,
+                  "max_cpi_growth": 0.5,
+                  "max_forward_rate": 0.5,
+                  "max_fwd_inflation": 0.5,
+                  "max_hazard_rate": null,
+                  "max_volatility": 5,
+                  "min_cpi_growth": -0.1,
+                  "min_forward_rate": -0.01,
+                  "min_fwd_inflation": -0.2,
+                  "minimum_lgd_for_hazard_guess": 0.000001,
+                  "recovery_rate_abs_tolerance": 1e-12,
+                  "tolerance": 1e-10
+                },
+                "validation_mode": "error",
+                "vol_surface": {
+                  "validation_tolerance": 0.001
+                }
+              }
+            },
+            "fx_policy": null
           },
           {
             "type": "base_correlation",

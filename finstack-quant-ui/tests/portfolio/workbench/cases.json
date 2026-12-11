@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-      "sha256": "becb967a99b7c0ac4aa693850a2f5202e7d7adc568a625b553ab486eb6654151"
+      "sha256": "5f61c9963d8124c6464031c02af1b112481614127b7d81ae166238a01da6782e"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",

@@ -11,7 +11,7 @@
       "path": "finstack-quant/valuations/tests/fixtures/production_inflation.json"
     }
   ],
-  "marketConstruction": "Shared market copies the canonical discount, forward, price, inflation, vol-index and surface shapes. Its four hazard curves are the calibrator's own bootstrap from flat 120 bp par CDS quotes at 1, 3, 5, 7 and 10 years with 40% recovery, each on the discount curve its users price on (USD-IG for USD-CREDIT-BBB, USD-OIS for the rest), so each carries the calibration recipe that quote-space CS01 and recovery01 replay. Explicit registry test quotes cover the canonical examples; base is 2023-12-28, discount factors are [0,1], [1,0.97], [40,0.3], rates/volatilities/FX and fixing inputs are stored literally. Instrument-specific production fixtures retain their market and as-of. No pricing formula is implemented here. Protected linker routing explicitly uses a zero CPI-ratio volatility surface for this deterministic fixture.",
+  "marketConstruction": "Shared market copies the canonical discount, forward, price, inflation, vol-index and surface shapes. Its four hazard curves are the calibrator's own bootstrap from flat 120 bp par CDS quotes at 1, 3, 5, 7 and 10 years with 40% recovery, each on the discount curve its users price on (USD-IG for USD-CREDIT-BBB, USD-OIS for the rest), so each carries the calibration recipe that quote-space CS01 and recovery01 replay. Explicit registry test quotes cover the canonical examples; base is 2023-12-28, discount factors are [0,1], [1,0.97], [40,0.3], rates/volatilities/FX and fixing inputs are stored literally. Instrument-specific production fixtures retain their market and as-of; the tranche fixture's index hazard curve is likewise bootstrapped from a par CDS quote. No pricing formula is implemented here. Protected linker routing explicitly uses a zero CPI-ratio volatility surface for this deterministic fixture.",
   "cases": [
     {
       "type": "agency_cmo",
@@ -805,11 +805,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "4849.053832559362",
+          "amount": "4849.053832559271",
           "currency": "USD"
         },
         "edited": {
-          "amount": "5333.959215815298",
+          "amount": "5333.959215815198",
           "currency": "USD"
         }
       }
